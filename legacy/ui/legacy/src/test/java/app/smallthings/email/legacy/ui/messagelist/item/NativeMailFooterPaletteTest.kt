@@ -1,8 +1,10 @@
 package app.smallthings.email.legacy.ui.messagelist.item
 
+import android.content.res.ColorStateList
 import android.graphics.drawable.RippleDrawable
 import android.text.SpannableString
 import androidx.appcompat.app.AppCompatActivity
+import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
@@ -22,11 +24,12 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.util.ReflectionHelpers
 import smallthingz.ui.controls.ControlStyle
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
-@Config(sdk = [28])
+@Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -73,9 +76,11 @@ class NativeMailFooterPaletteTest {
         assertSame(text, label.text)
         assertTrue(footer.isPressed)
         assertTrue(footer.isSelected)
-        val expected = ControlStyle(activity, activity.reverbUiEnvironment().colors.pageControls).background(radius = 0)
-        assertEquals(expected.color.getColorForState(footer.drawableState, expected.color.defaultColor),
-            feedback.color.getColorForState(footer.drawableState, feedback.color.defaultColor))
+        val expected = ControlStyle(activity, activity.reverbUiEnvironment().colors.pageControls).rippleColors()
+        val actual = rippleColors(feedback)
+        assertEquals(expected.defaultColor, actual.defaultColor)
+        assertEquals(expected.getColorForState(footer.drawableState, expected.defaultColor),
+            actual.getColorForState(footer.drawableState, actual.defaultColor))
         val ink = ControlStyle(activity, activity.reverbUiEnvironment().colors.pageControls).foregroundStates()
         assertEquals(ink.getColorForState(footer.drawableState, ink.defaultColor), label.currentTextColor)
         footer.performClick()
@@ -94,5 +99,12 @@ class NativeMailFooterPaletteTest {
         assertEquals(listOf(3, 5, 7, 11),
             listOf(footer.paddingLeft, footer.paddingTop, footer.paddingRight, footer.paddingBottom))
         assertEquals("Load more", label.text.toString())
+    }
+
+    // SDK28 exposes no public getter. Inspect the actual framework state written by setColor;
+    // this is test-only reflection against the runtime explicitly pinned by @Config above.
+    private fun rippleColors(drawable: RippleDrawable): ColorStateList {
+        val state = ReflectionHelpers.getField<Any>(drawable, "mState")
+        return ReflectionHelpers.getField(state, "mColor")
     }
 }
