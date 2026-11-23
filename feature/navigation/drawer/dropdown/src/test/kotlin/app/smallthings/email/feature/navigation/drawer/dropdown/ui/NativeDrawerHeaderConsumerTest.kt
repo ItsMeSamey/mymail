@@ -3,6 +3,7 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -24,6 +25,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
+import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
@@ -189,20 +191,28 @@ class NativeDrawerHeaderConsumerTest {
             val original = arrow()
             assertEquals(0f, original.rotation, 0f)
             assertTrue((original.parent as View).performClick())
-            assertEquals(2, list.adapter!!.itemCount)
+            // A zero-height descendant has no adapter row until the native reveal starts.
+            assertEquals(1, list.adapter!!.itemCount)
             layoutRows()
             val expanded = arrow()
             assertNotSame(original, expanded)
             idle(48)
+            layoutRows()
+            assertEquals(2, list.adapter!!.itemCount)
+            val revealed = requireNotNull(list.findViewHolderForAdapterPosition(1)).itemView as NativeDrawerFolderRow
+            assertTrue(revealed.height > 0 && revealed.height < revealed.content.height)
             val presented = expanded.rotation
             assertTrue(presented > 0f && presented < 180f)
             assertTrue((expanded.parent as View).performClick())
-            assertEquals(1, list.adapter!!.itemCount)
+            // Collapsed content is removed immediately; the shrinking blank extent remains.
+            assertEquals(2, list.adapter!!.itemCount)
+            assertEquals(1, list.adapter!!.getItemViewType(1))
             layoutRows()
             val collapsed = arrow()
             assertNotSame(expanded, collapsed)
             assertEquals(presented, collapsed.rotation, 0.001f)
             idle(2000)
+            layoutRows()
             assertEquals(0f, arrow().rotation, 0f)
             assertEquals(1, list.adapter!!.itemCount)
         }
@@ -236,15 +246,28 @@ class NativeDrawerHeaderConsumerTest {
     private fun withClock(block: () -> Unit) {
         val originalScale = ValueAnimator::class.java.getDeclaredMethod("getDurationScale").invoke(null) as Float
         val setter = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE)
+        val application: android.app.Application = org.robolectric.RuntimeEnvironment.getApplication()
+        val resolver = application.contentResolver
+        val key = Settings.Global.ANIMATOR_DURATION_SCALE
+        val originalSetting = Settings.Global.getString(resolver, key)
         val paused = ShadowChoreographer.isPaused()
         val delay = ShadowChoreographer.getFrameDelay()
         try {
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            Settings.Global.putFloat(resolver, key, 1f)
             setter.invoke(null, 1f)
+            resolver.notifyChange(Settings.Global.getUriFor(key), null)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1f, readCachedAnimatorDurationScale(application), 0f)
             block()
         } finally {
-            try { setter.invoke(null, originalScale) } finally {
+            try {
+                Settings.Global.putString(resolver, key, originalSetting)
+                setter.invoke(null, originalScale)
+                resolver.notifyChange(Settings.Global.getUriFor(key), null)
+                shadowOf(Looper.getMainLooper()).idle()
+            } finally {
                 ShadowChoreographer.setFrameDelay(delay)
                 ShadowChoreographer.setPaused(paused)
             }

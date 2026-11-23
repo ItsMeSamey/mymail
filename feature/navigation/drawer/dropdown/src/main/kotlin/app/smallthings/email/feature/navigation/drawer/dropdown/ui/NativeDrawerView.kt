@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Parcelable
+import android.util.SparseArray
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
@@ -52,6 +53,10 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Un
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.common.labelForCount
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
+import kotlinx.coroutines.CoroutineScope
+import smallthingz.ui.MotionDurationScale
+import smallthingz.ui.animation.view.AttachedFrameLoop
+import smallthingz.ui.components.NativeModalWindowRuntime
 import kotlin.math.roundToInt
 
 /** Native rendering of the existing drawer state; all mailbox operations remain in DrawerViewModel. */
@@ -70,6 +75,30 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     private val expandIcon = icon(Icons.Outlined.ExpandMore)
     private val expandMotion = NativeDrawerChevronMotion(expandIcon)
 
+    private var nativeMotionRuntime: NativeModalWindowRuntime? = null
+    private var nativeMotionVisible = false
+    private val folderHeightPayload = Any()
+    private var folderHierarchyRestored = true
+    private var pendingSavedFolderAnchor: SavedFolderAnchor? = null
+
+    private fun canAnimateNativeRows(): Boolean = nativeMotionVisible && isShown && canAnimateDrawer()
+
+    private fun nativeMotionScope(): CoroutineScope? = nativeMotionRuntime?.scope
+
+    private fun updateNativeMotionAdmission() {
+        val runtime = nativeMotionRuntime ?: return
+        val admitted = canAnimateNativeRows()
+        runtime.setStarted(admitted)
+        rows.setFolderMotionAdmitted(admitted)
+        if (!admitted) finishMotions()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        nativeMotionVisible = isVisible
+        updateNativeMotionAdmission()
+    }
+
     private inner class ContentPane : LinearLayout(context) {
         var retired = false
             private set
@@ -85,7 +114,12 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             itemAnimator = null
         }
         val footer = LinearLayout(context)
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            rows.attachFolderMotion(nativeMotionScope())
+        }
         override fun onDetachedFromWindow() {
+            rows.detachFolderMotion()
             rows.finishMotions()
             super.onDetachedFromWindow()
         }
@@ -99,6 +133,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         fun retire() {
             if (retired) return
             retired = true
+            rows.retireFolderMotion()
             val now = android.os.SystemClock.uptimeMillis()
             val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
             try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
@@ -124,6 +159,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     private val motionObserver = LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP ||
             event == Lifecycle.Event.ON_DESTROY) finishMotions()
+        updateNativeMotionAdmission()
     }
     private var state = DrawerContract.State()
     private val expandedFolders = mutableMapOf<String, Boolean>()
@@ -157,6 +193,13 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     fun render(next: DrawerContract.State) {
         if (next == state && rows.itemCount > 0) return
         val selectorChanged = hasRendered && state.showAccountSelection != next.showAccountSelection
+        val animateFolderRefresh = hasRendered && !selectorChanged && !next.showAccountSelection &&
+            state.selectedAccountId != null && state.selectedAccountId == next.selectedAccountId &&
+            rows.hasFolderRows() && canAnimateNativeRows()
+        pendingSavedFolderAnchor?.let { saved ->
+            if (next.showAccountSelection || (next.accounts.isNotEmpty() && next.selectedAccountId != null &&
+                next.selectedAccountId.toString() != saved.account)) pendingSavedFolderAnchor = null
+        }
         val previousPane = contentPane
         val previousOffset = previousPane.translationY
         val previousScroll = if (selectorChanged) previousPane.list.layoutManager?.onSaveInstanceState() else null
@@ -168,7 +211,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
         val accountKey = next.selectedAccountId?.toString()
         // Initial asynchronous loading must not erase state restored for this account.
-        if (next.accounts.isNotEmpty() &&
+        if (next.accounts.isNotEmpty() && accountKey != null &&
             (accountKey != displayedAccount || next.config.expandAllFolder != expandByDefault)
         ) {
             expandedFolders.clear()
@@ -177,7 +220,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
         state = next
         renderHeader()
-        renderRows()
+        renderRows(animateFolders = animateFolderRefresh)
         renderFooter()
         if (selectorChanged) {
             list.layoutManager?.onRestoreInstanceState(previousScroll)
@@ -191,10 +234,16 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         super.onAttachedToWindow()
         motionLifecycle = findViewTreeLifecycleOwner()
         motionLifecycle?.lifecycle?.addObserver(motionObserver)
+        nativeMotionRuntime = NativeModalWindowRuntime(context)
+        updateNativeMotionAdmission()
     }
 
     override fun onDetachedFromWindow() {
+        nativeMotionRuntime?.setStarted(false)
         finishMotions()
+        rows.detachFolderMotion()
+        nativeMotionRuntime?.close()
+        nativeMotionRuntime = null
         motionLifecycle?.lifecycle?.removeObserver(motionObserver)
         motionLifecycle = null
         super.onDetachedFromWindow()
@@ -203,11 +252,13 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) finishMotions()
+        updateNativeMotionAdmission()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility != VISIBLE) finishMotions()
+        updateNativeMotionAdmission()
     }
 
     private fun acceptsContentAction(view: View): Boolean {
@@ -219,7 +270,9 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     }
 
     override fun onSaveInstanceState(): Parcelable = Bundle().apply {
+        val anchor = if (!state.showAccountSelection) rows.captureBoundFolderAnchor() ?: pendingSavedFolderAnchor else null
         finishMotions()
+        anchor?.let { putBundle("folderScrollAnchor", it.bundle()) }
         putParcelable("super", super.onSaveInstanceState())
         putString("account", displayedAccount)
         putBoolean("expandDefault", expandByDefault)
@@ -227,14 +280,23 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         putBooleanArray("expanded", expandedFolders.values.toBooleanArray())
     }
 
+    override fun dispatchRestoreInstanceState(container: SparseArray<Parcelable>) {
+        super.dispatchRestoreInstanceState(container)
+        folderHierarchyRestored = true
+        rows.restoreSavedFolderAnchor()
+    }
+
     @Suppress("DEPRECATION")
     override fun onRestoreInstanceState(savedState: Parcelable?) {
+        pendingSavedFolderAnchor = null
+        folderHierarchyRestored = false
         finishMotions()
         if (savedState !is Bundle) {
             super.onRestoreInstanceState(savedState)
             return
         }
         super.onRestoreInstanceState(savedState.getParcelable<Parcelable>("super"))
+        pendingSavedFolderAnchor = readSavedFolderAnchor(savedState.getBundle("folderScrollAnchor"))
         displayedAccount = savedState.getString("account")
         expandByDefault = savedState.getBoolean("expandDefault")
         expandedFolders.clear()
@@ -244,7 +306,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             if (index < expanded.size) expandedFolders[folder] = expanded[index]
         }
         // Account routing can complete before Android restores the view hierarchy.
-        if (state.accounts.isNotEmpty() &&
+        if (state.accounts.isNotEmpty() && state.selectedAccountId != null &&
             (state.selectedAccountId?.toString() != displayedAccount || state.config.expandAllFolder != expandByDefault)
         ) {
             expandedFolders.clear()
@@ -353,7 +415,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
     }
 
-    private fun renderRows() {
+    private fun renderRows(animateFolders: Boolean = false) {
         val next = mutableListOf<DrawerRow>()
         if (state.showAccountSelection) {
             state.accounts.forEach { account ->
@@ -375,7 +437,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                     is UnifiedDisplayFolder -> context.getString(unifiedName(folder.role))
                     else -> node.displayName.orEmpty()
                 }
-                val toggle = { expandedFolders[folder.folderId] = !expanded; renderRows() }
+                val toggle = { expandedFolders[folder.folderId] = !expanded; renderRows(animateFolders = true) }
                 next += DrawerRow(
                     key = folder.folderId, label = name, depth = depth, icon = folderIcon(folder),
                     selected = folder.folderId == state.selectedFolderId,
@@ -392,7 +454,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             }
             state.rootFolder.children.forEach { append(it, 0, null) }
         }
-        rows.submit(next)
+        rows.submit(next, animateFolders)
     }
 
     private fun renderFooter() {
@@ -438,10 +500,164 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         val icon: Int = 0, val depth: Int = 0, val selected: Boolean = false, val unread: Int = 0, val starred: Int = 0,
         val error: Boolean = false, val expanded: Boolean? = null, val expand: (() -> Unit)? = null, val action: () -> Unit,
     )
+    private class SavedFolderAnchor(
+        val identity: NativeDrawerFolderProjection.Identity,
+        val offset: Int,
+        val ancestors: List<String>,
+        val account: String,
+    ) {
+        fun bundle() = Bundle().apply {
+            putString("key", identity.key)
+            putBoolean("spacer", identity.spacer)
+            putInt("offset", offset)
+            putStringArrayList("ancestors", ArrayList(ancestors))
+            putString("account", account)
+        }
+    }
+
+    private fun readSavedFolderAnchor(value: Bundle?): SavedFolderAnchor? {
+        val key = value?.getString("key") ?: return null
+        val account = value.getString("account") ?: return null
+        return SavedFolderAnchor(
+            NativeDrawerFolderProjection.Identity(key, value.getBoolean("spacer")),
+            value.getInt("offset"), value.getStringArrayList("ancestors").orEmpty().toList(), account,
+        )
+    }
+
+    private data class FolderAnchor(
+        val identity: NativeDrawerFolderProjection.Identity,
+        val scrollEpoch: Long,
+        val ancestors: List<String>,
+    )
+
     private inner class DrawerAdapter : RecyclerView.Adapter<RowHolder>() {
-        private var items = emptyList<DrawerRow>()
+        private var items = emptyMap<String, DrawerRow>()
+        private var boundItems = emptyMap<String, DrawerRow>()
+        private var pendingRows: List<DrawerRow>? = null
+        private var pendingAnimate = false
+        private var publishing = false
+        private var finishQueued = false
+        private var drainPosted = false
+        private var drainEpoch = 0L
+        private val projection = NativeDrawerFolderProjection()
+        private var recycler: RecyclerView? = null
+        private var folderScope: CoroutineScope? = null
+        private var folderFrames: AttachedFrameLoop? = null
+        private val spacerIds = mutableMapOf<String, Long>()
+        private var nextSpacerId = 1L shl 33
+        private var scrollEpoch = 0L
+        private val scrollObserver = object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+                if (dx != 0 || dy != 0) scrollEpoch++
+            }
+            override fun onScrollStateChanged(view: RecyclerView, newState: Int) {
+                scrollEpoch++
+                if (newState != RecyclerView.SCROLL_STATE_IDLE) pendingSavedFolderAnchor = null
+            }
+        }
         private val attachedHolders = mutableSetOf<RowHolder>()
-        fun finishMotions() { attachedHolders.toList().forEach { it.finishMotion() } }
+
+        fun attachFolderMotion(scope: CoroutineScope?) {
+            if (scope !== folderScope) {
+                folderFrames?.close()
+                folderScope = scope
+                folderFrames = scope?.let {
+                    AttachedFrameLoop(it, { projection.running }) { time, scale ->
+                        val view = recycler
+                        if (view == null || contentPane.rows !== this || !canAnimateNativeRows() || !view.isShown) {
+                            finishFolderMotion()
+                        } else if (!view.isComputingLayout && !publishing && pendingRows == null && !finishQueued) {
+                            val anchor = captureFolderAnchor()
+                            val previous = projection.frame
+                            projection.sample(time, scale)
+                            publishFrame(previous, anchor)
+                        }
+                    }
+                }
+            }
+            setFolderMotionAdmitted(canAnimateNativeRows() && recycler?.isShown == true)
+        }
+
+        fun retireFolderMotion() {
+            // The vertical selector exit keeps this pane's last presented geometry.
+            pendingRows = null
+            finishQueued = false
+            folderFrames?.close()
+            folderFrames = null
+            folderScope = null
+        }
+
+        fun detachFolderMotion() {
+            folderFrames?.close()
+            folderFrames = null
+            folderScope = null
+            finishFolderMotion()
+        }
+
+        fun setFolderMotionAdmitted(admitted: Boolean) {
+            if (admitted) folderFrames?.attached() else {
+                folderFrames?.detached()
+                finishFolderMotion()
+            }
+        }
+
+        fun finishFolderMotion() {
+            if (!projection.running) return
+            finishQueued = true
+            drainUpdates()
+        }
+
+        private fun scheduleDrain() {
+            val view = recycler ?: return
+            if (drainPosted) return
+            drainPosted = true
+            val epoch = ++drainEpoch
+            view.post {
+                if (epoch == drainEpoch) {
+                    drainPosted = false
+                    if (recycler === view) drainUpdates()
+                }
+            }
+        }
+
+        private fun drainUpdates() {
+            val view = recycler ?: return
+            if (publishing || view.isComputingLayout) {
+                scheduleDrain()
+                return
+            }
+            val next = pendingRows
+            if (next != null) {
+                val animate = pendingAnimate
+                pendingRows = null
+                applyRows(next, animate)
+            } else if (finishQueued) {
+                finishQueued = false
+                val before = projection.frame
+                val anchor = captureFolderAnchor()
+                projection.finish()
+                publishFrame(before, anchor)
+            } else restoreSavedFolderAnchor()
+        }
+
+        private fun afterPublication() {
+            if (pendingRows != null || finishQueued) { scheduleDrain(); return }
+            restoreSavedFolderAnchor()
+            if (pendingRows != null || finishQueued) scheduleDrain() else folderFrames?.schedule()
+        }
+
+        fun finishMotions() {
+            finishFolderMotion()
+            attachedHolders.toList().forEach { it.finishMotion() }
+        }
+
+        override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+            super.onAttachedToRecyclerView(recyclerView)
+            recycler = recyclerView
+            recyclerView.addOnScrollListener(scrollObserver)
+            drainUpdates()
+        }
+
         override fun onViewAttachedToWindow(holder: RowHolder) {
             super.onViewAttachedToWindow(holder)
             attachedHolders += holder
@@ -453,34 +669,287 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             super.onViewDetachedFromWindow(holder)
         }
         override fun onViewRecycled(holder: RowHolder) {
-            holder.finishMotion()
+            holder.recycle()
             attachedHolders -= holder
             super.onViewRecycled(holder)
         }
         override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+            detachFolderMotion()
             finishMotions()
             attachedHolders.clear()
+            recyclerView.removeOnScrollListener(scrollObserver)
+            drainEpoch++
+            drainPosted = false
+            recycler = null
             super.onDetachedFromRecyclerView(recyclerView)
         }
         init {
             setHasStableIds(true)
             stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
         }
-        fun submit(next: List<DrawerRow>) { items = next; notifyDataSetChanged() }
-        override fun getItemCount() = items.size
-        override fun getItemId(position: Int) = items[position].key.hashCode().toLong()
+
+        fun submit(next: List<DrawerRow>, animateFolders: Boolean = false) {
+            // Revoke removed logical actions synchronously, even when layout/publication must wait.
+            items = next.associateBy { it.key }
+            pendingRows = next
+            pendingAnimate = animateFolders
+            attachedHolders.toList().forEach { it.refreshGeometry() }
+            drainUpdates()
+        }
+
+        private fun applyRows(next: List<DrawerRow>, animateFolders: Boolean) {
+            val anchor = captureFolderAnchor()
+            publishing = true
+            try {
+                boundItems = next.associateBy { it.key }
+                projection.update(
+                    next.map { NativeDrawerFolderProjection.Entry(it.key, it.depth, dp(if (it.account != null) 64 else 56)) },
+                    animate = animateFolders && canAnimateNativeRows() && recycler?.isShown == true,
+                    scale = folderScope?.coroutineContext?.get(MotionDurationScale)?.scaleFactor ?: 1f,
+                )
+                if (!canAnimateNativeRows()) projection.finish()
+                attachedHolders.toList().forEach { it.refreshGeometry() }
+                // Logical/tree or badge data changed once; animation frames use frontier deltas.
+                notifyDataSetChanged()
+                if (pendingRows == null) restoreFolderAnchor(anchor)
+            } finally {
+                publishing = false
+                afterPublication()
+            }
+        }
+
+        private fun captureFolderAnchor(): FolderAnchor? {
+            val view = recycler ?: return null
+            val manager = view.layoutManager as? LinearLayoutManager ?: return null
+            return firstVisibleHolder(view, manager)?.frameAnchor(scrollEpoch)
+        }
+
+        private fun restoreFolderAnchor(anchor: FolderAnchor?) {
+            val view = recycler ?: return
+            if (anchor == null || view.scrollState != RecyclerView.SCROLL_STATE_IDLE ||
+                scrollEpoch != anchor.scrollEpoch) return
+            // Stable IDs and LinearLayoutManager preserve surviving anchors, including user/fling deltas.
+            if (projection.positionOf(anchor.identity) >= 0) return
+            val manager = view.layoutManager as? LinearLayoutManager ?: return
+            val fallback = listOf(anchor.identity.key) + anchor.ancestors
+            fallback.firstNotNullOfOrNull { key ->
+                projection.positionOf(NativeDrawerFolderProjection.Identity(key)).takeIf { it >= 0 }
+            }?.let { manager.scrollToPositionWithOffset(it, 0) }
+        }
+
+        private fun publishFrame(previous: NativeDrawerFolderProjection.Frame, anchor: FolderAnchor?) {
+            publishing = true
+            try {
+                val published = projection.frame
+                attachedHolders.toList().forEach { it.refreshGeometry() }
+                var changed = false
+                published.dispatchFrom(previous, object : NativeDrawerFolderProjection.Updates {
+                    override fun insert(position: Int, count: Int) {
+                        changed = true
+                        notifyItemRangeInserted(position, count)
+                    }
+                    override fun remove(position: Int, count: Int) {
+                        changed = true
+                        notifyItemRangeRemoved(position, count)
+                    }
+                    override fun resize(position: Int) {
+                        changed = true
+                        notifyItemChanged(position, folderHeightPayload)
+                    }
+                })
+                // Reentrant requests have only changed desired actions; this entire batch stays coherent.
+                if (changed && pendingRows == null) restoreFolderAnchor(anchor)
+            } finally {
+                publishing = false
+                afterPublication()
+            }
+        }
+
+        fun folderAncestors(key: String): List<String> = projection.ancestors(key)
+
+        private fun firstVisibleHolder(view: RecyclerView, manager: LinearLayoutManager): RowHolder? {
+            val child = (0 until view.childCount).asSequence().mapNotNull { view.getChildAt(it) }
+                .filter { manager.getDecoratedBottom(it) > view.paddingTop &&
+                    manager.getDecoratedTop(it) < view.height - view.paddingBottom }
+                .minByOrNull { manager.getDecoratedTop(it) } ?: return null
+            return view.getChildViewHolder(child) as? RowHolder
+        }
+
+        fun captureBoundFolderAnchor(): SavedFolderAnchor? {
+            val view = recycler ?: return null
+            val manager = view.layoutManager as? LinearLayoutManager ?: return null
+            val account = state.selectedAccountId?.toString() ?: displayedAccount ?: return null
+            // Bound identities stay valid while finalization inserts await layout.
+            val holder = firstVisibleHolder(view, manager) ?: return null
+            return holder.savedAnchor(account, manager.getDecoratedTop(holder.itemView) - view.paddingTop)
+        }
+
+        fun restoreSavedFolderAnchor() {
+            val saved = pendingSavedFolderAnchor ?: return
+            if (!folderHierarchyRestored || publishing || pendingRows != null || finishQueued) return
+            val view = recycler ?: return
+            if (view.isComputingLayout) { scheduleDrain(); return }
+            // Unknown/loading selection is not an account change.
+            val account = state.selectedAccountId?.toString() ?: return
+            if (state.accounts.isEmpty()) return
+            if (state.showAccountSelection || account != saved.account) {
+                pendingSavedFolderAnchor = null
+                return
+            }
+            if (!hasFolderRows()) return
+            if (projection.running) {
+                finishQueued = true
+                scheduleDrain()
+                return
+            }
+            val exact = if (!saved.identity.spacer) projection.positionOf(saved.identity) else -1
+            val position = if (exact >= 0) exact else {
+                (listOf(saved.identity.key) + saved.ancestors).firstNotNullOfOrNull { key ->
+                    projection.positionOf(NativeDrawerFolderProjection.Identity(key)).takeIf { it >= 0 }
+                } ?: -1
+            }
+            pendingSavedFolderAnchor = null
+            if (position >= 0) {
+                (view.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(
+                    position, if (exact >= 0) saved.offset else 0,
+                )
+            }
+        }
+
+        fun hasFolderRows(): Boolean = boundItems.values.any { it.account == null }
+
+        fun activate(key: String, expand: Boolean = false) {
+            pendingSavedFolderAnchor = null
+            val current = items[key] ?: return
+            if (expand) current.expand?.invoke() else current.action()
+        }
+
+        fun admits(key: String): Boolean = recycler?.adapter === this && items.containsKey(key) && projection.admits(key)
+        fun geometry(key: String): NativeDrawerFolderProjection.Slot? =
+            projection.positionOf(NativeDrawerFolderProjection.Identity(key)).takeIf { it >= 0 }?.let { projection.frame[it] }
+
+        override fun getItemCount() = projection.frame.count
+        override fun getItemId(position: Int): Long {
+            val identity = projection.frame[position].identity
+            return if (identity.spacer) spacerIds.getOrPut(identity.key) { nextSpacerId++ }
+                else identity.key.hashCode().toLong()
+        }
+        override fun getItemViewType(position: Int) = if (projection.frame[position].identity.spacer) 1 else 0
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-            RowHolder(LinearLayout(parent.context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL })
-        override fun onBindViewHolder(holder: RowHolder, position: Int) = holder.bind(items[position])
+            RowHolder(NativeDrawerFolderRow(parent.context), this)
+        override fun onBindViewHolder(holder: RowHolder, position: Int) {
+            val slot = projection.frame[position]
+            if (slot.identity.spacer) holder.bindSpacer(slot) else holder.bind(checkNotNull(boundItems[slot.identity.key]))
+        }
+        override fun onBindViewHolder(holder: RowHolder, position: Int, payloads: MutableList<Any>) {
+            if (payloads.isNotEmpty() && payloads.all { it === folderHeightPayload }) {
+                val slot = projection.frame[position]
+                if (slot.identity.spacer) holder.bindSpacer(slot) else holder.refreshGeometry()
+            } else super.onBindViewHolder(holder, position, payloads)
+        }
     }
 
-    private inner class RowHolder(private val row: LinearLayout) : RecyclerView.ViewHolder(row) {
+    private inner class RowHolder(
+        private val viewport: NativeDrawerFolderRow,
+        private val owner: DrawerAdapter,
+    ) : RecyclerView.ViewHolder(viewport) {
+        private val row = viewport.content.apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        private var bindGeneration = 0L
         private var boundKey: String? = null
+        private var boundIdentity: NativeDrawerFolderProjection.Identity? = null
+        private var boundAncestors = emptyList<String>()
+        init { viewport.onUserInteraction = { pendingSavedFolderAnchor = null } }
+
+        fun frameAnchor(epoch: Long): FolderAnchor? = boundIdentity?.let {
+            FolderAnchor(it, epoch, boundAncestors)
+        }
+
+        fun savedAnchor(account: String, offset: Int): SavedFolderAnchor? = boundIdentity?.let {
+            SavedFolderAnchor(it, offset, boundAncestors, account)
+        }
         private var arrowMotion: NativeDrawerChevronMotion? = null
         private var pendingExpanded: Boolean? = null
         private var pendingPose: NativeDrawerChevronPose? = null
         private var retainedPose: NativeDrawerChevronPose? = null
+        private var badgeHost: FrameLayout? = null
+        private var badgeMotion: NativeDrawerBadgeMotion? = null
+        private var badgeIdentity: String? = null
+        private var pendingBadge: DrawerRow? = null
+        private var badgeFlushPosted = false
+
+        private fun ensureBadgeHost(): FrameLayout {
+            badgeHost?.let { return it }
+            val host = FrameLayout(context)
+            badgeHost = host
+            badgeMotion = NativeDrawerBadgeMotion(host) { nativeMotionScope() }
+            host.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) {
+                    flushBadge(canAnimateNativeRows())
+                }
+                override fun onViewDetachedFromWindow(view: View) {
+                    flushBadge(animate = false)
+                    badgeMotion?.finish()
+                }
+            })
+            return host
+        }
+
+        private fun clearBadge() {
+            pendingBadge = null
+            badgeIdentity = null
+            badgeMotion?.clear()
+        }
+
+        private fun flushBadge(animate: Boolean) {
+            val item = pendingBadge ?: return
+            pendingBadge = null
+            if (item.key != boundKey || item.account == null || owner !== contentPane.rows) return
+            badgeIdentity = item.key
+            badgeMotion?.bind(item.key, item.error, animate) { error, scene ->
+                scene.removeAllViews()
+                val content = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                renderBadgeContent(content, item, error)
+                scene.addView(content, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            }
+        }
+
+        private fun bindBadge(item: DrawerRow) {
+            val host = ensureBadgeHost()
+            pendingBadge = item
+            if (host.parent !== row) row.addView(host, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            if (badgeIdentity != item.key) {
+                // First binding or actual account reuse is immediate, including detached preparation.
+                flushBadge(animate = false)
+            } else if (viewport.isAttachedToWindow && viewport.parent != null) {
+                flushBadge(canAnimateNativeRows())
+            } else {
+                postBadgeFlush()
+            }
+            // Temporary RecyclerView detach retains the scene until reattachment. A real window
+            // detach is handled by the host listener; hidden attached drawers settle immediately.
+        }
+
+        private fun postBadgeFlush() {
+            if (badgeFlushPosted) return
+            badgeFlushPosted = true
+            viewport.post {
+                badgeFlushPosted = false
+                // RecyclerView temporary attach does not necessarily emit a window attach callback.
+                // Read only the latest pending binding; recycled/retired owners cannot resurrect it.
+                if (viewport.isAttachedToWindow && viewport.parent != null) flushBadge(canAnimateNativeRows())
+            }
+        }
+
         fun finishMotion() {
+            finishArrowMotion()
+            flushBadge(animate = false)
+            badgeMotion?.finish()
+        }
+
+        private fun finishArrowMotion() {
             pendingExpanded?.let { arrowMotion?.bind(it, animate = false) }
             pendingExpanded = null
             pendingPose = null
@@ -489,7 +958,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
         fun detachMotion() {
             val pose = pendingPose ?: arrowMotion?.snapshot()
-            finishMotion()
+            finishArrowMotion()
             retainedPose = pose
         }
         fun startMotion() {
@@ -499,19 +968,81 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             pendingPose = null
             retainedPose = null
             if (expanded != null) arrowMotion?.bind(expanded, animate = canAnimateDrawer(), initial = pose)
+            flushBadge(canAnimateNativeRows())
         }
-        fun bind(item: DrawerRow) {
-            val pose = if (boundKey == item.key) retainedPose ?: pendingPose ?: arrowMotion?.snapshot() else null
+        fun recycle() {
+            bindGeneration++
+            boundKey = null
+            boundIdentity = null
+            boundAncestors = emptyList()
             finishMotion()
+            clearBadge()
+            viewport.geometry(0, 0, false)
+        }
+
+        fun bindSpacer(slot: NativeDrawerFolderProjection.Slot) {
+            recycle()
+            boundIdentity = slot.identity
+            boundAncestors = owner.folderAncestors(slot.identity.key)
+            row.setOnClickListener(null)
+            row.removeAllViews()
+            viewport.geometry(slot.height, 0, false)
+        }
+
+        fun refreshGeometry() {
+            val key = boundKey ?: return
+            val slot = owner.geometry(key)
+            if (slot == null) viewport.geometry(0, 0, false)
+            else viewport.geometry(slot.height, slot.naturalHeight, owner.admits(key))
+        }
+
+        private fun acceptsBoundAction(key: String, generation: Long, action: View): Boolean =
+            boundKey == key && bindGeneration == generation && viewport.isAttachedToWindow &&
+                owner.admits(key) && viewport.actionClip(action) != null && acceptsContentAction(row)
+
+        private fun gateAccessibility(action: View, key: String, generation: Long) {
+            action.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    val clip = viewport.actionClip(host)
+                    val admitted = acceptsBoundAction(key, generation, host)
+                    info.isVisibleToUser = info.isVisibleToUser && admitted
+                    if (!admitted) {
+                        info.isClickable = false
+                        info.removeAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                    } else if (clip != null) {
+                        val location = IntArray(2)
+                        viewport.getLocationOnScreen(location)
+                        clip.offset(location[0], location[1])
+                        info.setBoundsInScreen(clip)
+                    }
+                }
+
+                override fun performAccessibilityAction(host: View, action: Int, arguments: Bundle?): Boolean =
+                    acceptsBoundAction(key, generation, host) && super.performAccessibilityAction(host, action, arguments)
+            }
+        }
+
+        fun bind(item: DrawerRow) {
+            val actionGeneration = ++bindGeneration
+            val pose = if (boundKey == item.key) retainedPose ?: pendingPose ?: arrowMotion?.snapshot() else null
+            finishArrowMotion()
             arrowMotion = null
             boundKey = item.key
-            row.removeAllViews()
-            row.layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, dp(if (item.account != null) 64 else 56))
+            boundIdentity = NativeDrawerFolderProjection.Identity(item.key)
+            boundAncestors = owner.folderAncestors(item.key)
+            if (item.account == null) clearBadge()
+            val retainedBadge = badgeHost?.takeIf { item.account != null && it.parent === row }
+            for (index in row.childCount - 1 downTo 0) {
+                if (row.getChildAt(index) !== retainedBadge) row.removeViewAt(index)
+            }
+            row.layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(if (item.account != null) 64 else 56))
             row.setPaddingRelative(dp(28 + item.depth * 16), 0, dp(28), 0)
             row.background = ripple(if (item.selected) palette.selection else Color.TRANSPARENT, 28)
             row.isSelected = item.selected
-            row.setOnClickListener { if (acceptsContentAction(row)) item.action() }
-            row.addView(item.account?.let {
+            row.setOnClickListener { if (acceptsBoundAction(item.key, actionGeneration, row)) owner.activate(item.key) }
+            gateAccessibility(row, item.key, actionGeneration)
+            appendRowChild(item.account?.let {
                 avatar(it, surfaceColor = if (item.selected) {
                     ColorUtils.compositeColors(palette.selection, palette.surface)
                 } else palette.surface)
@@ -522,16 +1053,17 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             labels.addView(text(item.label, if (item.account != null) 16f else 14f, if (item.account != null) 700 else 500,
                 if (item.account != null) 24f else 20f).apply { maxLines = 2 })
             item.secondary?.let { labels.addView(text(it, 14f, 400, 20f).apply { maxLines = 1 }) }
-            row.addView(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            appendRowChild(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             item.expanded?.let { expanded ->
                 val arrow = icon(Icons.Outlined.ExpandMore)
-                row.addView(FrameLayout(context).apply {
+                appendRowChild(FrameLayout(context).apply {
                     addView(arrow,
                         FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
                     background = ripple(Color.TRANSPARENT, 24)
                     contentDescription = item.label
                     isSelected = expanded
-                    setOnClickListener { if (acceptsContentAction(this)) item.expand?.invoke() }
+                    setOnClickListener { if (acceptsBoundAction(item.key, actionGeneration, this)) owner.activate(item.key, expand = true) }
+                    gateAccessibility(this, item.key, actionGeneration)
                 }, LayoutParams(dp(40), dp(48)))
                 arrowMotion = NativeDrawerChevronMotion(arrow).also {
                     if (pose != null && !row.isAttachedToWindow) {
@@ -541,19 +1073,31 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                     } else it.bind(expanded, animate = pose != null && canAnimateDrawer(), initial = pose)
                 }
             }
-            if (item.error) row.addView(icon(Icons.Outlined.Warning).apply {
+            if (item.account != null) bindBadge(item)
+            else renderBadgeContent(row, item, item.error)
+            refreshGeometry()
+        }
+        private fun appendRowChild(view: View, params: LayoutParams) {
+            val retained = badgeHost?.takeIf { it.parent === row }
+            val index = retained?.let(row::indexOfChild) ?: row.childCount
+            row.addView(view, index, params)
+        }
+
+        private fun renderBadgeContent(target: LinearLayout, item: DrawerRow, error: Boolean) {
+            if (error) target.addView(icon(Icons.Outlined.Warning).apply {
                 imageTintList = ColorStateList.valueOf(color(AppCompatR.attr.colorError, Color.RED))
             }, LayoutParams(dp(24), dp(24)))
             else {
                 if (state.config.showStarredCount && item.starred > 0) {
-                    row.addView(icon(Icons.Outlined.Star), LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4) })
-                    row.addView(text(labelForCount(item.starred, resources), 12f, 500, 16f),
+                    target.addView(icon(Icons.Outlined.Star), LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4) })
+                    target.addView(text(labelForCount(item.starred, resources), 12f, 500, 16f),
                         LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
                 }
-                if (item.unread > 0) row.addView(text(labelForCount(item.unread, resources), 14f, 500, 20f),
+                if (item.unread > 0) target.addView(text(labelForCount(item.unread, resources), 14f, 500, 20f),
                     LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             }
         }
+
     }
 
     private fun avatar(

@@ -1,0 +1,520 @@
+package app.smallthings.email.feature.navigation.drawer.dropdown.ui
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.Looper
+import android.os.Parcelable
+import android.provider.Settings
+import android.util.SparseArray
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
+import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
+import java.time.Duration
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class NativeDrawerFolderConsumerTest {
+    private val account = MailDisplayAccount(
+        id = AccountIdFactory.create(), name = "Synthetic", email = "synthetic@example.invalid",
+        color = 0xff0060df.toInt(), hasAutoExpandFolder = false,
+        unreadMessageCount = 0, starredMessageCount = 0, hasError = false,
+    )
+    private val initial = DrawerContract.State(accounts = persistentListOf(account), selectedAccountId = account.id)
+
+    @Test fun `two arrow clicks before layout resolve current logical toggle`() {
+        withDrawer(listOf(tree("root", listOf(tree("child"))))) { f ->
+            val button = arrow(f.list, 0).parent as View
+            button.performClick()
+            assertEquals(1, f.list.adapter!!.itemCount)
+            button.performClick()
+            idle(2500)
+            layout(f.drawer)
+            assertEquals(1, f.list.adapter!!.itemCount)
+            assertEquals(0f, arrow(f.list, 0).rotation, 0f)
+        }
+    }
+
+    @Test fun `zero scale keeps immediate final rows and chevrons`() {
+        withDrawer(listOf(tree("root", listOf(tree("child")))), scale = 0f) { f ->
+            (arrow(f.list, 0).parent as View).performClick()
+            assertEquals(2, f.list.adapter!!.itemCount)
+            layout(f.drawer)
+            assertEquals(180f, arrow(f.list, 0).rotation, 0f)
+            (arrow(f.list, 0).parent as View).performClick()
+            assertEquals(1, f.list.adapter!!.itemCount)
+            layout(f.drawer)
+            assertEquals(0f, arrow(f.list, 0).rotation, 0f)
+        }
+    }
+
+    @Test fun `partial row admits visible action pixels but not an unrevealed expand control`() {
+        val child = tree("child", listOf(tree("grandchild")))
+        withDrawer(listOf(tree("root", listOf(child)))) { f ->
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(64)
+            layout(f.drawer)
+            val partial = holder(f.list, 1)
+            assertTrue(partial.height > 0 && partial.height < partial.content.height)
+            // Exercise an exact one-pixel clipping boundary without advancing the animation clock.
+            partial.geometry(1, partial.content.height, true)
+            layout(f.drawer)
+            partial.content.performClick()
+            assertEquals(listOf(DrawerContract.Event.OnFolderClick(child.displayFolder!!)), f.events)
+            f.events.clear()
+            val hiddenExpand = arrow(f.list, 1).parent as View
+            assertNull(partial.actionClip(hiddenExpand))
+            hiddenExpand.performClick()
+            assertFalse(hiddenExpand.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, Bundle()))
+            val node = partial.content.createAccessibilityNodeInfo()
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            assertEquals(1, bounds.height())
+            idle(2500)
+            layout(f.drawer)
+            assertEquals(2, f.list.adapter!!.itemCount)
+            assertEquals(0f, arrow(f.list, 1).rotation, 0f)
+            assertTrue(f.events.isEmpty())
+        }
+    }
+
+    @Test fun `collapse revokes retained child immediately and renders only blank residual extent`() {
+        withDrawer(listOf(tree("root", listOf(tree("child"))))) { f ->
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(2500)
+            layout(f.drawer)
+            assertEquals(2, f.list.adapter!!.itemCount)
+            val staleChild = holder(f.list, 1).content
+            (arrow(f.list, 0).parent as View).performClick()
+            assertEquals(2, f.list.adapter!!.itemCount)
+            assertEquals(1, f.list.adapter!!.getItemViewType(1))
+            staleChild.performClick()
+            assertTrue(f.events.isEmpty())
+            layout(f.drawer)
+            val spacer = holder(f.list, 1)
+            assertEquals(View.GONE, spacer.content.visibility)
+            assertFalse(spacer.admitsActions)
+            idle(2500)
+            layout(f.drawer)
+            assertEquals(1, f.list.adapter!!.itemCount)
+        }
+    }
+
+    @Test fun `large subtree keeps recycled children bounded and preserves user scroll between frame and layout`() {
+        withDrawer(listOf(tree("root", (1..1000).map { tree("child-$it") }))) { f ->
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(128)
+            layout(f.drawer)
+            assertTrue(f.list.adapter!!.itemCount > f.list.childCount)
+            assertTrue(f.list.childCount < 40)
+            f.list.scrollBy(0, 160)
+            layout(f.drawer)
+            idle(16)
+            // This delta happens after native frame publication and before the next requested layout.
+            f.list.scrollBy(0, 73)
+            val manager = f.list.layoutManager as LinearLayoutManager
+            val position = manager.findFirstVisibleItemPosition()
+            val identity = f.list.adapter!!.getItemId(position)
+            val top = manager.getDecoratedTop(requireNotNull(manager.findViewByPosition(position)))
+            layout(f.drawer)
+            val after = manager.findFirstVisibleItemPosition()
+            assertEquals(identity, f.list.adapter!!.getItemId(after))
+            assertEquals(top, manager.getDecoratedTop(requireNotNull(manager.findViewByPosition(after))))
+            assertTrue(f.list.childCount < 40)
+        }
+    }
+
+    @Test fun `reentrant adapter observer queues replacement until current frontier batch completes`() {
+        withDrawer(listOf(tree("root", (1..8).map { tree("child-$it") }))) { f ->
+            val old = holder(f.list, 0).content
+            val replacement = tree("replacement")
+            var replaced = false
+            f.list.adapter!!.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+                override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
+                    if (replaced) return
+                    replaced = true
+                    val publishedCount = f.list.adapter!!.itemCount
+                    f.drawer.render(f.state.copy(rootFolder = f.state.rootFolder.copy(children = persistentListOf(replacement))))
+                    assertEquals(publishedCount, f.list.adapter!!.itemCount)
+                    old.performClick()
+                    assertTrue(f.events.isEmpty())
+                }
+            })
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(160)
+            layout(f.drawer)
+            idle(32)
+            layout(f.drawer)
+            assertTrue(replaced)
+            assertEquals(1, f.list.adapter!!.itemCount)
+            holder(f.list, 0).content.performClick()
+            assertEquals(listOf(DrawerContract.Event.OnFolderClick(replacement.displayFolder!!)), f.events)
+        }
+    }
+
+    @Test fun `child attach during RecyclerView layout queues logical replacement safely`() {
+        withDrawer(listOf(tree("root", listOf(tree("child"))))) { f ->
+            val replacement = tree("replacement")
+            var replaced = false
+            f.list.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+                override fun onChildViewAttachedToWindow(view: View) {
+                    if (replaced || f.list.getChildAdapterPosition(view) != 1) return
+                    assertTrue(f.list.isComputingLayout)
+                    replaced = true
+                    f.drawer.render(f.state.copy(rootFolder = f.state.rootFolder.copy(children = persistentListOf(replacement))))
+                }
+                override fun onChildViewDetachedFromWindow(view: View) = Unit
+            })
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(96)
+            layout(f.drawer)
+            idle(32)
+            layout(f.drawer)
+            assertTrue(replaced)
+            assertEquals(1, f.list.adapter!!.itemCount)
+            holder(f.list, 0).content.performClick()
+            assertEquals(listOf(DrawerContract.Event.OnFolderClick(replacement.displayFolder!!)), f.events)
+        }
+    }
+
+    @Test fun `selector retirement freezes current folder geometry and revokes callbacks`() {
+        withDrawer(listOf(tree("root", listOf(tree("child"))))) { f ->
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(64)
+            layout(f.drawer)
+            val oldPane = f.list.parent as View
+            val child = holder(f.list, 1)
+            val height = child.height
+            assertTrue(height > 0 && height < child.content.height)
+            f.drawer.render(f.state.copy(showAccountSelection = true))
+            assertEquals(height, child.height)
+            child.content.performClick()
+            assertTrue(f.events.isEmpty())
+            idle(32)
+            assertNotNull(oldPane.parent)
+            assertEquals(height, child.height)
+            idle(2500)
+            assertNull(oldPane.parent)
+        }
+    }
+
+    @Test fun `stop local hide and save settle geometry while detach cancels the shared scope`() {
+        withDrawer(listOf(tree("root", listOf(tree("child"))))) { f ->
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(64)
+            layout(f.drawer)
+            f.owner.lifecycle.currentState = Lifecycle.State.CREATED
+            layout(f.drawer)
+            assertEquals(holder(f.list, 1).content.height, holder(f.list, 1).height)
+            f.owner.lifecycle.currentState = Lifecycle.State.RESUMED
+            (arrow(f.list, 0).parent as View).performClick()
+            f.drawer.visibility = View.GONE
+            f.drawer.onVisibilityAggregated(false)
+            assertEquals(1, f.list.adapter!!.itemCount)
+            f.drawer.visibility = View.VISIBLE
+            f.drawer.onVisibilityAggregated(true)
+            layout(f.drawer)
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(64)
+            f.drawer.saveHierarchyState(SparseArray<Parcelable>())
+            layout(f.drawer)
+            assertEquals(2, f.list.adapter!!.itemCount)
+            assertEquals(holder(f.list, 1).content.height, holder(f.list, 1).height)
+            val stale = holder(f.list, 1).content
+            (f.drawer.parent as ViewGroup).removeView(f.drawer)
+            stale.performClick()
+            idle(2500)
+            assertTrue(f.events.isEmpty())
+        }
+    }
+
+    @Test fun `pending shrink rejects outside touch and cancels captured sequence before layout`() {
+        val root = tree("root")
+        withDrawer(listOf(root)) { f ->
+            val viewport = holder(f.list, 0)
+            val natural = viewport.content.height
+            val seen = mutableListOf<Int>()
+            viewport.content.setOnTouchListener { _, event -> seen += event.actionMasked; false }
+            fun touch(action: Int, y: Float): Boolean {
+                val now = android.os.SystemClock.uptimeMillis()
+                val event = MotionEvent.obtain(now, now, action, 12f, y, 0).apply {
+                    source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                }
+                try { return viewport.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+
+            viewport.geometry(1, natural, true)
+            assertEquals(natural, viewport.height)
+            assertFalse(touch(MotionEvent.ACTION_DOWN, 40f))
+            assertFalse(touch(MotionEvent.ACTION_UP, 40f))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(seen.isEmpty())
+            assertTrue(f.events.isEmpty())
+
+            viewport.geometry(natural, natural, true)
+            layout(f.drawer)
+            assertTrue(touch(MotionEvent.ACTION_DOWN, 40f))
+            viewport.geometry(1, natural, true)
+            assertEquals(natural, viewport.height)
+            assertTrue(seen.contains(MotionEvent.ACTION_CANCEL))
+            assertFalse(touch(MotionEvent.ACTION_UP, 40f))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(f.events.isEmpty())
+
+            assertTrue(touch(MotionEvent.ACTION_DOWN, 0.5f))
+            assertTrue(touch(MotionEvent.ACTION_UP, 0.5f))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf(DrawerContract.Event.OnFolderClick(root.displayFolder!!)), f.events)
+
+            f.events.clear()
+            seen.clear()
+            viewport.geometry(natural, natural, true)
+            layout(f.drawer)
+            viewport.content.setOnTouchListener { _, event ->
+                seen += event.actionMasked
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) viewport.geometry(1, natural, true)
+                false
+            }
+            assertTrue(touch(MotionEvent.ACTION_DOWN, 40f))
+            touch(MotionEvent.ACTION_CANCEL, 40f)
+            assertEquals(1, seen.count { it == MotionEvent.ACTION_CANCEL })
+            assertFalse(touch(MotionEvent.ACTION_UP, 40f))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(f.events.isEmpty())
+        }
+    }
+
+    @Test fun `retained same-account async size changes animate while new roots and hidden updates settle`() {
+        val child = tree("child")
+        val root = tree("root", listOf(child))
+        withDrawer(listOf(root)) { f ->
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(2500)
+            layout(f.drawer)
+            assertEquals(2, f.list.adapter!!.itemCount)
+
+            val added = tree("added")
+            val larger = root.copy(children = persistentListOf(child, added))
+            var current = f.state.copy(rootFolder = f.state.rootFolder.copy(children = persistentListOf(larger)))
+            f.drawer.render(current)
+            assertEquals(2, f.list.adapter!!.itemCount)
+            idle(64)
+            layout(f.drawer)
+            val partial = holder(f.list, 2)
+            assertTrue(partial.height > 0 && partial.height < partial.content.height)
+            val height = partial.height
+            current = current.copy(accounts = persistentListOf(account.copy(unreadMessageCount = 9)))
+            f.drawer.render(current)
+            layout(f.drawer)
+            assertEquals(height, holder(f.list, 2).height)
+            idle(2500)
+            layout(f.drawer)
+            assertEquals(3, f.list.adapter!!.itemCount)
+            assertEquals(holder(f.list, 2).content.height, holder(f.list, 2).height)
+
+            val stale = holder(f.list, 2).content
+            current = current.copy(rootFolder = current.rootFolder.copy(children = persistentListOf(root)))
+            f.drawer.render(current)
+            assertEquals(3, f.list.adapter!!.itemCount)
+            assertEquals(1, f.list.adapter!!.getItemViewType(2))
+            stale.performClick()
+            assertTrue(f.events.isEmpty())
+            idle(2500)
+            layout(f.drawer)
+            assertEquals(2, f.list.adapter!!.itemCount)
+
+            val fresh = tree("new-root")
+            current = current.copy(rootFolder = current.rootFolder.copy(children = persistentListOf(root, fresh)))
+            f.drawer.render(current)
+            assertEquals(3, f.list.adapter!!.itemCount)
+            layout(f.drawer)
+            assertEquals(holder(f.list, 2).content.height, holder(f.list, 2).height)
+
+            f.drawer.visibility = View.GONE
+            f.drawer.onVisibilityAggregated(false)
+            current = current.copy(rootFolder = current.rootFolder.copy(children = persistentListOf(larger, fresh)))
+            f.drawer.render(current)
+            assertEquals(4, f.list.adapter!!.itemCount)
+            f.drawer.visibility = View.VISIBLE
+            f.drawer.onVisibilityAggregated(true)
+            layout(f.drawer)
+            for (position in 0 until f.list.adapter!!.itemCount) {
+                assertEquals(0, f.list.adapter!!.getItemViewType(position))
+                assertEquals(holder(f.list, position).content.height, holder(f.list, position).height)
+            }
+        }
+    }
+
+    @Test fun `saving before final inserts lay out restores logical folder and offset after loading`() {
+        val head = tree("head", (0 until 40).map { tree("child-$it") })
+        val tails = listOf(tree("anchor")) + (1..20).map { tree("tail-$it") }
+        withDrawer(listOf(head) + tails) { f ->
+            (arrow(f.list, 0).parent as View).performClick()
+            idle(64)
+            layout(f.drawer)
+            assertTrue(f.list.adapter!!.itemCount < 62)
+            val anchorId = "anchor".hashCode().toLong()
+            val anchorPosition = (0 until f.list.adapter!!.itemCount).single {
+                f.list.adapter!!.getItemId(it) == anchorId
+            }
+            val manager = f.list.layoutManager as LinearLayoutManager
+            manager.scrollToPositionWithOffset(anchorPosition, -13)
+            layout(f.drawer)
+            val first = manager.findFirstVisibleItemPosition()
+            assertEquals(anchorId, f.list.adapter!!.getItemId(first))
+            assertEquals(-13, manager.getDecoratedTop(requireNotNull(manager.findViewByPosition(first))) - f.list.paddingTop)
+
+            // Saving settles the spring and queues inserts above this actual bound holder.
+            // Do not traverse those inserts before saving RecyclerView's own hierarchy state.
+            val saved = SparseArray<Parcelable>()
+            f.drawer.saveHierarchyState(saved)
+            assertEquals(62, f.list.adapter!!.itemCount)
+            assertEquals(first, manager.findFirstVisibleItemPosition())
+            (f.drawer.parent as ViewGroup).removeView(f.drawer)
+
+            val activity = f.drawer.context as Activity
+            val restored = NativeDrawerView(activity, f.events::add)
+            try {
+                restored.setViewTreeLifecycleOwner(f.owner)
+                activity.setContentView(restored, ViewGroup.LayoutParams(320, 800))
+                restored.onVisibilityAggregated(true)
+                // Accounts may load before the selected account and its folder tree.
+                restored.render(f.state.copy(selectedAccountId = null, rootFolder = DrawerContract.State().rootFolder))
+                restored.restoreHierarchyState(saved)
+                val list = restored.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
+                assertEquals(0, list.adapter!!.itemCount)
+                restored.render(f.state)
+                layout(restored)
+                val layoutManager = list.layoutManager as LinearLayoutManager
+                val restoredFirst = layoutManager.findFirstVisibleItemPosition()
+                assertEquals(62, list.adapter!!.itemCount)
+                assertEquals(anchorId, list.adapter!!.getItemId(restoredFirst))
+                assertEquals(-13, layoutManager.getDecoratedTop(
+                    requireNotNull(layoutManager.findViewByPosition(restoredFirst)),
+                ) - list.paddingTop)
+            } finally {
+                (restored.parent as? ViewGroup)?.removeView(restored)
+            }
+        }
+    }
+
+    private fun tree(key: String, children: List<DisplayTreeFolder> = emptyList()) = DisplayTreeFolder(
+        displayFolder = object : DisplayFolder {
+            override val accountId = account.id
+            override val folderId = key
+            override val unreadMessageCount = 0
+            override val starredMessageCount = 0
+            override val pathDelimiter = "/"
+        },
+        displayName = key, totalUnreadCount = 0, totalStarredCount = 0,
+        children = children.toPersistentList(),
+    )
+
+    private class Owner : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+    }
+    private data class Fixture(
+        val drawer: NativeDrawerView,
+        val list: RecyclerView,
+        val events: MutableList<DrawerContract.Event>,
+        val state: DrawerContract.State,
+        val owner: Owner,
+    )
+
+    private fun holder(list: RecyclerView, position: Int) =
+        requireNotNull(list.findViewHolderForAdapterPosition(position)).itemView as NativeDrawerFolderRow
+
+    private fun arrow(list: RecyclerView, position: Int): View {
+        fun find(view: View): View? {
+            if (view is ImageView && (view.parent as? FrameLayout)?.isClickable == true) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+            return null
+        }
+        return requireNotNull(find(holder(list, position)))
+    }
+
+    private fun layout(drawer: NativeDrawerView) {
+        drawer.requestLayout()
+        drawer.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+        drawer.layout(0, 0, 320, 800)
+    }
+
+    private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+
+    private fun withDrawer(nodes: List<DisplayTreeFolder>, scale: Float = 1f, block: (Fixture) -> Unit) {
+        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+            val context = controller.get()
+            val resolver = context.contentResolver
+            val scaleKey = Settings.Global.ANIMATOR_DURATION_SCALE
+            val originalSetting = Settings.Global.getString(resolver, scaleKey)
+            val originalScale = ValueAnimator::class.java.getDeclaredMethod("getDurationScale").invoke(null) as Float
+            val setter = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE)
+            val paused = ShadowChoreographer.isPaused()
+            val delay = ShadowChoreographer.getFrameDelay()
+            var drawer: NativeDrawerView? = null
+            try {
+                ShadowChoreographer.setPaused(true)
+                ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+                Settings.Global.putFloat(resolver, scaleKey, scale)
+                setter.invoke(null, scale)
+                resolver.notifyChange(Settings.Global.getUriFor(scaleKey), null)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(scale, readCachedAnimatorDurationScale(context), 0f)
+                val events = mutableListOf<DrawerContract.Event>()
+                val owner = Owner()
+                val active = NativeDrawerView(context, events::add)
+                drawer = active
+                active.setViewTreeLifecycleOwner(owner)
+                context.setContentView(active, ViewGroup.LayoutParams(320, 800))
+                controller.windowFocusChanged(true)
+                active.onVisibilityAggregated(true)
+                val state = initial.copy(rootFolder = initial.rootFolder.copy(children = nodes.toPersistentList()))
+                active.render(state)
+                layout(active)
+                assertTrue(active.isShown && active.hasWindowFocus())
+                val list = active.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
+                block(Fixture(active, list, events, state, owner))
+            } finally {
+                drawer?.let { (it.parent as? ViewGroup)?.removeView(it) }
+                try {
+                    Settings.Global.putString(resolver, scaleKey, originalSetting)
+                    setter.invoke(null, originalScale)
+                    resolver.notifyChange(Settings.Global.getUriFor(scaleKey), null)
+                    shadowOf(Looper.getMainLooper()).idle()
+                } finally {
+                    ShadowChoreographer.setFrameDelay(delay)
+                    ShadowChoreographer.setPaused(paused)
+                }
+            }
+        }
+    }
+}
