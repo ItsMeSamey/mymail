@@ -14,6 +14,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,6 +40,9 @@ import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 @Config(sdk = [28])
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeNoticeTest {
+    @get:org.junit.Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     private lateinit var controller: ActivityController<Activity>
     private lateinit var anchor: FrameLayout
     private lateinit var content: FrameLayout

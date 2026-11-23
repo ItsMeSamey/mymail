@@ -20,6 +20,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
@@ -28,6 +29,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Ma
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -43,6 +45,8 @@ import java.time.Duration
 @Config(sdk = [28], manifest = Config.NONE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeDrawerFolderConsumerTest {
+    @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
+
     private val account = MailDisplayAccount(
         id = AccountIdFactory.create(), name = "Synthetic", email = "synthetic@example.invalid",
         color = 0xff0060df.toInt(), hasAutoExpandFolder = false,

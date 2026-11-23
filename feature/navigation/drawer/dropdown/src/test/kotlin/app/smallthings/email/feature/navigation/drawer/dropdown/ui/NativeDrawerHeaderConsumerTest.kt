@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
@@ -32,6 +33,9 @@ import java.time.Duration
 @Config(sdk = [28], manifest = Config.NONE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeDrawerHeaderConsumerTest {
+    @get:org.junit.Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     private val first = account("First")
     private val second = account("Second")
     private val initial = DrawerContract.State(accounts = persistentListOf(first, second), selectedAccountId = first.id)
