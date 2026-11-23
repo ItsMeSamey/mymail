@@ -101,11 +101,13 @@ class LegacyMailBackend(
             if (message.databaseId != key.messageId) fail("message_changed")
             val (format, body) = codec.readBody(message)
             val page = MailTextPages.page(body, offset, limit)
+            val attachments = codec.attachments(message).toList()
             MailContent(
                 metadata, addresses(message.getRecipients(Message.RecipientType.CC)),
                 addresses(message.getRecipients(Message.RecipientType.BCC)), page.text, format,
                 offset, page.nextOffset, fullyDownloaded(message), revision(key, message),
-                codec.attachments(message),
+                attachments,
+                if (access.bindReadSnapshot) readRevision(access, account, key, message, metadata, attachments) else null,
             )
         }
     }
@@ -114,18 +116,20 @@ class LegacyMailBackend(
         validatePage(offset, limit)
         val account = account(access, key.accountId)
         requireDraftKey(account, key)
-        val (draft, version) = localStores.getInstance(account.id).database.execute(true) {
+        val (draft, version, readRevision) = localStores.getInstance(account.id).database.execute(true) {
             val resolved = resolve(account, key)
             val message = controller.loadMessage(account.id, key.folderId, resolved.uid)
             if (message.databaseId != key.messageId) fail("draft_changed")
             requireCompleteDraft(message)
-            codec.readDraft(account, message) to revision(key, message)
+            val decoded = codec.readDraft(account, message)
+            Triple(decoded, revision(key, message),
+                if (access.bindReadSnapshot) readRevision(access, account, key, message, resolved.summary, decoded.attachments) else null)
         }
         val page = MailTextPages.page(draft.body, offset, limit)
         MailDraftContent(
             key, version, draft.identityIndex, draft.subject, draft.to, draft.cc, draft.bcc,
             page.text, draft.format, offset, page.nextOffset,
-            draft.attachments,
+            draft.attachments, readRevision,
         )
     }
 
@@ -473,6 +477,30 @@ class LegacyMailBackend(
             parts += header.value
         }
         return digest(*parts.toTypedArray())
+    }
+
+    /**
+     * Computed inside the same database read as returned content. The executor also
+     * fingerprints the exact bounded result, so in-place body edits cannot reuse consent.
+     * Do not serialize attachment bytes here: read approval must not inherit mutation MIME limits.
+     */
+    private fun readRevision(
+        access: MailAccess,
+        account: LegacyAccount,
+        key: MailKey,
+        message: LocalMessage,
+        summary: MailSummary,
+        attachments: List<MailAttachment>,
+    ): String {
+        val configuration = accountVersion(account, codec.configurationVersion(account))
+        requireAccountVersion(account(access, key.accountId), configuration)
+        return digest(
+            "email-mcp-target-snapshot-v2", configuration, account.name, revision(key, message),
+            summary.databaseId.toString(), summary.subject, addressDigest(summary.from), addressDigest(summary.to),
+            summary.date.toString(), summary.read.toString(), summary.starred.toString(), summary.hasAttachments.toString(),
+            digest(*attachments.flatMap { listOf(it.name, it.contentType, it.size?.toString(), it.sha256) }.toTypedArray()),
+            *message.flags.map { it.name }.sorted().toTypedArray(),
+        )
     }
 
     private fun accountVersion(account: LegacyAccount, configurationVersion: String): String {

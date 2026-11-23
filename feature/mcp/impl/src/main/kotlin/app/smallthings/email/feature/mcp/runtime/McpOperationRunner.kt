@@ -35,8 +35,7 @@ internal class McpOperationRunner(
                         engine.withCommitPermit(admitted, fingerprint, write)
                     }).let(executor::mutationReceipt)
                 } else {
-                    val result = executor.read(command, access)
-                    val fingerprint = executor.readFingerprint(command, admitted.allowedAccountIds)
+                    val (result, fingerprint) = executor.readForDisclosure(command, access)
                     engine.withCommitPermit(admitted, fingerprint) { Unit }
                     result
                 }

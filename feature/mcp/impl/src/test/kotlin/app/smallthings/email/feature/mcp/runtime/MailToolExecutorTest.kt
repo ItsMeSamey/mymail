@@ -280,13 +280,27 @@ class MailToolExecutorTest {
     }
 
     @Test
-    fun readApprovalUsesHumanTargetMetadataWithoutReadingMessageBody() = runBlocking {
+    fun askReadRejectsBackendContentWithoutSnapshotBinding() = runBlocking {
+        for (draft in listOf(false, true)) {
+            val backend = FakeBackend().apply { readRevision = null }
+            val failure = runCatching {
+                MailToolExecutor(backend).readForDisclosure(read(draft = draft), access)
+            }.exceptionOrNull()
+            assertTrue(failure is MailBackendException)
+            assertEquals("invalid_prepared_operation", (failure as MailBackendException).code)
+            assertEquals(0, backend.targetReads)
+        }
+    }
+
+    @Test
+    fun readApprovalUsesHumanTargetMetadataWithoutReturningMessageBody() = runBlocking {
         val backend = FakeBackend()
         val preview = MailToolExecutor(backend).localPreview(read(), null, access.accountIds)
-        assertEquals("Target subject", preview.subject)
+        assertEquals("Subject", preview.subject)
+        assertNull(preview.body)
         assertTrue(preview.targetDescriptions.contains("Read message in Inbox"))
         assertFalse(preview.targetDescriptions.any { key.messageId.toString() in it })
-        assertEquals(0, backend.messageReads)
+        assertEquals(1, backend.messageReads)
         assertEquals(0, backend.draftReads)
         assertEquals(1, backend.targetReads)
     }
@@ -339,6 +353,7 @@ class MailToolExecutorTest {
             MailAccount("other", "Other account", "other@example.invalid", emptyList()),
         )
         var body = ""
+        var readRevision: String? = "a".repeat(64)
         var format = MailBodyFormat.PLAIN
         var attachments = emptyList<MailAttachment>()
         var searchResult = MailPage(emptyList(), null)
@@ -370,13 +385,13 @@ class MailToolExecutorTest {
         override suspend fun read(access: MailAccess, key: MailKey, offset: Int, limit: Int): MailContent {
             totalCalls++; messageReads++
             val (text, next) = page(offset, limit)
-            return MailContent(summary(key), emptyList(), emptyList(), text, format, offset, next, true, "version", attachments)
+            return MailContent(summary(key), emptyList(), emptyList(), text, format, offset, next, true, "version", attachments, readRevision)
         }
         override suspend fun readDraft(access: MailAccess, key: MailKey, offset: Int, limit: Int): MailDraftContent {
             totalCalls++; draftReads++
             val (text, next) = page(offset, limit)
             return MailDraftContent(key, "version", 0, "Subject", emptyList(), emptyList(), emptyList(),
-                text, format, offset, next, attachments)
+                text, format, offset, next, attachments, readRevision)
         }
         override suspend fun prepare(access: MailAccess, mutation: MailMutation): PreparedMailOperation = error("unused")
         override suspend fun execute(access: MailAccess, prepared: PreparedMailOperation, commitGate: MailCommitGate): MailMutationReceipt =

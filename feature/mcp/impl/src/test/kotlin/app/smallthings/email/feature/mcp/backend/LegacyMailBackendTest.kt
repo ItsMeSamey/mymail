@@ -94,6 +94,7 @@ class LegacyMailBackendTest {
             val folder = mock<FolderDetailsAccessor>()
             whenever(folder.id).thenReturn(folderId)
             whenever(folder.type).thenReturn(type)
+            whenever(folder.name).thenReturn("Synthetic folder")
             it.getArgument<FolderMapper<Any>>(1).map(folder)
         }
         whenever(store.getMessages(any(), any(), any(), any<MessageMapper<Any>>())).thenAnswer {
@@ -175,6 +176,86 @@ class LegacyMailBackendTest {
     fun accountOutsideGrantCannotTouchAnyStore() = runBlocking {
         failure("account_not_allowed") { subject.read(MailAccess(emptySet()), key) }
         verifyNoInteractions(accountManager, stores, localStores, controller, codec)
+    }
+
+    @Test
+    fun targetedReadRevisionBindsAccountAndFlagsInBothReadRoutes() = runBlocking {
+        val boundAccess = MailAccess(access.accountIds, bindReadSnapshot = true)
+        for (draft in listOf(false, true)) {
+            currentFolder = if (draft) DRAFTS else INBOX
+            val originalAccount = account
+            whenever(message.flags).thenReturn(setOf(Flag.X_DOWNLOADED_FULL))
+            val original = if (draft) subject.readDraft(boundAccess, key).readRevision else subject.read(boundAccess, key).readRevision
+            val contentRevision = if (draft) subject.readDraft(boundAccess, key).readRevision else subject.read(boundAccess, key).readRevision
+            assertEquals(original, contentRevision)
+            account = account.copy(email = "changed@example.invalid")
+            val changedAccount = if (draft) subject.readDraft(boundAccess, key).readRevision else subject.read(boundAccess, key).readRevision
+            assertNotEquals(original, changedAccount)
+            account = originalAccount
+            whenever(message.flags).thenReturn(setOf(Flag.X_DOWNLOADED_FULL, Flag.FLAGGED))
+            val changedFlags = if (draft) subject.readDraft(boundAccess, key).readRevision else subject.read(boundAccess, key).readRevision
+            assertNotEquals(original, changedFlags)
+        }
+    }
+
+    @Test
+    fun targetedReadRevisionBindsAttachmentMetadataOutsideMime() = runBlocking {
+        val boundAccess = MailAccess(access.accountIds, bindReadSnapshot = true)
+        for (draft in listOf(false, true)) {
+            currentFolder = if (draft) DRAFTS else INBOX
+            fun attachmentSize(size: Long) {
+                val attachments = listOf(MailAttachment("synthetic.txt", "text/plain", size))
+                whenever(codec.attachments(message)).thenReturn(attachments)
+                whenever(codec.readDraft(any(), any())).thenReturn(DecodedDraft(
+                    0, "Synthetic", emptyList(), emptyList(), emptyList(), "A😀B", MailBodyFormat.PLAIN, attachments,
+                ))
+            }
+            attachmentSize(1)
+            val approved = if (draft) subject.readDraft(boundAccess, key).readRevision else subject.read(boundAccess, key).readRevision
+            val original = if (draft) subject.readDraft(boundAccess, key).readRevision else subject.read(boundAccess, key).readRevision
+            assertEquals(approved, original)
+            // Same MIME, message revision and flags; LocalPart.size is separate database metadata.
+            attachmentSize(2)
+            val changed = if (draft) subject.readDraft(boundAccess, key).readRevision else subject.read(boundAccess, key).readRevision
+            assertNotEquals(approved, changed)
+            val repeated = if (draft) subject.readDraft(boundAccess, key).readRevision else subject.read(boundAccess, key).readRevision
+            assertEquals(repeated, changed)
+        }
+    }
+
+    @Test
+    fun targetedApprovalAllowsLargeAttachmentMetadataWithoutSerializingMime() = runBlocking {
+        val size = 40L * 1024 * 1024
+        val attachments = listOf(MailAttachment("large.bin", "application/octet-stream", size))
+        whenever(codec.attachments(message)).thenReturn(attachments)
+        whenever(codec.readDraft(any(), any())).thenReturn(DecodedDraft(
+            0, "Synthetic", emptyList(), emptyList(), emptyList(), "A😀B", MailBodyFormat.PLAIN, attachments,
+        ))
+        whenever(codec.snapshot(message)).thenThrow(MailBackendException("message_too_large"))
+        val executor = app.smallthings.email.feature.mcp.runtime.MailToolExecutor(subject)
+        for (draft in listOf(false, true)) {
+            currentFolder = if (draft) DRAFTS else INBOX
+            val command = app.smallthings.email.feature.mcp.tools.McpToolCodec.parse(
+                if (draft) "drafts.read" else "messages.read",
+                mapOf("connection_token" to "a".repeat(64), "account_id" to id,
+                    "folder_id" to currentFolder.toString(), "message_id" to MESSAGE.toString()),
+            ) as app.smallthings.email.feature.mcp.tools.MailCommand
+            val approved = executor.readFingerprint(command, access.accountIds)
+            val (result, actual) = executor.readForDisclosure(command, access)
+            assertEquals(approved, actual)
+            assertEquals("A😀B", result["body"])
+            val metadata = (result["attachments"] as List<*>).single() as Map<*, *>
+            assertEquals(size.toString(), metadata["size_bytes"].toString())
+        }
+        verify(codec, never()).snapshot(any())
+    }
+
+    @Test
+    fun allowReadDoesNotRequireApprovalSnapshotOrSerializeMime() = runBlocking {
+        assertNull(subject.read(access, key).readRevision)
+        currentFolder = DRAFTS
+        assertNull(subject.readDraft(access, key).readRevision)
+        verify(codec, never()).snapshot(any())
     }
 
     @Test
