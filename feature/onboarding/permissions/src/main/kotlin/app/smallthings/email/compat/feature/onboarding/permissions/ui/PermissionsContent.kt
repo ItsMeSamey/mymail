@@ -35,7 +35,7 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
         if (!closed && currentState?.isNextButtonVisible == false && actions.canActivate(false)) onEvent(Event.NextClicked)
     }.apply { tag = OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_SKIP }
 
-    private val actions = NativePermissionActions(context, next, skip)
+    private val actions: NativePermissionActions = NativePermissionActions(context, next, skip)
 
     val view: View = object : ScrollView(context) {
         override fun onAttachedToWindow() {

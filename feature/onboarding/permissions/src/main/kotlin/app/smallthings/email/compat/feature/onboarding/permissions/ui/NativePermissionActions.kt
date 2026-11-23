@@ -30,7 +30,7 @@ internal class NativePermissionActions(context: Context, next: View, skip: View)
     private val motion = PermissionActionMotion()
     private val runtime = NativeModalWindowRuntime(context)
     private val frames = ViewFrameLoop(this, runtime.scope, { motion.running }) { time, scale ->
-        if (canAnimate()) {
+        if (canAnimateTransition()) {
             motion.frame(time, scale)
             publish()
         } else settle()
@@ -58,7 +58,7 @@ internal class NativePermissionActions(context: Context, next: View, skip: View)
         if (closed) return
         val hadFocus = nextGate.hasFocus() || skipGate.hasFocus()
         val changed = motion.target != value
-        motion.target(value, canAnimate() && frames.durationScale > 0f)
+        motion.target(value, canAnimateTransition() && frames.durationScale > 0f)
         updateAdmission()
         publish()
         if (changed && hadFocus) activeGate()?.requestActionFocus()
@@ -67,9 +67,9 @@ internal class NativePermissionActions(context: Context, next: View, skip: View)
 
     /** Also guards programmatic/virtual-accessibility clicks that bypass ancestor dispatch. */
     fun canActivate(next: Boolean): Boolean =
-        !closed && motion.target == next && canAnimate()
+        !closed && motion.target == next && canAnimateTransition()
 
-    private fun canAnimate(): Boolean = !closed && attached && isAttachedToWindow && isShown &&
+    private fun canAnimateTransition(): Boolean = !closed && attached && isAttachedToWindow && isShown &&
         windowVisibility == VISIBLE &&
         (owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true)
 
@@ -81,7 +81,7 @@ internal class NativePermissionActions(context: Context, next: View, skip: View)
 
     private fun updateAdmission() {
         if (!ready) return
-        val active = canAnimate()
+        val active = canAnimateTransition()
         if (!active && (nextGate.hasFocus() || skipGate.hasFocus())) restoreActionFocus = true
         runtime.setStarted(active)
         nextGate.admit(active && motion.target == true)

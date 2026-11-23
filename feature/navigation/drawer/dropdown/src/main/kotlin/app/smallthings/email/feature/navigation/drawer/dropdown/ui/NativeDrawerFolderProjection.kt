@@ -138,13 +138,13 @@ internal class NativeDrawerFolderProjection {
     private inner class Node(var entry: Entry, val parent: String?, var children: List<Node>) {
         var siblingIndex = 0
         private val activeChildren = mutableSetOf<Node>()
-        private val initial = entry.height + children.sumOf { it.snapshot.height }
+        private val initial: Int = entry.height + children.sumOf { it.snapshot.height }
         private val value = AnimatedValue(
             IntSize(0, initial), IntSize.VectorConverter,
             SpringSpec<IntSize>(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntSize(1, 1)),
             { AnimationVector2D(0f, 0f) },
         )
-        var snapshot = Piece(entry, children.map { it.snapshot }, initial, ++serial, 0L, emptySet())
+        var snapshot: Piece = Piece(entry, children.map { it.snapshot }, initial, ++serial, 0L, emptySet())
             private set
         var running = false
             private set
@@ -226,8 +226,8 @@ internal class NativeDrawerFolderProjection {
         val changedChildren: Set<Int>,
         previous: Piece? = null,
     ) {
-        val childHeights = if (previous != null && previous.children === children) previous.childHeights else prefix(children.map { it.height })
-        private val childCounts = if (previous != null && previous.children === children) previous.childCounts else prefix(children.map { it.count })
+        val childHeights: IntArray = if (previous != null && previous.children === children) previous.childHeights else prefix(children.map { it.height })
+        private val childCounts: IntArray = if (previous != null && previous.children === children) previous.childCounts else prefix(children.map { it.count })
         val count: Int = countAt(height)
         private fun available(budget: Int) = (budget - entry.height).coerceAtLeast(0)
         private fun fullChildren(budget: Int) = fullyWithin(childHeights, available(budget))
