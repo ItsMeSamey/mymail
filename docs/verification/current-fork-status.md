@@ -10,6 +10,12 @@ orphan-resource and scoped OAuth error changes are applied in source. The new
 integrated RD APK and affected tests are still pending at this snapshot. Source
 review is not a successful build, device check or visual-parity result.
 
+The first RD build of this revision stopped at
+`:build-plugin:generatePrecompiledScriptPluginAccessors` with a
+`java.util.concurrent.TimeoutException`, before application compilation. It
+produced no runtime dependency inventory or APK. The retry uses a later pinned
+revision and the warmed cache, with a stack trace enabled.
+
 ## Working locations and build workflow
 
 - Edit and commit on CM: `/data/data/com.termux/files/home/projects/email`.

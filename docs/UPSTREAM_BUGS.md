@@ -21,7 +21,7 @@ A fix can be marked verified only after a failing regression is demonstrated bef
 | [#11817](https://github.com/thunderbird/thunderbird-android/issues/11817) | IMAP BODYSTRUCTURE parsing exception aborts INBOX sync for messages with PDF attachments | investigating | unassigned |
 | [#11794](https://github.com/thunderbird/thunderbird-android/issues/11794) | Enabling Unified Inbox doesn't take effect until application restarted | investigating | unassigned |
 | [#11757](https://github.com/thunderbird/thunderbird-android/issues/11757) | "Missing server capability: AUTH PLAIN" when the SMTP EHLO AUTH line ends with a trailing space | parser-and-transport-tests-passed-account-flow-pending | fix_smtp_auth |
-| [#11656](https://github.com/thunderbird/thunderbird-android/issues/11656) | Body text of a large draft is cut off when editing, and the missing part is lost on save | partial-tests-passed-fixture-blocked | fix_incomplete_draft |
+| [#11656](https://github.com/thunderbird/thunderbird-android/issues/11656) | Body text of a large draft is cut off when editing, and the missing part is lost on save | focused-tests-passed-device-pending | fix_incomplete_draft |
 | [#11275](https://github.com/thunderbird/thunderbird-android/issues/11275) | User is still kept on the Add an account screen after successfully adding an account via QR code on TfA 22.0b1 | investigating | unassigned |
 | [#10760](https://github.com/thunderbird/thunderbird-android/issues/10760) | [Message Reader - MessageWebView]: Tall HTML emails truncated on API < 28 when content exceeds WebView rendering limit | not-applicable-to-fork | unassigned |
 | [#9077](https://github.com/thunderbird/thunderbird-android/issues/9077) | Sudden crashed by a NullPointerException after discarded an message | focused-tests-passed-device-pending | fix_detached_message_action |
@@ -40,7 +40,7 @@ These are historical executions at the preserved XML timestamps. Later reskin, s
 - #9077 — **focused-tests-passed-device-pending**: Four actual-fragment tests passed (24 action/capability scenarios), zero failures/errors/skips. Council accepted both guarded implementations. No executed pre-fix baseline or original device-sequence reproduction is recorded. Evidence: docs/bugs/9077.md and per-suite XML paths in verification/upstream-triage.json.
 - #8532 — **focused-tests-passed-device-pending**: Four production context-menu callback tests passed using the exact upstream fixture, zero failures/errors/skips. Bounded titles and preserved targets are checked; real WebView/menu responsiveness and the reported device ANR remain unverified. Evidence: docs/bugs/8532.md and per-suite XML paths in verification/upstream-triage.json.
 - #11924 and #11275: the native port changed affected routes; council must verify setup/QR success reaches permissions/mailbox rather than assuming a rewrite fixes it.
-- #11656 — **partial-tests-passed-fixture-blocked**: Helper 7/7 and builder 3/3 passed. All 12 composer cases failed during Activity construction at missing fixture dependencies before preservation assertions; fixture corrections await rerun. Composer save/send/rotation and device/server behavior remain unverified. Evidence: docs/bugs/11656.md and per-suite XML paths in verification/upstream-triage.json.
+- #11656 — **focused-tests-passed-device-pending**: composer 13/13 passed, plus prior helper 7/7 and builder 3/3: 23 focused cases across recorded runs. Real synthetic Activity/editor/MIME-builder/save behavior is exercised with controlled database/network/decode boundaries. No original-truncation pre-fix baseline, live-provider, device-rendering or animation validation is claimed. Evidence: docs/bugs/11656.md and build/termux/evidence/composer-terminal-check/.
 - #11828 and #11817 involve potential data loss/sync interruption. They need sanitized synthetic fixtures before a safe fix; no real account data should be modified to reproduce them.
 - Provider-dependent OAuth behavior (#11916), live preference refresh (#11794), and signature rendering (#11895) remain unverified.
 
@@ -48,7 +48,7 @@ These are historical executions at the preserved XML timestamps. Later reskin, s
 
 - #11907: `scripts/build-termux.sh :legacy:core:testDebugUnitTest --tests '*NotificationChannelManagerTest'`. Current class: `app.smallthings.email.legacy.notification.NotificationChannelManagerTest`; five cases passed in focused-final-scope-retry2.
 - #11757: `scripts/build-termux.sh :mail:protocols:smtp:test --tests '*SmtpResponseParserTest' --tests '*SmtpTransportTest'`. Current package: `app.smallthings.email.legacy.mail.transport.smtp`; all 43 parser and 39 transport cases passed in focused-final-scope-retry2. This is separate from the earlier actual-source parser red/green proof.
-- #11656 composer: the existing 12-case retry is already queued centrally; its earlier fixture failures remain recorded until a successful execution supersedes them.
+- #11656 composer: the final 13-case run passed with zero failures/errors/skips; prior fixture failures remain historical. Helper 7 and builder 3 passed previously.
 - #11939 account-removal orchestration/device lifecycle still has no recorded verification. No broad suite or invented test task is proposed for that gap.
 
 ## Snapshot status counts
@@ -57,14 +57,15 @@ These are historical executions at the preserved XML timestamps. Later reskin, s
 - deferred-unreviewed: 628
 - fixed-verified-local: 1
 - focused-tests-passed-account-removal-pending: 1
-- focused-tests-passed-device-pending: 3
+- focused-tests-passed-device-pending: 4
 - investigating: 7
 - not-applicable-to-fork: 2
 - parser-and-transport-tests-passed-account-flow-pending: 1
-- partial-tests-passed-fixture-blocked: 1
 
 Local copy-handle ownership and imported-avatar lifecycle findings have separate local records; no upstream issue numbers or resolutions are invented for them.
 
 The [OAuth callback routing defect](bugs/oauth-callback-routing.md) is also a **local port defect**, excluded from upstream counts. The actual first APK failed its routing checker and installed PackageManager lookup; the rebuilt/installed FossDebug APK passes callback checks for the original debug schemes and rejects the wrong release callback. Nine checker tests pass. Authenticated provider completion remains unverified.
+
+The composer teardown-menu guard is another local lifecycle finding: five reproduced failures became 13 passing cases after the narrow guard and an added positive toolbar control. Its evidence is recorded in [the draft-fix record](bugs/11656.md); it is not an additional upstream issue resolution.
 
 This ledger preserves upstream names/links as verification provenance, not product branding.

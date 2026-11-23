@@ -1267,12 +1267,12 @@
       "labels": [
         "unconfirmed"
       ],
-      "status": "partial-tests-passed-fixture-blocked",
+      "status": "focused-tests-passed-device-pending",
       "reason": "Text-only partially downloaded drafts bypass the attachment-only full-download gate. The compose callback also refreshes only attachments on a later full result, leaving the original truncated editor body.",
       "owner": "fix_incomplete_draft",
-      "regression": "Helper 7/7 and retained-builder 3/3 passed with zero failures/errors/skips. All 12 composer cases failed during Activity construction at missing app-owned fixture dependencies (WebViewConfigProvider/ThemeProvider), before draft-preservation assertions. Fixture corrections await rerun.",
-      "council_review": "Data/auth council reviewed implementation and corrected fixtures. Navigation final applied-consistency review accepted all eight file hashes/UID ownership, exact five-source and three-test matches, and 22 unrun regression cases. This is source-only acceptance.",
-      "limitations": "Composer save/send/rotation preservation and device/server behavior remain unverified. The 12 cases are recorded failures, not passes or skips. No red-to-green claim; adjacent lifecycle findings remain local.",
+      "regression": "Composer13/13 passed with zero failures/errors/skips, including actual synthetic Activity/editor/MIME-builder/save-task full-tail, pending-action, failure and recreation controls. Prior helper7/7 and builder3/3 passed;23 focused cases across recorded runs. Earlier fixture failures are retained as history and superseded by the successful composer run.",
+      "council_review": "Data/auth council reviewed implementation/fixtures; navigation reviewed applied consistency and the subsequent terminal-menu guard with its positive live-menu control. Recorded executions provide focused host-test evidence within their controlled boundaries.",
+      "limitations": "Database, network and decode delivery are controlled boundaries. No executed pre-fix baseline for original body truncation, live IMAP-provider verification, device rendering or decorative-animation claim. The separately reproduced teardown-menu bug remains a local finding, not another upstream resolution.",
       "evidence": [
         "docs/bugs/11656.md",
         "build/issue-11656/applied-receipt.json",
@@ -1280,7 +1280,10 @@
         "build/termux/evidence/deduplicated-test-results.json",
         "build/termux/evidence/focused-regressions-first/legacy/ui/legacy/TEST-app.smallthings.email.legacy.activity.MessageLoaderHelperDraftTest.xml",
         "build/termux/evidence/focused-regressions-retry/legacy/core/TEST-app.smallthings.email.legacy.message.MessageBuilderRetentionTest.xml",
-        "build/termux/evidence/focused-regressions-retry/legacy/ui/legacy/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml"
+        "build/termux/evidence/focused-regressions-retry/legacy/ui/legacy/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml",
+        "build/termux/evidence/composer-terminal-check/legacy/ui/legacy/testDebugUnitTest/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml",
+        "build/termux/evidence/display-fixtures-retry/legacy/ui/legacy/testDebugUnitTest/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml",
+        "build/issue-11656/terminal-menu-applied-receipt.json"
       ],
       "executed_suites": [
         {
@@ -1301,14 +1304,38 @@
         },
         {
           "class": "MessageComposeIncompleteDraftTest",
+          "status": "passed",
+          "count": 13,
+          "timestamp": "2026-11-23T01:44:06.379Z",
+          "time_seconds": "58.994",
+          "sha256": "f66aab3bda83edbefc230e187b8f3b1b3aa02ac519f0327d40da634a99059966",
+          "evidence": [
+            "build/termux/evidence/composer-terminal-check/legacy/ui/legacy/testDebugUnitTest/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml"
+          ]
+        }
+      ],
+      "execution_source_scope": "Composer-terminal-check at recorded XML timestamp plus prior helper/retention checkpoints; no blanket coverage of unrelated later changes.",
+      "execution_history": [
+        {
+          "class": "MessageComposeIncompleteDraftTest",
           "status": "failed",
           "count": 12,
           "evidence": [
             "build/termux/evidence/focused-regressions-retry/legacy/ui/legacy/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml"
           ]
+        },
+        {
+          "class": "MessageComposeIncompleteDraftTest",
+          "count": 12,
+          "passed": 7,
+          "failed": 5,
+          "evidence": [
+            "build/termux/evidence/display-fixtures-retry/legacy/ui/legacy/testDebugUnitTest/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml"
+          ],
+          "scope": "Behavior cases executed; five production teardown-menu crashes."
         }
       ],
-      "execution_source_scope": "Historical test executions at preserved XML timestamps. Later reskin, storage, MCP, privacy and UI changes are not qualified by the prior 155-pass total; affected current-source checks remain separately queued."
+      "red_to_green_claim": false
     },
     {
       "number": 11715,
@@ -15048,11 +15075,10 @@
     "deferred-unreviewed": 628,
     "fixed-verified-local": 1,
     "focused-tests-passed-account-removal-pending": 1,
-    "focused-tests-passed-device-pending": 3,
+    "focused-tests-passed-device-pending": 4,
     "investigating": 7,
     "not-applicable-to-fork": 2,
-    "parser-and-transport-tests-passed-account-flow-pending": 1,
-    "partial-tests-passed-fixture-blocked": 1
+    "parser-and-transport-tests-passed-account-flow-pending": 1
   },
   "focused_test_evidence": {
     "path": "build/termux/evidence/deduplicated-test-results.json",
@@ -15075,6 +15101,18 @@
       ],
       "verification": "Actual first APK rejected by callback checker; rebuilt FossDebug artifact accepted and replacement installed. Root reported PackageManager before/no-handler to after/correct-handler for original debug mobile/Microsoft callbacks; Yahoo routes correctly and wrong release callback is rejected. Nine checker regressions pass.",
       "limitations": "Local port defect, not an upstream issue. Authenticated provider completion and other variant artifacts remain unverified."
+    },
+    {
+      "id": "composer-terminal-menu",
+      "status": "focused-regression-tests-passed",
+      "evidence": [
+        "docs/bugs/11656.md",
+        "build/termux/evidence/display-fixtures-retry/legacy/ui/legacy/testDebugUnitTest/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml",
+        "build/termux/evidence/composer-terminal-check/legacy/ui/legacy/testDebugUnitTest/TEST-app.smallthings.email.legacy.activity.MessageComposeIncompleteDraftTest.xml",
+        "build/issue-11656/terminal-menu-applied-receipt.json"
+      ],
+      "verification": "Prior actual composer run:12 cases,7 passed and5 teardown-menu failures. Terminal-state production guard plus one positive live-toolbar control:13/13 passed. Existing12 cases unchanged per owner/council receipt.",
+      "limitations": "Local lifecycle finding, not a separately assigned upstream issue. Does not provide a pre-fix reproduction of original draft truncation."
     }
   ],
   "pending_focused_verification": [],
