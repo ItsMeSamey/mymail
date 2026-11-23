@@ -8,14 +8,10 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
-import app.smallthings.email.legacy.ui.messagelist.MessageListFragment
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
 import app.smallthings.email.legacy.ui.messageview.LinkTextHandler
 import app.smallthings.email.legacy.ui.share.ShareIntentBuilder
 import app.smallthings.email.core.common.inject.getList
-import app.smallthings.email.core.featureflag.FeatureFlagProvider
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
-import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
@@ -36,12 +32,5 @@ val uiModule = module {
     factory { (activity: Activity) ->
         FoldableStateObserver(activity = activity, logger = get())
     }
-    factory<MessageListFragmentBridgeContract.Factory> {
-        val featureFlagProvider = get<FeatureFlagProvider>()
-        if (featureFlagProvider.provide(GeneratedFeatureFlagKey.ENABLE_MESSAGE_LIST_NEW_STATE).isEnabled()) {
-            MessageListFragment.Factory
-        } else {
-            LegacyMessageListFragment.Factory
-        }
-    }
+    factory<MessageListFragmentBridgeContract.Factory> { LegacyMessageListFragment.Factory }
 }

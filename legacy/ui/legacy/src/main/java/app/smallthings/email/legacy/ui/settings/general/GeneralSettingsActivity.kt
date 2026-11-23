@@ -4,47 +4,47 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.OnBackPressedCallback
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
+import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartScreenCallback
+import androidx.preference.PreferenceGroup.PreferencePositionCallback
 import androidx.preference.PreferenceScreen
-import com.bytehamster.lib.preferencesearch.SearchPreferenceActionView
-import com.bytehamster.lib.preferencesearch.SearchPreferenceResult
-import com.bytehamster.lib.preferencesearch.SearchPreferenceResultListener
 import app.smallthings.email.legacy.ui.BuildConfig
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransaction
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransactionWithBackStack
+import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import org.koin.android.ext.android.inject
+import smallthingz.ui.components.NativeSettingsRow
 
-class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback, SearchPreferenceResultListener {
-    private lateinit var searchPreferenceActionView: SearchPreferenceActionView
-    private lateinit var searchPreferenceMenuItem: MenuItem
-    private lateinit var searchQuery: String
-    private var searchEnabled = false
-
+class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback {
+    private lateinit var searchView: NativeSearchView
+    private lateinit var searchMenuItem: MenuItem
+    internal var settingsSearchQuery: String = ""
+        private set
+    private var restoreSearch = false
+    private var closingSearch = false
     private val featureFlagProvider: FeatureFlagProvider by inject()
-    private val fontPreferenceKeys = listOf(
-        "font_size",
-        "message_list_fonts",
-        "message_list_subject_font",
-        "message_list_sender_font",
-        "message_list_date_font",
-        "message_list_preview_font",
-        "message_view_fonts",
-        "message_view_account_name_font",
-        "message_view_subject_font",
-        "message_view_sender_font",
-        "message_view_date_font",
-        "message_view_recipients_font",
-        "message_view_content_font_slider",
-        "message_compose_fonts",
-        "message_compose_input_font",
-    )
+    private val history by lazy { SettingsSearchHistory(this) }
+    private val searchIndex by lazy {
+        var fontsDisabled = false
+        featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).onEnabled { fontsDisabled = true }
+        SettingsSearchIndex(this, BuildConfig.DEBUG, fontsDisabled)
+    }
+    private val searchBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { searchMenuItem.collapseActionView() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,97 +52,153 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback,
             finish()
             return
         }
+        settingsSearchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
+        restoreSearch = savedInstanceState?.getBoolean(KEY_SEARCH_ENABLED) ?: false
         setLayout(R.layout.general_settings)
-
-        initializeActionBar()
-
+        requireNotNull(supportActionBar).setDisplayHomeAsUpEnabled(true)
+        onBackPressedDispatcher.addCallback(this, searchBack)
+        supportFragmentManager.addOnBackStackChangedListener {
+            val showing = searchFragment() != null
+            searchBack.isEnabled = showing && ::searchMenuItem.isInitialized
+            if (!closingSearch && !showing && ::searchMenuItem.isInitialized && searchMenuItem.isActionViewExpanded) {
+                searchMenuItem.collapseActionView()
+            }
+        }
         if (savedInstanceState == null) {
             fragmentTransaction {
                 add(R.id.generalSettingsContainer, GeneralSettingsFragment.create(intent.getStringExtra(EXTRA_ROOT_KEY)))
             }
-        } else {
-            searchQuery = savedInstanceState.getString(KEY_SEARCH_QUERY, "")
-            searchEnabled = savedInstanceState.getBoolean(KEY_SEARCH_ENABLED, false)
         }
-    }
-
-    private fun initializeActionBar() {
-        val actionBar = supportActionBar ?: throw RuntimeException("getSupportActionBar() == null")
-        actionBar.setDisplayHomeAsUpEnabled(true)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (::searchPreferenceActionView.isInitialized) {
-            outState.putString(KEY_SEARCH_QUERY, searchPreferenceActionView.query.toString())
-            outState.putBoolean(KEY_SEARCH_ENABLED, !searchPreferenceActionView.isIconified)
-        }
+        outState.putString(KEY_SEARCH_QUERY, settingsSearchQuery)
+        outState.putBoolean(KEY_SEARCH_ENABLED, searchFragment() != null)
         super.onSaveInstanceState(outState)
-    }
-
-    override fun onSearchResultClicked(result: SearchPreferenceResult) {
-        if (!BuildConfig.DEBUG && result.screen == DEBUG_ROOT_KEY) return
-        searchPreferenceActionView.cancelSearch()
-        searchPreferenceMenuItem.collapseActionView()
-
-        val fragment = GeneralSettingsFragment.create(result.screen)
-        fragmentTransaction {
-            addToBackStack("Search result")
-            replace(R.id.generalSettingsContainer, fragment)
-        }
-
-        result.highlight(fragment as PreferenceFragmentCompat)
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.general_settings_option, menu)
-
-        searchPreferenceMenuItem = menu.findItem(R.id.search)
-        searchPreferenceActionView = searchPreferenceMenuItem.actionView as SearchPreferenceActionView
-        searchPreferenceActionView.setActivity(this)
-
-        with(searchPreferenceActionView.searchConfiguration) {
-            setFragmentContainerViewId(R.id.generalSettingsContainer)
-            setBreadcrumbsEnabled(true)
-            setFuzzySearchEnabled(true)
-            textHint = getString(R.string.search_action)
-            textNoResults = getString(R.string.preference_search_no_results)
-
-            index(R.xml.general_settings)
-            if (!BuildConfig.DEBUG) {
-                DEBUG_PREFERENCE_KEYS.forEach { ignorePreference(it) }
+        if (::searchView.isInitialized) searchView.setOnQueryTextListener(null)
+        searchMenuItem = menu.findItem(R.id.search)
+        searchView = searchMenuItem.actionView as NativeSearchView
+        searchView.queryHint = getString(R.string.search_action)
+        searchView.setOnQueryTextListener(object : NativeSearchView.OnQueryTextListener {
+            override fun onQueryTextSubmit(query: String): Boolean {
+                return true
             }
-            featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).onEnabled {
-                fontPreferenceKeys.forEach { key ->
-                    ignorePreference(key)
+            override fun onQueryTextChange(query: String): Boolean {
+                settingsSearchQuery = query
+                searchFragment()?.refresh()
+                return true
+            }
+        })
+        searchMenuItem.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem): Boolean = showSearch()
+            override fun onMenuItemActionCollapse(item: MenuItem): Boolean = closeSearch()
+        })
+        if (restoreSearch || searchFragment() != null) {
+            restoreSearch = false
+            Handler(Looper.getMainLooper()).post {
+                if (!isFinishing && !supportFragmentManager.isStateSaved) {
+                    val query = settingsSearchQuery
+                    searchMenuItem.expandActionView()
+                    searchView.setQuery(query, false)
+                    searchFragment()?.refresh()
                 }
             }
-        }
-
-        searchPreferenceMenuItem.setOnActionExpandListener(
-            object : MenuItem.OnActionExpandListener {
-                override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
-                    searchPreferenceActionView.cancelSearch()
-                    return true
-                }
-
-                override fun onMenuItemActionExpand(item: MenuItem): Boolean {
-                    return true
-                }
-            },
-        )
-
-        if (searchEnabled) {
-            Handler().post {
-                // If we do not use a handler here, it will not be possible
-                // to use the menuItem after dismissing the searchView
-                searchPreferenceMenuItem.expandActionView()
-                searchPreferenceActionView.setQuery(searchQuery, false)
-            }
-            // searchEnabled should be set to false because it caused to expand the search view again
-            // when we click on any item after each rotation
-            searchEnabled = false
         }
         return true
+    }
+
+    private fun searchFragment(): SettingsSearchFragment? =
+        supportFragmentManager.findFragmentByTag(SEARCH_TAG) as? SettingsSearchFragment
+
+    private fun showSearch(): Boolean {
+        if (supportFragmentManager.isStateSaved) return false
+        if (searchFragment() == null) {
+            supportFragmentManager.beginTransaction()
+                .replace(R.id.generalSettingsContainer, SettingsSearchFragment(), SEARCH_TAG)
+                .addToBackStack(SEARCH_TAG).commit()
+            supportFragmentManager.executePendingTransactions()
+        }
+        searchBack.isEnabled = true
+        return true
+    }
+
+    private fun closeSearch(): Boolean {
+        if (supportFragmentManager.isStateSaved) return false
+        searchBack.isEnabled = false
+        if (searchFragment() != null) {
+            closingSearch = true
+            try {
+                supportFragmentManager.popBackStackImmediate(SEARCH_TAG, FragmentManager.POP_BACK_STACK_INCLUSIVE)
+            } finally {
+                closingSearch = false
+            }
+        }
+        return true
+    }
+
+    internal fun searchSettings(query: String): List<SettingsSearchEntry> = searchIndex.search(query)
+
+    internal fun visibleSearchHistory(): List<String> = history.read().filter {
+        // A restored history term never makes an unavailable debug preference navigable.
+        BuildConfig.DEBUG || searchIndex.search(it).isNotEmpty()
+    }
+
+    internal fun useSearchHistory(query: String) = searchView.setQuery(query, false)
+
+    internal fun clearSearchHistory() {
+        history.clear()
+        searchFragment()?.refresh()
+    }
+
+    internal fun openSettingsSearchResult(key: String, screen: String?) {
+        val result = searchIndex.find(key, screen) ?: return
+        if (!BuildConfig.DEBUG && (result.screen == DEBUG_ROOT_KEY || result.key in DEBUG_PREFERENCE_KEYS)) return
+        if (supportFragmentManager.isStateSaved) return
+        history.remember(settingsSearchQuery)
+        if (!searchMenuItem.collapseActionView()) return
+        val fragment = GeneralSettingsFragment.create(result.screen)
+        val callback = object : FragmentManager.FragmentLifecycleCallbacks() {
+            override fun onFragmentViewCreated(manager: FragmentManager, created: Fragment, view: View, state: Bundle?) {
+                if (created !== fragment) return
+                manager.unregisterFragmentLifecycleCallbacks(this)
+                revealSearchResult(fragment, result.key)
+            }
+        }
+        supportFragmentManager.registerFragmentLifecycleCallbacks(callback, false)
+        fragmentTransaction {
+            addToBackStack("Search result")
+            replace(R.id.generalSettingsContainer, fragment)
+        }
+    }
+
+    private fun revealSearchResult(fragment: PreferenceFragmentCompat, key: String) {
+        val preference = fragment.findPreference<Preference>(key) ?: return
+        val list = fragment.listView
+        val adapter = list.adapter as? PreferencePositionCallback ?: return
+        val position = adapter.getPreferenceAdapterPosition(preference)
+        if (position < 0) return
+        list.scrollToPosition(position)
+        list.post {
+            val root = list.findViewHolderForAdapterPosition(position)?.itemView ?: return@post
+            fun focusable(view: View): View? {
+                if (view.isFocusable) return view
+                if (view is ViewGroup) for (index in 0 until view.childCount) {
+                    focusable(view.getChildAt(index))?.let { return it }
+                }
+                return null
+            }
+            focusable(root)?.let { target ->
+                target.requestFocus()
+                if (target is NativeSettingsRow) {
+                    target.isSelected = true
+                    target.postDelayed({ target.isSelected = false }, 1200L)
+                }
+            }
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -150,20 +206,20 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback,
             onBackPressedDispatcher.onBackPressed()
             return true
         }
-
         return super.onOptionsItemSelected(item)
     }
 
-    override fun onPreferenceStartScreen(
-        caller: PreferenceFragmentCompat,
-        preferenceScreen: PreferenceScreen,
-    ): Boolean {
+    override fun onPreferenceStartScreen(caller: PreferenceFragmentCompat, preferenceScreen: PreferenceScreen): Boolean {
         if (!BuildConfig.DEBUG && preferenceScreen.key == DEBUG_ROOT_KEY) return true
         fragmentTransactionWithBackStack {
             replace(R.id.generalSettingsContainer, GeneralSettingsFragment.create(preferenceScreen.key))
         }
-
         return true
+    }
+
+    override fun onDestroy() {
+        if (::searchView.isInitialized) searchView.setOnQueryTextListener(null)
+        super.onDestroy()
     }
 
     companion object {
@@ -171,6 +227,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback,
         internal val DEBUG_PREFERENCE_KEYS = listOf(
             DEBUG_ROOT_KEY, "debug_logging", "sync_debug_logging", "sensitive_logging", "debug_secret_debug_screen",
         )
+        private const val SEARCH_TAG = "settings_search"
         private const val KEY_SEARCH_QUERY = "search_query"
         private const val KEY_SEARCH_ENABLED = "search_enabled"
         private const val EXTRA_ROOT_KEY = "preference_root"
@@ -178,8 +235,6 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback,
         fun getIntent(context: Context, rootKey: String? = null): Intent =
             Intent(context, GeneralSettingsActivity::class.java).putExtra(EXTRA_ROOT_KEY, rootKey)
 
-        fun start(context: Context) {
-            context.startActivity(getIntent(context))
-        }
+        fun start(context: Context) { context.startActivity(getIntent(context)) }
     }
 }

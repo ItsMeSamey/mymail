@@ -1,68 +1,54 @@
 package app.smallthings.email.legacy.ui.push
 
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.annotation.RequiresApi
-import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import app.smallthings.email.core.common.provider.AppNameProvider
 import app.smallthings.email.legacy.controller.push.PushController
 import app.smallthings.email.legacy.notification.NotificationChannelManager
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.textview.MaterialTextView
-import app.smallthings.email.core.common.provider.AppNameProvider
 import org.koin.android.ext.android.inject
 
 class PushInfoFragment : Fragment() {
     private val notificationChannelManager: NotificationChannelManager by inject()
     private val pushController: PushController by inject()
     private val appNameProvider: AppNameProvider by inject()
+    private var content: NativePushInfoView? = null
+    private var disableRequested = false
 
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        return inflater.inflate(R.layout.fragment_push_info, container, false)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        disableRequested = savedInstanceState?.getBoolean(STATE_DISABLE_REQUESTED) ?: false
     }
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        initializeNotificationSection(view)
-        initializeDisablePushSection(view)
-    }
-
-    private fun initializeNotificationSection(view: View) {
-        val notificationTextView = view.findViewById<MaterialTextView>(R.id.notificationText)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val configureNotificationText = getString(R.string.push_info_configure_notification_text)
-            notificationTextView.text = getString(
-                R.string.push_info_notification_explanation_text,
-                appNameProvider.appName,
-                configureNotificationText,
-            )
-
-            val configureNotificationButton = view.findViewById<MaterialButton>(R.id.configureNotificationButton)
-            configureNotificationButton.isVisible = true
-            configureNotificationButton.setOnClickListener {
-                launchNotificationSettings()
-            }
-        } else {
-            notificationTextView.text = getString(
-                R.string.push_info_notification_explanation_text,
-                appNameProvider.appName,
-                "",
-            )
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
+        (inflater.inflate(R.layout.fragment_push_info, container, false) as NativePushInfoView).also {
+            content = it
+            it.onConfigureNotification = ::launchNotificationSettings
+            it.onDisablePush = ::disablePush
+            it.render(appNameProvider.appName, !disableRequested)
         }
+
+    override fun onResume() {
+        super.onResume()
+        content?.rebindAppearance()
     }
 
-    private fun initializeDisablePushSection(view: View) {
-        val disablePushButton = view.findViewById<MaterialButton>(R.id.disablePushButton)
-        disablePushButton.setOnClickListener(::disablePush)
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_DISABLE_REQUESTED, disableRequested)
+        super.onSaveInstanceState(outState)
     }
 
-    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onDestroyView() {
+        content?.close()
+        content = null
+        super.onDestroyView()
+    }
+
     private fun launchNotificationSettings() {
         val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, this@PushInfoFragment.requireContext().packageName)
@@ -71,8 +57,14 @@ class PushInfoFragment : Fragment() {
         startActivity(intent)
     }
 
-    private fun disablePush(disablePushButton: View) {
-        disablePushButton.isEnabled = false
+    private fun disablePush() {
+        if (disableRequested) return
+        disableRequested = true
+        content?.render(appNameProvider.appName, false)
         pushController.disablePush()
+    }
+
+    private companion object {
+        const val STATE_DISABLE_REQUESTED = "push_info_disable_requested"
     }
 }

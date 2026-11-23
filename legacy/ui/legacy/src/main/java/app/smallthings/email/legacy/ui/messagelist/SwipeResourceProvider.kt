@@ -9,8 +9,10 @@ import androidx.annotation.StringRes
 import androidx.core.content.res.ResourcesCompat
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.color.ColorRoles
-import com.google.android.material.color.MaterialColors
+import app.smallthings.email.core.ui.theme.api.NativeColorRoles as ColorRoles
+import app.smallthings.email.core.ui.theme.api.nativeColorRoles
+import app.smallthings.email.core.ui.theme.api.nativeHarmonizeWithPrimary
+import app.smallthings.email.core.ui.theme.api.R as NativeThemeR
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.feature.mail.message.list.R as MessageListR
 
@@ -43,8 +45,8 @@ class SwipeResourceProvider(private val context: Context) {
     }
 
     fun getActionColorRoles(action: SwipeAction): ColorRoles {
-        val harmonizedColor = MaterialColors.harmonizeWithPrimary(context, getActionColor(action))
-        return MaterialColors.getColorRoles(context, harmonizedColor)
+        val harmonizedColor = nativeHarmonizeWithPrimary(context, getActionColor(action))
+        return nativeColorRoles(context, harmonizedColor)
     }
 
     @ColorInt
@@ -58,7 +60,7 @@ class SwipeResourceProvider(private val context: Context) {
                 SwipeAction.Archive -> R.attr.messageListSwipeArchiveColor
 
                 SwipeAction.ArchiveDisabled, SwipeAction.ArchiveSetupArchiveFolder ->
-                    com.google.android.material.R.attr.colorSurfaceContainerLowest
+                    NativeThemeR.attr.colorSurfaceContainerLowest
 
                 SwipeAction.Delete -> R.attr.messageListSwipeDeleteColor
                 SwipeAction.Spam -> R.attr.messageListSwipeSpamColor

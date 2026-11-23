@@ -94,28 +94,28 @@ abstract class BaseActivity(
 
     /**
      * Sets the activity's content view to the specified layout resource and configures
-     * the AppBarLayout and Toolbar for edge-to-edge display.
+     * the native toolbar host and Toolbar for edge-to-edge display.
      *
      * It expects the layout to contain the following views with the specified IDs:
      * - A ViewGroup with ID `R.id.coordinator_layout` as the root layout.
-     * - An AppBarLayout with ID `R.id.app_bar_layout` for the top app bar.
+     * - An native toolbar host with ID `R.id.app_bar_layout` for the top app bar.
      * - A Toolbar with ID `R.id.toolbar` to be set as the support action bar.
      * - A ViewGroup with ID `R.id.content_container` to hold the main content of the activity or fragment.
      *
      * @param layoutResId The resource ID of the layout to be set as the content view.
-     * @throws IllegalStateException if the required AppBarLayout or Toolbar is not found.
+     * @throws IllegalStateException if the required native toolbar host or Toolbar is not found.
      */
     protected fun setLayout(@LayoutRes layoutResId: Int) {
         setContentView(layoutResId)
 
         val coordinatorLayout = findViewById<ViewGroup>(R.id.coordinator_layout)
-            ?: error("TB layouts must provide a ViewGroup with id='coordinator_layout'.")
-        val appBarLayout = findViewById<com.google.android.material.appbar.AppBarLayout>(R.id.app_bar_layout)
-            ?: error("TB layouts must provide an AppBarLayout with id='app_bar_layout'.")
+            ?: error("Email layouts must provide a ViewGroup with id='coordinator_layout'.")
+        val appBarLayout = findViewById<ViewGroup>(R.id.app_bar_layout)
+            ?: error("Email layouts must provide an native toolbar host with id='app_bar_layout'.")
         val toolbar = findViewById<Toolbar>(R.id.toolbar)
-            ?: error("TB layouts must provide a Toolbar with id='toolbar'.")
+            ?: error("Email layouts must provide a Toolbar with id='toolbar'.")
         val contentContainer = findViewById<ViewGroup>(R.id.content_container)
-            ?: error("TB layouts must provide a FrameLayout with id='content_container'.")
+            ?: error("Email layouts must provide a FrameLayout with id='content_container'.")
 
         setSupportActionBar(toolbar)
 
@@ -151,7 +151,7 @@ abstract class BaseActivity(
      * `SYSTEM_UI_FLAG_LIGHT_STATUS_BAR` flag. On API 35 and above nothing sets that flag any more, because
      * `WindowInsetsControllerCompat` then applies the appearance only through `setSystemBarsAppearance()` instead of
      * mirroring it onto the old flag, so the guard always ends up black and hides the clock and the status icons.
-     * This window is drawn edge-to-edge and the AppBarLayout behind the guard already covers that area, so the guard
+     * This window is drawn edge-to-edge and the native toolbar host behind the guard already covers that area, so the guard
      * just needs to get out of the way.
      *
      * AppCompat updates the guard from its own insets listener on the sub decor, which runs before the insets reach the

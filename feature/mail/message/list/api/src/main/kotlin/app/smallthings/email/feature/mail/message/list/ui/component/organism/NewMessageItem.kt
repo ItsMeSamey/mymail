@@ -16,7 +16,8 @@ fun NewMessageItem(
     onLongClick: () -> Unit,
     onAvatarClick: () -> Unit,
     onFavouriteChange: (Boolean) -> Unit,
+    firstLineContentDescription: CharSequence? = null,
 ): View = NativeMessageItemView(
     context, state, preferences, accountIndicator,
-    onClick, onLongClick, onAvatarClick, onFavouriteChange,
+    onClick, onLongClick, onAvatarClick, onFavouriteChange, firstLineContentDescription,
 )

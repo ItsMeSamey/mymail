@@ -15,7 +15,7 @@ import androidx.core.view.isVisible
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.view.StatusIndicator
-import com.google.android.material.textview.MaterialTextView
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import kotlinx.coroutines.delay
 import app.smallthings.email.legacy.logging.Log
 import org.koin.android.ext.android.inject
@@ -30,8 +30,8 @@ class AutocryptKeyTransferActivity : BaseActivity() {
 
     private lateinit var transferSendButton: View
     private lateinit var transferButtonShowCode: View
-    private lateinit var transferAddress1: MaterialTextView
-    private lateinit var transferAddress2: MaterialTextView
+    private lateinit var transferAddress1: NativeXmlTextView
+    private lateinit var transferAddress2: NativeXmlTextView
     private lateinit var transferMsgInfo: View
     private lateinit var transferLayoutGenerating: View
     private lateinit var transferLayoutSending: View

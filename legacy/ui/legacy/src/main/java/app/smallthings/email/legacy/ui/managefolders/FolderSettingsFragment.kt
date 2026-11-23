@@ -15,7 +15,13 @@ import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
-import com.takisoft.preferencex.PreferenceFragmentCompat
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceGroupAdapter
+import androidx.preference.PreferenceScreen
+import androidx.preference.PreferenceViewHolder
+import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
 import app.smallthings.email.feature.account.AccountIdFactory
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -25,7 +31,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
     private val viewModel: FolderSettingsViewModel by viewModel()
     private val folderNameFormatter: FolderNameFormatter by inject()
 
-    override fun onCreatePreferencesFix(savedInstanceState: Bundle?, rootKey: String?) {
+    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         // Set empty preferences resource while data is being loaded
         setPreferencesFromResource(R.xml.empty_preferences, null)
     }
@@ -72,6 +78,22 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
 
         viewModel.getActionEvents().observeNotNull(this) { handleActionEvents(it) }
     }
+
+    // AndroidX owns the preference data model; each row renders retained native controls.
+    @Suppress("RestrictedApi")
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
+        object : PreferenceGroupAdapter(preferenceScreen) {
+            override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+                super.onBindViewHolder(holder, position)
+                val current = getItem(position) ?: return
+                fun samePanel(other: Preference?): Boolean =
+                    other != null && other.parent === current.parent &&
+                        other.layoutResource == R.layout.preference_reverb && other !is PreferenceCategory
+                val previous = if (position > 0) getItem(position - 1) else null
+                val next = if (position + 1 < itemCount) getItem(position + 1) else null
+                bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
+            }
+        }
 
     private fun navigateBack() {
         findNavController().popBackStack()

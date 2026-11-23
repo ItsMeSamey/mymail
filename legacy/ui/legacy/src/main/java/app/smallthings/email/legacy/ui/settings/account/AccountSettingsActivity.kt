@@ -4,13 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.MenuItem
-import android.view.View
-import android.widget.AdapterView
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartScreenCallback
 import androidx.preference.PreferenceScreen
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransaction
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransactionWithBackStack
 import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
@@ -35,15 +34,30 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
 
         accountSpinner = findViewById(R.id.accountSpinner)
 
-        initializeActionBar()
-
         if (!decodeArguments()) {
             Log.d(TAG, "Invalid arguments")
             finish()
             return
         }
 
+        initializeActionBar()
+        accountSpinner.setTitle(title)
         loadAccount()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::accountSpinner.isInitialized) accountSpinner.setHostStarted(true)
+    }
+
+    override fun onStop() {
+        if (::accountSpinner.isInitialized) accountSpinner.setHostStarted(false)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (::accountSpinner.isInitialized) accountSpinner.close()
+        super.onDestroy()
     }
 
     private fun initializeActionBar() {
@@ -51,12 +65,9 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         actionBar.setDisplayHomeAsUpEnabled(true)
         actionBar.setDisplayShowTitleEnabled(false)
 
-        accountSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>, view: View, position: Int, id: Long) {
-                onAccountSelected(selectedAccountUuid = accountSpinner.selection.id.toString())
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>) = Unit
+        findViewById<NativeMailToolbar>(R.id.toolbar).setHeadingView(accountSpinner)
+        accountSpinner.onAccountSelected = { selectedId ->
+            onAccountSelected(selectedAccountUuid = selectedId.toString())
         }
 
         accountViewModel.accounts.observeNotNull(this) { accounts ->
@@ -129,7 +140,7 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
 
     override fun setTitle(title: CharSequence) {
         super.setTitle(title)
-        accountSpinner.setTitle(title)
+        if (::accountSpinner.isInitialized) accountSpinner.setTitle(title)
     }
 
     companion object {

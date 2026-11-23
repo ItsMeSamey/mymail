@@ -4,10 +4,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.textview.MaterialTextView
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 
 class FooterViewHolder(view: View) : MessageListViewHolder(view) {
-    val textView: MaterialTextView = view.findViewById(R.id.main_text)
+    val textView: NativeXmlTextView = view.findViewById(R.id.main_text)
 
     fun bind(listItem: String?) {
         textView.text = listItem

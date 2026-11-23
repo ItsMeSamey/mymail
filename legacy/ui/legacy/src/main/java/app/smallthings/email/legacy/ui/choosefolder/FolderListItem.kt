@@ -4,7 +4,7 @@ import android.view.View
 import android.widget.ImageView
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.textview.MaterialTextView
+import android.widget.TextView
 import com.mikepenz.fastadapter.items.AbstractItem
 
 class FolderListItem(
@@ -28,5 +28,5 @@ class FolderListItem(
 
 class FolderListViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
     val icon: ImageView = itemView.findViewById(R.id.folder_icon)
-    val name: MaterialTextView = itemView.findViewById(R.id.folder_name)
+    val name: TextView = itemView.findViewById(R.id.folder_name)
 }

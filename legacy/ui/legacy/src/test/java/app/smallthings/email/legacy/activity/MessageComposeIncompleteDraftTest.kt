@@ -157,8 +157,8 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
                     override val appThemeResourceId = TestR.style.Theme_ComposerDraftTest_Light
                     override val appLightThemeResourceId = TestR.style.Theme_ComposerDraftTest_Light
                     override val appDarkThemeResourceId = TestR.style.Theme_ComposerDraftTest_Dark
-                    override val dialogThemeResourceId = com.google.android.material.R.style.Theme_Material3_Light_Dialog
-                    override val translucentDialogThemeResourceId = com.google.android.material.R.style.Theme_Material3_Light_Dialog
+                    override val dialogThemeResourceId = TestR.style.Theme_ComposerDraftTest_Dialog
+                    override val translucentDialogThemeResourceId = TestR.style.Theme_ComposerDraftTest_Dialog
                 }
             }
             single<FeatureFlagProvider> { FeatureFlagProvider { FeatureFlagResult.Disabled } }

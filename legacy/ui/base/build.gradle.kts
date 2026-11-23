@@ -3,6 +3,9 @@ plugins {
 }
 
 dependencies {
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(project(":native-ui"))
+    implementation(projects.core.ui.theme.api)
     implementation(projects.legacy.core)
     implementation(projects.legacy.logging)
 
@@ -11,7 +14,6 @@ dependencies {
 
     api(libs.androidx.appcompat)
     api(libs.androidx.activity)
-    api(libs.android.material)
     api(libs.androidx.navigation.fragment)
     api(libs.androidx.navigation.ui)
     api(libs.androidx.lifecycle.livedata.ktx)

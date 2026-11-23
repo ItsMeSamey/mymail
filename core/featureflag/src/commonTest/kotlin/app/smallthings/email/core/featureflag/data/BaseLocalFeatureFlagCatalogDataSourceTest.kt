@@ -157,7 +157,7 @@ internal abstract class BaseLocalFeatureFlagCatalogDataSourceTest {
 
     private companion object {
         const val CATALOG_VERSION = "2026-10-01.1"
-        const val CATALOG_FLAG_COUNT = 13
+        const val CATALOG_FLAG_COUNT = 9
         const val MALFORMED_CATALOG_ERROR_MESSAGE =
             "Unexpected JSON token at offset 42: Expected quotation mark '\"', but had '}' instead"
     }

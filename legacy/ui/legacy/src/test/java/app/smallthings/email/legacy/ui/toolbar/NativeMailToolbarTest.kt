@@ -1,0 +1,240 @@
+package app.smallthings.email.legacy.ui.toolbar
+
+import android.os.Looper
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.MenuProvider
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
+import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.LooperMode
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
+import org.robolectric.annotation.ConscryptMode
+import smallthingz.ui.components.NativeTopBarAction
+
+@RunWith(RobolectricTestRunner::class)
+@LooperMode(LooperMode.Mode.PAUSED)
+@Config(sdk = [28])
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class NativeMailToolbarTest {
+    private lateinit var controller: ActivityController<AppCompatActivity>
+    private lateinit var activity: AppCompatActivity
+    private lateinit var toolbar: NativeMailToolbar
+
+    @Before fun setUp() {
+        controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        activity = controller.get()
+        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        controller.setup().visible().windowFocusChanged(true)
+        toolbar = NativeMailToolbar(activity)
+        activity.setContentView(toolbar)
+        activity.setSupportActionBar(toolbar)
+        drain()
+    }
+
+    @After fun tearDown() {
+        toolbar.close()
+        controller.pause().stop().destroy()
+    }
+
+    private fun drain() {
+        shadowOf(Looper.getMainLooper()).idle()
+        toolbar.measure(View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST))
+        toolbar.layout(0, 0, toolbar.measuredWidth, toolbar.measuredHeight)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+    }
+
+    private fun search(collapse: Boolean = false): Pair<MenuItem, NativeSearchView> {
+        val search = NativeSearchView(activity)
+        val item = toolbar.menu.add(Menu.NONE, 31, Menu.NONE, "Search")
+        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or
+            if (collapse) MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW else 0)
+        item.actionView = search
+        drain()
+        return item to search
+    }
+
+    @Test fun menuProviderPreparationUpdatesNativeActionAndRetainsCommandCallback() {
+        var enabled = true
+        var callbacks = 0
+        activity.addMenuProvider(object : MenuProvider {
+            override fun onCreateMenu(menu: Menu, inflater: MenuInflater) {
+                menu.add(Menu.NONE, 42, Menu.NONE, "Refresh").apply {
+                    setIcon(android.R.drawable.ic_popup_sync)
+                    setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                }
+            }
+            override fun onPrepareMenu(menu: Menu) { menu.findItem(42)?.isEnabled = enabled }
+            override fun onMenuItemSelected(item: MenuItem): Boolean {
+                if (item.itemId != 42) return false
+                callbacks++
+                return true
+            }
+        })
+        drain()
+        val nativeAction = descendants(toolbar).filterIsInstance<NativeTopBarAction>()
+            .first { it.id == 42 && it.isShown }.accessibilityAction
+        assertTrue(toolbar.hasWindowFocus())
+        assertTrue(nativeAction.performClick())
+        assertEquals(1, callbacks)
+        enabled = false
+        activity.invalidateMenu()
+        drain()
+        assertFalse(toolbar.menu.findItem(42).isEnabled)
+        nativeAction.performClick()
+        assertEquals(1, callbacks)
+        toolbar.menu.findItem(42).isEnabled = true
+        drain()
+        toolbar.menu.removeItem(42)
+        // The old native button is still attached until the queued preparation runs.
+        // Its callback must reject a removed/replaced authoritative MenuItem.
+        nativeAction.performClick()
+        assertEquals(1, callbacks)
+    }
+
+    @Test fun menuRefreshRetainsExpandedEditorQuerySelectionAndIdentity() {
+        val (_, search) = search()
+        search.setQuery("restored query", false)
+        search.isIconified = false
+        drain()
+        val editor = descendants(toolbar).filterIsInstance<EditText>().first { it.isShown }
+        editor.setSelection(4)
+        editor.requestFocus()
+        toolbar.menu.add(Menu.NONE, 99, Menu.NONE, "Other")
+        drain()
+        assertSame(editor, descendants(toolbar).filterIsInstance<EditText>().first { it.isShown })
+        assertEquals("restored query", search.query.toString())
+        assertEquals(4, editor.selectionStart)
+        search.clearFocus()
+        assertFalse(editor.hasFocus())
+    }
+
+    @Test fun iconifyingExpandedActionUsesOwnersCollapseCallbackExactlyOnce() {
+        val (item, search) = search(collapse = true)
+        var collapses = 0
+        item.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem) = true
+            override fun onMenuItemActionCollapse(item: MenuItem): Boolean { collapses++; return true }
+        })
+        assertTrue(item.expandActionView())
+        drain()
+        assertFalse(search.isIconified)
+        search.isIconified = true
+        drain()
+        assertFalse(item.isActionViewExpanded)
+        assertEquals(1, collapses)
+    }
+
+    @Test fun hidingExpandedItemRetainsItsPresentationUntilOwnersActualCollapse() {
+        val (item, search) = search(collapse = true)
+        var collapses = 0
+        item.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem) = true
+            override fun onMenuItemActionCollapse(item: MenuItem): Boolean { collapses++; return true }
+        })
+        assertTrue(item.expandActionView())
+        drain()
+        item.isVisible = false
+        drain()
+        assertTrue(item.isActionViewExpanded)
+        assertFalse(search.isIconified)
+        assertTrue(descendants(toolbar).filterIsInstance<EditText>().any { it.isShown })
+        assertEquals(0, collapses)
+        assertTrue(item.collapseActionView())
+        drain()
+        assertEquals(1, collapses)
+        assertTrue((0 until toolbar.childCount).map(toolbar::getChildAt).any { it is LinearLayout && it.isShown })
+    }
+
+    @Test fun disabledExpandedSearchStillAllowsNativeBackAndHonorsCollapseVeto() {
+        val (item, _) = search(collapse = true)
+        var allowsCollapse = false
+        var collapses = 0
+        item.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem) = true
+            override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                collapses++
+                return allowsCollapse
+            }
+        })
+        assertTrue(item.expandActionView())
+        item.isEnabled = false
+        drain()
+        val description = toolbar.collapseContentDescription ?: activity.getString(
+            androidx.appcompat.R.string.abc_action_bar_up_description)
+        val back = descendants(toolbar).filterIsInstance<NativeTopBarAction>()
+            .first { it.isShown && it.accessibilityAction.contentDescription == description }.accessibilityAction
+        back.performClick()
+        assertEquals(1, collapses)
+        assertTrue(item.isActionViewExpanded)
+        allowsCollapse = true
+        back.performClick()
+        drain()
+        assertEquals(2, collapses)
+        assertFalse(item.isActionViewExpanded)
+    }
+
+    @Test fun restoringQueryAndSubmittingFalseKeepsQueryAndCallsOwnerOnce() {
+        val (_, search) = search()
+        var submitted = ""
+        var calls = 0
+        search.setOnQueryTextListener(object : NativeSearchView.OnQueryTextListener {
+            override fun onQueryTextChange(query: String) = false
+            override fun onQueryTextSubmit(query: String): Boolean {
+                submitted = query
+                calls++
+                return false
+            }
+        })
+        search.setQuery("saved filter", false)
+        search.isIconified = false
+        drain()
+        search.setQuery(search.query, true)
+        assertEquals("saved filter", search.query.toString())
+        assertEquals("saved filter", submitted)
+        assertEquals(1, calls)
+    }
+
+    @Test fun headingRebindDoesNotRetireCallerOwnedSelector() {
+        var closes = 0
+        val selector = object : FrameLayout(activity), AutoCloseable {
+            override fun close() { closes++ }
+        }
+        toolbar.setHeadingView(selector)
+        val owner = selector.parent
+        toolbar.setHeadingView(selector)
+        assertSame(owner, selector.parent)
+        toolbar.setHeadingView(null)
+        assertNull(selector.parent)
+        assertEquals(0, closes)
+    }
+}

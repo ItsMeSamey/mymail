@@ -1,15 +1,21 @@
 package app.smallthings.email.legacy.ui.messagelist.item
 
 import android.content.Context
+import android.text.Spanned
+import android.text.SpannedString
 import android.view.View
-import app.smallthings.email.compat.core.android.common.contact.ContactRepository
+import app.smallthings.email.legacy.FontSizes
+import app.smallthings.email.legacy.helper.Utility
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import kotlin.time.ExperimentalTime
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toPersistentList
-import app.smallthings.email.feature.account.avatar.AvatarMonogramCreator
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
+import app.smallthings.email.feature.mail.message.list.R as MessageListR
+import app.smallthings.email.feature.mail.message.list.preferences.MessageListTypography
 import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.ReadMessageItem
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.UnreadMessageItem
@@ -27,17 +33,19 @@ internal fun MessageItemContent(
     item: MessageListItem,
     isActive: Boolean,
     isSelected: Boolean,
-    contactRepository: ContactRepository,
-    avatarMonogramCreator: AvatarMonogramCreator,
+    contactsPictureLoader: ContactPictureLoader,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onAvatarClick: () -> Unit,
     onFavouriteClick: (Boolean) -> Unit,
     appearance: MessageListAppearance,
 ): View {
-    val uri = contactRepository.getPhotoUri(item.displayAddress?.address ?: "")
-    val monogram = avatarMonogramCreator.create(item.displayName.toString(), item.displayAddress?.address)
-    val state = item.toMessageItemUi(appearance.showContactPicture, isSelected, isActive, monogram, uri?.toString())
+    val avatar = when {
+        !appearance.showContactPicture -> null
+        item.displayAddress == null -> Avatar.Icon(MessageListR.drawable.message_list_check)
+        else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress))
+    }
+    val state = item.toMessageItemUi(context, appearance, isSelected, isActive, avatar)
     val preferences = MessageListPreferences(
         density = appearance.density,
         groupConversations = appearance.showingThreadedList,
@@ -48,31 +56,43 @@ internal fun MessageItemContent(
         excerptLines = appearance.previewLines,
         dateTimeFormat = appearance.dateTimeFormat,
         colorizeBackgroundWhenRead = appearance.backGroundAsReadIndicator,
+        typography = MessageListTypography(
+            senderSizeSp = appearance.fontSizes.messageListSender.messageListSizeSp(),
+            subjectSizeSp = appearance.fontSizes.messageListSubject.messageListSizeSp(),
+            previewSizeSp = appearance.fontSizes.messageListPreview.messageListSizeSp(),
+            dateSizeSp = appearance.fontSizes.messageListDate.messageListSizeSp(),
+        ),
     )
     val accountIndicator = if (appearance.showAccountIndicator) {
         MessageItemAccountIndicator(color = item.account.profile.color)
     } else null
+    val firstLine = if (appearance.senderAboveSubject) state.senders.displayName else state.subject
+    val firstLineContentDescription = if (item.isRead) null else {
+        context.getString(R.string.message_list_content_description_unread_prefix, firstLine)
+    }
     return if (item.isRead) {
         ReadMessageItem(
             context = context, state = state, preferences = preferences, accountIndicator = accountIndicator,
             onClick = onClick, onLongClick = onLongClick, onAvatarClick = onAvatarClick,
             onFavouriteChange = onFavouriteClick,
+            firstLineContentDescription = firstLineContentDescription,
         )
     } else {
         UnreadMessageItem(
             context = context, state = state, preferences = preferences, accountIndicator = accountIndicator,
             onClick = onClick, onLongClick = onLongClick, onAvatarClick = onAvatarClick,
             onFavouriteChange = onFavouriteClick,
+            firstLineContentDescription = firstLineContentDescription,
         )
     }
 }
 
 internal fun MessageListItem.toMessageItemUi(
-    showContactPicture: Boolean,
+    context: Context,
+    appearance: MessageListAppearance,
     isSelected: Boolean,
     isActive: Boolean,
-    monogram: String,
-    url: String?,
+    avatar: Avatar?,
 ): MessageItemUi = MessageItemUi(
     state = if (isRead) MessageItemUi.State.Read else MessageItemUi.State.Unread,
     id = messageUid,
@@ -82,17 +102,17 @@ internal fun MessageListItem.toMessageItemUi(
         color = account.profile.color,
     ),
     senders = ComposedAddressUi(
-        displayName = displayAddress?.address ?: "",
+        displayName = if (displayName is Spanned) SpannedString(displayName) else displayName.toString(),
         displayNameStyles = buildSenderStyles(),
-        avatar = when {
-            !showContactPicture -> null
-            showContactPicture && url != null -> Avatar.Image(url = url)
-            else -> Avatar.Monogram(monogram)
-        },
+        avatar = avatar,
         color = contactColor,
     ),
-    subject = subject ?: "n/a",
-    excerpt = previewText,
+    subject = when {
+        subject.isNullOrEmpty() -> context.getString(R.string.general_no_subject)
+        appearance.showingThreadedList && threadCount > 1 -> Utility.stripSubject(subject)
+        else -> subject
+    },
+    excerpt = if (isMessageEncrypted) context.getString(R.string.preview_encrypted) else previewText,
     formattedReceivedAt = displayMessageDateTime,
     hasAttachments = hasAttachments,
     starred = isStarred,
@@ -100,7 +120,7 @@ internal fun MessageListItem.toMessageItemUi(
     answered = isAnswered,
     forwarded = isForwarded,
     selected = isSelected,
-    threadCount = threadCount,
+    threadCount = if (appearance.showingThreadedList) threadCount else 0,
     active = isActive,
 )
 
@@ -115,3 +135,5 @@ internal fun MessageListItem.buildSenderStyles(): ImmutableList<ComposedAddressS
         else -> add(ComposedAddressStyle.Regular(start = 0))
     }
 }.toPersistentList()
+
+private fun Int.messageListSizeSp(): Float? = takeIf { it != FontSizes.FONT_DEFAULT && it > 0 }?.toFloat()

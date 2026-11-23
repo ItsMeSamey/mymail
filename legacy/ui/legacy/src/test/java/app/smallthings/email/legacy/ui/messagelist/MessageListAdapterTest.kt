@@ -1,11 +1,16 @@
 package app.smallthings.email.legacy.ui.messagelist
 
 import android.content.Context
-import android.text.Spannable
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.text.Spanned
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.text.style.AbsoluteSizeSpan
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isGone
@@ -14,17 +19,20 @@ import assertk.Assert
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import assertk.assertions.support.expected
 import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.legacy.FontSizes.Companion.FONT_DEFAULT
 import app.smallthings.email.legacy.FontSizes.Companion.LARGE
-import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.textview.MaterialTextView
+import smallthingz.ui.components.NativeText
+import app.smallthings.email.legacy.contacts.ContactImage
+import app.smallthings.email.legacy.contacts.ContactPictureLoader
+import app.smallthings.email.feature.mail.message.list.R as MessageListR
 import kotlin.time.ExperimentalTime
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -41,6 +49,10 @@ import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
 import org.junit.Test
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.verifyNoInteractions
 import org.robolectric.Robolectric
 
 private val SOME_ACCOUNT_ID = AccountIdFactory.of("6b84207b-25de-4dab-97c3-953bbf03fec6")
@@ -52,9 +64,12 @@ private val DATE_TIME_FORMAT = MessageListDateTimeFormat.Contextual
 
 class MessageListAdapterTest : RobolectricTest() {
     val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
-    val context: Context = ContextThemeWrapper(activity, com.google.android.material.R.style.Theme_Material3_Light)
+    val context: Context = ContextThemeWrapper(activity, R.style.Theme_Legacy_Test)
 
-    val contactsPictureLoader: ContactPictureLoader = mock()
+    val contactImage: ContactImage = mock()
+    val contactsPictureLoader: ContactPictureLoader = mock {
+        on { contactImageModel(any()) } doReturn contactImage
+    }
     val listItemListener: MessageListItemActionListener = mock()
 
     @Test
@@ -390,6 +405,260 @@ class MessageListAdapterTest : RobolectricTest() {
         assertThat(view.secondLineView.textSize).isEqualTo(22f)
     }
 
+    @Test
+    fun encryptedPreview_shouldUseLocalizedPlaceholder() {
+        val adapter = createAdapter(senderAboveSubject = true, previewLines = 2)
+        val item = createMessageListItem(subject = "Subject", previewText = "Private preview", isMessageEncrypted = true)
+
+        val view = adapter.createAndBindView(item)
+
+        assertThat(view.secondLineView.textString).isEqualTo(
+            secondLine("Subject", context.getString(R.string.preview_encrypted)),
+        )
+    }
+
+    @Test
+    fun threadedSubject_shouldStripReplyPrefix() {
+        val adapter = createAdapter(showingThreadedList = true)
+        val view = adapter.createAndBindView(createMessageListItem(subject = "Re: Subject", threadCount = 2))
+
+        assertThat(view.firstLineView.textString).isEqualTo("Subject")
+    }
+
+    @Test
+    fun unthreadedSubject_shouldPreserveReplyPrefixAndHideThreadCount() {
+        val adapter = createAdapter(showingThreadedList = false)
+        val view = adapter.createAndBindView(createMessageListItem(subject = "Re: Subject", threadCount = 2))
+
+        assertThat(view.firstLineView.textString).isEqualTo("Re: Subject")
+        assertThat(view.threadCountView).isGone()
+    }
+
+    @Test
+    fun unreadFirstLine_shouldRetainLocalizedAccessibilityDescription() {
+        val adapter = createAdapter(senderAboveSubject = true)
+        val view = adapter.createAndBindView(createMessageListItem(displayName = "Display Name", isRead = false))
+
+        assertThat(view.firstLineView.contentDescription).isEqualTo(
+            context.getString(R.string.message_list_content_description_unread_prefix, "Display Name"),
+        )
+    }
+
+    @Test
+    fun readFirstLine_shouldNotAnnounceUnread() {
+        val view = createAdapter().createAndBindView(createMessageListItem(isRead = true))
+
+        assertThat(view.firstLineView.contentDescription).isNull()
+    }
+
+    @Test
+    fun nativeMessageClick_shouldOpenBoundItem() {
+        val item = createMessageListItem(uniqueId = 17L)
+        val view = createAdapter().createAndBindView(item)
+
+        (view as ViewGroup).getChildAt(0).performClick()
+
+        verify(listItemListener).onMessageClicked(item.copy(displayMessageDateTime = "12:34"))
+    }
+
+    @Test
+    fun nativeLongClick_shouldToggleBoundItemSelection() {
+        val item = createMessageListItem(uniqueId = 17L)
+        val view = createAdapter().createAndBindView(item)
+
+        (view as ViewGroup).getChildAt(0).performLongClick()
+
+        verify(listItemListener).onToggleMessageSelection(item.copy(displayMessageDateTime = "12:34"))
+    }
+
+    @Test
+    fun nativeStarClick_shouldToggleBoundItemFlag() {
+        val item = createMessageListItem(uniqueId = 17L)
+        val view = createAdapter().createAndBindView(item)
+
+        view.starView.performClick()
+
+        verify(listItemListener).onToggleMessageFlag(item.copy(displayMessageDateTime = "12:34"))
+    }
+
+    @Test
+    fun nativeAvatarClick_shouldToggleBoundItemSelection() {
+        val item = createMessageListItem(uniqueId = 17L)
+        val view = createAdapter().createAndBindView(item)
+
+        view.contactPictureContainerView.performClick()
+
+        verify(listItemListener).onToggleMessageSelection(item.copy(displayMessageDateTime = "12:34"))
+    }
+
+    @Test
+    fun selectedMessageWithHiddenAvatars_shouldKeepAvatarHidden() {
+        val item = createMessageListItem(uniqueId = 17L)
+        val adapter = createAdapter(showContactPicture = false)
+        adapter.viewItems = listOf(MessageListViewItem.Message(item))
+        adapter.selectMessage(item)
+
+        val view = adapter.createAndBindView(item)
+
+        assertThat(view.contactPictureContainerView).isGone()
+    }
+
+    @Test
+    fun contactNameColor_shouldSurviveBothSenderPositions() {
+        val contactColor = 0xff2a7a4b.toInt()
+        val sender = SpannableString("Display Name").apply {
+            setSpan(ForegroundColorSpan(contactColor), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val item = createMessageListItem(displayName = sender, previewText = "Preview")
+        for (senderAboveSubject in listOf(true, false)) {
+            val view = createAdapter(senderAboveSubject = senderAboveSubject, previewLines = 1)
+                .createAndBindView(item)
+            val text = if (senderAboveSubject) view.firstLineView.text else view.secondLineView.text
+            val colorSpans = (text as Spanned).getSpans(0, sender.length, ForegroundColorSpan::class.java)
+
+            assertThat(colorSpans.first { text.getSpanStart(it) == 0 }.foregroundColor).isEqualTo(contactColor)
+        }
+    }
+
+    @Test
+    fun visibleAvatar_shouldBuildAsyncContactImageModel() {
+        val item = createMessageListItem()
+        createAdapter(showContactPicture = true).createAndBindView(item)
+
+        verify(contactsPictureLoader).contactImageModel(requireNotNull(item.displayAddress))
+    }
+
+    @Test
+    fun hiddenAvatar_shouldNotBuildContactImageModel() {
+        createAdapter(showContactPicture = false).createAndBindView()
+
+        verifyNoInteractions(contactsPictureLoader)
+    }
+
+    @Test
+    fun narrowHeader_shouldKeepCountAdjacentAndTextBaselinesAlignedInBothDirections() {
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            for (subject in listOf("Short", "A long subject that must shrink before the thread count and date")) {
+                val root = createAdapter().createAndBindView(
+                    createMessageListItem(subject = subject, threadCount = 13, hasAttachments = true),
+                ) as ViewGroup
+                root.measureRow(widthDp = 240, direction = direction)
+                val title = root.firstLineView
+                val count = root.threadCountView
+                val date = root.dateView
+                val titleBounds = title.boundsIn(root)
+                val countBounds = count.boundsIn(root)
+                val dateBounds = date.boundsIn(root)
+                val attachmentBounds = root.attachmentCountView.boundsIn(root)
+
+                assertThat(title.baseline >= 0 && count.baseline >= 0 && date.baseline >= 0).isTrue()
+                assertThat(titleBounds.top + title.baseline).isEqualTo(countBounds.top + count.baseline)
+                assertThat(titleBounds.top + title.baseline).isEqualTo(dateBounds.top + date.baseline)
+                if (direction == View.LAYOUT_DIRECTION_LTR) {
+                    assertThat(countBounds.left - titleBounds.right).isEqualTo(dp(6))
+                    assertThat(countBounds.right <= attachmentBounds.left).isTrue()
+                    assertThat(attachmentBounds.right <= dateBounds.left).isTrue()
+                } else {
+                    assertThat(titleBounds.left - countBounds.right).isEqualTo(dp(6))
+                    assertThat(dateBounds.right <= attachmentBounds.left).isTrue()
+                    assertThat(attachmentBounds.right <= countBounds.left).isTrue()
+                }
+                assertThat(titleBounds.left >= 0 && dateBounds.left >= 0).isTrue()
+                assertThat(titleBounds.right <= root.width && dateBounds.right <= root.width).isTrue()
+            }
+        }
+    }
+
+    @Test
+    fun nativeActions_shouldExposeOneFullHeightTargetWithMirroredBounds() {
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            val root = createAdapter().createAndBindView() as ViewGroup
+            root.measureRow(widthDp = 320, direction = direction)
+            val avatar = root.contactPictureContainerView
+            val star = root.starView
+            val avatarBounds = avatar.boundsIn(root)
+            val starBounds = star.boundsIn(root)
+
+            assertThat(avatarBounds.width()).isEqualTo(dp(72))
+            assertThat(starBounds.width()).isEqualTo(dp(48))
+            for ((target, bounds) in listOf(avatar to avatarBounds, star to starBounds)) {
+                assertThat(bounds.top).isEqualTo(0)
+                assertThat(bounds.bottom).isEqualTo(root.height)
+                assertThat(target.isClickable && target.isFocusable).isTrue()
+                assertThat(target.contentDescription.isNullOrEmpty()).isEqualTo(false)
+                assertThat(root.descendants().count { it.contentDescription == target.contentDescription }).isEqualTo(1)
+            }
+            if (direction == View.LAYOUT_DIRECTION_LTR) {
+                assertThat(avatarBounds.left).isEqualTo(0)
+                assertThat(starBounds.right).isEqualTo(root.width)
+            } else {
+                assertThat(starBounds.left).isEqualTo(0)
+                assertThat(avatarBounds.right).isEqualTo(root.width)
+            }
+            assertThat(root.findViewById<View>(MessageListR.id.message_list_star_image).importantForAccessibility)
+                .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO)
+            assertThat(root.findViewById<View>(MessageListR.id.message_list_avatar_graphic).importantForAccessibility)
+                .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
+        }
+    }
+
+    @Test
+    fun largeMultilinePreview_shouldGrowRowWithoutOverlappingHeaderOrActions() {
+        for (fontScale in listOf(1f, 1.4f)) {
+            val scaledContext = ContextThemeWrapper(activity, R.style.Theme_Legacy_Test).apply {
+                applyOverrideConfiguration(Configuration(context.resources.configuration).apply { this.fontScale = fontScale })
+            }
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                val root = createAdapter(
+                    fontSizes = createFontSizes(subject = LARGE, sender = LARGE, preview = LARGE, date = LARGE),
+                    previewLines = 3,
+                ).createAndBindView(
+                    createMessageListItem(previewText = "Preview text that wraps across lines. ".repeat(8)),
+                    rowContext = scaledContext,
+                ) as ViewGroup
+                root.measureRow(widthDp = 280, direction = direction)
+                val header = root.firstLineView.boundsIn(root)
+                val preview = root.secondLineView.boundsIn(root)
+                val starGraphic = root.findViewById<View>(MessageListR.id.message_list_star_image).boundsIn(root)
+
+                assertThat(root.secondLineView.maxLines).isEqualTo(3)
+                assertThat(preview.top >= header.bottom).isTrue()
+                assertThat(preview.height() > root.firstLineView.height).isTrue()
+                assertThat(preview.bottom + dp(4) <= root.height).isTrue()
+                assertThat(starGraphic.bottom <= root.height).isTrue()
+                if (direction == View.LAYOUT_DIRECTION_LTR) {
+                    assertThat(preview.right <= starGraphic.left).isTrue()
+                } else {
+                    assertThat(starGraphic.right <= preview.left).isTrue()
+                }
+            }
+        }
+    }
+
+    private fun ViewGroup.measureRow(widthDp: Int, direction: Int) {
+        layoutDirection = direction
+        measure(
+            View.MeasureSpec.makeMeasureSpec(dp(widthDp), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    private fun View.boundsIn(root: ViewGroup): Rect = Rect().also {
+        getDrawingRect(it)
+        root.offsetDescendantRectToMyCoords(this, it)
+    }
+
+    private fun ViewGroup.descendants(): Sequence<View> = sequence {
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            yield(child)
+            if (child is ViewGroup) yieldAll(child.descendants())
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density + 0.5f).toInt()
+
     fun createFontSizes(
         subject: Int = FONT_DEFAULT,
         sender: Int = FONT_DEFAULT,
@@ -431,16 +700,12 @@ class MessageListAdapterTest : RobolectricTest() {
 
         @OptIn(ExperimentalTime::class)
         return MessageListAdapter(
-            theme = context.theme,
-            res = context.resources,
             layoutInflater = LayoutInflater.from(context),
-            contactsPictureLoader = contactsPictureLoader,
             listItemListener = listItemListener,
             appearance = { appearance },
             themeProvider = FakeThemeProvider(),
             featureFlagProvider = FakeFeatureFlagProvider(),
-            avatarMonogramCreator = mock(),
-            contactRepository = mock(),
+            contactsPictureLoader = contactsPictureLoader,
             formatDate = { "12:34" },
         )
     }
@@ -538,23 +803,26 @@ class MessageListAdapterTest : RobolectricTest() {
         )
     }
 
-    fun MessageListAdapter.createAndBindView(item: MessageListItem = createMessageListItem()): View {
+    fun MessageListAdapter.createAndBindView(
+        item: MessageListItem = createMessageListItem(),
+        rowContext: Context = context,
+    ): View {
         viewItems = listOf(MessageListViewItem.Message(item))
-        val holder = onCreateViewHolder(LinearLayout(context), 0)
+        val holder = onCreateViewHolder(LinearLayout(rowContext), 0)
         onBindViewHolder(holder, 0)
         return holder.itemView
     }
 
     fun secondLine(senderOrSubject: String, preview: String) = "$senderOrSubject – $preview"
 
-    val View.accountIndicatorView: View get() = findViewById(R.id.account_color_chip)
-    val View.starView: View get() = findViewById(R.id.star)
-    val View.contactPictureContainerView: View get() = findViewById(R.id.contact_picture_click_area)
-    val View.threadCountView: MaterialTextView get() = findViewById(R.id.thread_count)
-    val View.firstLineView: MaterialTextView get() = findViewById(R.id.subject)
-    val View.secondLineView: MaterialTextView get() = findViewById(R.id.preview)
-    val View.attachmentCountView: View get() = findViewById(R.id.attachment)
-    val View.dateView: MaterialTextView get() = findViewById(R.id.date)
+    val View.accountIndicatorView: View get() = findViewById(MessageListR.id.message_list_account_indicator)
+    val View.starView: View get() = findViewById(MessageListR.id.message_list_star)
+    val View.contactPictureContainerView: View get() = findViewById(MessageListR.id.message_list_avatar)
+    val View.threadCountView: NativeText get() = findViewById(MessageListR.id.message_list_thread_count)
+    val View.firstLineView: NativeText get() = findViewById(MessageListR.id.message_list_first_line)
+    val View.secondLineView: NativeText get() = findViewById(MessageListR.id.message_list_second_line)
+    val View.attachmentCountView: View get() = findViewById(MessageListR.id.message_list_attachment)
+    val View.dateView: NativeText get() = findViewById(MessageListR.id.message_list_date)
 
     private fun Assert<View>.isVisible() = given { actual ->
         if (!actual.isVisible) {
@@ -585,11 +853,11 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     private fun Assert<CharSequence>.firstAbsoluteSizeSpanValue() = transform { text ->
-        val spans = (text as Spannable).getSpans(0, text.length, AbsoluteSizeSpan::class.java)
+        val spans = (text as Spanned).getSpans(0, text.length, AbsoluteSizeSpan::class.java)
         spans.firstOrNull()?.size
     }
 
-    private val MaterialTextView.textString: String
+    private val NativeText.textString: String
         get() = text.toString()
 
     private class FakeThemeProvider : FeatureThemeProvider {
@@ -597,7 +865,7 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     private class FakeFeatureFlagProvider : FeatureFlagProvider {
-        // Disabled as the test is primarily concerned with the XML based UI
+        // Notification banners remain disabled; message rows always use the native renderer.
         override fun provide(key: FeatureFlagKey): FeatureFlagResult = FeatureFlagResult.Disabled
     }
 }

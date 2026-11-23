@@ -10,11 +10,11 @@
     <item app:state_dragged="true">
         <set>
             <objectAnimator
-                android:duration="@integer/mtrl_card_anim_duration_ms"
-                android:interpolator="@interpolator/mtrl_fast_out_slow_in"
+                android:duration="@integer/email_drag_duration_ms"
+                android:interpolator="@interpolator/email_drag_raise_interpolator"
                 android:propertyName="translationZ"
-                android:startDelay="@integer/mtrl_card_anim_delay_ms"
-                android:valueTo="@dimen/mtrl_card_dragged_z"
+                android:startDelay="@integer/email_drag_delay_ms"
+                android:valueTo="@dimen/email_drag_elevation"
                 android:valueType="floatType"
                 tools:ignore="UnusedAttribute"
                 />
@@ -24,8 +24,8 @@
     <item>
         <set>
             <objectAnimator
-                android:duration="@integer/mtrl_card_anim_duration_ms"
-                android:interpolator="@anim/mtrl_card_lowers_interpolator"
+                android:duration="@integer/email_drag_duration_ms"
+                android:interpolator="@anim/email_drag_lower_interpolator"
                 android:propertyName="translationZ"
                 android:valueTo="0dp"
                 android:valueType="floatType"

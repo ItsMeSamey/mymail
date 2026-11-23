@@ -24,8 +24,7 @@
      the RecyclerView to recognize its actual bounds, ensuring the adapter binds correctly without
      performance-heavy requestLayout() calls.
 
-     Until we move this screen to use a modern navigation system, or rewrite it using Jetpack Compose,
-     we need to use this workaround.
+     Keep these measurement dependencies while the retained-view navigation remains in use.
     -->
     <RelativeLayout
         android:id="@+id/coordinator_layout"
@@ -33,9 +32,8 @@
         android:layout_height="match_parent"
         >
 
-        <com.google.android.material.appbar.AppBarLayout
+        <app.smallthings.email.legacy.ui.base.NativeMailAppBar
             android:id="@+id/app_bar_layout"
-            style="@style/Widget.App.AppBarLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_alignParentTop="true"
@@ -48,7 +46,7 @@
                 android:layout_height="wrap_content"
                 />
 
-        </com.google.android.material.appbar.AppBarLayout>
+        </app.smallthings.email.legacy.ui.base.NativeMailAppBar>
 
         <FrameLayout
             android:id="@+id/content_container"

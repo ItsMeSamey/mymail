@@ -8,7 +8,7 @@
     android:layout_height="match_parent"
     tools:context=".messagelist.LegacyMessageListFragment"
     >
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
+    <app.smallthings.email.legacy.ui.fab.NativeComposeButton
         android:id="@+id/floating_action_button"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -16,7 +16,6 @@
         android:layout_margin="@dimen/floatingActionButtonMargin"
         android:contentDescription="@string/compose_action"
         app:layout_behavior="app.smallthings.email.legacy.ui.fab.HideFabOnScrollBehavior"
-        app:srcCompat="@drawable/ic_edit"
         android:focusable="true"
         />
 
@@ -41,7 +40,6 @@
                 android:paddingBottom="@dimen/floatingActionButtonSpacing"
                 android:scrollbarStyle="outsideOverlay"
                 android:scrollbars="vertical"
-                tools:listitem="@layout/message_list_item"
                 />
 
             <LinearLayout
@@ -56,7 +54,7 @@
                 tools:visibility="visible"
                 >
 
-                <com.google.android.material.textview.MaterialTextView
+                <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                     android:id="@+id/message_list_empty_message"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -65,7 +63,7 @@
                     tools:text="@string/message_list_not_synced"
                     />
 
-                <com.google.android.material.textview.MaterialTextView
+                <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                     android:id="@+id/message_list_empty_hint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

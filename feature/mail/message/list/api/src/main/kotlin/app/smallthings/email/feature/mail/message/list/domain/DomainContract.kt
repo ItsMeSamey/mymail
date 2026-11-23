@@ -7,8 +7,6 @@ import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
-import app.smallthings.email.feature.mail.message.list.domain.model.SortCriteria
-import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 
 interface DomainContract {
     interface UseCase {
@@ -32,25 +30,6 @@ interface DomainContract {
 
         fun interface BuildSwipeActions {
             operator fun invoke(): StateFlow<Map<AccountId, SwipeActions>>
-        }
-
-        fun interface GetMessageListPreferences {
-            operator fun invoke(): Flow<MessageListPreferences>
-        }
-
-        fun interface GetSortCriteriaPerAccount {
-            suspend operator fun invoke(accountIds: Set<AccountId>): Map<AccountId?, SortCriteria>
-        }
-
-        fun interface GetDefaultSortCriteria {
-            suspend operator fun invoke(): SortCriteria
-        }
-
-        fun interface UpdateSortCriteria {
-            suspend operator fun invoke(
-                accountId: AccountId?,
-                sortCriteria: SortCriteria,
-            ): Outcome<UpdateSortCriteriaOutcome.Success, UpdateSortCriteriaOutcome.Error>
         }
     }
 }
@@ -85,12 +64,5 @@ sealed interface CreateArchiveFolderOutcome {
                 val exception: Exception?,
             ) : SyncError
         }
-    }
-}
-
-sealed interface UpdateSortCriteriaOutcome {
-    data object Success : UpdateSortCriteriaOutcome
-    sealed interface Error {
-        data class AccountNotFound(val accountId: AccountId) : Error
     }
 }

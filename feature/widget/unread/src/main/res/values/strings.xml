@@ -14,4 +14,5 @@
     <string name="unread_widget_folder_not_selected">No folder selected</string>
     <string name="unread_widget_choose_account_title">Choose Account</string>
     <string name="unread_widget_label">Unread count</string>
+    <string name="unread_widget_save_error">Unable to save widget settings</string>
 </resources>

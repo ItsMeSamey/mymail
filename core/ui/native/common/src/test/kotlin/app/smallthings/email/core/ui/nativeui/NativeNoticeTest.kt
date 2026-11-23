@@ -226,6 +226,138 @@ class NativeNoticeTest {
         assertNull(notice.view.parent)
     }
 
+    @Test fun enabledMotionEntersAndReachesItsRestingPosition() {
+        enableMotion()
+        val notice = notice(NativeNotice.LENGTH_INDEFINITE)
+        notice.show()
+        layout()
+        assertTrue(notice.view.translationY > 0f)
+        assertTrue(notice.view.alpha < 1f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertEquals(0f, notice.view.translationY, 0.001f)
+        assertEquals(1f, notice.view.alpha, 0.001f)
+    }
+
+    @Test fun animatedDismissalRevokesActionsBeforeItsVisualSurfaceLeaves() {
+        enableMotion()
+        var actions = 0
+        val reasons = mutableListOf<Int>()
+        val notice = notice(NativeNotice.LENGTH_INDEFINITE).setAction("Undo") { actions++ }
+            .addCallback(callback(reasons))
+        notice.show()
+        layout()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        notice.dismiss()
+        assertNotNull(notice.view.parent)
+        assertFalse(notice.view.acceptsNativeInput)
+        findButton(notice.view).performClick()
+        assertEquals(0, actions)
+        assertEquals(listOf(NativeNotice.Callback.DISMISS_EVENT_MANUAL), reasons)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertNull(notice.view.parent)
+        assertEquals(1, reasons.size)
+    }
+
+    @Test fun newerNoticeRemovesAnInertExitWithoutWaitingForItsAnimation() {
+        enableMotion()
+        val first = notice(NativeNotice.LENGTH_INDEFINITE)
+        first.show()
+        layout()
+        first.dismiss()
+        val second = notice(NativeNotice.LENGTH_INDEFINITE)
+        second.show()
+        layout()
+        assertNull(first.view.parent)
+        assertSame(content, second.view.parent)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertSame(content, second.view.parent)
+        assertEquals(1, (0 until content.childCount).count { content.getChildAt(it) is NativeNoticeHost })
+    }
+
+    @Test fun focusLossFinishesAnInertExitAndDoesNotLeaveAnAttachedSurface() {
+        enableMotion()
+        val notice = notice(NativeNotice.LENGTH_INDEFINITE)
+        notice.show()
+        layout()
+        notice.dismiss()
+        controller.windowFocusChanged(false)
+        assertNull(notice.view.parent)
+    }
+
+    @Test fun cancelledSwipeReturnsInsteadOfSnappingAndFocusLossSettlesIt() {
+        enableMotion()
+        val notice = notice(NativeNotice.LENGTH_INDEFINITE)
+        notice.show()
+        layout()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val now = android.os.SystemClock.uptimeMillis()
+        fun event(action: Int, x: Float): MotionEvent = MotionEvent.obtain(now, now, action, x, 8f, 0)
+        event(MotionEvent.ACTION_DOWN, 8f).also { notice.view.onInterceptTouchEvent(it); it.recycle() }
+        event(MotionEvent.ACTION_MOVE, 88f).also {
+            assertTrue(notice.view.onInterceptTouchEvent(it))
+            notice.view.onTouchEvent(it)
+            it.recycle()
+        }
+        event(MotionEvent.ACTION_CANCEL, 88f).also { notice.view.onTouchEvent(it); it.recycle() }
+        assertTrue(notice.view.translationX > 0f)
+        controller.windowFocusChanged(false)
+        assertEquals(0f, notice.view.translationX, 0f)
+        assertEquals(1f, notice.view.alpha, 0f)
+        assertNotNull(notice.view.parent)
+    }
+
+    @Test fun interruptedReturnDoesNotStealVerticalChildInputAndResumesOnChildUp() {
+        enableMotion()
+        val notice = notice(NativeNotice.LENGTH_INDEFINITE)
+        notice.show()
+        layout()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val childEvents = mutableListOf<Int>()
+        val consumer = View(controller.get()).apply {
+            setOnTouchListener { _, event -> childEvents += event.actionMasked; true }
+        }
+        notice.view.addView(consumer, FrameLayout.LayoutParams(200, 120))
+        layout()
+        val now = android.os.SystemClock.uptimeMillis()
+        fun dispatch(action: Int, x: Float, y: Float) {
+            val event = MotionEvent.obtain(now, now, action, x, y, 0)
+            try { assertTrue(notice.view.dispatchTouchEvent(event)) } finally { event.recycle() }
+        }
+        // Represents the visible midway position when a second gesture interrupts a return.
+        notice.view.translationX = 80f
+        dispatch(MotionEvent.ACTION_DOWN, 100f, 30f)
+        dispatch(MotionEvent.ACTION_MOVE, 101f, 60f)
+        dispatch(MotionEvent.ACTION_UP, 101f, 60f)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), childEvents)
+        assertTrue(notice.view.translationX > 0f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertEquals(0f, notice.view.translationX, 0.001f)
+        assertEquals(1f, notice.view.alpha, 0.001f)
+    }
+
+    @Test fun focusInterruptionCompletesEntranceButKeepsTimeoutPausedUntilReturn() {
+        enableMotion()
+        val notice = notice(NativeNotice.LENGTH_SHORT)
+        notice.show()
+        layout()
+        controller.windowFocusChanged(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertNotNull(notice.view.parent)
+        controller.windowFocusChanged(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1499))
+        assertTrue(notice.view.acceptsNativeInput)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertFalse(notice.view.acceptsNativeInput)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertNull(notice.view.parent)
+    }
+
+    private fun enableMotion() {
+        val resolver = ApplicationProvider.getApplicationContext<Application>().contentResolver
+        assertTrue(Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f))
+        assertTrue(ValueAnimator.areAnimatorsEnabled())
+    }
+
     private fun notice(duration: Int) = NativeNotice.make(anchor, "Synthetic notice", duration).also(notices::add)
 
     private fun callback(reasons: MutableList<Int>) = object : NativeNotice.Callback() {

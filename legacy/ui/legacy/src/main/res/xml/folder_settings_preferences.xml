@@ -18,33 +18,33 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     >
 
-    <PreferenceCategory android:key="folder_settings">
+    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory android:key="folder_settings">
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:key="folder_settings_in_top_group"
             android:title="@string/folder_settings_in_top_group_label"
             />
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:key="folder_settings_visible"
             android:title="@string/folder_settings_visible_label"
             />
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:key="folder_settings_sync"
             android:title="@string/folder_settings_sync_label"
             />
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:key="folder_settings_push"
             android:title="@string/folder_settings_push_label"
             />
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:key="folder_settings_notifications"
             android:title="@string/folder_settings_notifications_label"
             />
 
-    </PreferenceCategory>
+    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
 </PreferenceScreen>

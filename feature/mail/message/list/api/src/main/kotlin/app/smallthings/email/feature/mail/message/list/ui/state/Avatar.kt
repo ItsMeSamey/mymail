@@ -21,6 +21,13 @@ sealed interface Avatar {
     data class Image(val url: String) : Avatar
 
     /**
+     * A model resolved by the registered asynchronous image loader.
+     *
+     * The UI does not resolve contacts or render fallback bitmaps on the binding thread.
+     */
+    data class ImageRequest(val model: Any) : Avatar
+
+    /**
      * Represents an avatar that is a vector graphic.
      *
      * @property drawableRes The drawable resource to be displayed as the avatar.

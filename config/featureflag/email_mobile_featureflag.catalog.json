@@ -28,11 +28,6 @@
       "description": "Uses NotificationSender for system notifications instead of the legacy controller."
     },
     {
-      "key": "use_compose_for_message_list_items",
-      "default": false,
-      "description": "Renders the legacy message-list items using Jetpack Compose."
-    },
-    {
       "key": "message_view_action_export_eml",
       "default": false,
       "description": "Adds the 'Export EML' message action."
@@ -46,22 +41,6 @@
       "key": "use_new_message_reader_css_styles",
       "default": true,
       "description": "Uses new message-reader CSS styles.",
-      "time_to_promote": "2026-12-31"
-    },
-    {
-      "key": "enable_message_list_new_state",
-      "default": false,
-      "description": "Enables the new message-list state."
-    },
-    {
-      "key": "use_compose_for_message_reader",
-      "default": false,
-      "description": "Renders the message reader using Jetpack Compose."
-    },
-    {
-      "key": "thundermail_onboarding_enabled",
-      "default": true,
-      "description": "Enables Thundermail onboarding flow.",
       "time_to_promote": "2026-12-31"
     },
     {

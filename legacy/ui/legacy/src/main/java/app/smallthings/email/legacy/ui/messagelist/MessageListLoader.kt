@@ -14,8 +14,6 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.core.common.exception.MessagingException
-import app.smallthings.email.core.featureflag.FeatureFlagProvider
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
@@ -34,7 +32,6 @@ class MessageListLoader(
     private val messageHelper: MessageHelper,
     private val messageListPreferencesManager: MessageListPreferencesManager,
     private val outboxFolderManager: OutboxFolderManager,
-    private val featureFlagProvider: FeatureFlagProvider,
     private val contactLetterBitmapCreator: ContactLetterBitmapCreator,
 ) {
 
@@ -110,10 +107,7 @@ class MessageListLoader(
             account,
             messageListPreferencesManager,
             outboxFolderManager,
-            contactLetterBitmapCreator = contactLetterBitmapCreator.takeIf {
-                featureFlagProvider.provide(GeneratedFeatureFlagKey.USE_COMPOSE_FOR_MESSAGE_LIST_ITEMS).isEnabled() ||
-                    featureFlagProvider.provide(GeneratedFeatureFlagKey.ENABLE_MESSAGE_LIST_NEW_STATE).isEnabled()
-            },
+            contactLetterBitmapCreator = contactLetterBitmapCreator,
         )
 
         return when {

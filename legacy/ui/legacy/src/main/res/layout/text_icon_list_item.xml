@@ -30,7 +30,7 @@
             app:srcCompat="@drawable/ic_settings"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/text"
             android:layout_width="0dip"
             android:layout_height="wrap_content"

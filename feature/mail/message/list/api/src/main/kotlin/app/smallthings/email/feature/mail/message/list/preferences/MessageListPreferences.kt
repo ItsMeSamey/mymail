@@ -33,6 +33,7 @@ data class MessageListPreferences(
     val dateTimeFormat: MessageListDateTimeFormat,
     val actionRequiringUserConfirmation: ImmutableSet<ActionRequiringUserConfirmation> = persistentSetOf(),
     val colorizeBackgroundWhenRead: Boolean = false,
+    val typography: MessageListTypography = MessageListTypography(),
 )
 
 /**
@@ -47,3 +48,12 @@ enum class ActionRequiringUserConfirmation {
     Spam,
     MarkAllRead,
 }
+
+
+/** Optional configured font sizes; null preserves the familiar row defaults. */
+data class MessageListTypography(
+    val senderSizeSp: Float? = null,
+    val subjectSizeSp: Float? = null,
+    val previewSizeSp: Float? = null,
+    val dateSizeSp: Float? = null,
+)

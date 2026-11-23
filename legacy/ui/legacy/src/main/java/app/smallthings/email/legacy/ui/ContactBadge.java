@@ -25,7 +25,6 @@ import android.widget.Toast;
 
 import app.smallthings.email.legacy.mail.Address;
 
-import de.hdodenhof.circleimageview.CircleImageView;
 
 /**
  * ContactBadge replaces the android ContactBadge for custom drawing.
@@ -33,7 +32,7 @@ import de.hdodenhof.circleimageview.CircleImageView;
  * Based on QuickContactBadge:
  * https://android.googlesource.com/platform/frameworks/base/+/master/core/java/android/widget/QuickContactBadge.java
  */
-public class ContactBadge extends CircleImageView implements OnClickListener {
+public class ContactBadge extends NativeContactAvatarView implements OnClickListener {
     private static final int TOKEN_EMAIL_LOOKUP = 0;
     private static final int TOKEN_EMAIL_LOOKUP_AND_TRIGGER = 1;
 

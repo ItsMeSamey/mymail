@@ -14,7 +14,6 @@ import app.smallthings.email.legacy.EmailAddressValidator
 import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
-import com.google.android.material.checkbox.MaterialCheckBox
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -34,10 +33,13 @@ class EditIdentity : BaseActivity() {
     private lateinit var name: EditText
     private lateinit var email: EditText
     private lateinit var replyTo: EditText
-    private lateinit var signatureUse: MaterialCheckBox
+    private lateinit var signatureUse: NativeIdentityToggle
     private lateinit var signature: EditText
-    private lateinit var signatureIsHtml: MaterialCheckBox
+    private lateinit var signatureIsHtml: NativeIdentityToggle
     private lateinit var signatureLayout: View
+
+    private lateinit var nativeEditor: NativeIdentityEditor
+    private var hasLoadedSignature = false
 
     private var identityIndex: Int = 0
     private var isSaveActionEnabled = false
@@ -67,6 +69,7 @@ class EditIdentity : BaseActivity() {
             else -> Identity()
         }
 
+        nativeEditor = findViewById(R.id.identity_editor)
         description = findViewById(R.id.description)
         name = findViewById(R.id.name)
         email = findViewById(R.id.email)
@@ -82,28 +85,24 @@ class EditIdentity : BaseActivity() {
             signatureEditText = signature,
         )
 
-        description.setText(identity.description)
-        name.setText(identity.name)
-        email.setText(identity.email)
-        replyTo.setText(identity.replyTo)
+        val draft = savedInstanceState?.getBundle(STATE_EDITOR_DRAFT)
+        description.setText(draft?.getString("description") ?: identity.description)
+        name.setText(draft?.getString("name") ?: identity.name)
+        email.setText(draft?.getString("email") ?: identity.email)
+        replyTo.setText(draft?.getString("replyTo") ?: identity.replyTo)
 
-        signatureUse.isChecked = identity.signatureUse
+        signatureUse.isChecked = draft?.getBoolean("signatureUse") ?: identity.signatureUse
+        signatureIsHtml.isChecked = draft?.getBoolean("signatureIsHtml") ?: identity.signatureIsHtml
+        hasLoadedSignature = draft?.getBoolean("hasLoadedSignature") ?: identity.signatureUse
+        signature.setText(draft?.getString("signature") ?: if (identity.signatureUse) identity.signature else "")
+        signatureLayout.isVisible = signatureUse.isChecked
         signatureUse.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                signatureLayout.isVisible = true
+            signatureLayout.isVisible = isChecked
+            if (isChecked && !hasLoadedSignature) {
                 signature.setText(identity.signature)
-            } else {
-                signatureLayout.isVisible = false
+                hasLoadedSignature = true
             }
         }
-
-        if (signatureUse.isChecked) {
-            signature.setText(identity.signature)
-        } else {
-            signatureLayout.isVisible = false
-        }
-
-        signatureIsHtml.isChecked = identity.signatureIsHtml
 
         setTextChangedListeners()
         validateFields()
@@ -157,6 +156,21 @@ class EditIdentity : BaseActivity() {
     public override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putParcelable(EXTRA_IDENTITY, identity)
+        outState.putBundle(STATE_EDITOR_DRAFT, Bundle().apply {
+            putString("description", description.text.toString())
+            putString("name", name.text.toString())
+            putString("email", email.text.toString())
+            putString("replyTo", replyTo.text.toString())
+            putString("signature", signature.text.toString())
+            putBoolean("signatureUse", signatureUse.isChecked)
+            putBoolean("signatureIsHtml", signatureIsHtml.isChecked)
+            putBoolean("hasLoadedSignature", hasLoadedSignature)
+        })
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (::nativeEditor.isInitialized) nativeEditor.close()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -182,6 +196,7 @@ class EditIdentity : BaseActivity() {
     }
 
     companion object {
+        private const val STATE_EDITOR_DRAFT = "identity_editor_draft"
         const val EXTRA_IDENTITY = "app.smallthings.email.legacy.EditIdentity_identity"
         const val EXTRA_IDENTITY_INDEX = "app.smallthings.email.legacy.EditIdentity_identity_index"
         const val EXTRA_ACCOUNT = "app.smallthings.email.legacy.EditIdentity_account"

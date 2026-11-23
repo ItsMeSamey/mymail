@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.ImageView
+import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import androidx.annotation.WorkerThread
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import com.bumptech.glide.Glide
@@ -19,6 +20,17 @@ class ContactPictureLoader(
     private val pictureSizeInPx: Int = PICTURE_SIZE.toDip(context)
     private val backgroundCacheId: String = with(contactLetterBitmapCreator.config) {
         if (hasDefaultBackgroundColor) defaultBackgroundColor.toString() else "*"
+    }
+
+    /** Creates a Glide model without querying contacts or decoding a bitmap on the calling thread. */
+    fun contactImageModel(address: Address): ContactImage = createContactImage(address, contactLetterOnly = false)
+
+    fun setContactPicture(avatar: NativeContactAvatarView, address: Address) {
+        setContactPicture(avatar.imageView, address)
+    }
+
+    fun setContactPicture(avatar: NativeContactAvatarView, recipient: Recipient) {
+        setContactPicture(avatar.imageView, recipient)
     }
 
     fun setContactPicture(imageView: ImageView, address: Address) {

@@ -1,5 +1,8 @@
 package app.smallthings.email.core.ui.nativeui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
@@ -12,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -55,6 +59,7 @@ class NativeNotice private constructor(
     private val callbacks = mutableListOf<Callback>()
     private var action: View.OnClickListener? = null
     private var actionDelivered = false
+    private var entranceComplete = false
     private var pauseReasons = 0
     private var remainingMillis = 0L
     private var deadline = 0L
@@ -126,6 +131,7 @@ class NativeNotice private constructor(
     private fun present() {
         if (state != State.WAITING || !anchor.isAttachedToWindow || !parent.isAttachedToWindow) return
         if (!observeOwner()) return
+        departing.remove(parent)?.finishVisualExit()
         current[parent]?.finish(Callback.DISMISS_EVENT_CONSECUTIVE)
         if (state != State.WAITING) return
         // An old dismissal callback may synchronously publish a newer notice. Newest publication wins.
@@ -139,12 +145,15 @@ class NativeNotice private constructor(
             }
             else -> FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         }
+        view.prepareEntrance {
+            entranceComplete = true
+            if (state == State.SHOWN) restartTimeout()
+        }
         parent.addView(view, margins)
         parent.addOnLayoutChangeListener(parentLayoutListener)
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets -> updateInsets(); insets }
         ViewCompat.requestApplyInsets(view)
         updateInsets()
-        restartTimeout()
         callbacks.toList().forEach { if (state == State.SHOWN) it.onShown(this) }
     }
 
@@ -161,6 +170,7 @@ class NativeNotice private constructor(
     }
 
     private fun restartTimeout() {
+        if (!entranceComplete) return
         handler.removeCallbacks(timeout)
         remainingMillis = recommendedDuration().toLong()
         if (remainingMillis >= 0 && pauseReasons == 0) scheduleTimeout()
@@ -188,6 +198,7 @@ class NativeNotice private constructor(
         if (state != State.SHOWN) return
         val previous = pauseReasons
         pauseReasons = if (paused) pauseReasons or reason else pauseReasons and reason.inv()
+        if (!entranceComplete) return
         if (previous == 0 && pauseReasons != 0 && remainingMillis >= 0) {
             remainingMillis = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L)
             handler.removeCallbacks(timeout)
@@ -226,6 +237,9 @@ class NativeNotice private constructor(
     private fun finish(reason: Int) {
         requireMainThread()
         if (state == State.DISMISSED) return
+        val animateExit = state == State.SHOWN && reason != Callback.DISMISS_EVENT_CONSECUTIVE &&
+            anchor.isAttachedToWindow && parent.isAttachedToWindow &&
+            lifecycleOwner?.lifecycle?.currentState != Lifecycle.State.DESTROYED
         state = State.DISMISSED
         handler.removeCallbacks(timeout)
         action = null
@@ -236,7 +250,17 @@ class NativeNotice private constructor(
         ViewCompat.setOnApplyWindowInsetsListener(view, null)
         if (current[parent] === this) current.remove(parent)
         view.retire()
-        (view.parent as? ViewGroup)?.removeView(view)
+        if (animateExit) {
+            departing.remove(parent)?.finishVisualExit()
+            departing[parent] = view
+            view.animateExit(reason == Callback.DISMISS_EVENT_SWIPE) {
+                if (departing[parent] === view) departing.remove(parent)
+                (view.parent as? ViewGroup)?.removeView(view)
+            }
+        } else {
+            view.finishVisualExit()
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
         val finishedCallbacks = callbacks.toList()
         callbacks.clear()
         finishedCallbacks.forEach { it.onDismissed(this, reason) }
@@ -260,6 +284,7 @@ class NativeNotice private constructor(
         const val LENGTH_SHORT = -1
         const val LENGTH_LONG = 0
         private val current = WeakHashMap<ViewGroup, NativeNotice>()
+        private val departing = WeakHashMap<ViewGroup, NativeNoticeHost>()
 
         @JvmStatic fun make(anchor: View, text: CharSequence, duration: Int): NativeNotice {
             requireMainThread()
@@ -312,8 +337,13 @@ class NativeNoticeHost internal constructor(
     private var actionLabel: String? = null
     private var retired = false
     private var startX = 0f
+    private var downRawX = 0f
     private var startY = 0f
     private var dragging = false
+    private var visualAnimator: ValueAnimator? = null
+    private var entrancePending = false
+    private var entranceFinished: (() -> Unit)? = null
+    private var exitFinished: (() -> Unit)? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     override val acceptsNativeInput: Boolean get() = !retired && admitted?.invoke() == true
@@ -362,6 +392,7 @@ class NativeNoticeHost internal constructor(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (retired) return
         environment = context.reverbUiEnvironment()
         bindAppearance()
     }
@@ -372,15 +403,27 @@ class NativeNoticeHost internal constructor(
         return try { super.dispatchTouchEvent(event) } finally {
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 pause?.invoke(TOUCH, false)
+                // A child may own UP/CANCEL after DOWN interrupted our returning swipe.
+                if (!retired && !dragging && visualAnimator == null && translationX != 0f) returnFromSwipe()
             }
         }
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { startX = event.rawX; startY = event.rawY; dragging = false }
+            MotionEvent.ACTION_DOWN -> {
+                stopMotion()
+                translationY = 0f
+                alpha = 1f
+                // Continue from the visible position if a cancelled swipe was returning.
+                downRawX = event.rawX
+                startX = event.rawX - translationX
+                startY = event.rawY
+                dragging = false
+                finishEntrance()
+            }
             MotionEvent.ACTION_MOVE -> {
-                val dx = abs(event.rawX - startX)
+                val dx = abs(event.rawX - downRawX)
                 if (dx > touchSlop && dx > abs(event.rawY - startY)) {
                     dragging = true
                     parent?.requestDisallowInterceptTouchEvent(true)
@@ -400,13 +443,14 @@ class NativeNoticeHost internal constructor(
             }
             MotionEvent.ACTION_UP -> {
                 if (dragging && abs(translationX) >= width / 2f) swipe?.invoke()
-                else { translationX = 0f; alpha = 1f }
+                else returnFromSwipe()
                 dragging = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 performClick()
             }
             MotionEvent.ACTION_CANCEL -> {
-                dragging = false; translationX = 0f; alpha = 1f
+                dragging = false
+                returnFromSwipe()
                 parent?.requestDisallowInterceptTouchEvent(false)
             }
         }
@@ -435,9 +479,18 @@ class NativeNoticeHost internal constructor(
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         pause?.invoke(WINDOW, !hasWindowFocus)
+        if (!hasWindowFocus) {
+            if (exitFinished != null) finishVisualExit()
+            else {
+                stopMotion()
+                translationX = 0f; translationY = 0f; alpha = 1f
+                finishEntrance()
+            }
+        }
     }
 
     override fun onDetachedFromWindow() {
+        finishVisualExit()
         super.onDetachedFromWindow()
         if (!retired) detached?.invoke()
     }
@@ -445,9 +498,99 @@ class NativeNoticeHost internal constructor(
     internal fun retire() {
         if (retired) return
         retired = true
+        entranceFinished = null
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_NONE
+        clearFocus()
         admitted = null; performAction = null; pause = null; swipe = null; detached = null
         cancelPendingInputEvents()
         action.close()
+    }
+
+    internal fun prepareEntrance(finished: () -> Unit) {
+        if (retired) return
+        entranceFinished = finished
+        entrancePending = ValueAnimator.areAnimatorsEnabled()
+        if (entrancePending) alpha = 0f else finishEntrance()
+    }
+
+    private fun finishEntrance() {
+        val finished = entranceFinished
+        entranceFinished = null
+        finished?.invoke()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (entrancePending && height > 0) {
+            entrancePending = false
+            translationY = height.toFloat() + outerInsetPx
+            animateVisual(0f, 0f, 1f, 220L, ::finishEntrance)
+        }
+    }
+
+    private fun returnFromSwipe() {
+        animateVisual(0f, 0f, 1f, 190L)
+    }
+
+    internal fun animateExit(swiped: Boolean, finished: () -> Unit) {
+        stopMotion()
+        exitFinished = finished
+        val endX = if (swiped && translationX != 0f) {
+            if (translationX < 0f) -width.toFloat() else width.toFloat()
+        } else translationX
+        val endY = if (swiped) translationY else height.toFloat() + outerInsetPx
+        animateVisual(endX, endY, 0f, 190L, ::finishVisualExit)
+    }
+
+    internal fun finishVisualExit() {
+        entranceFinished = null
+        stopMotion()
+        val finished = exitFinished
+        exitFinished = null
+        finished?.invoke()
+    }
+
+    private fun stopMotion() {
+        entrancePending = false
+        visualAnimator?.let { animator ->
+            visualAnimator = null
+            animator.removeAllListeners()
+            animator.removeAllUpdateListeners()
+            animator.cancel()
+        }
+    }
+
+    private fun animateVisual(x: Float, y: Float, opacity: Float, duration: Long, finished: (() -> Unit)? = null) {
+        stopMotion()
+        if (!ValueAnimator.areAnimatorsEnabled() || !isAttachedToWindow || !hasWindowFocus() || !isLaidOut) {
+            translationX = x; translationY = y; alpha = opacity
+            finished?.invoke()
+            return
+        }
+        val startX = translationX
+        val startY = translationY
+        val startAlpha = alpha
+        val animator = ValueAnimator.ofFloat(0f, 1f)
+        visualAnimator = animator
+        // Android applies the user's duration scale once. No app override or second scaling clock.
+        animator.duration = duration
+        animator.interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+        animator.addUpdateListener {
+            val fraction = it.animatedValue as Float
+            translationX = startX + (x - startX) * fraction
+            translationY = startY + (y - startY) * fraction
+            alpha = startAlpha + (opacity - startAlpha) * fraction
+        }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (visualAnimator !== animation) return
+                visualAnimator = null
+                translationX = x; translationY = y; alpha = opacity
+                finished?.invoke()
+            }
+        })
+        animator.start()
     }
 
     private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()

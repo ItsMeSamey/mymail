@@ -25,7 +25,7 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
-    implementation(libs.android.material)
+    implementation(projects.core.ui.theme.api)
     implementation(libs.kotlinx.collections.immutable)
 
     implementation(projects.core.android.account)
