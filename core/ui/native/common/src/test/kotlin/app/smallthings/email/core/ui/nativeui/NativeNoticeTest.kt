@@ -31,6 +31,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 
@@ -44,8 +45,16 @@ class NativeNoticeTest {
     private val notices = mutableListOf<NativeNotice>()
     private var originalScale: String? = null
     private var numericScale = 1f
+    private var originalFramePause = false
+    private var originalFrameDelay = Duration.ZERO
 
     @Before fun setUp() {
+        // PAUSED LooperMode alone still allows each requested vsync to advance virtual time.
+        // Own the test clock so layout/focus callbacks cannot consume timeout or entrance time.
+        originalFramePause = ShadowChoreographer.isPaused()
+        originalFrameDelay = ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         val app = ApplicationProvider.getApplicationContext<Application>()
         val resolver = app.contentResolver
         originalScale = Settings.Global.getString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE)
@@ -68,7 +77,13 @@ class NativeNoticeTest {
         } finally {
             val resolver = ApplicationProvider.getApplicationContext<Application>().contentResolver
             try { Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, numericScale) }
-            finally { Settings.Global.putString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale) }
+            finally {
+                try { Settings.Global.putString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale) }
+                finally {
+                    ShadowChoreographer.setFrameDelay(originalFrameDelay)
+                    ShadowChoreographer.setPaused(originalFramePause)
+                }
+            }
         }
     }
 
@@ -280,7 +295,7 @@ class NativeNoticeTest {
         notice.show()
         layout()
         notice.dismiss()
-        controller.windowFocusChanged(false)
+        focusWindow(false)
         assertNull(notice.view.parent)
     }
 
@@ -300,7 +315,7 @@ class NativeNoticeTest {
         }
         event(MotionEvent.ACTION_CANCEL, 88f).also { notice.view.onTouchEvent(it); it.recycle() }
         assertTrue(notice.view.translationX > 0f)
-        controller.windowFocusChanged(false)
+        focusWindow(false)
         assertEquals(0f, notice.view.translationX, 0f)
         assertEquals(1f, notice.view.alpha, 0f)
         assertNotNull(notice.view.parent)
@@ -340,10 +355,10 @@ class NativeNoticeTest {
         val notice = notice(NativeNotice.LENGTH_SHORT)
         notice.show()
         layout()
-        controller.windowFocusChanged(false)
+        focusWindow(false)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
         assertNotNull(notice.view.parent)
-        controller.windowFocusChanged(true)
+        focusWindow(true)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1499))
         assertTrue(notice.view.acceptsNativeInput)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
@@ -365,13 +380,21 @@ class NativeNoticeTest {
     }
 
     private fun layout() {
+        val beforeLayout = android.os.SystemClock.uptimeMillis()
         shadowOf(Looper.getMainLooper()).idle()
         content.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(1800, View.MeasureSpec.EXACTLY))
         content.layout(0, 0, 1080, 1800)
-        controller.windowFocusChanged(true)
+        focusWindow(true)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(anchor.isAttachedToWindow)
+        assertEquals("Layout must not consume the notice timeout", beforeLayout, android.os.SystemClock.uptimeMillis())
+    }
+
+    private fun focusWindow(focused: Boolean) {
+        val beforeFocus = android.os.SystemClock.uptimeMillis()
+        controller.windowFocusChanged(focused)
+        assertEquals("Focus dispatch must not consume the notice timeout", beforeFocus, android.os.SystemClock.uptimeMillis())
     }
 
     private fun findButton(view: View): NativeMaterialButtonView {

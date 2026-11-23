@@ -18,11 +18,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowLegacyTypeface
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [28], shadows = [NativeXmlTextViewTest.WeightAwareTypefaceShadow::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeXmlTextViewTest {
     private fun context(): Context = ContextThemeWrapper(
@@ -205,6 +210,66 @@ class NativeXmlTextViewTest {
             assertEquals("de", view.textLocales[0].language)
         } finally {
             android.os.LocaleList.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun nondefaultWeightedItalicTypefaceSurvivesNativeMetricRefresh() {
+        val context = context()
+        val weighted = Typeface.create(Typeface.SANS_SERIF, 550, true)
+        assertEquals(550, weighted.weight)
+        assertTrue(weighted.isItalic)
+        val another = Typeface.create(Typeface.SANS_SERIF, 450, false)
+        assertNotSame(weighted, another)
+        assertEquals(450, another.weight)
+        assertFalse(another.isItalic)
+        assertEquals(550, weighted.weight)
+        assertTrue(weighted.isItalic)
+        assertEquals(400, Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL).weight)
+        assertEquals(700, Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC).weight)
+        val view = NativeXmlTextView(context)
+        view.text = "A medium-weight italic subject"
+        view.typeface = weighted
+        view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+        view.bindNativePalette(context.nativePalette())
+        measure(view)
+        assertSame(weighted, view.typeface)
+        assertEquals(550, view.typeface.weight)
+        assertTrue(view.typeface.isItalic)
+    }
+
+    /**
+     * Robolectric 4.17's legacy Typeface shadow models style but not API-28 font
+     * weight, and its weighted create overload treats the weight as a style bitmask.
+     * Model only that missing platform boundary; production validation stays unchanged.
+     */
+    @Implements(Typeface::class)
+    class WeightAwareTypefaceShadow : ShadowLegacyTypeface() {
+        @RealObject private lateinit var actualTypeface: Typeface
+        private var explicitWeight: Int? = null
+
+        @Implementation(minSdk = 28)
+        protected fun getWeight(): Int = explicitWeight ?: if (actualTypeface.style and Typeface.BOLD != 0) 700 else 400
+
+        // API28 reads native-populated mStyle directly in these final methods;
+        // the legacy shadow keeps that information in its FontDesc instead.
+        @Implementation
+        protected fun isBold(): Boolean = actualTypeface.style and Typeface.BOLD != 0
+
+        @Implementation
+        protected fun isItalic(): Boolean = actualTypeface.style and Typeface.ITALIC != 0
+
+        companion object {
+            @JvmStatic
+            @Implementation(minSdk = 28)
+            protected fun create(family: Typeface?, weight: Int, italic: Boolean): Typeface {
+                require(weight in 1..1000)
+                val style = (if (weight >= 600) Typeface.BOLD else Typeface.NORMAL) or
+                    (if (italic) Typeface.ITALIC else Typeface.NORMAL)
+                return Typeface.create(family, style).also {
+                    Shadow.extract<WeightAwareTypefaceShadow>(it).explicitWeight = weight
+                }
+            }
         }
     }
 

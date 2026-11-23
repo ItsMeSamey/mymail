@@ -9,6 +9,16 @@ val testCoverageEnabled = providers
     .gradleProperty("testCoverageEnabled")
     .isPresent
 
+// Opt-in for a smaller existing debug app; normal debug and visual builds stay unminified.
+val optimizeDebug = providers.gradleProperty("optimizeDebug")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+    .get()
+
+require(!optimizeDebug || !testCoverageEnabled) {
+    "optimizeDebug cannot be combined with testCoverageEnabled"
+}
+
 android {
     namespace = "app.smallthings.email.android"
 
@@ -166,9 +176,16 @@ android {
             enableUnitTestCoverage = testCoverageEnabled
             enableAndroidTestCoverage = testCoverageEnabled
 
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = optimizeDebug
+            isShrinkResources = optimizeDebug
             isDebuggable = true
+
+            if (optimizeDebug) {
+                proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-rules.pro",
+                )
+            }
 
         }
     }
@@ -209,6 +226,11 @@ android {
 }
 
 androidComponents {
+    if (optimizeDebug) {
+        onVariants(selector().withBuildType("debug")) { variant ->
+            variant.packaging.dex.useLegacyPackaging.set(true)
+        }
+    }
     onVariants(selector().withBuildType("release")) { variant ->
         // Compress standalone release APK code; app-bundle delivery is configured separately.
         variant.packaging.dex.useLegacyPackaging.set(true)
@@ -312,6 +334,9 @@ android {
     }
     buildTypes.create("visual") {
         initWith(buildTypes.getByName("debug"))
+        // Visual fixtures remain unminified even when the debug opt-in is enabled.
+        isMinifyEnabled = false
+        isShrinkResources = false
         applicationIdSuffix = ".visual"
         matchingFallbacks += listOf("debug")
         manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email.visual.disabled"
@@ -352,6 +377,7 @@ dependencies {
     androidTestImplementation(project(":core:validation"))
     androidTestImplementation(project(":core:preference:api"))
     androidTestImplementation(project(":core:ui:contract"))
+    androidTestImplementation(project(":core:ui:navigation"))
     androidTestImplementation(project(":core:ui:theme:api"))
     androidTestImplementation(project(":core:ui:theme:manager"))
     androidTestImplementation(project(":feature:account:api"))

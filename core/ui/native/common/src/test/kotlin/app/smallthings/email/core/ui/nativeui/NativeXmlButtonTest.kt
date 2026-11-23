@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Application
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
@@ -202,7 +203,7 @@ class NativeXmlButtonTest {
         try {
             host.addView(button)
             activity.setContentView(host)
-            layout(host)
+            layoutWindow(activity)
             block(controller, host, button)
         } finally {
             button.close()
@@ -216,6 +217,23 @@ class NativeXmlButtonTest {
         assertTrue(button.isShown)
         assertTrue(button.hasWindowFocus())
         assertTrue(button.width > 0 && button.height > 0)
+        assertEquals(View.VISIBLE, button.windowVisibility)
+        val visibleBounds = Rect()
+        assertTrue("The real window must expose nonempty button bounds", button.getGlobalVisibleRect(visibleBounds))
+        assertFalse(visibleBounds.isEmpty)
+        assertTrue("The native merged accessibility node must be present", button.mergedRowAccessibility.isNodePresent())
+    }
+
+    private fun layoutWindow(activity: Activity) {
+        // Native standalone accessibility uses global visible bounds, including every ancestor.
+        // Laying out only the content frame leaves the decor's clipping geometry unestablished.
+        activity.window.decorView.apply {
+            measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            )
+            layout(0, 0, measuredWidth, measuredHeight)
+        }
     }
 
     private fun layout(view: View) {

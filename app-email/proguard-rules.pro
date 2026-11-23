@@ -79,3 +79,25 @@
     private void writeObject(java.io.ObjectOutputStream);
     private void readObject(java.io.ObjectInputStream);
 }
+
+# Saved recipient tokens cross unminified-to-optimized app updates.
+# Recipient has an implicit serialVersionUID: preserve its complete UID-relevant
+# class/member shape and descriptor identities, not just its private hooks.
+-keep,includedescriptorclasses class app.smallthings.email.legacy.view.RecipientSelectView$Recipient { *; }
+
+# Address already declares serialVersionUID = 1L. Preserve only the serialized
+# shape and explicit UID; unrelated address parsing/formatting methods may optimize.
+-keep class app.smallthings.email.legacy.mail.Address {
+    private static final long serialVersionUID;
+    private java.lang.String address;
+    private java.lang.String personal;
+}
+
+# The stored enum type and constant names must survive instead of becoming an int.
+-keep enum app.smallthings.email.legacy.view.RecipientSelectView$RecipientCryptoStatus { *; }
+
+# Parcel stores these concrete class names; Android's existing CREATOR rule
+# preserves their creator fields. Their parcel implementation may still shrink
+# unused members without changing the persisted class identity.
+-keepnames class com.tokenautocomplete.TokenCompleteTextView$SavedState
+-keepnames class com.tokenautocomplete.CharacterTokenizer
