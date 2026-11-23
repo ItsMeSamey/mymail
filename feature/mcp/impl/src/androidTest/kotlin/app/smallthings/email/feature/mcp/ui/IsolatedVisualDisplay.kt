@@ -151,7 +151,9 @@ internal object IsolatedVisualDisplay {
                 val monitor = ActivityLifecycleMonitorRegistry.getInstance()
                 baseline.addAll(liveActivities())
                 baselineTasks.addAll(baseline.map { it.taskId })
-                baselineTasks.addAll(context.getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo.taskId })
+                baselineTasks.addAll(context.getSystemService(ActivityManager::class.java).appTasks.map { task ->
+                    checkNotNull(task.taskInfo) { "Task information unavailable before isolated launch." }.taskId
+                })
                 monitor.addLifecycleCallback(lifecycle)
                 lifecycleRegistered = true
             }
