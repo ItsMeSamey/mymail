@@ -42,6 +42,7 @@ import smallthingz.ui.components.NativeFloatingDialog
 import smallthingz.ui.components.NativeFloatingDialogContent
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
+import smallthingz.ui.components.NativeModalWindowRuntime
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeSettingsRowStyle
 import smallthingz.ui.components.NativeText
@@ -70,6 +71,8 @@ private class NativeDebugSettingsScreen(
 ) {
     private val context = scope.context
     private val palette = context.nativePalette()
+    private val expansionRuntime = NativeModalWindowRuntime(context)
+    private var expansionsClosed = false
     private val buttons = mutableListOf<NativeMaterialButtonView>()
     private val flagViewModel = scope.debugViewModel<DebugFeatureFlagSectionViewModel>()
     private val notificationViewModel = scope.debugViewModel<DebugNotificationSectionViewModel>()
@@ -96,6 +99,12 @@ private class NativeDebugSettingsScreen(
     private val apply = button(R.string.debug_settings_feature_flag_apply_changes, true) {
         flagViewModel.event(FlagEvent.ApplyChanges)
     }
+    private val flagActions = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(restore, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(apply, LinearLayout.LayoutParams(-2, -2))
+    }
+    private val retainedFlags = linkedMapOf<FeatureFlagKey, FlagRow>()
     private val accountSelector = NativeSettingsRow(context, palette)
     private val systemSelector = NativeSettingsRow(context, palette)
     private val inAppSelector = NativeSettingsRow(context, palette)
@@ -120,10 +129,30 @@ private class NativeDebugSettingsScreen(
     }
     private val status = NativeText(context, palette, NativeTextStyle(14f, 20f))
     private val clearLog = button(R.string.debug_settings_notifications_clear_status_log, false) {
-        notificationViewModel.event(NotificationEvent.ClearStatusLog)
+        if (acceptsStatusLogInput()) notificationViewModel.event(NotificationEvent.ClearStatusLog)
+    }
+
+
+    private val statusContent = column()
+    private val singleMailExpansion = NativeDebugExpansion(
+        context,
+        notificationViewModel.state.value.selectedSystemNotificationType == MailNotification.NewMailSingleMail::class,
+        expansionRuntime.scope,
+        singleMailFields,
+    ) { acceptsTabInput(SecretDebugSettingsRoute.Tab.Notification) }
+    private val statusExpansion = NativeDebugExpansion(
+        context,
+        notificationViewModel.state.value.notificationStatusLog.isNotEmpty(),
+        expansionRuntime.scope,
+        statusContent,
+    ) { acceptsTabInput(SecretDebugSettingsRoute.Tab.Notification) }
+    private val expansionAttachment = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = syncExpansionRuntime()
+        override fun onViewDetachedFromWindow(view: View) = expansionRuntime.setStarted(false)
     }
 
     init {
+        view.addOnAttachStateChangeListener(expansionAttachment)
         createToolbar()
         createTabs()
         view.addView(panels, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -143,7 +172,16 @@ private class NativeDebugSettingsScreen(
             },
         )
         scope.lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = syncExpansionRuntime()
+            override fun onStop(owner: LifecycleOwner) = expansionRuntime.setStarted(false)
             override fun onDestroy(owner: LifecycleOwner) {
+                expansionsClosed = true
+                view.removeOnAttachStateChangeListener(expansionAttachment)
+                singleMailExpansion.close()
+                statusExpansion.close()
+                retainedFlags.values.forEach { it.close() }
+                retainedFlags.clear()
+                expansionRuntime.close()
                 dialog?.dismiss()
                 dialog = null
                 buttons.forEach { it.close() }
@@ -214,41 +252,60 @@ private class NativeDebugSettingsScreen(
     }
 
     private fun bindFlags(state: DebugFeatureFlagSectionContract.State) {
-        flagRows.removeAllViews()
-        val actions = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        (restore.parent as? ViewGroup)?.removeView(restore)
-        (apply.parent as? ViewGroup)?.removeView(apply)
-        actions.addView(restore, LinearLayout.LayoutParams(0, -2, 1f))
-        actions.addView(apply, LinearLayout.LayoutParams(-2, -2))
-        flagRows.addView(actions)
+        if (flagActions.parent == null) flagRows.addView(flagActions)
         restore.bind(context.getString(R.string.debug_settings_feature_flag_restore_default_values),
             state.overrides.isNotEmpty() || state.pendingOverrides.isNotEmpty(), context.nativeButtonPalette())
         apply.bind(context.getString(R.string.debug_settings_feature_flag_apply_changes),
             state.pendingOverrides.isNotEmpty(), context.nativeButtonPalette())
-        state.defaults.forEach { (key, default) -> addFlag(state, key, default) }
+
+        (retainedFlags.keys - state.defaults.keys).forEach { key ->
+            retainedFlags.remove(key)?.let { item ->
+                item.close()
+                flagRows.removeView(item.container)
+            }
+        }
+        state.defaults.forEach { (key, default) ->
+            val item = retainedFlags.getOrPut(key) { FlagRow(key, default, state) }
+            item.bind(state, default)
+            if (item.container.parent == null) flagRows.addView(item.container, LinearLayout.LayoutParams(-1, -2))
+        }
+        val ordered = state.defaults.keys.map { retainedFlags.getValue(it).container }
+        if (ordered.indices.any { flagRows.getChildAt(it + 1) !== ordered[it] }) {
+            // Preserve retained Views even if a future catalog publishes a different order.
+            ordered.forEach(flagRows::bringChildToFront)
+        }
     }
 
-    private fun addFlag(state: DebugFeatureFlagSectionContract.State, key: FeatureFlagKey, default: Boolean) {
-        val checked = state.pendingOverrides[key] ?: state.overrides[key] ?: default
-        val changed = key in state.pendingOverrides
-        val overridden = (state.pendingOverrides[key] ?: state.overrides[key])?.let { it != default } == true
-        val detail = listOfNotNull(
-            key.description,
-            if (overridden) context.getString(R.string.debug_settings_feature_flag_overridden) +
-                context.getString(R.string.debug_settings_feature_flag_default_value, default) else null,
-        ).joinToString("\n")
-        val toggle = NativeMaterialSwitchView(context, context.nativeSwitchPalette(), checked)
-        val row = NativeSettingsRow(context, palette, NativeSettingsRowStyle(
+    private inner class FlagRow(
+        private val key: FeatureFlagKey,
+        default: Boolean,
+        initialState: DebugFeatureFlagSectionContract.State,
+    ) : AutoCloseable {
+        private var retired = false
+        private var checked = initialState.pendingOverrides[key] ?: initialState.overrides[key] ?: default
+        private val toggle = NativeMaterialSwitchView(context, context.nativeSwitchPalette(), checked)
+        private val row = NativeSettingsRow(context, palette, NativeSettingsRowStyle(
             minHeightDp = 64f, horizontalPaddingDp = 16f, verticalPaddingDp = 8f,
             titleWeight = 400, detailSizeSp = 12f, detailGapDp = 4f,
-        )).apply {
-            setAccessory(toggle, FrameLayout.LayoutParams(dp(52), dp(32)))
-            bind(
-                title = (if (changed) context.getString(R.string.debug_settings_feature_flag_modified_indicator) else "") + key.key,
-                detail = detail,
-                onClick = { flagViewModel.event(FlagEvent.OnToggle(key)) },
-            )
-            accessibilityDelegate = object : View.AccessibilityDelegate() {
+        ))
+        private val explanation = NativeText(context, palette, NativeTextStyle(12f, 16f)).apply {
+            setPaddingRelative(dp(16), 0, dp(16), dp(8))
+        }
+        private val reveal = NativeDebugExpansion(
+            context,
+            (initialState.pendingOverrides[key] ?: initialState.overrides[key])?.let { it != default } == true,
+            expansionRuntime.scope,
+            explanation,
+        ) { acceptsTabInput(SecretDebugSettingsRoute.Tab.FeatureFlag) }
+        val container = column().apply {
+            addView(row, LinearLayout.LayoutParams(-1, -2))
+            addView(reveal, LinearLayout.LayoutParams(-1, -2))
+            addView(View(context).apply { setBackgroundColor(palette.outline) }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+
+        init {
+            row.setAccessory(toggle, FrameLayout.LayoutParams(dp(52), dp(32)))
+            row.accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
                     info.className = "android.widget.Switch"
@@ -257,8 +314,37 @@ private class NativeDebugSettingsScreen(
                 }
             }
         }
-        flagRows.addView(row, LinearLayout.LayoutParams(-1, -2))
-        flagRows.addView(View(context).apply { setBackgroundColor(palette.outline) }, LinearLayout.LayoutParams(-1, dp(1)))
+
+        fun bind(state: DebugFeatureFlagSectionContract.State, default: Boolean) {
+            if (retired) return
+            checked = state.pendingOverrides[key] ?: state.overrides[key] ?: default
+            val changed = key in state.pendingOverrides
+            val overridden = (state.pendingOverrides[key] ?: state.overrides[key])?.let { it != default } == true
+            row.applyPalette(context.nativePalette())
+            row.bind(
+                title = (if (changed) context.getString(R.string.debug_settings_feature_flag_modified_indicator) else "") + key.key,
+                detail = key.description,
+                onClick = {
+                    if (!retired && acceptsTabInput(SecretDebugSettingsRoute.Tab.FeatureFlag) &&
+                        key in flagViewModel.state.value.defaults
+                    ) {
+                        flagViewModel.event(FlagEvent.OnToggle(key))
+                    }
+                },
+            )
+            toggle.setPalette(context.nativeSwitchPalette())
+            toggle.setState(checked, enabled = true)
+            explanation.text = context.getString(R.string.debug_settings_feature_flag_overridden) + " " +
+                context.getString(R.string.debug_settings_feature_flag_default_value, default)
+            reveal.bindVisible(overridden)
+        }
+
+        override fun close() {
+            if (retired) return
+            retired = true
+            row.isEnabled = false
+            reveal.close()
+        }
     }
 
     private fun createNotificationPanel() {
@@ -269,13 +355,14 @@ private class NativeDebugSettingsScreen(
         notifications.addView(systemSelector)
         notifications.addView(systemTrigger)
         listOf(sender, subject, summary, preview).forEach { singleMailFields.addView(it, LinearLayout.LayoutParams(-1, -2)) }
-        notifications.addView(singleMailFields)
+        notifications.addView(singleMailExpansion)
         notifications.addView(heading(R.string.debug_settings_notifications_in_app_notification))
         notifications.addView(inAppSelector)
         notifications.addView(inAppTrigger)
-        notifications.addView(heading(R.string.debug_settings_notification_status_log))
-        notifications.addView(status)
-        notifications.addView(clearLog)
+        statusContent.addView(heading(R.string.debug_settings_notification_status_log))
+        statusContent.addView(status)
+        statusContent.addView(clearLog)
+        notifications.addView(statusExpansion)
     }
 
     private fun bindNotifications(state: DebugNotificationSectionContract.State) {
@@ -304,8 +391,9 @@ private class NativeDebugSettingsScreen(
             state.selectedAccount != null && state.selectedSystemNotificationType != null, context.nativeButtonPalette())
         inAppTrigger.bind(context.getString(R.string.debug_settings_notifications_trigger_notification),
             state.selectedAccount != null && state.selectedInAppNotificationType != null, context.nativeButtonPalette())
-        singleMailFields.visibility =
-            if (state.selectedSystemNotificationType == MailNotification.NewMailSingleMail::class) View.VISIBLE else View.GONE
+        val singleMailVisible = state.selectedSystemNotificationType == MailNotification.NewMailSingleMail::class
+        singleMailExpansion.bindVisible(singleMailVisible)
+        listOf(sender, subject, summary, preview).forEach { it.isEnabled = singleMailVisible }
         bindingFields = true
         listOf(sender to state.singleNotificationData.sender, subject to state.singleNotificationData.subject,
             summary to state.singleNotificationData.summary, preview to state.singleNotificationData.preview).forEach { (field, value) ->
@@ -314,8 +402,30 @@ private class NativeDebugSettingsScreen(
         bindingFields = false
         status.text = context.getString(R.string.debug_settings_notifications_status) + "\n" +
             state.notificationStatusLog.joinToString("\n")
-        status.visibility = if (state.notificationStatusLog.isEmpty()) View.GONE else View.VISIBLE
-        clearLog.visibility = status.visibility
+        val statusVisible = state.notificationStatusLog.isNotEmpty()
+        statusExpansion.bindVisible(statusVisible)
+        clearLog.bind(context.getString(R.string.debug_settings_notifications_clear_status_log),
+            statusVisible, context.nativeButtonPalette())
+    }
+
+    private fun acceptsTabInput(tab: SecretDebugSettingsRoute.Tab): Boolean =
+        !expansionsClosed && selectedTab == tab && view.isAttachedToWindow && view.isShown && view.hasWindowFocus() &&
+            scope.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+    private fun acceptsSingleMailInput(): Boolean =
+        acceptsTabInput(SecretDebugSettingsRoute.Tab.Notification) &&
+            notificationViewModel.state.value.selectedSystemNotificationType == MailNotification.NewMailSingleMail::class &&
+            singleMailExpansion.acceptsNativeInput
+
+    private fun acceptsStatusLogInput(): Boolean =
+        acceptsTabInput(SecretDebugSettingsRoute.Tab.Notification) &&
+            notificationViewModel.state.value.notificationStatusLog.isNotEmpty() && statusExpansion.acceptsNativeInput
+
+    private fun syncExpansionRuntime() {
+        expansionRuntime.setStarted(
+            !expansionsClosed && view.isAttachedToWindow &&
+                scope.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+        )
     }
 
     private fun requestBack() {
@@ -400,7 +510,7 @@ private class NativeDebugSettingsScreen(
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    if (!bindingFields) changed(s?.toString().orEmpty())
+                    if (!bindingFields && acceptsSingleMailInput()) changed(s?.toString().orEmpty())
                 }
                 override fun afterTextChanged(s: Editable?) = Unit
             })

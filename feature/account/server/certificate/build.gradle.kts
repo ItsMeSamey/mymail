@@ -19,6 +19,9 @@ dependencies {
     implementation(projects.mail.common)
     implementation(libs.okio)
 
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+
 }
 
 codeCoverage {

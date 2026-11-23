@@ -15,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
+import smallthingz.ui.components.NativeModalWindowRuntime
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.internal.ui.component.listDp
 import app.smallthings.email.feature.mail.message.list.internal.ui.component.listPalette
@@ -28,6 +29,7 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
         parametersOf(AccountIdFactory.of(requireNotNull(requireArguments().getString(ACCOUNT_UUID_ARG))))
     }
     private var content: NativeArchiveFolderDialogView? = null
+    private var motionRuntime: NativeModalWindowRuntime? = null
     private var resultDelivered = false
     private var closeRequested = false
     private var closeCommitted = false
@@ -51,8 +53,10 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         dialog?.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val runtime = NativeModalWindowRuntime(requireContext()).also { motionRuntime = it }
         return NativeArchiveFolderDialogView(
             requireContext(),
+            runtime.scope,
             model::event,
             savedInstanceState?.getString(DRAFT_FOLDER_NAME).orEmpty(),
         ).also { content = it }
@@ -84,6 +88,8 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
 
     override fun onStart() {
         super.onStart()
+        content?.setStarted(true)
+        motionRuntime?.setStarted(true)
         val context = requireContext()
         dialog?.window?.apply {
             setBackgroundDrawable(GradientDrawable().apply {
@@ -93,6 +99,12 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
             val available = resources.displayMetrics.widthPixels - context.listDp(48)
             setLayout(minOf(context.listDp(560), available), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+    }
+
+    override fun onStop() {
+        content?.setStarted(false)
+        motionRuntime?.setStarted(false)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -123,7 +135,10 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
     }
 
     override fun onDestroyView() {
+        content?.close()
         content = null
+        motionRuntime?.close()
+        motionRuntime = null
         super.onDestroyView()
     }
 

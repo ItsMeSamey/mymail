@@ -10,6 +10,7 @@ import smallthingz.ui.components.NativeActionSheetContentContext
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.font.FontFamily
 import smallthingz.ui.text.view.ParagraphView
+import smallthingz.ui.text.view.NativeSourceAccessibilityNode
 
 /** Retained certificate details; the sheet owns clipping, scrolling and accessibility. */
 internal class CertificateContent(
@@ -21,30 +22,42 @@ internal class CertificateContent(
         val role: NativeTypographyRole,
         val mono: Boolean,
         val lease: AutoCloseable,
+        val detail: Boolean,
     )
     private val rows = linkedMapOf<String, Row>()
+    private val overview = LinearLayout(context).apply { orientation = VERTICAL }
+    private val details = LinearLayout(context).apply { orientation = VERTICAL }
+    private val detailsMotion = CertificateDetailsMotion(context, window.runtime.scope, details)
 
-    init { orientation = VERTICAL }
+    init {
+        orientation = VERTICAL
+        addView(overview, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(detailsMotion, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
 
     fun bind(state: State) {
         val ui = context.reverbUiEnvironment()
         val used = mutableSetOf<String>()
+        var detailSection = false
         fun text(key: String, value: String, role: NativeTypographyRole = NativeTypographyRole.BODY_MEDIUM,
             heading: Boolean = false, mono: Boolean = false) {
             used += key
+            val detail = detailSection
+            val container = if (detail) details else overview
             val style = ui.appearance.typography[role].let { if (mono) it.copy(fontFamily = FontFamily.Monospace) else it }
             val row = rows.getOrPut(key) {
                 val label = ParagraphView(context, style, ui.textDensity, ui.fontResolver, ui.colors.onSurface).apply {
                     isAccessibilityHeading = heading
                 }
                 val lease = label.bindPlainTextAccessibility(window.accessibility.cursor, window.accessibility.geometry,
-                    sourceNode = { window.accessibility.sourceNode(label) }) {
-                    window.accessibility.sourceNode(label).present
+                    sourceNode = { if (!detail || detailsMotion.targetVisible) window.accessibility.sourceNode(label)
+                        else NativeSourceAccessibilityNode.absent() }) {
+                    (!detail || detailsMotion.targetVisible) && window.accessibility.sourceNode(label).present
                 }
-                addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    if (childCount > 0) topMargin = (ui.appearance.modals.sheet.bodyGapDp * ui.textDensity.density).toInt()
+                container.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    if (container.childCount > 0 || detail) topMargin = (ui.appearance.modals.sheet.bodyGapDp * ui.textDensity.density).toInt()
                 })
-                Row(label, role, mono, lease)
+                Row(label, role, mono, lease, detail)
             }
             row.text.setTypography(style, ui.textDensity, ui.fontResolver)
             row.text.animateTextColor(ui.colors.onSurface)
@@ -56,7 +69,8 @@ internal class CertificateContent(
         state.certificateError?.let { error ->
             text("description", context.getString(R.string.account_server_certificate_unknown_error_description_format,
                 DefaultServerNameFormatter().format(error.hostname)))
-            if (state.isShowServerCertificate) {
+            if (state.isShowServerCertificate || details.childCount > 0) {
+                detailSection = true
                 text("details", context.getString(R.string.account_server_certificate_section_title),
                     NativeTypographyRole.TITLE_MEDIUM, heading = true)
                 with(error.serverCertificateProperties) {
@@ -85,11 +99,19 @@ internal class CertificateContent(
                 }
             }
         }
-        rows.forEach { (key, row) -> if (key !in used) row.text.visibility = View.GONE }
-        used.forEach { key -> bringChildToFront(checkNotNull(rows[key]).text) }
+        rows.forEach { (key, row) ->
+            // Keep an exiting certificate painted if its source state is being cleared.
+            if (key !in used && (!row.detail || state.certificateError != null)) row.text.visibility = View.GONE
+        }
+        used.forEach { key ->
+            val row = checkNotNull(rows[key])
+            (if (row.detail) details else overview).bringChildToFront(row.text)
+        }
+        detailsMotion.bind(state.isShowServerCertificate && state.certificateError != null)
     }
 
     override fun close() {
+        detailsMotion.close()
         rows.values.forEach { it.lease.close() }
         rows.clear()
     }

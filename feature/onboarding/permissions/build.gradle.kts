@@ -5,6 +5,7 @@ plugins {
 android {
     namespace = "app.smallthings.email.compat.feature.onboarding.permissions"
     resourcePrefix = "onboarding_permissions_"
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 dependencies {
@@ -14,6 +15,7 @@ dependencies {
     implementation(projects.core.ui.theme.api)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    testImplementation(libs.robolectric)
 }
 
 codeCoverage {
