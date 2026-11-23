@@ -1,0 +1,124 @@
+package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import smallthingz.ui.unit.IntSize
+
+class SaveStatusMotionTest {
+    private val content = SaveStatusContentKey(false, null)
+    private val loading = SaveStatusContentKey(true, null)
+
+    @Test
+    fun `key retains loading and actual typed error identity`() {
+        val first = SaveServerSettingsContract.State(
+            isLoading = true,
+            error = SaveServerSettingsContract.Failure.SaveServerSettingsFailed("first"),
+        )
+        assertEquals(saveStatusContentKey(first), saveStatusContentKey(first.copy()))
+        assertNotEquals(saveStatusContentKey(first), saveStatusContentKey(first.copy(
+            error = SaveServerSettingsContract.Failure.SaveServerSettingsFailed("second"),
+        )))
+        assertNotEquals(saveStatusContentKey(first), saveStatusContentKey(first.copy(isLoading = false)))
+    }
+
+    @Test
+    fun `same key updates never create a new actor or animate an ordinary resize`() {
+        val motion = SaveStatusMotion()
+        motion.target(content, animate = false)
+        motion.measured(IntSize(300, 200))
+        val retained = motion.current
+        assertFalse(motion.target(content.copy(), animate = true))
+        motion.measured(IntSize(300, 260))
+        assertSame(retained, motion.current)
+        assertEquals(IntSize(300, 260), motion.size.value)
+        assertFalse(motion.running)
+    }
+
+    @Test
+    fun `enter keeps source delay and scale while previous content fades`() {
+        val motion = transition()
+        motion.frame(0L, 1f)
+        motion.frame(89_000_000L, 1f)
+        assertEquals(0f, motion.current!!.alpha.value, 0f)
+        assertEquals(0.92f, motion.current!!.scale.value, 0f)
+        motion.frame(200_000_000L, 1f)
+        assertTrue(motion.current!!.alpha.value in 0.01f..0.99f)
+        motion.frame(2_000_000_000L, 1f)
+        assertEquals(1f, motion.current!!.alpha.value, 0f)
+        assertEquals(1, motion.layers.size)
+        assertEquals(IntSize(300, 340), motion.size.value)
+        assertFalse(motion.running)
+    }
+
+    @Test
+    fun `reversal retains actor and sampled alpha instead of restarting invisible`() {
+        val motion = transition()
+        motion.frame(0L, 1f)
+        motion.frame(35_000_000L, 1f)
+        val original = motion.layers.first { it.key == content }
+        val alpha = original.alpha.value
+        motion.target(content, animate = true)
+        assertSame(original, motion.current)
+        assertEquals(alpha, motion.current!!.alpha.value, 0f)
+        motion.frame(35_000_000L, 1f)
+        assertEquals(alpha, motion.current!!.alpha.value, 0.0001f)
+        motion.frame(51_000_000L, 1f)
+        // Exit changes the same scale target1 to spring400; it must not keep enter delay90.
+        assertTrue(motion.layers.first { it.key == loading }.scale.value > 0.92f)
+    }
+
+    @Test
+    fun `duration scale changes integrate deltas once in both directions`() {
+        val changing = transition()
+        changing.frame(0L, 0.5f)
+        changing.frame(50_000_000L, 0.5f) //100ms source time
+        changing.frame(150_000_000L, 1f) //200ms source time
+        val reference = transition()
+        reference.frame(0L, 1f)
+        reference.frame(200_000_000L, 1f)
+        assertEquals(reference.current!!.alpha.value, changing.current!!.alpha.value, 0.0001f)
+        assertEquals(reference.size.value, changing.size.value)
+        changing.frame(175_000_000L, 0.5f) //250ms source time
+        reference.frame(250_000_000L, 1f)
+        assertEquals(reference.current!!.alpha.value, changing.current!!.alpha.value, 0.0001f)
+    }
+
+    @Test
+    fun `paused time does not advance and zero scale finishes all actors and size`() {
+        val motion = transition()
+        motion.frame(0L, 1f)
+        motion.frame(120_000_000L, 1f)
+        val alpha = motion.current!!.alpha.value
+        motion.pauseClock()
+        motion.frame(20_000_000_000L, 1f)
+        assertEquals(alpha, motion.current!!.alpha.value, 0f)
+        motion.frame(20_001_000_000L, 0f)
+        assertFalse(motion.running)
+        assertEquals(1, motion.layers.size)
+        assertEquals(1f, motion.current!!.alpha.value, 0f)
+        assertEquals(IntSize(300, 340), motion.size.value)
+    }
+
+    @Test
+    fun `detachment settlement removes all outgoing actors without forgetting current key`() {
+        val motion = transition()
+        motion.frame(0L, 1f)
+        motion.frame(120_000_000L, 1f)
+        motion.finish()
+        assertEquals(loading, motion.current!!.key)
+        assertEquals(1, motion.layers.size)
+        assertFalse(motion.running)
+        assertFalse(motion.target(loading, animate = true))
+    }
+
+    private fun transition() = SaveStatusMotion().apply {
+        target(content, animate = false)
+        measured(IntSize(300, 200))
+        target(loading, animate = true)
+        measured(IntSize(300, 340))
+    }
+}
