@@ -10,7 +10,8 @@
         <item name="colorOnSurface">#ff1d1b20</item>
         <item name="colorPrimary">#ff6750a4</item>
         <item name="colorPrimaryDark">?attr/colorPrimary</item>
-        <item name="colorAccent">?attr/colorSecondary</item>
+        <item name="colorAccent">?attr/colorPrimary</item>
+        <item name="android:colorAccent">?attr/colorPrimary</item>
         <item name="android:colorBackground">#fffef7ff</item>
         <item name="colorError">#ffb3261e</item>
         <item name="actionBarSize">64dp</item>
@@ -65,8 +66,8 @@
         <item name="android:textColorHintInverse">@color/email_dark_hint_foreground</item>
         <item name="android:textColorHighlight">@color/email_highlighted_text</item>
         <item name="android:textColorHighlightInverse">@color/email_dark_highlighted_text</item>
-        <item name="android:textColorLink">?attr/colorPrimary</item>
-        <item name="android:textColorLinkInverse">?attr/colorPrimaryInverse</item>
+        <item name="android:textColorLink">@color/email_native_text_link</item>
+        <item name="android:textColorLinkInverse">@color/email_native_text_link_inverse</item>
         <item name="android:textColorAlertDialogListItem">@color/email_default_color_primary_text</item>
         <item name="android:backgroundDimAmount">0.32</item>
         <item name="android:textAppearanceListItem">?attr/textAppearanceTitleMedium</item>
@@ -87,7 +88,7 @@
     </style>
     <style name="Theme2.Main.Light.Common" parent="Theme2.Main.Light.Base">
         <item name="windowActionModeOverlay">true</item>
-        <item name="android:textColorHighlight">?attr/colorPrimaryFixedDim</item>
+        <item name="android:textColorHighlight">@color/email_native_text_highlight_primary_fixed_dim</item>
         <item name="textAppearanceDisplayLarge">@style/TextAppearance.Email.DisplayLarge</item>
         <item name="textAppearanceDisplayMedium">@style/TextAppearance.Email.DisplayMedium</item>
         <item name="textAppearanceDisplaySmall">@style/TextAppearance.Email.DisplaySmall</item>
@@ -115,7 +116,8 @@
         <item name="colorOnSurface">#ffe6e0e9</item>
         <item name="colorPrimary">#ffd0bcff</item>
         <item name="colorPrimaryDark">?attr/colorPrimary</item>
-        <item name="colorAccent">?attr/colorSecondary</item>
+        <item name="colorAccent">?attr/colorPrimary</item>
+        <item name="android:colorAccent">?attr/colorPrimary</item>
         <item name="android:colorBackground">#ff141218</item>
         <item name="colorError">#fff2b8b5</item>
         <item name="actionBarSize">64dp</item>
@@ -170,8 +172,8 @@
         <item name="android:textColorHintInverse">@color/email_hint_foreground</item>
         <item name="android:textColorHighlight">@color/email_dark_highlighted_text</item>
         <item name="android:textColorHighlightInverse">@color/email_highlighted_text</item>
-        <item name="android:textColorLink">?attr/colorPrimary</item>
-        <item name="android:textColorLinkInverse">?attr/colorPrimaryInverse</item>
+        <item name="android:textColorLink">@color/email_native_text_link</item>
+        <item name="android:textColorLinkInverse">@color/email_native_text_link_inverse</item>
         <item name="android:textColorAlertDialogListItem">@color/email_dark_default_color_primary_text</item>
         <item name="android:backgroundDimAmount">0.32</item>
         <item name="android:textAppearanceListItem">?attr/textAppearanceTitleMedium</item>

@@ -8,7 +8,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import androidx.core.content.ContextCompat
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
@@ -68,7 +68,7 @@ fun <TPart> AttachmentCard(
             contentDescription = title
             setOnClickListener { onClick() }
         }
-        val progress = ProgressBar(context).apply {
+        val progress = NativeIndeterminateProgressView(context).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         preview.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

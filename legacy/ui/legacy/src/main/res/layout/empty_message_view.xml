@@ -6,13 +6,13 @@
     >
 
     <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+        android:id="@+id/message_view_empty_text"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_centerHorizontal="true"
         android:layout_centerVertical="true"
         android:text="@string/message_view_empty"
         android:textAppearance="?attr/textAppearanceBodyLarge"
-        android:textColor="?attr/colorSecondary"
         />
 
 </RelativeLayout>

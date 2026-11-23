@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.widget.TextView
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import smallthingz.ui.components.NativeText
+import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.controls.ControlPalette
 import smallthingz.ui.unit.Density
@@ -40,6 +41,12 @@ open class NativeXmlTextView private constructor(
     private var retainedLineHeight: Int? = xml.lineHeight(context)
     private var lineHeightOverridden = false
     private var explicitColors: ColorStateList? = null
+    private var boundNativeRole: NativeTextRole? = null
+    private var explicitHintColors: ColorStateList? = null
+    private var hasExplicitHintColors = false
+    private var explicitLinkColors: ColorStateList? = null
+    private var hasExplicitLinkColors = false
+    private var explicitHighlightColor: Int? = null
 
     init {
         val source = xml.source
@@ -111,12 +118,27 @@ open class NativeXmlTextView private constructor(
         isScrollbarFadingEnabled = source.isScrollbarFadingEnabled
         ready = true
         xml.releaseSource()
+        bindNativePalette(context.nativePalette())
     }
 
     /** Palette binding for XML nodes also retains explicit XML/programmatic text colors. */
     fun bindNativePalette(palette: ControlPalette) {
         refreshing { applyPalette(palette) }
-        super.setTextColor(explicitColors ?: xml.resolveColors(context))
+        val colors = explicitColors ?: boundNativeRole?.let {
+            NativeXmlTextColors.role(context, palette, it)
+        } ?: xml.resolveColors(context)
+        super.setTextColor(colors)
+        super.setHintTextColor(if (hasExplicitHintColors) explicitHintColors else xml.hintColors.resolve(context))
+        super.setLinkTextColor(if (hasExplicitLinkColors) explicitLinkColors else xml.linkColors.resolve(context))
+        super.setHighlightColor(explicitHighlightColor ?: xml.highlightColors.resolve(context).defaultColor)
+    }
+
+    /** Retains the owner's semantic role across palette/configuration changes. */
+    fun bindNativeTextRole(role: NativeTextRole) {
+        explicitColors = null
+        boundNativeRole = role
+        refreshing { setRole(role) }
+        bindNativePalette(context.nativePalette())
     }
 
     override fun setTextSize(unit: Int, size: Float) {
@@ -198,12 +220,55 @@ open class NativeXmlTextView private constructor(
 
     override fun setTextColor(color: Int) {
         super.setTextColor(color)
-        if (ready && !nativeRefresh) explicitColors = ColorStateList.valueOf(color)
+        if (ready && !nativeRefresh) {
+            explicitColors = ColorStateList.valueOf(color)
+            boundNativeRole = null
+        }
     }
 
     override fun setTextColor(colors: ColorStateList?) {
         super.setTextColor(colors)
-        if (ready && !nativeRefresh) explicitColors = colors
+        if (ready && !nativeRefresh) {
+            explicitColors = colors
+            boundNativeRole = null
+        }
+    }
+
+    override fun setHintTextColor(color: Int) {
+        super.setHintTextColor(color)
+        if (ready && !nativeRefresh) {
+            explicitHintColors = ColorStateList.valueOf(color)
+            hasExplicitHintColors = true
+        }
+    }
+
+    override fun setHintTextColor(colors: ColorStateList?) {
+        super.setHintTextColor(colors)
+        if (ready && !nativeRefresh) {
+            explicitHintColors = colors
+            hasExplicitHintColors = true
+        }
+    }
+
+    override fun setLinkTextColor(color: Int) {
+        super.setLinkTextColor(color)
+        if (ready && !nativeRefresh) {
+            explicitLinkColors = ColorStateList.valueOf(color)
+            hasExplicitLinkColors = true
+        }
+    }
+
+    override fun setLinkTextColor(colors: ColorStateList?) {
+        super.setLinkTextColor(colors)
+        if (ready && !nativeRefresh) {
+            explicitLinkColors = colors
+            hasExplicitLinkColors = true
+        }
+    }
+
+    override fun setHighlightColor(color: Int) {
+        super.setHighlightColor(color)
+        if (ready && !nativeRefresh) explicitHighlightColor = color
     }
 
     override fun setTextAppearance(context: Context, resId: Int) {
@@ -226,6 +291,7 @@ open class NativeXmlTextView private constructor(
         retainedSpacingExtra = lineSpacingExtra
         retainedSpacingMultiplier = lineSpacingMultiplier
         explicitColors = textColors
+        boundNativeRole = null
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -251,10 +317,10 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
     private var parsed: TextView? = TextView(context, attrs, defStyleAttr)
     val source: TextView get() = checkNotNull(parsed)
     private val appearance: Int
-    private val styleResource = attrs?.styleAttribute ?: 0
-    private val colorAttribute: Int
-    private val colorResource: Int
-    private val literalColors: ColorStateList?
+    private val inkColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColor)
+    val hintColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorHint)
+    val linkColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorLink)
+    val highlightColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorHighlight)
     val hasExplicitTextLocale: Boolean
     val layoutDirection: Int
     val textDirection: Int
@@ -285,11 +351,7 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
                 2 -> TextView.BufferType.EDITABLE
                 else -> TextView.BufferType.NORMAL
             }
-            val raw = attrs?.getAttributeValue("http://schemas.android.com/apk/res/android", "textColor")
-            val resource = attrs?.getAttributeResourceValue("http://schemas.android.com/apk/res/android", "textColor", 0) ?: 0
-            colorAttribute = if (raw?.startsWith("?") == true) resource else 0
-            colorResource = if (raw?.startsWith("@") == true) resource else 0
-            literalColors = if (raw != null && colorAttribute == 0 && colorResource == 0) values.getColorStateList(3) else null
+
         } finally {
             values.recycle()
         }
@@ -325,44 +387,10 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
         else null
     }
 
-    private fun resolveStyle(context: Context, resource: Int): Int {
-        if (resource == 0) return 0
-        if (context.resources.getResourceTypeName(resource) != "attr") return resource
-        val value = TypedValue()
-        return if (context.theme.resolveAttribute(resource, value, true)) value.resourceId else 0
-    }
-
     private fun styleDefines(context: Context, style: Int, attribute: Int): Boolean {
         val values = context.resources.newTheme().obtainStyledAttributes(style, intArrayOf(attribute))
         return try { values.hasValue(0) } finally { values.recycle() }
     }
 
-    private fun colorFromStyle(context: Context, style: Int): ColorStateList? {
-        val values = context.obtainStyledAttributes(style, intArrayOf(android.R.attr.textColor))
-        return try { values.getColorStateList(0) } finally { values.recycle() }
-    }
-
-    fun resolveColors(context: Context): ColorStateList {
-        if (colorAttribute != 0) {
-            val values = context.obtainStyledAttributes(intArrayOf(colorAttribute))
-            try { values.getColorStateList(0)?.let { return it } } finally { values.recycle() }
-        }
-        if (colorResource != 0) return context.getColorStateList(colorResource)
-        literalColors?.let { return it }
-        // An explicit XML style outranks the theme's default textViewStyle.
-        // Inspect an empty theme so its own attributes cannot masquerade as
-        // attributes supplied by the style. Resolve values against the live theme.
-        val defaultStyle = TypedValue().let {
-            if (context.theme.resolveAttribute(defStyleAttr, it, true)) it.resourceId else 0
-        }
-        for (style in intArrayOf(resolveStyle(context, styleResource), defaultStyle)) {
-            if (style != 0 && styleDefines(context, style, android.R.attr.textColor)) {
-                colorFromStyle(context, style)?.let { return it }
-            }
-        }
-        val themeColors = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColor))
-        try { themeColors.getColorStateList(0)?.let { return it } } finally { themeColors.recycle() }
-        if (appearance != 0) colorFromStyle(context, appearance)?.let { return it }
-        return ColorStateList.valueOf(android.graphics.Color.BLACK)
-    }
+    fun resolveColors(context: Context): ColorStateList = inkColors.resolve(context)
 }

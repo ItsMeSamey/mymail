@@ -7,7 +7,6 @@ import android.text.style.StyleSpan
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService.RemoteViewsFactory
-import androidx.core.content.ContextCompat
 import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.core.android.account.SortType
@@ -27,8 +26,7 @@ internal class MessageListRemoteViewFactory(private val context: Context) : Remo
 
     private var messageListItems = emptyList<MessageListItem>()
     private var senderAboveSubject = false
-    private var readTextColor = 0
-    private var unreadTextColor = 0
+    private var colors = context.messageListWidgetPalette()
 
     override fun onCreate() {
         unifiedInboxFolders = SearchAccount.createUnifiedInboxSearch(
@@ -37,11 +35,11 @@ internal class MessageListRemoteViewFactory(private val context: Context) : Remo
         ).relatedSearch
 
         senderAboveSubject = generalSettingsManager.getConfig().display.inboxSettings.isMessageListSenderAboveSubject
-        readTextColor = ContextCompat.getColor(context, R.color.message_list_widget_text_read)
-        unreadTextColor = ContextCompat.getColor(context, R.color.message_list_widget_text_unread)
+        colors = context.messageListWidgetPalette()
     }
 
     override fun onDataSetChanged() {
+        colors = context.messageListWidgetPalette()
         loadMessageList()
     }
 
@@ -91,11 +89,7 @@ internal class MessageListRemoteViewFactory(private val context: Context) : Remo
             remoteView.setInt(R.id.thread_count, "setVisibility", View.GONE)
         }
 
-        val textColor = getTextColor(item)
-        remoteView.setTextColor(R.id.sender, textColor)
-        remoteView.setTextColor(R.id.mail_subject, textColor)
-        remoteView.setTextColor(R.id.mail_date, textColor)
-        remoteView.setTextColor(R.id.mail_preview, textColor)
+        remoteView.bindMessageListWidgetRow(colors, item.isRead)
 
         if (item.hasAttachments) {
             remoteView.setInt(R.id.attachment, "setVisibility", View.VISIBLE)
@@ -113,6 +107,9 @@ internal class MessageListRemoteViewFactory(private val context: Context) : Remo
 
     override fun getLoadingView(): RemoteViews {
         return RemoteViews(context.packageName, R.layout.message_list_widget_list_item_loading).apply {
+            val loadingColors = context.messageListWidgetPalette()
+            setTextColor(R.id.loadingText, loadingColors.onSurfaceVariant)
+            setInt(R.id.loadingText, "setBackgroundColor", loadingColors.surface)
             // Set the text here instead of in the layout so the app language override is used
             setTextViewText(R.id.loadingText, context.getString(R.string.message_list_widget_list_item_loading))
         }
@@ -128,9 +125,5 @@ internal class MessageListRemoteViewFactory(private val context: Context) : Remo
         return SpannableString(text).apply {
             setSpan(StyleSpan(Typeface.BOLD), 0, text.length, 0)
         }
-    }
-
-    private fun getTextColor(messageListItem: MessageListItem): Int {
-        return if (messageListItem.isRead) readTextColor else unreadTextColor
     }
 }

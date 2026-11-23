@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.view
 
 import android.graphics.Typeface
+import android.content.res.ColorStateList
+import android.view.View
 import android.os.Build
 import android.util.TypedValue
 import android.view.ViewGroup
@@ -9,9 +11,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.components.NativeTextRole
+import smallthingz.ui.controls.ControlStyle
 import smallthingz.ui.text.NativeTypographyRole
 import kotlin.math.roundToInt
 
@@ -75,14 +80,29 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         text(R.id.attachment_summary_text, NativeTypographyRole.BODY_MEDIUM)
         text(R.id.view_all_attachments, NativeTypographyRole.LABEL_LARGE)
         listOf(R.id.subject, R.id.from).forEach { id ->
-            header.findViewById<TextView>(id).setTextColor(ui.colors.ink)
+            header.findViewById<NativeXmlTextView>(id).bindNativeTextRole(NativeTextRole.CONTENT)
         }
         listOf(R.id.date, R.id.recipient_names, R.id.recipient_count, R.id.attachment_summary_text).forEach { id ->
-            header.findViewById<TextView>(id).setTextColor(ui.colors.muted)
+            header.findViewById<NativeXmlTextView>(id).bindNativeTextRole(NativeTextRole.MUTED)
         }
-        header.findViewById<TextView>(R.id.view_all_attachments).setTextColor(ui.colors.primary)
+        header.findViewById<NativeXmlTextView>(R.id.view_all_attachments).bindNativeTextRole(NativeTextRole.ACCENT)
         listOf(R.id.menu_primary_action, R.id.menu_overflow).forEach { id ->
             header.findViewById<ImageView>(id).setColorFilter(ui.colors.ink)
+        }
+        val controls = ControlStyle(header.context, ui.colors.pageControls)
+        listOf(R.id.flagged, R.id.menu_primary_action, R.id.menu_overflow, R.id.view_all_attachments).forEach { id ->
+            val view = header.findViewById<View>(id)
+            val start = view.paddingStart
+            val top = view.paddingTop
+            val end = view.paddingEnd
+            val bottom = view.paddingBottom
+            view.background = controls.background()
+            view.setPaddingRelative(start, top, end, bottom)
+        }
+        header.findViewById<View>(R.id.participants_container).foreground = controls.background(radius = 0)
+        val summary = header.findViewById<ViewGroup>(R.id.attachment_summary_container)
+        for (index in 0 until summary.childCount) {
+            (summary.getChildAt(index) as? ImageView)?.imageTintList = ColorStateList.valueOf(ui.colors.muted)
         }
         // Account chip, star selection and crypto icon retain their existing semantic colors.
     }

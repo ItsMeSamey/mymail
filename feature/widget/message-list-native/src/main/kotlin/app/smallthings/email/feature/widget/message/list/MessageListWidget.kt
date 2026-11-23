@@ -20,6 +20,7 @@ internal class MessageListWidget : KoinComponent {
     @Suppress("DEPRECATION")
     fun update(context: Context, manager: AppWidgetManager, widgetId: Int) {
         val views = RemoteViews(context.packageName, R.layout.native_message_widget)
+        MessageListWidgetPalette(context).bindWidget(views)
         val service = Intent(context, MessageListWidgetService::class.java).apply {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
             data = Uri.Builder().scheme("email-widget").authority(context.packageName)

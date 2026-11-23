@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:theme="@style/Theme2.Main.DayNight"
+    android:id="@+id/native_message_widget_surface"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -46,8 +48,8 @@
             android:id="@+id/native_message_widget_list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:divider="@color/native_message_widget_surface_variant"
-            android:dividerHeight="2dp"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="0dp"
             android:scrollbars="none" />
         <TextView
             android:id="@+id/native_message_widget_empty"

@@ -3,7 +3,7 @@
 We explicitly set the background color in case this layout is inflated using a theme different from the app theme (via
 the 'composer theme' setting).
 -->
-<ScrollView
+<app.smallthings.email.legacy.ui.compose.NativeComposerContentView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -185,4 +185,4 @@ the 'composer theme' setting).
 
     </LinearLayout>
 
-</ScrollView>
+</app.smallthings.email.legacy.ui.compose.NativeComposerContentView>

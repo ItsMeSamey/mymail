@@ -18,6 +18,7 @@ dependencies {
     api(project(":native-ui"))
 
     implementation(projects.core.ui.theme.api)
+    implementation(projects.core.ui.legacy.theme2.common)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.coordinatorlayout)
     implementation(libs.androidx.lifecycle.runtime.ktx)

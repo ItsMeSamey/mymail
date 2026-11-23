@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.PendingIntentCompat
@@ -66,6 +67,16 @@ abstract class BaseUnreadWidgetProvider : AppWidgetProvider(), KoinComponent {
         }
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
     @Suppress("TooGenericExceptionCaught")
     private suspend fun updateWidgets(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (widgetId in appWidgetIds) {
@@ -92,6 +103,7 @@ abstract class BaseUnreadWidgetProvider : AppWidgetProvider(), KoinComponent {
      */
     private fun showUnconfiguredWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
         val remoteViews = RemoteViews(context.packageName, R.layout.unread_widget_layout)
+        remoteViews.bindUnreadWidgetPalette(context)
         remoteViews.setViewVisibility(R.id.unread_count, View.GONE)
         remoteViews.setTextViewText(R.id.title, context.getString(R.string.unread_widget_account_not_selected))
         remoteViews.setOnClickPendingIntent(
@@ -124,6 +136,7 @@ abstract class BaseUnreadWidgetProvider : AppWidgetProvider(), KoinComponent {
         data: UnreadWidgetData,
     ) {
         val remoteViews = RemoteViews(context.packageName, R.layout.unread_widget_layout)
+        remoteViews.bindUnreadWidgetPalette(context)
 
         val appWidgetId = data.configuration.appWidgetId
 

@@ -1,9 +1,12 @@
 package app.smallthings.email.app.common
 
 import android.app.Application
+import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.os.Process
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.smallthings.email.compat.feature.widget.message.list.MessageListWidgetManager
 import app.smallthings.email.compat.legacy.di.DI
@@ -108,6 +111,21 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
     override fun onConfigurationChanged(newConfiguration: Configuration) {
         applyOverrideLocaleToConfiguration()
         super.onConfigurationChanged(superResources.configuration)
+        refreshWidgetAppearances()
+    }
+
+    /** Reuse each owned provider's update contract after Android has refreshed our resources. */
+    private fun refreshWidgetAppearances() {
+        val manager = AppWidgetManager.getInstance(this)
+        for (info in manager.getInstalledProvidersForPackage(packageName, Process.myUserHandle())) {
+            val ids = manager.getAppWidgetIds(info.provider)
+            if (ids.isNotEmpty()) {
+                sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
+                    component = info.provider
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                })
+            }
+        }
     }
 
     private fun updateConfigurationWithLocale(configuration: Configuration, locale: Locale) {

@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<app.smallthings.email.legacy.ui.messagelist.item.NativeMailFooterLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="fill_parent"
     android:layout_height="?android:attr/listPreferredItemHeight"
-    android:background="?attr/colorSurface"
-    android:foreground="?attr/selectableItemBackground"
     android:gravity="center"
     android:orientation="horizontal"
     >
 
     <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
         android:id="@+id/main_text"
+        android:duplicateParentState="true"
         android:textAppearance="?attr/textAppearanceBodyLarge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -19,4 +18,4 @@
         tools:text="Load up to 100 more"
         />
 
-</LinearLayout>
+</app.smallthings.email.legacy.ui.messagelist.item.NativeMailFooterLayout>

@@ -1,11 +1,13 @@
 package app.smallthings.email.legacy.ui.base
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.LayoutRes
 import androidx.appcompat.app.AppCompatActivity
@@ -23,7 +25,7 @@ import androidx.lifecycle.asLiveData
 import app.smallthings.email.legacy.controller.push.PushController
 import java.util.Locale
 import kotlin.math.max
-import app.smallthings.email.core.ui.theme.api.Theme
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import org.koin.android.ext.android.inject
 
@@ -52,16 +54,38 @@ abstract class BaseActivity(
         initializeTheme()
         initializePushController()
 
-        enableEdgeToEdge()
-
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = themeManager.appTheme == Theme.LIGHT
-        }
+        bindNativeWindowAppearance()
 
         super.onCreate(savedInstanceState)
 
         setLayoutDirection()
         listenForAppLanguageChanges()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        bindNativeWindowAppearance()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        bindNativeWindowAppearance()
+    }
+
+    private fun bindNativeWindowAppearance() {
+        val ui = reverbUiEnvironment()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { ui.darkTheme },
+            navigationBarStyle = SystemBarStyle.auto(ui.colors.surface, ui.colors.surface) { ui.darkTheme },
+        )
+        // Translucent dialog Activities keep their transparent window and owned modal surfaces.
+        if (themeType == ThemeType.DEFAULT) {
+            window.setBackgroundDrawable(ui.appearance.backdrops.pageBackground(ui.colors))
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !ui.darkTheme
+            isAppearanceLightNavigationBars = !ui.darkTheme
+        }
     }
 
     // On Android 12+ the layout direction doesn't seem to be updated when recreating the activity. This is a problem
