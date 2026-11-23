@@ -84,7 +84,7 @@ class SyncDebugWorkerTest {
         }
         val initialSettings = GeneralSettings(
             platformConfigProvider = platformConfigProvider,
-            debugging = DebuggingSettings(isSyncLoggingEnabled = true),
+            debugging = DebuggingSettings(isDebugLoggingEnabled = false, isSyncLoggingEnabled = true),
         )
         val settingsManager = mock<GeneralSettingsManager> {
             on { getConfig() } doReturn initialSettings
