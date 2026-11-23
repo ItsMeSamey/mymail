@@ -162,9 +162,6 @@
     <string name="global_settings_sender_above_subject_summary">വിഷയവരിക്ക് താഴെയല്ല, പകരം ലേഖകന്റെ പേരുകൾ മുകളിൽ കാണിക്കുക</string>
     <string name="global_settings_show_contact_name_label">കോൺ‌ടാക്റ്റ് പേരുകൾ കാണിക്കുക</string>
     <string name="global_settings_show_contact_name_summary">ലഭ്യമാകുമ്പോൾ കോൺടാക്റ്റുകളിൽ നിന്ന് സ്വീകർത്താവിന്റെ പേരുകൾ ഉപയോഗിക്കുക</string>
-    <string name="global_settings_registered_name_color_label">കോൺ‌ടാക്റ്റുകൾ‌ വർണ്ണിക്കുക</string>
-    <string name="global_settings_registered_name_color_changed">നിങ്ങളുടെ കോൺ‌ടാക്റ്റ് പട്ടികയിൽ‌ പേരുകൾ‌ വർ‌ണ്ണമാക്കുക</string>
-    <string name="general_settings_contact_name_color_label">കോൺടാക്റ്റ് പേരിന്റെ നിറം</string>
     <string name="global_settings_messageview_fixedwidth_label">നിശ്ചിത-വീതിയുള്ള ഫോണ്ടുകൾ</string>
     <string name="global_settings_messageview_fixedwidth_summary">പ്ലെയിൻ-ടെക്സ്റ്റ് സന്ദേശങ്ങൾ കാണിക്കുമ്പോൾ ഒരു നിശ്ചിത-വീതിയുള്ള ഫോണ്ട് ഉപയോഗിക്കുക</string>
     <string name="global_settings_messageview_autofit_width_label">യാന്ത്രികയോജക സന്ദേശങ്ങൾ</string>

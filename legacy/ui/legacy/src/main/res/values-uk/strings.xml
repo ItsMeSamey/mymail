@@ -171,9 +171,6 @@
     <string name="global_settings_sender_above_subject_summary">Показувати імена кореспондентів над рядком теми, а не під нею</string>
     <string name="global_settings_show_contact_name_label">Показувати імена контактів</string>
     <string name="global_settings_show_contact_name_summary">Використовувати імена одержувачів із Контактів, коли це можливо</string>
-    <string name="global_settings_registered_name_color_label">Забарвлювати контакти</string>
-    <string name="global_settings_registered_name_color_changed">Забарвлювати імена у вашому списку контактів</string>
-    <string name="general_settings_contact_name_color_label">Колір імені контакту</string>
     <string name="global_settings_messageview_fixedwidth_label">Шрифти з фіксованою шириною</string>
     <string name="global_settings_messageview_fixedwidth_summary">Використовувати шрифт з фіксованою шириною під час показу простих текстових повідомлень</string>
     <string name="global_settings_messageview_autofit_width_label">Авто-заповнення повідомлення на екрані</string>
@@ -750,7 +747,6 @@
     <string name="push_info_disable_push_text">Якщо вам не потрібне миттєві сповіщення про нові повідомлення, вам варто вимкнути Push і використовувати Polling. Polling перевіряє наявність нових листів з регулярною частотою і не потребує сповіщення.</string>
     <string name="push_info_disable_push_action">Вимкнути Push</string>
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">Показати пливучу кнопку створення повідомлення</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">Помилка</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

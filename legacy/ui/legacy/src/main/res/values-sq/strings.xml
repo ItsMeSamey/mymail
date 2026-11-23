@@ -168,9 +168,6 @@
     <string name="global_settings_sender_above_subject_summary">Emrat e korrespondentëve shfaqi sipër rreshtit të subjektit, në vend se nën të</string>
     <string name="global_settings_show_contact_name_label">Shfaq emra kontaktesh</string>
     <string name="global_settings_show_contact_name_summary">Kur është e mundshme, përdor emra marrësish nga Kontaktet</string>
-    <string name="global_settings_registered_name_color_label">Ngjyrosi kontaktet</string>
-    <string name="global_settings_registered_name_color_changed">Ngjyrosni emrat te lista juaj e kontakteve</string>
-    <string name="general_settings_contact_name_color_label">Ngjyrë emri kontakti</string>
     <string name="global_settings_messageview_fixedwidth_label">Shkronja me gjerësi të fiksuar</string>
     <string name="global_settings_messageview_fixedwidth_summary">Kur shfaqen mesazhe tekst i thjeshtë, përdor shkronja me gjerësi të fiksuar</string>
     <string name="global_settings_messageview_autofit_width_label">Rregulloje vetvetiu nxënien e mesazhit</string>
@@ -748,7 +745,6 @@
     <!--Name of the swipe action to move a message to the Spam folder. Try to keep it short.-->
     <!--Name of the swipe action to move a message. The ellipsis (…) indicates that there is another step (selecting a folder) before the action is performed. Try to keep it short.-->
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">Shfaq buton hartimesh pezull</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">Gabim</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

@@ -153,8 +153,6 @@
     <string name="global_settings_sender_above_subject_summary">Zobraziť mená odosielateľov radšej nad riadkom s predmetom než pod ním</string>
     <string name="global_settings_show_contact_name_label">Zobraziť mená kontaktov</string>
     <string name="global_settings_show_contact_name_summary">Použiť mená príjemcov z kontaktov, ak sú k dispozícii</string>
-    <string name="global_settings_registered_name_color_label">Zafarbiť kontakty</string>
-    <string name="global_settings_registered_name_color_changed">Zafarbiť mená v zozname kontaktov</string>
     <string name="global_settings_messageview_fixedwidth_label">Písma s pevnou šírkou</string>
     <string name="global_settings_messageview_fixedwidth_summary">Používať písmo s pevnou šírkou pri zobrazovaní textových správ</string>
     <string name="global_settings_messageview_autofit_width_label">Automaticky prispôsobiť správy</string>
@@ -642,7 +640,6 @@
     <string name="copy_subject_to_clipboard">Text predmetu skopírovaný do schránky</string>
     <string name="notification_channel_push_title">Synchronizovať (Push)</string>
     <string name="notification_channel_push_description">Zobrazené po dobu čakania na nové správy</string>
-    <string name="general_settings_contact_name_color_label">Farba mena kontaktu</string>
     <string name="debug_export_logs_success">Export bol úspešný. Logy môžu obsahovať citlivé informácie. Dajte si pozor, komu ich pošlete.</string>
     <string name="save_attachment_action">Uložiť prílohu</string>
     <string name="message_view_additional_recipient_prefix">+</string>
@@ -815,7 +812,6 @@
     <string name="openpgp_description_text1">Šifrovanie správy zabezpečí, aby ju mohol prečítať iba príjemca a nikto iný.</string>
     <string name="push_notification_state_alarm_permission_missing">Chýbajúce oprávnenie na nastavovanie alarmov</string>
     <string name="push_notification_info">Kliknite aby ste sa dozvedeli viac.</string>
-    <string name="general_settings_show_compose_button_title">Zobraziť plávajúce tlačidlo na vytvorenie novej správy</string>
     <string name="message_details_loading_error">Nastala chyba počas načítania podrobností správy.</string>
     <string name="open_camera">Otvoriť fotoaparát</string>
     <string name="attach_file">Priložiť súbor</string>

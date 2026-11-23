@@ -124,8 +124,6 @@
     <string name="global_settings_sender_above_subject_summary">Ցուցադրել թղթակիցների անունները վերնագրի տողից վերեւ, ոչ թէ դրանից ներքեւ</string>
     <string name="global_settings_show_contact_name_label">Ցուցադրել կոնտակտների անունները</string>
     <string name="global_settings_show_contact_name_summary">Օգտագործել ստացողների անունները Հասցէագրքից երբ հնարաւոր է</string>
-    <string name="global_settings_registered_name_color_label">Գունաւորել կոնտակտները</string>
-    <string name="global_settings_registered_name_color_changed">Գունաւորել հասցէագրքի անունները</string>
     <string name="global_settings_messageview_fixedwidth_label">Միալայնք տառատեսակներ</string>
     <string name="global_settings_messageview_fixedwidth_summary">Ցուցադրել միայն տեքստային հաղորդագրութիւնները միալայնք տառատեսակով</string>
     <string name="global_settings_messageview_autofit_width_label">Աւտոմատ տեղաւորել հաղորդագրութիւնները</string>

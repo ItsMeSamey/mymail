@@ -170,9 +170,6 @@
     <string name="global_settings_sender_above_subject_summary">Afficher le nom des correspondants au-dessus de la ligne d’objet, plutôt qu’en dessous</string>
     <string name="global_settings_show_contact_name_label">Afficher le nom des contacts</string>
     <string name="global_settings_show_contact_name_summary">Utiliser le nom des destinataires provenant de Contacts s’il y en a</string>
-    <string name="global_settings_registered_name_color_label">Colorer les contacts</string>
-    <string name="global_settings_registered_name_color_changed">Colorer les noms dans votre liste de contacts</string>
-    <string name="general_settings_contact_name_color_label">Couleur des noms de contact</string>
     <string name="global_settings_messageview_fixedwidth_label">Polices à largeur fixe</string>
     <string name="global_settings_messageview_fixedwidth_summary">Utiliser une police à largeur fixe pour les courriels en texte brut</string>
     <string name="global_settings_messageview_autofit_width_label">Ajustement automatique des courriels</string>
@@ -755,7 +752,6 @@
     <!--Name of the swipe action to move a message to the Spam folder. Try to keep it short.-->
     <!--Name of the swipe action to move a message. The ellipsis (…) indicates that there is another step (selecting a folder) before the action is performed. Try to keep it short.-->
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">Afficher un bouton de rédaction flottant</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">Erreur</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

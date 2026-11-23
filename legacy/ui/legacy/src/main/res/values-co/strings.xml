@@ -133,8 +133,6 @@
     <string name="global_settings_show_correspondent_names_summary">Affissà u nome di i currispundenti invece di i so indirizzi elettronichi</string>
     <string name="global_settings_sender_above_subject_label">Currispundente sopra u sughjettu</string>
     <string name="global_settings_show_contact_name_label">Affissà u nome di i cuntatti</string>
-    <string name="global_settings_registered_name_color_changed">Culurisce i nomi in a vostra lista di cuntatti</string>
-    <string name="general_settings_contact_name_color_label">Culore di i nomi di cuntattu</string>
     <string name="global_settings_messageview_fixedwidth_label">Grafie à larghezza fissa</string>
     <string name="global_settings_messageview_fixedwidth_summary">Impiegà una grafia à larghezza fissa per affissà i messaghji in testu rozu</string>
     <string name="global_settings_messageview_autofit_width_label">Adattazione autumatica di i messaghji</string>
@@ -206,7 +204,6 @@
     <string name="global_settings_flag_summary">E stelle indettanu i messaghji cù indicatore</string>
     <string name="global_settings_sender_above_subject_summary">Affissà u nome di i currispundenti sopra a linea di u sughjettu piuttostu chè sottu</string>
     <string name="global_settings_show_contact_name_summary">Impiegà u nome di i destinatarii di i cuntattu s’ella hè dispunibule</string>
-    <string name="global_settings_registered_name_color_label">Culurisce i cuntatti</string>
     <string name="general_settings_post_mark_as_unread_action_title">Dopu avè marcatu un messaghju cum’è à leghje</string>
     <string name="global_settings_confirm_action_delete_starred">Squassà Stellatu (in a vista di i messaghji)</string>
     <string name="global_settings_confirm_action_delete_notif">Squassà (da una nutificazione)</string>
@@ -642,7 +639,6 @@
     <string name="push_notification_state_wait_background_sync">Inattiva finchè a sincrunizazione in tacca di sfondulu sia permessa</string>
     <string name="push_notification_state_wait_network">Inattiva finchè a reta sia dispunibule</string>
     <string name="push_notification_grant_alarm_permission">Tuccà per cunsente u permessu.</string>
-    <string name="general_settings_show_compose_button_title">Affissà buttone undighjante per redige</string>
     <string name="message_details_missing_date">L’intestatura « Data » hè assente</string>
     <string name="message_details_bcc_section_title">Cci</string>
     <string name="message_details_loading_error">Un sbagliu hè accadutu durante u caricamentu di i detaglii di u messaghju.</string>

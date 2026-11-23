@@ -152,8 +152,6 @@
     <string name="global_settings_sender_above_subject_summary">Приказивање имена дописника изнад уместо испод теме</string>
     <string name="global_settings_show_contact_name_label">Прикажи имена контаката</string>
     <string name="global_settings_show_contact_name_summary">Коришћење имена прималаца из именика, када су доступна</string>
-    <string name="global_settings_registered_name_color_label">Обоји контакте</string>
-    <string name="global_settings_registered_name_color_changed">Обојите имена на вашој листи контаката</string>
     <string name="global_settings_messageview_fixedwidth_label">Фонтови фиксне ширине</string>
     <string name="global_settings_messageview_fixedwidth_summary">Коришћење фонта фиксне ширине приликом приказа обичне текстуалне поруке</string>
     <string name="global_settings_messageview_autofit_width_label">Аутоматски уклопи поруке</string>
@@ -748,7 +746,6 @@
     <string name="message_view_recipients_format">за <xliff:g id="recipients">%s</xliff:g></string>
     <string name="message_view_additional_recipient_prefix">+</string>
     <string name="message_view_to_me_text">мене</string>
-    <string name="general_settings_contact_name_color_label">Боја имена контакта</string>
     <string name="general_settings_post_remove_action_title">Након брисања или премештања поруке</string>
     <string name="general_settings_post_remove_action_return_to_list">Врати се на листу порука</string>
     <string name="general_settings_post_remove_action_show_previous_message">Прикажи претходну поруку</string>
@@ -765,7 +762,6 @@
     <string name="generic_loading_error">Дошло је до грешке при учитавању података</string>
     <string name="push_notification_state_wait_background_sync">Спавање док се не дозволи синхронизација у позадини</string>
     <string name="push_info_configure_notification_action">Конфигуриши обавештење</string>
-    <string name="general_settings_show_compose_button_title">Прикажи плутајуће дугме за састављање</string>
     <string name="message_details_missing_date">Недостаје заглавље „Датум“</string>
     <string name="account_settings_open_notification_settings_miscellaneous_summary">Конфигуришите обавештења о грешкама и статусу</string>
     <string name="account_settings_vibration">Вибрација</string>

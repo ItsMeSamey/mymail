@@ -170,9 +170,6 @@
     <string name="global_settings_sender_above_subject_summary">Rādīt saņēmēju/nosūtītāju vārdus virs temata rindas nevis zem tās</string>
     <string name="global_settings_show_contact_name_label">Rādīt kontaktu vārdus</string>
     <string name="global_settings_show_contact_name_summary">Izmantot vārdus no kontaktu saraksta, kad vien iespējams</string>
-    <string name="global_settings_registered_name_color_label">Iekrāsot kontaktus</string>
-    <string name="global_settings_registered_name_color_changed">Iekrāsot vārdus kontaktu sarakstā</string>
-    <string name="general_settings_contact_name_color_label">Kontakta vārda krāsa</string>
     <string name="global_settings_messageview_fixedwidth_label">Fiksēta platuma šrifti</string>
     <string name="global_settings_messageview_fixedwidth_summary">Izmantot fiksēta platuma šriftu, rādot plein-teksta ziņas</string>
     <string name="global_settings_messageview_autofit_width_label">Automātiski ietilpināt ziņas</string>
@@ -755,7 +752,6 @@
     <!--Name of the swipe action to move a message to the Spam folder. Try to keep it short.-->
     <!--Name of the swipe action to move a message. The ellipsis (…) indicates that there is another step (selecting a folder) before the action is performed. Try to keep it short.-->
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">Rādīt peldošo ziņas izveides pogu</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">Kļūda</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

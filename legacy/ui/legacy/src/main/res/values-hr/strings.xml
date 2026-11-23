@@ -148,8 +148,6 @@
     <string name="global_settings_sender_above_subject_summary">Prikaži imena korespodenata iznad linije subjekta, rađe nego ispod nje</string>
     <string name="global_settings_show_contact_name_label">Prikaži imena kontakata</string>
     <string name="global_settings_show_contact_name_summary">Koristi imena iz Kontakata ako je moguće</string>
-    <string name="global_settings_registered_name_color_label">Oboji kontakte</string>
-    <string name="global_settings_registered_name_color_changed">Boja imena u vašoj listi kontakata</string>
     <string name="global_settings_messageview_fixedwidth_label">popravljena širina fontova</string>
     <string name="global_settings_messageview_fixedwidth_summary">Koristi popravljenu širinu fonta prilikom prikaza običnog teksta poruke</string>
     <string name="global_settings_messageview_autofit_width_label">Automatska prilstajanje poruke</string>
@@ -692,7 +690,6 @@
     <string name="notification_channel_push_title">Sinkroniziraj (Slanje)</string>
     <string name="debug_export_logs_title">Izvezi zapise</string>
     <string name="debug_export_logs_failure">Izvoz nije uspio.</string>
-    <string name="general_settings_contact_name_color_label">Boja imena kontakata</string>
     <string name="general_settings_post_remove_action_return_to_list">Vrati se na popis poruka</string>
     <string name="move_to_drafts_action">Premjesti u skice</string>
     <string name="unsubscribe_action">Odjavite se</string>

@@ -173,9 +173,6 @@
     <string name="global_settings_sender_above_subject_summary">اعرض أسماء المراسلين فوق سطر الموضوع وليس تحته</string>
     <string name="global_settings_show_contact_name_label">اظهر أسماء المتراسيلن</string>
     <string name="global_settings_show_contact_name_summary">استخدم أسماء المستلمين من جهات الاتصال عند توفرها</string>
-    <string name="global_settings_registered_name_color_label">تلوين المُتراسِلين</string>
-    <string name="global_settings_registered_name_color_changed">تلوين أسماء جهات الإتصال</string>
-    <string name="general_settings_contact_name_color_label">Contact name color</string>
     <string name="global_settings_messageview_fixedwidth_label">حجم خط ثابت</string>
     <string name="global_settings_messageview_fixedwidth_summary">استخدم خطًا ذا عرض ثابت عند إظهار رسائل نصية عادية</string>
     <string name="global_settings_messageview_autofit_width_label">ﻻئم الرسالة تلقائيًا</string>
@@ -738,7 +735,6 @@
     <!--Name of the swipe action to move a message to the Spam folder. Try to keep it short.-->
     <!--Name of the swipe action to move a message. The ellipsis (…) indicates that there is another step (selecting a folder) before the action is performed. Try to keep it short.-->
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">إظهار زر الإنشاء العائم</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">خطأ</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

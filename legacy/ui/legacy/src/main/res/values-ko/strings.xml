@@ -152,9 +152,6 @@
     <string name="global_settings_sender_above_subject_summary">제목의 위쪽 줄에 보낸 사람을 표시합니다</string>
     <string name="global_settings_show_contact_name_label">연락처 이름 보기</string>
     <string name="global_settings_show_contact_name_summary">받는 사람 이름을 연락처에서 가져 옵니다</string>
-    <string name="global_settings_registered_name_color_label">아는 연락처 색깔 표시</string>
-    <string name="global_settings_registered_name_color_changed">연락처 목록에 있는 이름을 색으로 표시합니다</string>
-    <string name="general_settings_contact_name_color_label">연락처 이름 색상</string>
     <string name="global_settings_messageview_fixedwidth_label">고정폭 폰트</string>
     <string name="global_settings_messageview_fixedwidth_summary">평문 메시지를 보여줄 때 고정폭 글꼴을 사용합니다</string>
     <string name="global_settings_messageview_autofit_width_label">너비 자동 맞춤</string>
@@ -837,7 +834,6 @@
     <string name="message_details_missing_date">\'Date\' 헤더 누락</string>
     <string name="action_add_to_contacts">연락처에 추가</string>
     <string name="debug_feature_flags">디버그: 기능 플래그</string>
-    <string name="general_settings_show_compose_button_title">떠다니는 작성 버튼 표시</string>
     <string name="debug_invalidate_access_token_already_modified">저장한 접근 토큰이 이미 수정되었습니다.</string>
     <string name="generic_loading_error">데이터를 불러오는 중 오류 발생</string>
     <string name="archiving_not_available_for_this_account">이 계정에서는 보관할 수 없습니다.</string>

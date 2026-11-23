@@ -170,9 +170,6 @@
     <string name="global_settings_sender_above_subject_summary">Mostra els noms dels remitents damunt de l\'assumpte, en comptes de sota</string>
     <string name="global_settings_show_contact_name_label">Mostra els noms dels contactes</string>
     <string name="global_settings_show_contact_name_summary">Usa els noms dels destinataris segons els contactes quan estiguin disponibles</string>
-    <string name="global_settings_registered_name_color_label">Acoloreix els contactes</string>
-    <string name="global_settings_registered_name_color_changed">Acoloreix els noms de la llista de contactes</string>
-    <string name="general_settings_contact_name_color_label">Color del nom del contacte</string>
     <string name="global_settings_messageview_fixedwidth_label">Tipus de lletra d\'amplada fixa</string>
     <string name="global_settings_messageview_fixedwidth_summary">Fes servir una lletra d\'amplada fixa quan es mostrin missatges de text pla</string>
     <string name="global_settings_messageview_autofit_width_label">Ajusta l\'amplada dels missatges automàticament</string>
@@ -755,7 +752,6 @@
     <!--Name of the swipe action to move a message to the Spam folder. Try to keep it short.-->
     <!--Name of the swipe action to move a message. The ellipsis (…) indicates that there is another step (selecting a folder) before the action is performed. Try to keep it short.-->
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">Mostra el botó d\'escriptura flotant</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">Error</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

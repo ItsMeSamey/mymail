@@ -154,9 +154,6 @@
     <string name="global_settings_sender_above_subject_summary">Prikažite imena dopisnika iznad teme, a ne ispod nje</string>
     <string name="global_settings_show_contact_name_label">Prikaži imena kontakata</string>
     <string name="global_settings_show_contact_name_summary">Koristi imena iz kontakata ako je moguće</string>
-    <string name="global_settings_registered_name_color_label">Oboji kontakte</string>
-    <string name="global_settings_registered_name_color_changed">Oboji imena u vašoj listi kontakata</string>
-    <string name="general_settings_contact_name_color_label">Boja imena kontakta</string>
     <string name="global_settings_messageview_fixedwidth_label">Fontovi fiksne veličine</string>
     <string name="global_settings_messageview_fixedwidth_summary">Koristite font fiksne širine kada prikazujete obične poruke</string>
     <string name="global_settings_messageview_autofit_width_label">Automatsko uklapanje poruka</string>

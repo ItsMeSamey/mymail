@@ -85,7 +85,6 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
     private var preference: Preference? = null
     private var currentKind: String? = null
     private var actionOnly = false
-    private var colorSample: ColorSwatchDrawable? = null
     private var edges = NativeGroupEdges(first = true, last = true)
     private var group: NativeGroupLayout? = null
     private var action: NativeSettingsRow? = null
@@ -103,7 +102,6 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
         actionOnly = forceAction
         val kind = when {
             forceAction -> "action"
-            next is ReverbColorPreference -> "color"
             next is TwoStatePreference -> if (next.summary.isNullOrEmpty()) "toggle" else "toggle_detail"
             next is ListPreference && next.entryValues.size in 2..4 -> "segments"
             next is ListPreference && next.entryValues.size > 4 -> "dropdown"
@@ -153,15 +151,6 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
             }
             else -> NativeSettingsRow(context, ui.colors.settingsControls).also { row ->
                 action = row
-                if (kind == "color") {
-                    val glyph = ColorSwatchDrawable(0, ui.colors.border).also { colorSample = it }
-                    val sample = ImageView(context).apply {
-                        setImageDrawable(glyph)
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    }
-                    val size = (24f * ui.textDensity.density).toInt()
-                    row.setAccessory(sample, FrameLayout.LayoutParams(size, size))
-                }
                 if (kind == "segments") {
                     val selector = ui.appearance.settingsSelectors.createSegmentedControl(
                         context, ui.colors.settingsControls, ui.textDensity.density,
@@ -208,9 +197,6 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
             setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
             animateTextColor(ui.colors.muted)
         }
-        (selected as? ReverbColorPreference)?.let { color ->
-            colorSample?.apply { this.color = color.color; border = ui.colors.border }
-        }
         if (selected is TwoStatePreference) toggle?.bindToggle(selected.isChecked, selected.isEnabled,
             ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
         action?.apply {
@@ -254,7 +240,7 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
         dropdown?.close()
         toggle?.close()
         target = null; segments = null; dropdown = null; toggle = null
-        title = null; detail = null; action = null; group = null; colorSample = null
+        title = null; detail = null; action = null; group = null
         removeAllViews()
     }
 }

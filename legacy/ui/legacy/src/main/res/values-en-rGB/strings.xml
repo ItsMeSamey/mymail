@@ -17,8 +17,6 @@
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
     <!--Displayed in the message view screen if the message was addressed to the user. Make sure this works with 'message_view_recipient_prefix'. In English it's "to me".-->
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
-    <string name="global_settings_registered_name_color_label">Colourise contacts</string>
-    <string name="global_settings_registered_name_color_changed">Colourise names in your contact list</string>
     <!--Title of the screen to configure swipe actions-->
     <!--Name of the setting to configure the right swipe action-->
     <!--Name of the setting to configure the left swipe action-->
@@ -105,7 +103,6 @@
     <string name="source_code">Source code</string>
     <string name="flag_action">Add star</string>
     <string name="move_action">Move</string>
-    <string name="general_settings_contact_name_color_label">Contact name colour</string>
     <string name="account_settings_autodownload_message_size_any">any size (no limit)</string>
     <string name="compose_title_forward">Forward</string>
     <string name="font_size_settings_title">Font size</string>
@@ -666,7 +663,6 @@
     <string name="disable_sign_only">Disable PGP Sign-Only</string>
     <string name="remote_search_sending_query">Sending query to server</string>
     <string name="disable_inline_pgp">Disable PGP/INLINE</string>
-    <string name="general_settings_show_compose_button_title">Show floating compose button</string>
     <string name="webview_contextmenu_image_clipboard_label">Image URL</string>
     <string name="openpgp_dialog_sign_only_neutral_encsigned">Encrypted messages always include a signature.</string>
     <string name="ac_transfer_setting_title">Send Autocrypt Setup Message</string>

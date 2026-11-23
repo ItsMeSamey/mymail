@@ -164,8 +164,6 @@
     <string name="global_settings_sender_above_subject_summary">Yazışanların isimlerini konu satırının altında değil de üstünde göster</string>
     <string name="global_settings_show_contact_name_label">Kişi isimlerini göster</string>
     <string name="global_settings_show_contact_name_summary">Mümkün olduğunda rehberdeki alıcı isimlerini kullan</string>
-    <string name="global_settings_registered_name_color_label">Kişileri renklendir</string>
-    <string name="global_settings_registered_name_color_changed">Kişi listemdeki kişilerin isimlerini renklendir</string>
     <string name="global_settings_messageview_fixedwidth_label">Sabit genişlikli yazı tipleri</string>
     <string name="global_settings_messageview_fixedwidth_summary">Düz metin iletiler gösterilirken sabit genişlikli yazı tipi kullan</string>
     <string name="global_settings_messageview_autofit_width_label">İletileri otomatik sığdır</string>
@@ -775,8 +773,6 @@
     <string name="clipboard_label_name_and_email_address">Ad ve e-posta adresi</string>
     <string name="general_settings_post_remove_action_show_previous_message">Önceki iletiyi göster</string>
     <string name="notification_notify_error_text">Yeni bir ileti için sistem bildirimi oluşturmaya çalışırken bir hata oluştu. Bunun nedeni büyük olasılıkla eksik bir bildirim sesidir.\n\nBildirim ayarlarını açmak için dokunun.</string>
-    <string name="general_settings_show_compose_button_title">Yüzen oluşturma düğmesini göster</string>
-    <string name="general_settings_contact_name_color_label">Kişi ismi rengi</string>
     <string name="action_copy_name_and_email_address">Ad ve e-posta adresini kopyala</string>
     <string name="message_view_recipients_format">Alıcı: <xliff:g id="recipients">%s</xliff:g></string>
     <string name="push_info_title">Anında İlet Bilgileri</string>

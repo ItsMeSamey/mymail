@@ -153,8 +153,6 @@
     <string name="global_settings_sender_above_subject_summary">Seall ainmean nan seòladairean os cionn a’ chuspair seach foidhe</string>
     <string name="global_settings_show_contact_name_label">Seall ainmean an luchd-aithne</string>
     <string name="global_settings_show_contact_name_summary">Cleachd ainmean o aplacaid an luchd-aithne ma tha gin ann</string>
-    <string name="global_settings_registered_name_color_label">Cuir dathan air an luchd-aithne</string>
-    <string name="global_settings_registered_name_color_changed">Cuir dathan air ainmean ann an liosta an luchd-aithne agad</string>
     <string name="global_settings_messageview_fixedwidth_label">Cruthan-clò le leud socraichte</string>
     <string name="global_settings_messageview_fixedwidth_summary">Cleachd cruth-clò le leud socraichte nuair a thèid teachdaireachd ann an teacsa lom a shealltainn</string>
     <string name="global_settings_messageview_autofit_width_label">Fèin-fhreagair teachdaireachdan</string>
@@ -699,7 +697,6 @@
     <string name="about_title">Mu dhèidhinn <xliff:g id="app_name">%s</xliff:g></string>
     <string name="notification_notify_error_text">Dh’èirich mearachd fhad ’s a bha sinn airson brath siostaim a chruthachadh airson teachdaireachd ùr. Mar is trice, tachraidh sin ma tha fuaim bratha a dhìth.\n\nThoir gnogag a dh’fhosgladh roghainnean nam fuaimean.</string>
     <string name="message_view_additional_recipient_prefix">⁊</string>
-    <string name="general_settings_contact_name_color_label">Dath ainm an neach-aithne</string>
     <string name="account_delete_dlg_instructions_fmt">Thèid an cunntas “<xliff:g id="account">%1$s</xliff:g>” a thoirt air falbh o <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="general_settings_post_remove_action_show_previous_message">Seall an teachdaireachd roimhpe</string>
     <string name="general_settings_post_remove_action_show_next_message">Seall an ath-theachdaireachd</string>
@@ -813,7 +810,6 @@
     <string name="action_copy_email_address">Dèan lethbhreac de sheòladh a’ phuist-d</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Till gu liosta nan teachdaireachdan</string>
     <string name="action_copy_name_and_email_address">Dèan lethbhreac dhen ainm is de sheòladh a’ phuist-d</string>
-    <string name="general_settings_show_compose_button_title">Seall putan sgrìobhaidh air fleod</string>
     <string name="message_details_missing_date">Tha am bann-cinn “Date” a dhìth</string>
     <string name="clipboard_label_name_and_email_address">An t-ainm is seòladh puist-d</string>
     <string name="message_details_toolbar_title">Mion-fhiosrachadh mun teachdaireachd</string>

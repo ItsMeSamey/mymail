@@ -169,9 +169,6 @@
     <string name="global_settings_sender_above_subject_summary">Visar korrespondentens namn ovanför ämnesraden istället för under den</string>
     <string name="global_settings_show_contact_name_label">Visa kontaktnamn</string>
     <string name="global_settings_show_contact_name_summary">Använd mottagarnas namn från kontakter om tillgängligt</string>
-    <string name="global_settings_registered_name_color_label">Färglägg kontakter</string>
-    <string name="global_settings_registered_name_color_changed">Färglägg namn i din kontaktlista</string>
-    <string name="general_settings_contact_name_color_label">Färg på kontaktnamn</string>
     <string name="global_settings_messageview_fixedwidth_label">Teckensnitt med fast bredd</string>
     <string name="global_settings_messageview_fixedwidth_summary">Använd ett teckensnitt med fast bredd när du visar oformaterade textmeddelanden</string>
     <string name="global_settings_messageview_autofit_width_label">Anpassa automatiskt meddelanden</string>
@@ -748,7 +745,6 @@
     <!--Name of the swipe action to move a message to the Spam folder. Try to keep it short.-->
     <!--Name of the swipe action to move a message. The ellipsis (…) indicates that there is another step (selecting a folder) before the action is performed. Try to keep it short.-->
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">Visa flytande skrivknapp</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">Fel</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

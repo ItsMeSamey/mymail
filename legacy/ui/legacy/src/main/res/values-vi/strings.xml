@@ -166,9 +166,6 @@
     <string name="global_settings_sender_above_subject_summary">Hiển thị các tên tương ứng phía trên dòng chủ đề, thay vì ở dưới nó</string>
     <string name="global_settings_show_contact_name_label">Hiển thị tên địa chỉ</string>
     <string name="global_settings_show_contact_name_summary">Sử dụng tên người nhận từ Sổ địa chỉ nếu có</string>
-    <string name="global_settings_registered_name_color_label">Màu hóa địa chỉ</string>
-    <string name="global_settings_registered_name_color_changed">Màu hóa tên trong Sổ địa chỉ</string>
-    <string name="general_settings_contact_name_color_label">Màu Sổ địa chỉ</string>
     <string name="global_settings_messageview_fixedwidth_label">Phông chữ cách đều</string>
     <string name="global_settings_messageview_fixedwidth_summary">Sử dụng phông chữ cách đều khi hiển thị tin nhắn chữ</string>
     <string name="global_settings_messageview_autofit_width_label">Tin nhắn tự điều chỉnh kích thước</string>
@@ -771,7 +768,6 @@
     <string name="push_notification_grant_alarm_permission">Nhấn để cấp quyền.</string>
     <string name="push_info_configure_notification_text">Dù vậy, Android cũng cho phép bạn ẩn thông báo.</string>
     <string name="push_info_configure_notification_action">Cấu hình thông báo</string>
-    <string name="general_settings_show_compose_button_title">Hiển thị nút viết thư</string>
     <string name="message_list_error_title">Lỗi</string>
     <string name="message_list_error_folder_not_found">Không tìm thấy thư mục</string>
     <string name="message_details_toolbar_title">Chi tiết tin nhắn</string>

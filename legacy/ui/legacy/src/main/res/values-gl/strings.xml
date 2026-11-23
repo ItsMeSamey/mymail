@@ -161,8 +161,6 @@
     <string name="global_settings_sender_above_subject_summary">Amosar os nomes dos destinos enriba da liña de asunto en lugar de debaixo dela</string>
     <string name="global_settings_show_contact_name_label">Ver nome de contactos</string>
     <string name="global_settings_show_contact_name_summary">Usar nome de destinatario dende contactos cando esté dispoñible</string>
-    <string name="global_settings_registered_name_color_label">Colorear contactos</string>
-    <string name="global_settings_registered_name_color_changed">Colorear nombres na lista de contactos</string>
     <string name="global_settings_messageview_fixedwidth_label">Tamaño fixo de fontes</string>
     <string name="global_settings_messageview_fixedwidth_summary">Usar fonte de largo fixo nas mensaxes en texto plano</string>
     <string name="global_settings_messageview_autofit_width_label">Auto axustar mensaxes</string>
@@ -745,7 +743,6 @@
     <string name="unsubscribe_action">Cancelar a subscrición</string>
     <string name="message_view_to_me_text">eu</string>
     <string name="message_view_show_remote_images_action">Amosa imaxes remotas</string>
-    <string name="general_settings_contact_name_color_label">Cor do nome do contacto</string>
     <string name="general_settings_post_remove_action_title">Despois de eliminar ou mover unha mensaxe</string>
     <string name="general_settings_post_remove_action_return_to_list">Volver á lista de mensaxes</string>
     <string name="general_settings_post_remove_action_show_previous_message">Amosar a mensaxe anterior</string>
@@ -768,7 +765,6 @@
     <string name="action_add_to_contacts">Engadir aos contactos</string>
     <string name="action_compose_message_to">Redactar un correo dirixido a</string>
     <string name="action_copy_email_address">Copiar enderezo de correo electrónico</string>
-    <string name="general_settings_show_compose_button_title">Amosar o botón flotante de redacción</string>
     <string name="message_list_error_title">Erro</string>
     <string name="account_settings_vibrate_pattern_2">Patrón 2</string>
     <string name="account_settings_notification_light_label">Luz de notificación</string>

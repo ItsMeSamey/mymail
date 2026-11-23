@@ -169,9 +169,6 @@
     <string name="global_settings_sender_above_subject_summary">Birta nöfn samskiptaaðila ofan við efnislínu fremur en fyrir neðan</string>
     <string name="global_settings_show_contact_name_label">Birta nöfn tengiliða</string>
     <string name="global_settings_show_contact_name_summary">Nota nöfn viðtakenda úr tengiliðaskrá þegar það er mögulegt</string>
-    <string name="global_settings_registered_name_color_label">Lita tengiliði</string>
-    <string name="global_settings_registered_name_color_changed">Lita nöfn í tengiliðalistanum þínum</string>
-    <string name="general_settings_contact_name_color_label">Litur á nafni tengiliðar</string>
     <string name="global_settings_messageview_fixedwidth_label">Jafnbreitt letur</string>
     <string name="global_settings_messageview_fixedwidth_summary">Nota jafnbreitt letur til að birta skilaboð með hreinum texta</string>
     <string name="global_settings_messageview_autofit_width_label">Skilaboð passi sjálfvirkt</string>
@@ -750,7 +747,6 @@
     <!--Name of the swipe action to move a message to the Spam folder. Try to keep it short.-->
     <!--Name of the swipe action to move a message. The ellipsis (…) indicates that there is another step (selecting a folder) before the action is performed. Try to keep it short.-->
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">Birta fljótandi \'Semja\'-hnapp</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">Villa</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

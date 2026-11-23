@@ -157,8 +157,6 @@
     <string name="global_settings_sender_above_subject_summary">Montras nomon de korespondanto supre de linio de temo, anstataŭ sube</string>
     <string name="global_settings_show_contact_name_label">Montri nomojn de kontaktoj</string>
     <string name="global_settings_show_contact_name_summary">Uzas nomojn de ricevontojn el via adresaro kiam tio ĉi eblas</string>
-    <string name="global_settings_registered_name_color_label">Kolorigi kontaktojn</string>
-    <string name="global_settings_registered_name_color_changed">Kolorigas nomojn en adresaro</string>
     <string name="global_settings_messageview_fixedwidth_label">Egallarĝaj tiparoj</string>
     <string name="global_settings_messageview_fixedwidth_summary">Uzas egallarĝan tiparon por vidigi plattekstajn mesaĝojn</string>
     <string name="global_settings_messageview_autofit_width_label">Aŭtomate adapti mesaĝojn al ekrana larĝo</string>
@@ -749,7 +747,6 @@
     <string name="account_delete_dlg_instructions_fmt">La konto \"<xliff:g id="account">%1$s</xliff:g>\" estos forigita el <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="message_view_recipients_format">al <xliff:g id="recipients">%s</xliff:g></string>
     <string name="message_view_additional_recipient_prefix">+</string>
-    <string name="general_settings_contact_name_color_label">Koloro de la kontakojn nomoj</string>
     <string name="debug_export_logs_title">Elporti protokolojn</string>
     <string name="general_settings_post_remove_action_show_previous_message">Montri la antaŭan mesaĝon</string>
     <string name="general_settings_post_remove_action_return_to_list">Reiri al la listo de mesaĝoj</string>
@@ -784,7 +781,6 @@
     <string name="message_list_content_description_unread_prefix">nelegita, %s</string>
     <string name="general_settings_ui_density_compact">Kompakta</string>
     <string name="account_settings_notification_light_magenta">Maĝenta</string>
-    <string name="general_settings_show_compose_button_title">Montri ŝveban ‘ekskribi’ butonon</string>
     <string name="general_settings_ui_density_relaxed">Malkompakta</string>
     <string name="action_copy_name_and_email_address">Kopii nomon kaj retpoŝtadreson</string>
     <string name="message_details_loading_error">Eraro okazis dum ŝargado de la mesaĝon detaloj.</string>

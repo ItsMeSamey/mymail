@@ -241,10 +241,7 @@
     <string name="global_settings_sender_above_subject_summary">Taispeáin ainmneacha comhfhreagraí os cionn líne an ábhair, seachas faoina bhun</string>
     <string name="global_settings_show_contact_name_label">Taispeáin ainmneacha teagmhála</string>
     <string name="global_settings_show_contact_name_summary">Úsáid ainmneacha na bhfaighteoirí ó Theagmhálacha nuair atá siad ar fáil</string>
-    <string name="global_settings_registered_name_color_label">Dathaigh teagmhálacha</string>
     <string name="global_settings_messageview_autofit_width_label">Teachtaireachtaí uath-oiriúnacha</string>
-    <string name="global_settings_registered_name_color_changed">Dathaigh ainmneacha i do liosta teagmhála</string>
-    <string name="general_settings_contact_name_color_label">Dath ainm teagmhála</string>
     <string name="global_settings_messageview_fixedwidth_label">Clónna leithead seasta</string>
     <string name="global_settings_messageview_fixedwidth_summary">Úsáid cló ar leithead seasta agus teachtaireachtaí gnáth-théacs á dtaispeáint agat</string>
     <string name="global_settings_messageview_autofit_width_summary">Laghdaigh teachtaireachtaí chun an scáileán a oiriúnú</string>
@@ -725,7 +722,6 @@
     <string name="push_notification_state_wait_background_sync">Codladh go dtí go gceadaítear sioncronú cúlra</string>
     <string name="push_info_configure_notification_action">Cumraigh fógra</string>
     <string name="push_info_disable_push_text">Mura dteastaíonn fógraí meandaracha uait faoi theachtaireachtaí nua, ba chóir duit Brúigh a dhíchumasú agus Vótaíocht a úsáid. Seiceálacha vótaíochta le haghaidh post nua ag eatraimh rialta agus ní gá an fógra a thabhairt.</string>
-    <string name="general_settings_show_compose_button_title">Taispeáin cnaipe cumtha ar snámh</string>
     <string name="message_details_toolbar_title">Sonraí teachtaireachta</string>
     <string name="message_details_missing_date">Ceanntásc \'Dáta\' ar iarraidh</string>
     <string name="message_list_error_title">Earráid</string>

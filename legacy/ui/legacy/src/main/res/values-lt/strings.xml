@@ -170,9 +170,6 @@
     <string name="global_settings_sender_above_subject_summary">Korespondentų vardus rodyti virš temos eilutės, ne po</string>
     <string name="global_settings_show_contact_name_label">Rodyti kontaktų vardus</string>
     <string name="global_settings_show_contact_name_summary">Kai įmanoma naudoti gavėjų vardus iš adresų knygos</string>
-    <string name="global_settings_registered_name_color_label">Spalvinti kontaktus</string>
-    <string name="global_settings_registered_name_color_changed">Adresatų sąraše spalvinti vardus</string>
-    <string name="general_settings_contact_name_color_label">Kontakto vardo spalva</string>
     <string name="global_settings_messageview_fixedwidth_label">Nekintančio pločio šriftai</string>
     <string name="global_settings_messageview_fixedwidth_summary">Atvaizduojant gryno teksto laiškus naudoti lygiaplotį šriftą</string>
     <string name="global_settings_messageview_autofit_width_label">Automatiškai pritaikyti laiškus</string>
@@ -790,7 +787,6 @@
     <string name="general_settings_post_remove_action_return_to_list">Grįžti į laiškų sąrašą</string>
     <string name="general_settings_post_remove_action_show_previous_message">Rodyti ankstesnį laišką</string>
     <string name="general_settings_ui_density_relaxed">Mažesnis</string>
-    <string name="general_settings_show_compose_button_title">Rodyti slankų rašymo mygtuką</string>
     <string name="notification_notify_error_text">Bandant sukurti sistemos pranešimą apie naują laišką, įvyko klaida. Tikėtina priežastis – trūkstamas pranešimo garsas. \n \nBakstelėkite pranešimų nustatymams atverti.</string>
     <string name="general_settings_post_remove_action_show_next_message">Rodyti kitą laišką</string>
     <string name="general_settings_post_remove_action_title">Pašalinus ar perkėlus laišką</string>

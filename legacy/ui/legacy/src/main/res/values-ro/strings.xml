@@ -170,9 +170,6 @@
     <string name="global_settings_sender_above_subject_summary">Arată numele corespondentului deasupra liniei de subiect, mai degrabă decât sub ea</string>
     <string name="global_settings_show_contact_name_label">Arată numele contactului</string>
     <string name="global_settings_show_contact_name_summary">Foloseşte numele destinatarilor din Contacte atunci când sunt disponibile</string>
-    <string name="global_settings_registered_name_color_label">Colorează contactele</string>
-    <string name="global_settings_registered_name_color_changed">Colorează numele în lista de contacte</string>
-    <string name="general_settings_contact_name_color_label">Culoare nume de contact</string>
     <string name="global_settings_messageview_fixedwidth_label">Fonturi cu lățime fixă</string>
     <string name="global_settings_messageview_fixedwidth_summary">Utilizează un font cu lățime fixă când mesajele sunt afișate ca text simplu</string>
     <string name="global_settings_messageview_autofit_width_label">Auto-dimensionează mesajele</string>
@@ -755,7 +752,6 @@
     <!--Name of the swipe action to move a message to the Spam folder. Try to keep it short.-->
     <!--Name of the swipe action to move a message. The ellipsis (…) indicates that there is another step (selecting a folder) before the action is performed. Try to keep it short.-->
     <!--Name of setting to configure whether to show a "compose" floating action button on top of the message list-->
-    <string name="general_settings_show_compose_button_title">Afișează butonul flotant de compunere</string>
     <!--Displayed in the toolbar when there was an error loading the message list, e.g. because the folder no longer exists.-->
     <string name="message_list_error_title">Eroare</string>
     <!--Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut.-->

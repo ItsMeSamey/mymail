@@ -169,9 +169,6 @@
     <string name="global_settings_sender_above_subject_summary">Dangos enwau gohebwyr uwchlaw\'r llinell bwnc, yn lle oddi tani</string>
     <string name="global_settings_show_contact_name_label">Dangos enwau cysylltiadau</string>
     <string name="global_settings_show_contact_name_summary">Defnyddio enwau pobol o\'ch cysylltiadau pan maen nhw ar gael</string>
-    <string name="global_settings_registered_name_color_label">Lliwio cysylltiadau</string>
-    <string name="global_settings_registered_name_color_changed">Lliwio enwau sydd yn eich cysylltiadau</string>
-    <string name="general_settings_contact_name_color_label">Lliw enw\'r cyswllt</string>
     <string name="global_settings_messageview_fixedwidth_label">Ffontiau lled sefydlog</string>
     <string name="global_settings_messageview_fixedwidth_summary">Defnyddio ffont gyda lled sefydlog wrth ddangos negeseuon testun plaen</string>
     <string name="global_settings_messageview_autofit_width_label">Awto-ffitio negeseuon</string>
@@ -838,7 +835,6 @@
     <string name="expand_content_description">Ehangu</string>
     <string name="push_notification_state_alarm_permission_missing">Caniatâd coll i amserlennu larymau</string>
     <string name="push_notification_grant_alarm_permission">Tapio i roi caniatâd.</string>
-    <string name="general_settings_show_compose_button_title">Dangos botwm ysgrifennu symudol</string>
     <string name="message_list_error_title">Gwall</string>
     <string name="message_list_error_folder_not_found">Heb ganfod ffolder</string>
     <string name="message_details_toolbar_title">Manylion neges</string>

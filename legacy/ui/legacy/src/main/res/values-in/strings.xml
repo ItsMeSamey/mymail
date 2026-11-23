@@ -150,8 +150,6 @@
     <string name="global_settings_sender_above_subject_summary">Tampilkan nama koresponden di atas baris subjek, bukan di bawahnya</string>
     <string name="global_settings_show_contact_name_label">Tampilkan nama kontak</string>
     <string name="global_settings_show_contact_name_summary">Gunakan nama penerima dari Kontak jika tersedia</string>
-    <string name="global_settings_registered_name_color_label">Warnai kontak</string>
-    <string name="global_settings_registered_name_color_changed">Warnai nama di daftar kontak Anda</string>
     <string name="global_settings_messageview_fixedwidth_label">Fon lebar tetap</string>
     <string name="global_settings_messageview_fixedwidth_summary">Gunakan fon berlebar tetap saat menampilkan pesan teks biasa</string>
     <string name="global_settings_messageview_autofit_width_label">Pesan pas otomatis</string>
@@ -770,14 +768,12 @@
     <string name="account_settings_ignore_chat_messages_summary">Jangan tampilkan notifikasi untuk pesan yang berasal dari obrolan surel</string>
     <string name="account_settings_vibrate_pattern_3">Pola 3</string>
     <string name="reply_to_label">Balas kepada</string>
-    <string name="general_settings_contact_name_color_label">Warna nama kontak</string>
     <string name="clipboard_label_name_and_email_address">Nama dan alamat surel</string>
     <string name="push_notification_state_alarm_permission_missing">Tidak ada izin untuk menjadwalkan alarm</string>
     <string name="push_notification_grant_alarm_permission">Ketuk untuk memberikan izin.</string>
     <string name="push_info_title">Info Dorongan</string>
     <string name="push_info_disable_push_action">Nonaktifkan Dorongan</string>
     <string name="push_info_configure_notification_text">Namun, Android juga mengizinkan Anda untuk menyembunyikan notifikasi tersebut.</string>
-    <string name="general_settings_show_compose_button_title">Tampilkan tombol mengambang \"pesan baru\"</string>
     <string name="message_list_error_title">Kesalahan</string>
     <string name="message_list_error_folder_not_found">Folder tidak ditemukan</string>
     <string name="message_details_toolbar_title">Detail pesan</string>

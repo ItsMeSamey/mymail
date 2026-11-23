@@ -159,8 +159,6 @@
     <string name="global_settings_sender_above_subject_summary">Показване на имената на кореспондентите над полето Тема, вместо под него</string>
     <string name="global_settings_show_contact_name_label">Показване на контактите</string>
     <string name="global_settings_show_contact_name_summary">Използване на името на получателя от контактите, когато това е възможно</string>
-    <string name="global_settings_registered_name_color_label">Оцветяване на контактите</string>
-    <string name="global_settings_registered_name_color_changed">Оцветяваване на имената в списъка с контакти</string>
     <string name="global_settings_messageview_fixedwidth_label">Шрифт с фиксирана широчина</string>
     <string name="global_settings_messageview_fixedwidth_summary">Използване на равноширок шрифт при показване на съобщения само от текст</string>
     <string name="global_settings_messageview_autofit_width_label">Автоматично мащабиране</string>
@@ -753,8 +751,6 @@
     <string name="debug_export_logs_success">Изнасянето е успешно. Журналите може да съдържат лична информация. Внимавайте кому ги пращате.</string>
     <string name="notification_notify_error_text">Възникна грешка при създаването на известие за ново съобщение. Причината най-вероятно е липсващ звук за известия. \n \nДокоснете тук, за да отворите настройките на известията.</string>
     <string name="debug_export_logs_title">Изнасяне на журналите</string>
-    <string name="general_settings_show_compose_button_title">Плаващ бутон за съобщение</string>
-    <string name="general_settings_contact_name_color_label">Цвят на контакта</string>
     <string name="account_settings_notification_light_red">Червен</string>
     <string name="action_copy_name_and_email_address">Копиране на име и имейл адрес</string>
     <string name="message_view_recipients_format">до <xliff:g id="recipients">%s</xliff:g></string>

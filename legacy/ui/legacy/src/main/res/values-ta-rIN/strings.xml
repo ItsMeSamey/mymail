@@ -253,9 +253,6 @@
     <string name="message_compose_show_quoted_text_action">மேற்கோள் செய்த செய்தியைச் சேர்க்கவும்</string>
     <string name="global_settings_show_correspondent_names_label">நிருபர் பெயர்களைக் காட்டு</string>
     <string name="global_settings_show_contact_name_summary">கிடைக்கும்போது தொடர்புகளிலிருந்து பெறுநரின் பெயர்களைப் பயன்படுத்தவும்</string>
-    <string name="global_settings_registered_name_color_label">தொடர்புகளை வண்ணமயமாக்குங்கள்</string>
-    <string name="global_settings_registered_name_color_changed">Colorize names in your தொடர்பு பட்டியல்</string>
-    <string name="general_settings_contact_name_color_label">தொடர்பு பெயர் நிறம்</string>
     <string name="general_settings_post_remove_action_show_next_message">அடுத்த செய்தியைக் காட்டு</string>
     <string name="general_settings_post_remove_action_show_previous_message">முந்தைய செய்தியைக் காட்டு</string>
     <string name="global_settings_confirm_actions_title">செயல்களை உறுதிப்படுத்தவும்</string>
@@ -749,7 +746,6 @@
     <string name="ac_transfer_error_send">செய்தியை அனுப்பும்போது பிழை ஏற்பட்டது. உங்கள் பிணைய இணைப்பு மற்றும் வெளிச்செல்லும் சேவையக உள்ளமைவை சரிபார்க்கவும்.</string>
     <string name="push_info_title">செய்தி தள்ளுங்கள்</string>
     <string name="push_info_notification_explanation_text">புச் பயன்படுத்தும் போது, <xliff:g id="app_name">%1$s</xliff:g> அஞ்சல் சேவையகத்துடன் இணைப்பைப் பராமரிக்கிறது. பயன்பாடு பின்னணியில் செயலில் இருக்கும்போது ஆண்ட்ராய்டு க்கு தொடர்ச்சியான அறிவிப்பைக் காண்பிக்க வேண்டும். <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
-    <string name="general_settings_show_compose_button_title">மிதக்கும் இசையமைப்புக் பொத்தானைக் காட்டு</string>
     <string name="action_copy_email_address">மின்னஞ்சல் முகவரியை நகலெடுக்கவும்</string>
     <string name="clipboard_label_name_and_email_address">பெயர் மற்றும் மின்னஞ்சல் முகவரி</string>
     <string name="push_info_configure_notification_action">அறிவிப்பை உள்ளமைக்கவும்</string>

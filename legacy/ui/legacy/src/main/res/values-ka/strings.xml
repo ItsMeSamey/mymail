@@ -131,7 +131,6 @@
     <string name="global_settings_flag_summary">ვარსკვლავებით მონიშნულია ალამდადებული მესიჯები</string>
     <string name="global_settings_preview_lines_label">სტრიქონების გადახედვა</string>
     <string name="global_settings_show_contact_name_label">კონტაქტების სახელების ჩვენება</string>
-    <string name="global_settings_registered_name_color_label">კონტაქტების გაფერადება</string>
     <string name="global_settings_messageview_fixedwidth_label">მონოგანური ფონტები</string>
     <string name="global_settings_messageview_fixedwidth_summary">უბრალო ტექსტიანი მესიჯების ჩვენებისას მონოგანური ფონტის გამოყენება</string>
     <!--Name of the setting to configure the navigation action to perform after the user has deleted or moved a message from the message view screen-->

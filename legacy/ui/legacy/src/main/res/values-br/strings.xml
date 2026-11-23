@@ -144,8 +144,6 @@
     <string name="global_settings_sender_above_subject_summary">Diskouez anvioù ar genskriverien a-us da linenn an danvez, kentoc’h eget dindan</string>
     <string name="global_settings_show_contact_name_label">Diskouez anvioù an darempred</string>
     <string name="global_settings_show_contact_name_summary">Arverañ anvioù ar c’henskriver eus an darempredoù p’eo hegerz</string>
-    <string name="global_settings_registered_name_color_label">Livañ an darempredoù</string>
-    <string name="global_settings_registered_name_color_changed">Livañ an anvioù en ho roll darempredoù</string>
     <string name="global_settings_messageview_fixedwidth_label">Nodrezhoù digemm o ledander</string>
     <string name="global_settings_messageview_fixedwidth_summary">Arverañ un nodrezh digemm e ledander pa vez skrammet kemennadennoù e testenn blaen</string>
     <string name="global_settings_messageview_autofit_width_label">Klotañ ar c’hemennadennoù</string>
@@ -777,7 +775,6 @@
     <string name="push_notification_grant_alarm_permission">Stokit da reiñ an aotre.</string>
     <string name="dialog_confirm_clear_local_folder_message">Dilamer e vo an holl bosteloù lec\'hel eus an teuliad. Ne vo dilamet postel ebet war an dafariad.</string>
     <string name="settings_export_title">Ezporzhiañ an arventennoù</string>
-    <string name="general_settings_show_compose_button_title">Diskouez ar bouton skrivañ flodus</string>
     <string name="message_list_error_folder_not_found">N\'eo ket kavet an teuliad</string>
     <string name="unsubscribe_action">Digoumantiñ</string>
     <string name="size_format_kilobytes">%.1f ke</string>
@@ -807,7 +804,6 @@
     <string name="general_settings_post_remove_action_show_previous_message">Diskouez ar postel kent</string>
     <string name="debug_export_logs_success">Ezporzhiet gant berzh. Gallout a ra ar c\'herzhlevr kaout roadennoù kizidik. Diwallit da biv e kasit anezho.</string>
     <string name="message_view_show_remote_images_action">Diskouez ar skeudennoù a-bell</string>
-    <string name="general_settings_contact_name_color_label">Liv anvioù an darempredoù</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Distreiñ war roll ar posteloù</string>
     <string name="general_settings_ui_density_compact">Koazhet</string>
     <string name="general_settings_ui_density_relaxed">Distanet</string>
