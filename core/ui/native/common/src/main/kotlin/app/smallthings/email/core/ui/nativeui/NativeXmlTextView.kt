@@ -47,6 +47,9 @@ open class NativeXmlTextView private constructor(
     private var explicitLinkColors: ColorStateList? = null
     private var hasExplicitLinkColors = false
     private var explicitHighlightColor: Int? = null
+    private var channelSnapshotReady = false
+    private var appliedHintColors: ColorStateList? = null
+    private var appliedLinkColors: ColorStateList? = null
 
     init {
         val source = xml.source
@@ -123,6 +126,7 @@ open class NativeXmlTextView private constructor(
 
     /** Palette binding for XML nodes also retains explicit XML/programmatic text colors. */
     fun bindNativePalette(palette: ControlPalette) {
+        captureExternalChannelColors()
         refreshing { applyPalette(palette) }
         val colors = explicitColors ?: boundNativeRole?.let {
             NativeXmlTextColors.role(context, palette, it)
@@ -131,6 +135,9 @@ open class NativeXmlTextView private constructor(
         super.setHintTextColor(if (hasExplicitHintColors) explicitHintColors else xml.hintColors.resolve(context))
         super.setLinkTextColor(if (hasExplicitLinkColors) explicitLinkColors else xml.linkColors.resolve(context))
         super.setHighlightColor(explicitHighlightColor ?: xml.highlightColors.resolve(context).defaultColor)
+        appliedHintColors = hintTextColors
+        appliedLinkColors = linkTextColors
+        channelSnapshotReady = true
     }
 
     /** Retains the owner's semantic role across palette/configuration changes. */
@@ -234,35 +241,59 @@ open class NativeXmlTextView private constructor(
         }
     }
 
-    override fun setHintTextColor(color: Int) {
-        super.setHintTextColor(color)
-        if (ready && !nativeRefresh) {
-            explicitHintColors = ColorStateList.valueOf(color)
-            hasExplicitHintColors = true
-        }
-    }
-
-    override fun setHintTextColor(colors: ColorStateList?) {
+    /** Explicit ownership, including reasserting an identical list or cached scalar color. */
+    fun setExplicitHintTextColor(colors: ColorStateList?) {
         super.setHintTextColor(colors)
-        if (ready && !nativeRefresh) {
-            explicitHintColors = colors
+        explicitHintColors = colors
+        hasExplicitHintColors = true
+        appliedHintColors = hintTextColors
+    }
+
+    fun setExplicitHintTextColor(color: Int) = setExplicitHintTextColor(ColorStateList.valueOf(color))
+
+    fun setExplicitLinkTextColor(colors: ColorStateList?) {
+        super.setLinkTextColor(colors)
+        explicitLinkColors = colors
+        hasExplicitLinkColors = true
+        appliedLinkColors = linkTextColors
+    }
+
+    fun setExplicitLinkTextColor(color: Int) = setExplicitLinkTextColor(ColorStateList.valueOf(color))
+
+    private fun captureExternalChannelColors() {
+        if (!ready || nativeRefresh || !channelSnapshotReady) return
+        // Platform hint/link setters are final. Changed list references (including null)
+        // are observable; identical-object writes require the explicit APIs above.
+        val hints = hintTextColors
+        if (hints !== appliedHintColors) {
+            explicitHintColors = hints
             hasExplicitHintColors = true
         }
-    }
-
-    override fun setLinkTextColor(color: Int) {
-        super.setLinkTextColor(color)
-        if (ready && !nativeRefresh) {
-            explicitLinkColors = ColorStateList.valueOf(color)
+        val links = linkTextColors
+        if (links !== appliedLinkColors) {
+            explicitLinkColors = links
             hasExplicitLinkColors = true
         }
     }
 
-    override fun setLinkTextColor(colors: ColorStateList?) {
-        super.setLinkTextColor(colors)
-        if (ready && !nativeRefresh) {
-            explicitLinkColors = colors
-            hasExplicitLinkColors = true
+    private fun captureAppearanceChannelColors(appearanceContext: Context, resource: Int) {
+        val attributes = intArrayOf(android.R.attr.textColorHint, android.R.attr.textColorLink)
+        val raw = appearanceContext.resources.newTheme().obtainStyledAttributes(resource, attributes)
+        val resolved = appearanceContext.obtainStyledAttributes(resource, attributes)
+        try {
+            // Match TextView: supplied non-null appearance values are applied. A typography-only
+            // appearance must not freeze channels that are still owned by the native palette.
+            if (raw.hasValue(0) && resolved.getColorStateList(0) != null) {
+                explicitHintColors = hintTextColors
+                hasExplicitHintColors = true
+            }
+            if (raw.hasValue(1) && resolved.getColorStateList(1) != null) {
+                explicitLinkColors = linkTextColors
+                hasExplicitLinkColors = true
+            }
+        } finally {
+            resolved.recycle()
+            raw.recycle()
         }
     }
 
@@ -273,12 +304,18 @@ open class NativeXmlTextView private constructor(
 
     override fun setTextAppearance(context: Context, resId: Int) {
         super.setTextAppearance(context, resId)
-        if (ready && !nativeRefresh) retainCurrentTypography()
+        if (ready && !nativeRefresh) {
+            retainCurrentTypography()
+            captureAppearanceChannelColors(context, resId)
+        }
     }
 
     override fun setTextAppearance(resId: Int) {
         super.setTextAppearance(resId)
-        if (ready && !nativeRefresh) retainCurrentTypography()
+        if (ready && !nativeRefresh) {
+            retainCurrentTypography()
+            captureAppearanceChannelColors(context, resId)
+        }
     }
 
     private fun retainCurrentTypography() {
@@ -301,9 +338,12 @@ open class NativeXmlTextView private constructor(
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        captureExternalChannelColors()
         if (!lineHeightOverridden) retainedLineHeight = xml.lineHeight(context)
-        refreshing { super.onConfigurationChanged(newConfig) }
-        bindNativePalette(context.nativePalette())
+        refreshing {
+            super.onConfigurationChanged(newConfig)
+            bindNativePalette(context.nativePalette())
+        }
     }
 
     private inline fun refreshing(block: () -> Unit) {

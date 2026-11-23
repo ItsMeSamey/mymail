@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
@@ -81,7 +82,11 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
             view is TextView -> {
                 val content = view.id == R.id.identity
                 view.setTextColor(if (content) colors.onSurface else colors.onSurfaceVariant)
-                view.setHintTextColor(colors.onSurfaceVariant)
+                if (view is NativeXmlTextView) {
+                    view.setExplicitHintTextColor(colors.onSurfaceVariant)
+                } else {
+                    view.setHintTextColor(colors.onSurfaceVariant)
+                }
                 // Do not replace text, token spans, cursor selection, focus or app listeners.
             }
             view.javaClass == View::class.java -> view.setBackgroundColor(colors.border)

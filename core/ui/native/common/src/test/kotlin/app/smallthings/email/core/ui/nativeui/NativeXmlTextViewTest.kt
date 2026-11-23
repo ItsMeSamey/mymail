@@ -403,6 +403,35 @@ class NativeXmlTextViewTest {
         assertNull(view.linkTextColors)
     }
 
+    @Test
+    fun explicitChannelHelpersRetainIdenticalOwnedListsAcrossThemeChanges() {
+        val themed = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        val view = NativeXmlTextView(themed)
+        val hints = view.hintTextColors
+        val links = view.linkTextColors
+        view.setExplicitHintTextColor(hints)
+        view.setExplicitLinkTextColor(links)
+        themed.setTheme(ThemeColorsR.style.Theme2_Main_Dark)
+        view.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
+        assertSame(hints, view.hintTextColors)
+        assertSame(links, view.linkTextColors)
+    }
+
+    @Test
+    fun inheritedFinalSettersRetainNewListsEvenWhenTheirColorsMatchThePalette() {
+        val themed = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        val view = NativeXmlTextView(themed)
+        val hints = android.content.res.ColorStateList(arrayOf(intArrayOf()), intArrayOf(view.hintTextColors.defaultColor))
+        val links = android.content.res.ColorStateList(arrayOf(intArrayOf()), intArrayOf(view.linkTextColors.defaultColor))
+        view.setHintTextColor(hints)
+        view.setLinkTextColor(links)
+        themed.setTheme(ThemeColorsR.style.Theme2_Main_Dark)
+        view.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
+        view.bindNativeTextRole(NativeTextRole.MUTED)
+        assertSame(hints, view.hintTextColors)
+        assertSame(links, view.linkTextColors)
+    }
+
     private fun measure(view: View) {
         view.measure(
             View.MeasureSpec.makeMeasureSpec(280, View.MeasureSpec.EXACTLY),
