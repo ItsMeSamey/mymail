@@ -29,6 +29,75 @@ import smallthingz.ui.components.NativeSegmentedControl
 /** Isolated settings controls only: no production Activity, controller, provider or mail store. */
 @RunWith(AndroidJUnit4::class)
 class McpSettingsInputTest {
+    @Test fun largeFontSelectorHasReachableTargetsAndCancelsTouch() {
+        org.junit.Assume.assumeTrue(mcpFontScaleOverride() == 2.0f)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        val baseline = android.content.res.Configuration(app.resources.configuration)
+        withActivity("Save") { scenario ->
+            scenario.onActivity { it.installSelector() }
+            await {
+                var ready = false
+                scenario.onActivity { ready = it.selectorTarget.isLaidOut && it.selectorTarget.hasWindowFocus() }
+                ready
+            }
+            scenario.onActivity { activity ->
+                requireLargeMcpFont(activity)
+                val target = activity.selectorTarget
+                requireMcpTouchTarget(target)
+                val minimum = kotlin.math.round(48f * activity.resources.displayMetrics.density).toInt()
+                val bounds = listOf("ALLOW", "ASK", "DENY").map { id ->
+                    val chip = activity.choice(id)
+                    android.graphics.Rect(0, 0, chip.width, chip.height).also {
+                        target.offsetDescendantRectToMyCoords(chip, it)
+                        check(it.width() >= minimum)
+                        check(it.left >= 0 && it.right <= target.width)
+                    }
+                }.sortedBy { it.left }
+                check(bounds.zipWithNext().all { (a, b) -> a.right <= b.left })
+                // The platform CheckBox keeps its native text/interaction semantics.
+                // Exercise the custom48dp forwarding host, including its padded edge.
+                val allow = activity.choice("ALLOW")
+                val rect = android.graphics.Rect(0, 0, allow.width, allow.height)
+                target.offsetDescendantRectToMyCoords(allow, rect)
+                val x = rect.exactCenterX()
+                val y = 1f.coerceAtMost(target.height / 2f)
+                val down = SystemClock.uptimeMillis()
+                fun event(action: Int) {
+                    val e = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+                    e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    try { target.dispatchTouchEvent(e) } finally { e.recycle() }
+                }
+                activity.policyChanges.set(0)
+                event(android.view.MotionEvent.ACTION_DOWN)
+                event(android.view.MotionEvent.ACTION_UP)
+            }
+            await {
+                var selected = false
+                scenario.onActivity { selected = it.policyChanges.get() == 1 && it.selectedPermission == "ALLOW" }
+                selected
+            }
+            scenario.onActivity { activity ->
+                activity.policyChanges.set(0)
+                val target = activity.selectorTarget
+                val chip = activity.choice("DENY")
+                val rect = android.graphics.Rect(0, 0, chip.width, chip.height)
+                target.offsetDescendantRectToMyCoords(chip, rect)
+                val down = SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_CANCEL,
+                    android.view.MotionEvent.ACTION_UP)) {
+                    val e = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                        rect.exactCenterX(), target.height / 2f, 0)
+                    e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    try { target.dispatchTouchEvent(e) } finally { e.recycle() }
+                }
+                assertEquals(0, activity.policyChanges.get())
+                assertEquals("ALLOW", activity.selectedPermission)
+            }
+        }
+        assertEquals(baseline, app.resources.configuration)
+    }
+
+
     @Test fun saveKeyPressCannotSurvivePauseAndResume() = withActivity("Save") { scenario ->
         proveActiveKeyRoute(scenario)
         scenario.onActivity { activity ->
@@ -161,6 +230,13 @@ class McpSettingsInputTest {
 
 /** Only included in the isolated instrumentation APK. Mirrors the production cancellation hooks. */
 class McpSettingsInputTestActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase)
+        mcpFontScaleOverride()?.let { scale ->
+            applyOverrideConfiguration(android.content.res.Configuration().apply { fontScale = scale })
+        }
+    }
+
     private var style: McpNativeStyle? = null
     private lateinit var content: FrameLayout
     internal lateinit var selector: NativeSegmentedControl
