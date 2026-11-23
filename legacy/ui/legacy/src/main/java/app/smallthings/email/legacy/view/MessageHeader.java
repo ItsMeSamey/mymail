@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.widget.ImageView;
+import app.smallthings.email.legacy.ui.NativeContactAvatarView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
@@ -57,7 +58,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private NativeReaderAccountBadge accountNameView;
     private BottomBaselineTextView subjectView;
     private ImageView starView;
-    private ImageView contactPictureView;
+    private NativeContactAvatarView contactPictureView;
     private TextView fromView;
     private ImageView cryptoStatusIcon;
     private RecipientNamesView recipientNamesView;

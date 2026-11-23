@@ -4,9 +4,8 @@
     android:layout="@layout/preference_reverb"
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:search="http://schemas.android.com/apk/com.bytehamster.lib.preferencesearch"
     android:title="@string/general_settings_title"
-    search:ignore="true"
+    app:settingsSearchIgnore="true"
     >
 
     <PreferenceScreen
@@ -14,7 +13,7 @@
         android:icon="@drawable/ic_monitor"
         android:key="display_preferences"
         android:title="@string/display_preferences"
-        search:ignore="true"
+        app:settingsSearchIgnore="true"
         >
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
@@ -345,7 +344,7 @@
         android:icon="@drawable/ic_touch_app"
         android:key="interaction_preferences"
         android:title="@string/interaction_preferences"
-        search:ignore="true"
+        app:settingsSearchIgnore="true"
         >
 
 
@@ -402,7 +401,7 @@
         android:icon="@drawable/ic_notifications"
         android:key="notification_preferences"
         android:title="@string/notifications_title"
-        search:ignore="true"
+        app:settingsSearchIgnore="true"
         >
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
@@ -423,7 +422,7 @@
             android:key="quiet_time_starts"
             android:title="@string/quiet_time_starts"
             app:reverbHourFormat="h24"
-            search:summary=""
+            app:settingsSearchSummary=""
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbTimePreference
@@ -431,7 +430,7 @@
             android:key="quiet_time_ends"
             android:title="@string/quiet_time_ends"
             app:reverbHourFormat="h24"
-            search:summary=""
+            app:settingsSearchSummary=""
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
@@ -469,7 +468,7 @@
         android:icon="@drawable/ic_security"
         android:key="privacy_preferences"
         android:title="@string/privacy_preferences"
-        search:ignore="true"
+        app:settingsSearchIgnore="true"
         >
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
@@ -506,7 +505,7 @@
         android:icon="@drawable/ic_bug_report"
         android:key="debug_preferences"
         android:title="@string/debug_preferences"
-        search:ignore="true"
+        app:settingsSearchIgnore="true"
         >
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference

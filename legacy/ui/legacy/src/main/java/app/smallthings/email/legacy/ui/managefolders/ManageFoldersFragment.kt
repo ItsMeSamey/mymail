@@ -7,7 +7,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import androidx.appcompat.widget.SearchView
+import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import androidx.core.view.MenuHost
 import androidx.core.view.MenuProvider
 import androidx.fragment.app.Fragment
@@ -123,11 +123,11 @@ class ManageFoldersFragment : Fragment() {
 
     private fun configureFolderSearchView(menu: Menu) {
         val folderMenuItem = menu.findItem(R.id.filter_folders)
-        val folderSearchView = folderMenuItem.actionView as SearchView
+        val folderSearchView = folderMenuItem.actionView as NativeSearchView
         folderSearchView.maxWidth = Int.MAX_VALUE
         folderSearchView.queryHint = getString(R.string.folder_list_filter_hint)
         folderSearchView.setOnQueryTextListener(
-            object : SearchView.OnQueryTextListener {
+            object : NativeSearchView.OnQueryTextListener {
                 override fun onQueryTextSubmit(query: String): Boolean {
                     itemAdapter.filter(query)
                     return true

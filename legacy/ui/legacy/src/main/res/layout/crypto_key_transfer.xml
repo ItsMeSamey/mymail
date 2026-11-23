@@ -1,25 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout
+<RelativeLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/coordinator_layout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     tools:context=".endtoend.AutocryptKeyTransferActivity"
     >
 
-    <com.google.android.material.appbar.AppBarLayout
+    <app.smallthings.email.legacy.ui.base.NativeMailAppBar
         android:id="@+id/app_bar_layout"
-        style="@style/Widget.App.AppBarLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         >
 
         <include layout="@layout/toolbar" />
 
-    </com.google.android.material.appbar.AppBarLayout>
+    </app.smallthings.email.legacy.ui.base.NativeMailAppBar>
 
     <LinearLayout
         android:id="@+id/content_container"
@@ -29,10 +27,10 @@
         android:orientation="vertical"
         android:paddingLeft="12dp"
         android:paddingRight="12dp"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior"
+        android:layout_below="@id/app_bar_layout"
         >
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             style="?android:textAppearanceMedium"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -40,7 +38,7 @@
             android:text="@string/ac_transfer_intro"
             />
 
-        <com.google.android.material.button.MaterialButton
+        <app.smallthings.email.core.ui.nativeui.NativeXmlButton
             android:id="@+id/transferSendButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -57,20 +55,20 @@
             android:orientation="vertical"
             >
 
-            <com.google.android.material.textview.MaterialTextView
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 style="?android:textAppearanceMedium"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ac_transfer_will_be_sent"
                 />
 
-            <com.google.android.material.textview.MaterialTextView
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 android:id="@+id/transferAddress1"
                 style="?android:textAppearanceMedium"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_vertical"
-                app:fontFamily="monospace"
+                android:fontFamily="monospace"
                 tools:text="look@my.amazin.horse"
                 />
 
@@ -93,7 +91,7 @@
                 android:layout_margin="8dp"
                 />
 
-            <com.google.android.material.textview.MaterialTextView
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 style="?android:textAppearanceMedium"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -125,20 +123,20 @@
                 android:orientation="vertical"
                 >
 
-                <com.google.android.material.textview.MaterialTextView
+                <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                     style="?android:textAppearanceMedium"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ac_transfer_sending_to"
                     />
 
-                <com.google.android.material.textview.MaterialTextView
+                <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                     android:id="@+id/transferAddress2"
                     style="?android:textAppearanceMedium"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical"
-                    app:fontFamily="monospace"
+                    android:fontFamily="monospace"
                     tools:text="look@my.amazin.horse"
                     />
 
@@ -161,7 +159,7 @@
                 android:layout_margin="8dp"
                 />
 
-            <com.google.android.material.textview.MaterialTextView
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 style="?android:textAppearanceMedium"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -171,7 +169,7 @@
 
         </LinearLayout>
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/transferErrorSend"
             style="?android:textAppearanceMedium"
             android:layout_width="wrap_content"
@@ -180,7 +178,7 @@
             tools:visibility="gone"
             />
 
-        <com.google.android.material.button.MaterialButton
+        <app.smallthings.email.core.ui.nativeui.NativeXmlButton
             android:id="@+id/transferButtonShowCode"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -190,4 +188,4 @@
             />
 
     </LinearLayout>
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
+</RelativeLayout>

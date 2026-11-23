@@ -23,11 +23,7 @@
     <string name="setup_archive_folder_create_archive_folder_failed_sync_folder">フォルダー \'%1$s\' をリモートと同期できませんでした。メッセージ: %2$s</string>
     <string name="setup_archive_folder_create_archive_folder_error_folder_name_blank">フォルダー名を空白にすることはできません</string>
     <string name="setup_archive_folder_create_archive_folder_invalid_folder_name">フォルダー名 \'%1$s\' は無効です</string>
-    <string name="message_list_state_new_message_description">新着</string>
-    <string name="message_list_state_read_message_description">既読</string>
-    <string name="message_list_state_unread_message_description">未読</string>
-    <string name="message_list_state_active_unread_message_description">有効、未読</string>
-    <string name="message_list_state_selected_new_message_description">選択中、新着</string>
-    <string name="message_list_state_selected_read_message_description">選択中、既読</string>
-    <string name="message_list_state_selected_unread_message_description">選択中、未読</string>
+<string name="message_list_state_read_message_description">既読</string>
+<string name="message_list_state_active_unread_message_description">有効、未読</string>
+<string name="message_list_state_selected_read_message_description">選択中、既読</string>
 </resources>

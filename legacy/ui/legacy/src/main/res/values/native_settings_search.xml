@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="settingsSearchIgnore" format="boolean" />
+    <attr name="settingsSearchSummary" format="string" />
+    <string name="settings_search_clear_history">Clear history</string>
+</resources>

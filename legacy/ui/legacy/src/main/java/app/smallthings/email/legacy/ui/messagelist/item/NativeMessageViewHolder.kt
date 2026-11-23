@@ -3,11 +3,10 @@ package app.smallthings.email.legacy.ui.messagelist.item
 import android.content.Context
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import app.smallthings.email.compat.core.android.common.contact.ContactRepository
+import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
-import app.smallthings.email.feature.account.avatar.AvatarMonogramCreator
 
 /** RecyclerView bridge for the native message row. */
 @Suppress("LongParameterList")
@@ -18,8 +17,7 @@ class NativeMessageViewHolder(
     private val onAvatarClick: (MessageListItem) -> Unit,
     private val onFavouriteClick: (MessageListItem) -> Unit,
     private val appearance: () -> MessageListAppearance,
-    private val contactRepository: ContactRepository,
-    private val avatarMonogramCreator: AvatarMonogramCreator,
+    private val contactsPictureLoader: ContactPictureLoader,
 ) : MessageListViewHolder(container) {
     var uniqueId: Long = -1L
 
@@ -32,8 +30,7 @@ class NativeMessageViewHolder(
                 item = item,
                 isActive = isActive,
                 isSelected = isSelected,
-                contactRepository = contactRepository,
-                avatarMonogramCreator = avatarMonogramCreator,
+                contactsPictureLoader = contactsPictureLoader,
                 onClick = { onClick(item) },
                 onLongClick = { onLongClick(item) },
                 onAvatarClick = { onAvatarClick(item) },
@@ -49,8 +46,7 @@ class NativeMessageViewHolder(
         fun create(
             context: Context,
             themeProvider: FeatureThemeProvider,
-            contactRepository: ContactRepository,
-            avatarMonogramCreator: AvatarMonogramCreator,
+            contactsPictureLoader: ContactPictureLoader,
             onClick: (MessageListItem) -> Unit,
             onLongClick: (MessageListItem) -> Unit,
             onFavouriteClick: (MessageListItem) -> Unit,
@@ -62,7 +58,7 @@ class NativeMessageViewHolder(
             }
             return NativeMessageViewHolder(
                 container, onClick, onLongClick, onAvatarClick, onFavouriteClick, appearance,
-                contactRepository, avatarMonogramCreator,
+                contactsPictureLoader,
             ).also { container.tag = it }
         }
     }

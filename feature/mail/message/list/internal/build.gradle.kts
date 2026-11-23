@@ -16,7 +16,6 @@ disableReleaseUnitTests()
 
 dependencies {
     implementation(projects.core.ui.legacy.designsystem)
-    implementation(libs.android.material)
     implementation(libs.kotlinx.collections.immutable)
     implementation(projects.core.ui.theme.api)
     implementation(project(":native-ui"))

@@ -23,7 +23,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
-import com.google.android.material.color.MaterialColors
+import app.smallthings.email.core.ui.theme.api.nativeHarmonize
+import app.smallthings.email.core.ui.theme.api.nativeThemeColor
+import app.smallthings.email.core.ui.theme.api.R as NativeThemeR
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.Avatar as NativeAvatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
@@ -46,16 +48,16 @@ import kotlin.math.roundToInt
 /** Native rendering of the existing drawer state; all mailbox operations remain in DrawerViewModel. */
 internal class NativeDrawerView(context: Context, private val dispatch: (DrawerContract.Event) -> Unit) : LinearLayout(context) {
     private val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    private fun color(attribute: Int, fallback: Int) = MaterialColors.getColor(context, attribute, fallback)
+    private fun color(attribute: Int, fallback: Int) = nativeThemeColor(context, attribute, fallback)
     private val palette = ControlPalette(
-        surface = color(com.google.android.material.R.attr.colorSurfaceContainerLow, if (dark) 0xff1b1b1f.toInt() else 0xfff3f3fa.toInt()),
-        raised = color(com.google.android.material.R.attr.colorSurfaceContainer, if (dark) 0xff202024.toInt() else 0xffededf4.toInt()),
-        content = color(com.google.android.material.R.attr.colorOnSurface, if (dark) Color.WHITE else 0xff1b1b1f.toInt()),
-        muted = color(com.google.android.material.R.attr.colorOnSurfaceVariant, if (dark) 0xffc4c6d0.toInt() else 0xff45464f.toInt()),
+        surface = color(NativeThemeR.attr.colorSurfaceContainerLow, if (dark) 0xff1b1b1f.toInt() else 0xfff3f3fa.toInt()),
+        raised = color(NativeThemeR.attr.colorSurfaceContainer, if (dark) 0xff202024.toInt() else 0xffededf4.toInt()),
+        content = color(NativeThemeR.attr.colorOnSurface, if (dark) Color.WHITE else 0xff1b1b1f.toInt()),
+        muted = color(NativeThemeR.attr.colorOnSurfaceVariant, if (dark) 0xffc4c6d0.toInt() else 0xff45464f.toInt()),
         accent = color(AppCompatR.attr.colorPrimary, 0xff0060df.toInt()),
-        onAccent = color(com.google.android.material.R.attr.colorOnPrimary, Color.WHITE),
-        selection = color(com.google.android.material.R.attr.colorSecondaryContainer, if (dark) 0xff434659.toInt() else 0xffdfe2f9.toInt()),
-        outline = color(com.google.android.material.R.attr.colorOutlineVariant, if (dark) 0xff45464f.toInt() else 0xffc5c6d0.toInt()),
+        onAccent = color(NativeThemeR.attr.colorOnPrimary, Color.WHITE),
+        selection = color(NativeThemeR.attr.colorSecondaryContainer, if (dark) 0xff434659.toInt() else 0xffdfe2f9.toInt()),
+        outline = color(NativeThemeR.attr.colorOutlineVariant, if (dark) 0xff45464f.toInt() else 0xffc5c6d0.toInt()),
     )
     private val header = LinearLayout(context).apply {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -315,7 +317,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             context = context,
             avatar = mail?.avatar ?: Avatar.Icon(account.id, "group"),
             color = (mail?.color ?: palette.muted).let {
-                if (harmonize) MaterialColors.harmonize(it, color(com.google.android.material.R.attr.colorSurface, palette.surface)) else it
+                if (harmonize) nativeHarmonize(it, color(NativeThemeR.attr.colorSurface, palette.surface)) else it
             },
             size = AvatarSize.MEDIUM,
         )

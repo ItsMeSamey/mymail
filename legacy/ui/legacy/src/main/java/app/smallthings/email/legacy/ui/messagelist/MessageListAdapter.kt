@@ -1,30 +1,22 @@
 package app.smallthings.email.legacy.ui.messagelist
 
 import android.annotation.SuppressLint
-import android.content.res.Resources
-import android.content.res.Resources.Theme
 import android.view.LayoutInflater
-import android.view.View
 import android.view.View.OnClickListener
-import android.view.View.OnLongClickListener
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.compat.core.android.common.contact.ContactRepository
-import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.ui.messagelist.item.BannerInlineListInAppNotificationViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.FooterViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.MessageListViewHolder
-import app.smallthings.email.legacy.ui.messagelist.item.MessageViewHolder
-import app.smallthings.email.legacy.ui.messagelist.item.MessageViewHolderColors
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
-import app.smallthings.email.feature.account.avatar.AvatarMonogramCreator
 import app.smallthings.email.feature.notification.api.content.InAppNotification
 import app.smallthings.email.feature.notification.api.ui.action.NotificationAction
 
@@ -37,20 +29,14 @@ private const val TYPE_IN_APP_NOTIFICATION_BANNER_INLINE_LIST = 2
 
 @Suppress("LongParameterList")
 class MessageListAdapter internal constructor(
-    private val theme: Theme,
-    private val res: Resources,
     private val layoutInflater: LayoutInflater,
-    private val contactsPictureLoader: ContactPictureLoader,
     private val listItemListener: MessageListItemActionListener,
     private val appearance: () -> MessageListAppearance,
     private val themeProvider: FeatureThemeProvider,
     private val featureFlagProvider: FeatureFlagProvider,
-    private val contactRepository: ContactRepository,
-    private val avatarMonogramCreator: AvatarMonogramCreator,
+    private val contactsPictureLoader: ContactPictureLoader,
     private val formatDate: (Long) -> String,
 ) : RecyclerView.Adapter<MessageListViewHolder>() {
-
-    val colors: MessageViewHolderColors = MessageViewHolderColors.resolveColors(theme)
 
     var viewItems: List<MessageListViewItem> = emptyList()
         @SuppressLint("NotifyDataSetChanged")
@@ -125,32 +111,8 @@ class MessageListAdapter internal constructor(
     var selectedCount: Int = 0
         private set
 
-    private val messageClickedListener = OnClickListener { view: View ->
-        val messageListItem = getItemFromView(view) ?: return@OnClickListener
-        listItemListener.onMessageClicked(messageListItem)
-    }
-
-    private val messageLongClickedListener = OnLongClickListener { view: View ->
-        getItemFromView(view)?.let { messageListItem ->
-            listItemListener.onToggleMessageSelection(messageListItem)
-        }
-        true
-    }
-
     private val footerClickListener = OnClickListener {
         listItemListener.onFooterClicked()
-    }
-
-    private val starClickListener = OnClickListener { view: View ->
-        val parentView = view.parent as View
-        val messageListItem = getItemFromView(parentView) ?: return@OnClickListener
-        listItemListener.onToggleMessageFlag(messageListItem)
-    }
-
-    private val contactPictureContainerClickListener = OnClickListener { view: View ->
-        val parentView = view.parent as View
-        val messageListItem = getItemFromView(parentView) ?: return@OnClickListener
-        listItemListener.onToggleMessageSelection(messageListItem)
     }
 
     private val isInAppNotificationEnabled: Boolean
@@ -211,14 +173,7 @@ class MessageListAdapter internal constructor(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageListViewHolder {
         return when (viewType) {
-            TYPE_MESSAGE -> {
-                val result = featureFlagProvider.provide(GeneratedFeatureFlagKey.USE_COMPOSE_FOR_MESSAGE_LIST_ITEMS)
-                if (result.isEnabled()) {
-                    createNativeMessageViewHolder(parent)
-                } else {
-                    createMessageViewHolder(parent)
-                }
-            }
+            TYPE_MESSAGE -> createNativeMessageViewHolder(parent)
 
             TYPE_FOOTER -> FooterViewHolder.create(layoutInflater, parent, footerClickListener)
 
@@ -233,27 +188,11 @@ class MessageListAdapter internal constructor(
         }
     }
 
-    private fun createMessageViewHolder(parent: ViewGroup): MessageViewHolder =
-        MessageViewHolder.create(
-            layoutInflater = layoutInflater,
-            parent = parent,
-            appearance = appearance,
-            res = res,
-            contactsPictureLoader = contactsPictureLoader,
-            colors = colors,
-            theme = theme,
-            onClickListener = messageClickedListener,
-            onLongClickListener = messageLongClickedListener,
-            contactPictureContainerClickListener = contactPictureContainerClickListener,
-            starClickListener = starClickListener,
-        )
-
     private fun createNativeMessageViewHolder(parent: ViewGroup): MessageListViewHolder =
         NativeMessageViewHolder.create(
             context = parent.context,
             themeProvider = themeProvider,
-            contactRepository = contactRepository,
-            avatarMonogramCreator = avatarMonogramCreator,
+            contactsPictureLoader = contactsPictureLoader,
             onClick = { listItemListener.onMessageClicked(it) },
             onLongClick = { listItemListener.onToggleMessageSelection(it) },
             onFavouriteClick = { listItemListener.onToggleMessageFlag(it) },
@@ -269,22 +208,11 @@ class MessageListAdapter internal constructor(
             TYPE_MESSAGE -> {
                 val messageListItem = getItem(position)
                 val formattedMessageListItem = messageListItem.withFormattedDate()
-                val result = featureFlagProvider.provide(GeneratedFeatureFlagKey.USE_COMPOSE_FOR_MESSAGE_LIST_ITEMS)
-                if (result.isEnabled()) {
-                    val messageViewHolder = holder as NativeMessageViewHolder
-                    messageViewHolder.bind(
-                        item = formattedMessageListItem,
-                        isActive = isActiveMessage(messageListItem),
-                        isSelected = isSelected(messageListItem),
-                    )
-                } else {
-                    val messageViewHolder = holder as MessageViewHolder
-                    messageViewHolder.bind(
-                        messageListItem = formattedMessageListItem,
-                        isActive = isActiveMessage(messageListItem),
-                        isSelected = isSelected(messageListItem),
-                    )
-                }
+                (holder as NativeMessageViewHolder).bind(
+                    item = formattedMessageListItem,
+                    isActive = isActiveMessage(messageListItem),
+                    isSelected = isSelected(messageListItem),
+                )
             }
 
             TYPE_FOOTER -> {
@@ -365,16 +293,6 @@ class MessageListAdapter internal constructor(
                     .map { it.item }
                     .filter { it.uniqueId in selected }
                     .sumOf { it.threadCount.coerceAtLeast(1) }
-        }
-    }
-
-    private fun getItemFromView(view: View): MessageListItem? {
-        if (featureFlagProvider.provide(GeneratedFeatureFlagKey.USE_COMPOSE_FOR_MESSAGE_LIST_ITEMS).isEnabled()) {
-            val messageViewHolder = view.tag as NativeMessageViewHolder
-            return getItemById(messageViewHolder.uniqueId)
-        } else {
-            val messageViewHolder = view.tag as MessageViewHolder
-            return getItemById(messageViewHolder.uniqueId)
         }
     }
 

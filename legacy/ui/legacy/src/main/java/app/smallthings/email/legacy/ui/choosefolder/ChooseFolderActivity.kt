@@ -6,7 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
-import androidx.appcompat.widget.SearchView
+import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
@@ -158,11 +158,11 @@ class ChooseFolderActivity : BaseActivity() {
 
     private fun configureFolderSearchView(menu: Menu) {
         val folderMenuItem = menu.findItem(R.id.filter_folders)
-        val folderSearchView = folderMenuItem.actionView as SearchView
+        val folderSearchView = folderMenuItem.actionView as NativeSearchView
         folderSearchView.maxWidth = Int.MAX_VALUE
         folderSearchView.queryHint = getString(R.string.folder_list_filter_hint)
         folderSearchView.setOnQueryTextListener(
-            object : SearchView.OnQueryTextListener {
+            object : NativeSearchView.OnQueryTextListener {
                 override fun onQueryTextSubmit(query: String): Boolean {
                     itemAdapter.filter(query)
                     return true

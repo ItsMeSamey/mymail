@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.ui.messagedetails
 
 import android.view.View
-import android.widget.ImageView
+import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.view.isVisible
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
@@ -25,7 +25,7 @@ internal class ParticipantItem(
         val menuAddContact: View = view.findViewById(R.id.menu_add_contact)
         val menuOverflow: View = view.findViewById(R.id.menu_overflow)
 
-        private val contactPicture: ImageView = view.findViewById(R.id.contact_picture)
+        private val contactPicture: NativeContactAvatarView = view.findViewById(R.id.contact_picture)
         private val name = view.findViewById<TextView>(R.id.name)
         private val email = view.findViewById<TextView>(R.id.email)
         private val originalBackground = view.background

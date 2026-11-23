@@ -39,7 +39,7 @@
             android:paddingEnd="16dp"
             >
 
-            <com.google.android.material.textview.MaterialTextView
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 android:id="@+id/name"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -52,7 +52,7 @@
                 tools:text="Personal"
                 />
 
-            <com.google.android.material.textview.MaterialTextView
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 android:id="@+id/email"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

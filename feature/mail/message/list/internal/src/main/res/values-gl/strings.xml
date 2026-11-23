@@ -23,13 +23,8 @@
     <string name="setup_archive_folder_create_archive_folder_failed_sync_folder">Produciuse un fallo na sincronización do cartafol «%1$s» coa parte remota. Mensaxe: %2$s</string>
     <string name="setup_archive_folder_create_archive_folder_error_folder_name_blank">O nome do cartafol non pode quedar baleiro</string>
     <string name="setup_archive_folder_create_archive_folder_invalid_folder_name">Nome de cartafol non válido «%1$s»</string>
-    <string name="message_list_state_new_message_description">Novo</string>
-    <string name="message_list_state_read_message_description">Ler</string>
-    <string name="message_list_state_unread_message_description">Non lido</string>
-    <string name="message_list_state_active_new_message_description">Activo, Novo</string>
-    <string name="message_list_state_active_read_message_description">Activo, Lido</string>
-    <string name="message_list_state_active_unread_message_description">Activo, Non lido</string>
-    <string name="message_list_state_selected_new_message_description">Seleccionado, Novo</string>
-    <string name="message_list_state_selected_read_message_description">Seleccionado, Lido</string>
-    <string name="message_list_state_selected_unread_message_description">Seleccionado, Non lido</string>
+<string name="message_list_state_read_message_description">Ler</string>
+<string name="message_list_state_active_new_message_description">Activo, Novo</string>
+<string name="message_list_state_active_unread_message_description">Activo, Non lido</string>
+<string name="message_list_state_selected_read_message_description">Seleccionado, Lido</string>
 </resources>

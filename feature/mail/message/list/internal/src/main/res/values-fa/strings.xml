@@ -23,13 +23,8 @@
     <string name="setup_archive_folder_create_archive_folder_failed_sync_folder">همگام‌سازی پوشه‌ی «%1$s» با سرور ناموفق بود. پیام: %2$s</string>
     <string name="setup_archive_folder_create_archive_folder_error_folder_name_blank">نام پوشه نمی‌تواند خالی باشد</string>
     <string name="setup_archive_folder_create_archive_folder_invalid_folder_name">نام پوشه‌ی «%1$s» نامعتبر است</string>
-    <string name="message_list_state_new_message_description">جدید</string>
-    <string name="message_list_state_read_message_description">خوانده‌شده</string>
-    <string name="message_list_state_unread_message_description">خوانده‌نشده</string>
-    <string name="message_list_state_active_new_message_description">فعال، جدید</string>
-    <string name="message_list_state_active_read_message_description">فعال، خوانده‌شده</string>
-    <string name="message_list_state_active_unread_message_description">فعال، خوانده‌نشده</string>
-    <string name="message_list_state_selected_new_message_description">انتخاب‌شده، جدید</string>
-    <string name="message_list_state_selected_read_message_description">انتخاب‌شده، خوانده‌شده</string>
-    <string name="message_list_state_selected_unread_message_description">انتخاب‌شده، خوانده‌نشده</string>
+<string name="message_list_state_read_message_description">خوانده‌شده</string>
+<string name="message_list_state_active_new_message_description">فعال، جدید</string>
+<string name="message_list_state_active_unread_message_description">فعال، خوانده‌نشده</string>
+<string name="message_list_state_selected_read_message_description">انتخاب‌شده، خوانده‌شده</string>
 </resources>

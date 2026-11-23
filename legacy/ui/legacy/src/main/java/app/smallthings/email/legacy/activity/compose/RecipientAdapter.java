@@ -15,6 +15,7 @@ import android.widget.BaseAdapter;
 import android.widget.Filter;
 import android.widget.Filterable;
 import android.widget.ImageView;
+import app.smallthings.email.legacy.ui.NativeContactAvatarView;
 
 import app.smallthings.email.legacy.activity.misc.ContactPicture;
 import app.smallthings.email.legacy.ui.R;
@@ -107,6 +108,10 @@ public class RecipientAdapter extends BaseAdapter implements Filterable {
         }
     }
 
+    public static void setContactPhotoOrPlaceholder(Context context, NativeContactAvatarView avatar, Recipient recipient) {
+        ContactPicture.getContactPictureLoader().setContactPicture(avatar, recipient);
+    }
+
     public static void setContactPhotoOrPlaceholder(Context context, ImageView imageView, Recipient recipient) {
         ContactPicture.getContactPictureLoader().setContactPicture(imageView, recipient);
     }
@@ -138,7 +143,7 @@ public class RecipientAdapter extends BaseAdapter implements Filterable {
     private static class RecipientTokenHolder {
         public final TextView name;
         public final TextView email;
-        final ImageView photo;
+        final NativeContactAvatarView photo;
         final ImageView cryptoStatus;
 
 

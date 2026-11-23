@@ -192,12 +192,12 @@ class DetachedMessageActionTest : RobolectricTest() {
         ) as Boolean
     }
 
-    private fun operation(fragment: Fragment, name: String): Any =
-        fragment.javaClass.declaredClasses.single { it.simpleName == "FolderOperation" }
+    private fun operation(@Suppress("UNUSED_PARAMETER") fragment: Fragment, name: String): Any =
+        LegacyMessageListFragment::class.java.declaredClasses.single { it.simpleName == "FolderOperation" }
             .enumConstants.single { (it as Enum<*>).name == name }
 
     private fun invoke(fragment: Fragment, name: String, types: Array<Class<*>>, vararg arguments: Any): Any? {
-        val method = fragment.javaClass.getDeclaredMethod(name, *types).apply { isAccessible = true }
+        val method = LegacyMessageListFragment::class.java.getDeclaredMethod(name, *types).apply { isAccessible = true }
         return try {
             method.invoke(fragment, *arguments)
         } catch (exception: InvocationTargetException) {

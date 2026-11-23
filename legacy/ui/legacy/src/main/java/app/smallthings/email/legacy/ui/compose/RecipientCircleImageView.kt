@@ -1,23 +1,22 @@
 package app.smallthings.email.legacy.ui.compose
 
 import android.content.Context
-import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import app.smallthings.email.legacy.view.RecipientSelectView
-import de.hdodenhof.circleimageview.CircleImageView
+import app.smallthings.email.legacy.ui.NativeContactAvatarView
 
 /**
- * Custom [CircleImageView] used in recipient chip layout to allow us to invalidate the [RecipientSelectView].
+ * Custom [NativeContactAvatarView] used in recipient chip layout to allow us to invalidate the [RecipientSelectView].
  */
 class RecipientCircleImageView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
-) : CircleImageView(context, attrs, defStyleAttr) {
+) : NativeContactAvatarView(context, attrs, defStyleAttr) {
     var onSetImageDrawableListener: OnSetImageDrawableListener? = null
 
-    override fun setImageDrawable(drawable: Drawable?) {
-        super.setImageDrawable(drawable)
+    override fun onImageDrawableChanged() {
+        super.onImageDrawableChanged()
         onSetImageDrawableListener?.onSetImageDrawable()
     }
 }

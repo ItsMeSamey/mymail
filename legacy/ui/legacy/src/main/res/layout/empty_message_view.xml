@@ -5,7 +5,7 @@
     android:layout_height="fill_parent"
     >
 
-    <com.google.android.material.textview.MaterialTextView
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_centerHorizontal="true"

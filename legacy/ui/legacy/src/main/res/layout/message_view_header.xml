@@ -78,7 +78,7 @@
         android:orientation="horizontal"
         >
 
-        <de.hdodenhof.circleimageview.CircleImageView
+        <app.smallthings.email.legacy.ui.NativeContactAvatarView
             android:id="@+id/contact_picture"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -118,7 +118,7 @@
             android:layout_marginEnd="4dp"
             android:ellipsize="none"
             android:singleLine="true"
-            android:textAppearance="?attr/textAppearanceCaption"
+            android:textAppearance="@style/TextAppearance.Email.Caption"
             android:textColor="?attr/colorSecondary"
             app:layout_constraintBaseline_toBaselineOf="@+id/from"
             app:layout_constraintEnd_toStartOf="@+id/menu_primary_action"

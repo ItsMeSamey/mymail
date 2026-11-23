@@ -13,7 +13,8 @@ android {
 }
 
 dependencies {
-    api(libs.android.material)
+    api(libs.androidx.appcompat)
+    api(projects.core.ui.theme.api)
 
     testImplementation(libs.robolectric)
 }

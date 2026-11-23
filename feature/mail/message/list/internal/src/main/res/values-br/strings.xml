@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="message_list_state_unread_message_description">Anlennet</string>
-    <string name="message_list_state_new_message_description">Nevez</string>
-    <string name="message_list_state_read_message_description">Lennet</string>
+<string name="message_list_state_new_message_description">Nevez</string>
 </resources>

@@ -44,9 +44,6 @@ dependencies {
 
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.preference)
-    implementation(libs.preferencex)
-    implementation(libs.preferencex.datetimepicker)
-    implementation(libs.preferencex.colorpicker)
     implementation(libs.androidx.recyclerview)
     implementation(projects.uiUtils.linearLayoutManager)
     implementation(projects.uiUtils.itemTouchHelper)
@@ -58,11 +55,9 @@ dependencies {
     implementation(libs.androidx.swiperefreshlayout)
     implementation(projects.library.tokenAutoComplete)
     implementation(libs.safeContentResolver)
-    implementation(libs.searchPreference)
     implementation(libs.fastadapter)
     implementation(libs.fastadapter.extensions.drag)
     implementation(libs.fastadapter.extensions.utils)
-    implementation(libs.circleImageView)
     implementation(libs.androidx.work.runtime)
 
     implementation(libs.commons.io)

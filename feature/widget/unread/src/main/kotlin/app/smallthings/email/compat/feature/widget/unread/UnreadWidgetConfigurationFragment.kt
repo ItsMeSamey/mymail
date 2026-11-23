@@ -178,15 +178,24 @@ class UnreadWidgetConfigurationFragment : Fragment() {
             folderCountEnabled && selectedFolderId == null -> R.string.unread_widget_folder_not_selected
             else -> return true
         }
-        validationNotice?.dismiss()
-        content?.let { validationNotice = NativeNotice.make(it, error, NativeNotice.LENGTH_LONG).also(NativeNotice::show) }
+        showError(error)
         return false
+    }
+
+    private fun showError(message: Int) {
+        validationNotice?.dismiss()
+        content?.let { validationNotice = NativeNotice.make(it, message, NativeNotice.LENGTH_LONG).also(NativeNotice::show) }
     }
 
     private fun updateWidgetAndExit() {
         val accountId = selectedAccountId ?: return
         val configuration = UnreadWidgetConfiguration(appWidgetId, accountId, selectedFolderId)
-        repository.saveWidgetConfiguration(configuration)
+        try {
+            repository.saveWidgetConfiguration(configuration)
+        } catch (_: UnsupportedUnreadWidgetFormatException) {
+            showError(R.string.unread_widget_save_error)
+            return
+        }
         unreadWidgetUpdater.update(appWidgetId)
         requireActivity().apply {
             setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))

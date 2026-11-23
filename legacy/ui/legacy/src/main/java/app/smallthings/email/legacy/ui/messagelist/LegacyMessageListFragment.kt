@@ -17,7 +17,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.Discouraged
 import androidx.annotation.StringRes
 import androidx.appcompat.view.ActionMode
-import androidx.appcompat.widget.SearchView
+import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.view.MenuHost
 import androidx.core.view.MenuProvider
@@ -37,7 +37,6 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
@@ -70,11 +69,11 @@ import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener.Companion.MAX_PROGRESS
 import app.smallthings.email.legacy.ui.messagelist.debug.AuthDebugActions
-import app.smallthings.email.legacy.ui.messagelist.item.MessageViewHolder
+import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
 import app.smallthings.email.legacy.ui.messageview.LastSelectedFolderStore
-import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.textview.MaterialTextView
+import app.smallthings.email.legacy.ui.fab.NativeComposeButton
+import app.smallthings.email.core.ui.nativeui.NativeNotice
+import android.widget.TextView
 import java.util.concurrent.Future
 import kotlin.time.ExperimentalTime
 import kotlinx.collections.immutable.persistentSetOf
@@ -103,7 +102,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.account.avatar.AvatarMonogramCreator
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.mail.message.list.domain.DomainContract
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogFragmentFactory
@@ -143,7 +141,7 @@ private const val TAG = "BaseMessageListFragment"
         "Only bugfixes are allowed. New features must be introduced in the new MessageListFragment, " +
         "following the MVI principle.",
 )
-class LegacyMessageListFragment :
+open class LegacyMessageListFragment :
     Fragment(),
     MessageListFragmentBridgeContract,
     ConfirmationDialogFragmentListener,
@@ -178,8 +176,6 @@ class LegacyMessageListFragment :
     private val activityListener = MessageListActivityListener()
     private val actionModeCallback = ActionModeCallback()
 
-    private val contactRepository: ContactRepository by inject()
-    private val avatarMonogramCreator: AvatarMonogramCreator by inject()
     private val relativeDateTimeFormatter: RelativeDateTimeFormatter by inject()
 
     private val chooseFolderForMoveLauncher: ActivityResultLauncher<ChooseFolderResultContract.Input> =
@@ -201,7 +197,7 @@ class LegacyMessageListFragment :
     private var recyclerView: RecyclerView? = null
     private var itemTouchHelper: ItemTouchHelper? = null
     private var swipeRefreshLayout: SwipeRefreshLayout? = null
-    private var floatingActionButton: FloatingActionButton? = null
+    private var floatingActionButton: NativeComposeButton? = null
     private var emptyView: View? = null
     private var isShowingUnsyncedFolders = false
 
@@ -211,7 +207,7 @@ class LegacyMessageListFragment :
 
     private lateinit var adapter: MessageListAdapter
 
-    private var searchView: SearchView? = null
+    private var searchView: NativeSearchView? = null
     private var initialSearchViewQuery: String? = null
     private var initialSearchViewIconified = true
 
@@ -405,16 +401,12 @@ class LegacyMessageListFragment :
     private fun createMessageListAdapter(): MessageListAdapter {
         @OptIn(ExperimentalTime::class)
         return MessageListAdapter(
-            theme = requireActivity().theme,
-            res = resources,
             layoutInflater = layoutInflater,
             contactsPictureLoader = ContactPicture.getContactPictureLoader(),
             listItemListener = this,
             appearance = ::messageListAppearance,
             themeProvider = featureThemeProvider,
             featureFlagProvider = featureFlagProvider,
-            contactRepository = contactRepository,
-            avatarMonogramCreator = avatarMonogramCreator,
             formatDate = { timestamp ->
                 relativeDateTimeFormatter.formatDate(timestamp, messageListSettings.dateTimeFormat)
             },
@@ -475,7 +467,7 @@ class LegacyMessageListFragment :
     }
 
     private fun initializeErrorLayout(view: View) {
-        val errorMessageView = view.findViewById<MaterialTextView>(R.id.message_list_error_message)
+        val errorMessageView = view.findViewById<TextView>(R.id.message_list_error_message)
         errorMessageView.text = getString(error!!.errorText)
     }
 
@@ -521,7 +513,7 @@ class LegacyMessageListFragment :
     }
 
     private fun initializeFloatingActionButtonInsets(view: View) {
-        val floatingActionButton = view.findViewById<FloatingActionButton>(R.id.floating_action_button)
+        val floatingActionButton = view.findViewById<NativeComposeButton>(R.id.floating_action_button)
 
         ViewCompat.setOnApplyWindowInsetsListener(floatingActionButton) { v, windowInsets ->
             val insets = windowInsets.getInsets(systemBars())
@@ -539,7 +531,7 @@ class LegacyMessageListFragment :
     }
 
     private fun enableFloatingActionButton(view: View) {
-        val floatingActionButton = view.findViewById<FloatingActionButton>(R.id.floating_action_button)
+        val floatingActionButton = view.findViewById<NativeComposeButton>(R.id.floating_action_button)
 
         ViewCompat.setOnApplyWindowInsetsListener(floatingActionButton) { view, windowInsets ->
             val insets = windowInsets.getInsets(systemBars())
@@ -562,7 +554,7 @@ class LegacyMessageListFragment :
     }
 
     private fun disableFloatingActionButton(view: View) {
-        val floatingActionButton = view.findViewById<FloatingActionButton>(R.id.floating_action_button)
+        val floatingActionButton = view.findViewById<NativeComposeButton>(R.id.floating_action_button)
         floatingActionButton.isGone = true
     }
 
@@ -599,7 +591,7 @@ class LegacyMessageListFragment :
                 val host = NativeInAppNotificationHost(
                     context = requireContext(),
                     lifecycleOwner = viewLifecycleOwner,
-                    onActionClick = { },
+                    onActionClick = ::onNotificationActionClick,
                     enabled = persistentSetOf(
                         DisplayInAppNotificationFlag.BannerGlobalNotifications,
                         DisplayInAppNotificationFlag.SnackbarNotifications,
@@ -628,20 +620,20 @@ class LegacyMessageListFragment :
 
     private suspend fun onSnackbarInAppNotificationEvent(visual: SnackbarVisual) {
         val (message, action, duration) = visual
-        Snackbar.make(
+        NativeNotice.make(
             requireCoordinatorLayout(),
             message,
             when (duration) {
-                SnackbarDuration.Short -> Snackbar.LENGTH_SHORT
-                SnackbarDuration.Long -> Snackbar.LENGTH_LONG
-                SnackbarDuration.Indefinite -> Snackbar.LENGTH_INDEFINITE
+                SnackbarDuration.Short -> NativeNotice.LENGTH_SHORT
+                SnackbarDuration.Long -> NativeNotice.LENGTH_LONG
+                SnackbarDuration.Indefinite -> NativeNotice.LENGTH_INDEFINITE
             },
         ).apply {
             if (action != null) {
                 setAction(
                     action.resolveTitle(),
                 ) {
-                    // TODO.
+                    onNotificationActionClick(action)
                 }
             }
         }.show()
@@ -1110,11 +1102,11 @@ class LegacyMessageListFragment :
             return
         }
 
-        val searchView = searchItem.actionView as SearchView
+        val searchView = searchItem.actionView as NativeSearchView
         searchView.maxWidth = Int.MAX_VALUE
         searchView.queryHint = resources.getString(R.string.search_action)
         searchView.setOnQueryTextListener(
-            object : SearchView.OnQueryTextListener {
+            object : NativeSearchView.OnQueryTextListener {
                 override fun onQueryTextSubmit(query: String): Boolean {
                     onSearchRequested(query)
                     collapseSearchView()
@@ -1881,7 +1873,7 @@ class LegacyMessageListFragment :
         get() {
             val recyclerView = recyclerView ?: return null
             val focusedView = recyclerView.focusedChild ?: return null
-            val viewHolder = recyclerView.findContainingViewHolder(focusedView) as? MessageViewHolder ?: return null
+            val viewHolder = recyclerView.findContainingViewHolder(focusedView) as? NativeMessageViewHolder ?: return null
             return adapter.getItemById(viewHolder.uniqueId)
         }
 
@@ -2070,8 +2062,8 @@ class LegacyMessageListFragment :
             hasUnsyncedFolders = messageListInfo.hasUnsyncedFolders,
             isPullToSyncAllowed = isCheckMailAllowed,
         )
-        emptyView.findViewById<MaterialTextView>(R.id.message_list_empty_message).setText(emptyState.messageResId)
-        emptyView.findViewById<MaterialTextView>(R.id.message_list_empty_hint).apply {
+        emptyView.findViewById<TextView>(R.id.message_list_empty_message).setText(emptyState.messageResId)
+        emptyView.findViewById<TextView>(R.id.message_list_empty_hint).apply {
             isVisible = emptyState.hintResId != null
             emptyState.hintResId?.let(::setText)
         }
@@ -2254,11 +2246,11 @@ class LegacyMessageListFragment :
                 }
 
                 SwipeAction.ArchiveDisabled ->
-                    Snackbar
+                    NativeNotice
                         .make(
                             requireNotNull(view),
                             R.string.archiving_not_available_for_this_account,
-                            Snackbar.LENGTH_LONG,
+                            NativeNotice.LENGTH_LONG,
                         )
                         .show()
 

@@ -23,13 +23,8 @@
     <string name="setup_archive_folder_create_archive_folder_failed_sync_folder">נכשל סנכרון תיקייה \'%1$s\' עם השרת. הודעה: %2$s</string>
     <string name="setup_archive_folder_create_archive_folder_error_folder_name_blank">שם תיקייה אינו יכול להיות ריק</string>
     <string name="setup_archive_folder_create_archive_folder_invalid_folder_name">שם בלתי שמיש לתיקייה \'%1$s\'</string>
-    <string name="message_list_state_new_message_description">חדשה</string>
-    <string name="message_list_state_read_message_description">נקרא</string>
-    <string name="message_list_state_unread_message_description">לא נקרא</string>
-    <string name="message_list_state_active_new_message_description">פעיל, חדשה</string>
-    <string name="message_list_state_active_read_message_description">פעיל, נקרא</string>
-    <string name="message_list_state_active_unread_message_description">פעיל, לא נקרא</string>
-    <string name="message_list_state_selected_new_message_description">נבחר, חדשה</string>
-    <string name="message_list_state_selected_read_message_description">נבחר, נקרא</string>
-    <string name="message_list_state_selected_unread_message_description">נבחר, לא נקרא</string>
+<string name="message_list_state_read_message_description">נקרא</string>
+<string name="message_list_state_active_new_message_description">פעיל, חדשה</string>
+<string name="message_list_state_active_unread_message_description">פעיל, לא נקרא</string>
+<string name="message_list_state_selected_read_message_description">נבחר, נקרא</string>
 </resources>

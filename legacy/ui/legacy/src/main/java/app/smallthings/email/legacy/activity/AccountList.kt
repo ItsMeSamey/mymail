@@ -12,7 +12,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.textview.MaterialTextView
+import android.widget.TextView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -165,8 +165,8 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
         }
 
         internal inner class AccountViewHolder(view: View) {
-            var description: MaterialTextView = view.findViewById(R.id.description)
-            var email: MaterialTextView = view.findViewById(R.id.email)
+            var description: TextView = view.findViewById(R.id.description)
+            var email: TextView = view.findViewById(R.id.email)
             var chip: View = view.findViewById(R.id.chip)
         }
     }

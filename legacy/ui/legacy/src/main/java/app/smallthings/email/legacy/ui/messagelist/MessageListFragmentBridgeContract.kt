@@ -3,17 +3,10 @@ package app.smallthings.email.legacy.ui.messagelist
 import androidx.appcompat.view.ActionMode
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 
-/**
- * Interface defining a contract for bridging functionalities between `MessageListFragment` and
- * other components like `MessageListHandler` and `MessageHomeActivity`.
- *
- * This interface will help us to bridge functionalities between the legacy and modern implementations
- * of the message list fragment.
- */
+/** Message-list operations used by the host activity and its message handler. */
 @Suppress("TooManyFunctions")
 interface MessageListFragmentBridgeContract {
     val legacyViewModel: MessageListViewModel
@@ -69,26 +62,12 @@ interface MessageListFragmentBridgeContract {
         }
     }
 
-    /**
-     * A factory for creating instances of [MessageListFragmentBridgeContract].
-     *
-     * This interface is a temporary solution to toggle between different fragment implementations
-     * based on a feature flag. It allows for the creation of either a modern [MessageListFragment] or a
-     * [LegacyMessageListFragment] depending on the state of [GeneratedFeatureFlagKey.ENABLE_MESSAGE_LIST_NEW_STATE].
-     */
+    /** Creates the message list with the requested search and threading behavior. */
     interface Factory {
         /**
-         * Creates a new instance of a class that inherits from [MessageListFragmentBridgeContract].
-         *
-         * The specific implementation returned ([MessageListFragment] or [LegacyMessageListFragment]) is determined
-         * by the [GeneratedFeatureFlagKey.ENABLE_MESSAGE_LIST_NEW_STATE] feature flag.
-         *
          * @param search The search query that defines which messages to display.
-         * @param isThreadDisplay `true` if the fragment is used to display a single thread, `false` otherwise.
-         * @param threadedList `true` to display the message list in a threaded conversation view, `false` otherwise.
-         *
-         * @return An instance of [MessageListFragment] if the new state feature flag is enabled;
-         *  otherwise, an instance of [LegacyMessageListFragment].
+         * @param isThreadDisplay Whether this list displays a single thread.
+         * @param threadedList Whether messages are grouped into conversations.
          */
         fun newInstance(
             search: LocalMessageSearch,

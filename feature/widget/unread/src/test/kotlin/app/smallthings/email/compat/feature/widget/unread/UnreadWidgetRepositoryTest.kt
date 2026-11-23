@@ -76,8 +76,8 @@ class UnreadWidgetRepositoryTest {
             write(mapOf("version" to version, "unread_widget.7" to accountId.toString(), "unread_widget.7.folder_id" to "42"))
             val before = preferences.all.toMap()
 
-            assertFailsWith<IllegalStateException> { subject.getWidgetData(7) }
-            assertFailsWith<IllegalStateException> { subject.saveWidgetConfiguration(configuration) }
+            assertFailsWith<UnsupportedUnreadWidgetFormatException> { subject.getWidgetData(7) }
+            assertFailsWith<UnsupportedUnreadWidgetFormatException> { subject.saveWidgetConfiguration(configuration) }
 
             assertEquals(before, preferences.all)
         }
@@ -98,8 +98,8 @@ class UnreadWidgetRepositoryTest {
             write(values)
             val before = preferences.all.toMap()
 
-            assertFailsWith<IllegalStateException> { subject.getWidgetData(7) }
-            assertFailsWith<IllegalStateException> { subject.saveWidgetConfiguration(configuration) }
+            assertFailsWith<UnsupportedUnreadWidgetFormatException> { subject.getWidgetData(7) }
+            assertFailsWith<UnsupportedUnreadWidgetFormatException> { subject.saveWidgetConfiguration(configuration) }
 
             assertEquals(before, preferences.all)
         }

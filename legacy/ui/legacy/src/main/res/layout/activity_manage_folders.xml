@@ -1,31 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout
+<RelativeLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/coordinator_layout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     tools:context=".managefolders.ManageFoldersActivity"
     >
 
-    <com.google.android.material.appbar.AppBarLayout
+    <app.smallthings.email.legacy.ui.base.NativeMailAppBar
         android:id="@+id/app_bar_layout"
-        style="@style/Widget.App.AppBarLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         >
 
         <include layout="@layout/toolbar" />
 
-    </com.google.android.material.appbar.AppBarLayout>
+    </app.smallthings.email.legacy.ui.base.NativeMailAppBar>
 
     <FrameLayout
         android:id="@+id/content_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior"
+        android:layout_below="@id/app_bar_layout"
         >
 
         <androidx.fragment.app.FragmentContainerView
@@ -39,4 +37,4 @@
 
     </FrameLayout>
 
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
+</RelativeLayout>

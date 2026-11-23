@@ -24,7 +24,6 @@ dependencies {
     implementation(projects.feature.widget.messageList)
 
     implementation(libs.androidx.appcompat)
-    implementation(libs.preferencex)
     implementation(libs.appauth)
 
     implementation(libs.glide)

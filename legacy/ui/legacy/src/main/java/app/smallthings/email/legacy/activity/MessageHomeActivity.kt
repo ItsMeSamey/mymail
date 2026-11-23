@@ -54,7 +54,8 @@ import app.smallthings.email.legacy.ui.messageview.PlaceholderFragment
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.legacy.view.ViewSwitcher
 import app.smallthings.email.legacy.view.ViewSwitcher.OnSwitchCompleteListener
-import com.google.android.material.textview.MaterialTextView
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import kotlinx.coroutines.launch
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -155,6 +156,9 @@ open class MessageHomeActivity :
     private var messageViewOnly = false
     private var messageListWasDisplayed = false
     private var viewSwitcher: ViewSwitcher? = null
+    private val nativeSelectionModes by lazy {
+        NativeMailActionMode.Controller(this) { findViewById(R.id.toolbar) }
+    }
 
     private val isShowAccountIndicator: Boolean
         get() = messageListFragment?.isShowAccountIndicator ?: true
@@ -1015,16 +1019,7 @@ open class MessageHomeActivity :
     }
 
     private fun setActionBarTitle(title: String, subtitle: String? = null) {
-        findViewById<MaterialTextView>(R.id.toolbarTitle).text = title
-        findViewById<MaterialTextView>(R.id.toolbarSubtitle).apply {
-            if (subtitle != null) {
-                text = subtitle
-                isGone = false
-            } else {
-                text = null
-                isGone = true
-            }
-        }
+        findViewById<NativeMailToolbar>(R.id.toolbar).setHeading(title, subtitle)
     }
 
     override fun setMessageListTitle(title: String, subtitle: String?) {
@@ -1167,7 +1162,7 @@ open class MessageHomeActivity :
 
     override fun startSupportActionMode(callback: ActionMode.Callback): ActionMode? {
         collapseSearchView()
-        return super.startSupportActionMode(callback)
+        return nativeSelectionModes.start(callback)
     }
 
     override fun showThread(accountId: AccountId, threadRootId: Long) {

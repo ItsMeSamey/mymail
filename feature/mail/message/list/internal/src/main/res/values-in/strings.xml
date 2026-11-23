@@ -23,13 +23,8 @@
     <string name="setup_archive_folder_create_archive_folder_failed_sync_folder">Gagal menyinkronkan folder \'%1$s\' dengan folder jarak jauh. Pesan: %2$s</string>
     <string name="setup_archive_folder_create_archive_folder_error_folder_name_blank">Nama folder tidak boleh kosong</string>
     <string name="setup_archive_folder_create_archive_folder_invalid_folder_name">Nama folder \'%1$s\' tidak valid</string>
-    <string name="message_list_state_new_message_description">Baru</string>
-    <string name="message_list_state_read_message_description">Dibaca</string>
-    <string name="message_list_state_unread_message_description">Belum dibaca</string>
-    <string name="message_list_state_active_new_message_description">Aktif, Baru</string>
-    <string name="message_list_state_active_read_message_description">Aktif, Dibaca</string>
-    <string name="message_list_state_active_unread_message_description">Aktif, Belum dibaca</string>
-    <string name="message_list_state_selected_new_message_description">Dipilih, Baru</string>
-    <string name="message_list_state_selected_read_message_description">Dipilih, Dibaca</string>
-    <string name="message_list_state_selected_unread_message_description">Dipilih, Belum dibaca</string>
+<string name="message_list_state_read_message_description">Dibaca</string>
+<string name="message_list_state_active_new_message_description">Aktif, Baru</string>
+<string name="message_list_state_active_unread_message_description">Aktif, Belum dibaca</string>
+<string name="message_list_state_selected_read_message_description">Dipilih, Dibaca</string>
 </resources>

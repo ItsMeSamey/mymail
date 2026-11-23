@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="message_list_account_indicator" type="id" />
+    <item name="message_list_star" type="id" />
+    <item name="message_list_avatar" type="id" />
+    <item name="message_list_avatar_image" type="id" />
+    <item name="message_list_selected" type="id" />
+    <item name="message_list_thread_count" type="id" />
+    <item name="message_list_first_line" type="id" />
+    <item name="message_list_second_line" type="id" />
+    <item name="message_list_date" type="id" />
+    <item name="message_list_attachment" type="id" />
+    <item name="message_list_status" type="id" />
+    <item name="message_list_star_image" type="id" />
+    <item name="message_list_avatar_graphic" type="id" />
+</resources>

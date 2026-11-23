@@ -16,9 +16,8 @@ import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import app.smallthings.email.compat.ui.utils.itemtouchhelper.ItemTouchHelper
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
-import app.smallthings.email.legacy.ui.messagelist.item.MessageViewHolder
-import com.google.android.material.color.ColorRoles
-import com.google.android.material.textview.MaterialTextView
+import app.smallthings.email.core.ui.theme.api.NativeColorRoles
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -47,10 +46,10 @@ class MessageListSwipeCallback(
 
     private val swipeRightLayout: View
     private val swipeRightIcon: ImageView
-    private val swipeRightText: MaterialTextView
+    private val swipeRightText: NativeXmlTextView
     private val swipeLeftLayout: View
     private val swipeLeftIcon: ImageView
-    private val swipeLeftText: MaterialTextView
+    private val swipeLeftText: NativeXmlTextView
     private val swipeRightConfig: MutableMap<AccountId, SwipeActionConfig> = mutableMapOf()
     private val swipeLeftConfig: MutableMap<AccountId, SwipeActionConfig> = mutableMapOf()
 
@@ -388,7 +387,6 @@ class MessageListSwipeCallback(
 
     private val ViewHolder.messageListItem: MessageListItem?
         get() = when (this) {
-            is MessageViewHolder -> adapter.getItemById(uniqueId)
             is NativeMessageViewHolder -> adapter.getItemById(uniqueId)
             else -> null
         }
@@ -406,7 +404,7 @@ interface MessageListSwipeListener {
 }
 
 private data class SwipeActionConfig(
-    private val colorRoles: ColorRoles,
+    private val colorRoles: NativeColorRoles,
     val icon: Drawable?,
     val iconToggled: Drawable? = null,
     val actionName: String,

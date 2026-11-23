@@ -48,7 +48,7 @@ import app.smallthings.email.legacy.ui.compose.RecipientCircleImageView;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
 import android.widget.TextView;
 import com.tokenautocomplete.TokenCompleteTextView;
-import de.hdodenhof.circleimageview.CircleImageView;
+import app.smallthings.email.legacy.ui.NativeContactAvatarView;
 import app.smallthings.email.legacy.logging.Log;
 import app.smallthings.email.core.preference.GeneralSettingsManager;
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager;
@@ -622,13 +622,13 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
             super.draw(canvas, text, start, end, x, top, y, bottom, paint);
 
             // Dispatch onPreDraw event so image loading using Glide will work properly.
-            view.findViewById(R.id.contact_photo).getViewTreeObserver().dispatchOnPreDraw();
+            ((RecipientCircleImageView) view.findViewById(R.id.contact_photo)).dispatchImagePreDraw();
         }
     }
 
     private static class RecipientTokenViewHolder {
         final TextView vName;
-        final CircleImageView vContactPhoto;
+        final NativeContactAvatarView vContactPhoto;
         final View cryptoStatus;
         final View cryptoStatusEnabled;
         final View cryptoStatusError;

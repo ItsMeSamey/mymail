@@ -1,0 +1,117 @@
+package app.smallthings.email.core.ui.theme.api
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Color
+import android.view.ContextThemeWrapper
+import androidx.appcompat.R as AppCompatR
+import androidx.core.graphics.ColorUtils
+import androidx.test.core.app.ApplicationProvider
+import kotlin.math.abs
+import kotlin.math.min
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import smallthingz.ui.graphics.hct.Cam16Color
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class NativeSemanticColorsTest {
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun semanticRolePairsRemainOpaqueAndReadableAcrossSourceColors() {
+        val colors = intArrayOf(
+            Color.BLACK, Color.WHITE, Color.RED, Color.GREEN, Color.BLUE,
+            0xff1976d2.toInt(), 0xfff57c00.toInt(), 0xff388e3c.toInt(), 0xffd32f2f.toInt(),
+            0xff7b1fa2.toInt(), 0xff123456.toInt(), 0xffabcdef.toInt(), 0x00123456,
+        )
+        for (color in colors) {
+            for (light in listOf(true, false)) {
+                val roles = nativeColorRoles(color, light)
+                for (role in listOf(roles.accent, roles.onAccent, roles.accentContainer, roles.onAccentContainer)) {
+                    assertEquals(255, Color.alpha(role))
+                }
+                assertTrue(ColorUtils.calculateContrast(roles.onAccent, roles.accent) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(roles.onAccentContainer, roles.accentContainer) >= 4.5)
+            }
+        }
+    }
+
+    @Test
+    fun explicitWindowThemeWinsOverOppositeSystemNightMode() {
+        val darkSystem = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        })
+        val lightWindow = ContextThemeWrapper(darkSystem, AppCompatR.style.Theme_AppCompat_Light_NoActionBar)
+        assertEquals(nativeColorRoles(Color.BLUE, true), nativeColorRoles(lightWindow, Color.BLUE))
+
+        val lightSystem = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+        })
+        val darkWindow = ContextThemeWrapper(lightSystem, AppCompatR.style.Theme_AppCompat_NoActionBar)
+        assertEquals(nativeColorRoles(Color.BLUE, false), nativeColorRoles(darkWindow, Color.BLUE))
+    }
+
+    @Test
+    fun absentLightThemeAttributeRetainsTheExistingLightFallback() {
+        assertEquals(nativeColorRoles(Color.RED, true), nativeColorRoles(emptyThemeContext(), Color.RED))
+    }
+
+    @Test
+    fun harmonizationCrossesZeroByTheShortHuePath() {
+        val source = Cam16Color.toneToArgb(350f, 50f, 60f)
+        val target = Cam16Color.toneToArgb(10f, 50f, 60f)
+        val before = Cam16Color.fromArgb(source).hue
+        val destination = Cam16Color.fromArgb(target).hue
+        val after = Cam16Color.fromArgb(nativeHarmonize(source, target)).hue
+        assertTrue(hueDistance(after, destination) < hueDistance(before, destination))
+        assertTrue(hueDistance(before, after) <= 15.5f)
+    }
+
+    @Test
+    fun distantHueHarmonizationRetainsLightnessAndLimitsRotation() {
+        val pairs = listOf(Color.RED to Color.BLUE, Color.BLUE to Color.GREEN, Color.GREEN to Color.RED)
+        for ((source, target) in pairs) {
+            val result = nativeHarmonize(source, target)
+            val before = Cam16Color.fromArgb(source).hue
+            val after = Cam16Color.fromArgb(result).hue
+            assertTrue(hueDistance(before, after) <= 15.5f)
+            val sourceLab = DoubleArray(3).also { ColorUtils.colorToLAB(source, it) }
+            val resultLab = DoubleArray(3).also { ColorUtils.colorToLAB(result, it) }
+            assertTrue(abs(sourceLab[0] - resultLab[0]) <= 0.4)
+        }
+    }
+
+    @Test
+    fun extremeLightnessSurvivesHarmonization() {
+        assertEquals(Color.BLACK, nativeHarmonize(Color.BLACK, Color.RED))
+        assertEquals(Color.WHITE, nativeHarmonize(Color.WHITE, Color.BLUE))
+    }
+
+    @Test
+    fun themeLookupUsesFallbackAndMissingPrimaryFailsExplicitly() {
+        val empty = emptyThemeContext()
+        assertEquals(Color.MAGENTA, nativeThemeColor(empty, R.attr.colorSurface, Color.MAGENTA))
+        assertThrows(IllegalStateException::class.java) {
+            nativeHarmonizeWithPrimary(empty, Color.RED)
+        }
+    }
+
+    private fun emptyThemeContext(): Context = object : ContextWrapper(context) {
+        private val emptyTheme = resources.newTheme()
+        override fun getTheme(): Resources.Theme = emptyTheme
+    }
+
+    private fun hueDistance(first: Float, second: Float): Float {
+        val distance = abs(first - second) % 360f
+        return min(distance, 360f - distance)
+    }
+}

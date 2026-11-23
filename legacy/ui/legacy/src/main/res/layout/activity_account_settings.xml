@@ -1,23 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout
+<RelativeLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/coordinator_layout"
     android:layout_width="fill_parent"
     android:layout_height="fill_parent"
-    android:orientation="vertical"
     tools:context=".settings.account.AccountSettingsActivity"
     >
 
-    <com.google.android.material.appbar.AppBarLayout
+    <app.smallthings.email.legacy.ui.base.NativeMailAppBar
         android:id="@+id/app_bar_layout"
-        style="@style/Widget.App.AppBarLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         >
 
-        <com.google.android.material.appbar.MaterialToolbar
+        <app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
             android:id="@+id/toolbar"
             style="?attr/toolbarStyle"
             android:layout_width="match_parent"
@@ -28,21 +26,20 @@
 
             <app.smallthings.email.legacy.ui.settings.account.AccountSelectionSpinner
                 android:id="@+id/accountSpinner"
-                android:layout_width="wrap_content"
+                android:tag="native-toolbar-heading"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginVertical="@dimen/toolbarTitleMarginVertical"
-                tools:listitem="@layout/account_spinner_item"
                 />
 
-        </com.google.android.material.appbar.MaterialToolbar>
+        </app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar>
 
-    </com.google.android.material.appbar.AppBarLayout>
+    </app.smallthings.email.legacy.ui.base.NativeMailAppBar>
 
     <FrameLayout
         android:id="@+id/content_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior"
+        android:layout_below="@id/app_bar_layout"
         >
 
         <androidx.fragment.app.FragmentContainerView
@@ -53,4 +50,4 @@
 
     </FrameLayout>
 
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
+</RelativeLayout>

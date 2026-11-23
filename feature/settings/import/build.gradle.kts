@@ -25,8 +25,6 @@ dependencies {
 
     implementation(libs.androidx.fragment)
     implementation(project(":native-ui"))
-    implementation(libs.androidx.constraintlayout)
-    implementation(libs.fastadapter)
 
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.mockito.kotlin)

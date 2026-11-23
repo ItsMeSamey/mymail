@@ -3,7 +3,7 @@ package app.smallthings.email.legacy.view
 import android.content.Context
 import android.util.AttributeSet
 import android.widget.FrameLayout
-import com.google.android.material.R
+import app.smallthings.email.legacy.ui.R
 
 private val DRAGGED_STATE_SET = intArrayOf(
     R.attr.state_dragged,

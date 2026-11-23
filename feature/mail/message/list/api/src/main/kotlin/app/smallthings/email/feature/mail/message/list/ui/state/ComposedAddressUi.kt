@@ -7,7 +7,7 @@ import kotlinx.collections.immutable.toImmutableList
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressStyle.Companion.styles
 
 /**
- * Represents a composable UI representation of an email address with visual styling.
+ * Represents a native UI representation of an email address with visual styling.
  *
  * This data class encapsulates all the information needed to display an email address
  * in the UI, including the display name, text styling information, an optional avatar,
@@ -23,7 +23,7 @@ import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressS
  *  theming or identification purposes. `null` if no specific color is assigned.
  */
 data class ComposedAddressUi(
-    val displayName: String,
+    val displayName: CharSequence,
     val displayNameStyles: ImmutableList<ComposedAddressStyle> = persistentListOf(),
     val avatar: Avatar? = null,
     @ColorInt val color: Int? = null,
@@ -36,8 +36,7 @@ data class ComposedAddressUi(
  * of an email address string. Each style defines a range within the address string using
  * start and optional end positions.
  *
- * The interface is marked as Immutable to indicate that implementations should not change
- * after creation, making them safe to use in the Compose UI state.
+ * Style records are immutable values used by the native message row.
  */
 sealed interface ComposedAddressStyle {
     val start: Int

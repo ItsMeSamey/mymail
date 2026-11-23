@@ -10,7 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import com.google.android.material.R as MaterialR
+import app.smallthings.email.core.ui.theme.api.R as ThemeR
 
 @RunWith(RobolectricTestRunner::class)
 class Theme2MainLightTest {
@@ -21,7 +21,7 @@ class Theme2MainLightTest {
 
         val testSubject = EditText(themedContext)
 
-        val expectedHighlightColor = themedContext.resolveColor(MaterialR.attr.colorPrimaryFixedDim)
+        val expectedHighlightColor = themedContext.resolveColor(ThemeR.attr.colorPrimaryFixedDim)
 
         assertThat(testSubject.highlightColor).isEqualTo(expectedHighlightColor)
     }

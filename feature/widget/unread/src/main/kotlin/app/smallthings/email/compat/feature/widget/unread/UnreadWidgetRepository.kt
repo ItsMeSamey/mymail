@@ -56,7 +56,7 @@ internal class UnreadWidgetRepository(
                     }
             }
         }
-        check(supported) { "Unread widget settings use an unsupported format" }
+        if (!supported) throw UnsupportedUnreadWidgetFormatException()
     }
 
     fun deleteWidgetConfiguration(appWidgetId: Int) {
@@ -77,5 +77,7 @@ internal class UnreadWidgetRepository(
         private val WIDGET_ACCOUNT_KEY = Regex("unread_widget\\.\\d+")
     }
 }
+
+internal class UnsupportedUnreadWidgetFormatException : IllegalStateException("Unread widget settings use an unsupported format")
 
 data class UnreadWidgetConfiguration(val appWidgetId: Int, val accountId: AccountId, val folderId: Long?)
