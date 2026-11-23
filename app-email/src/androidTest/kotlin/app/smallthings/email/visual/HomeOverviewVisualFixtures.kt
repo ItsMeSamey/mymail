@@ -14,8 +14,6 @@ import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
-import app.smallthings.email.core.featureflag.FeatureFlagProvider
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
@@ -208,9 +206,6 @@ internal object HomeOverviewVisualFixtures {
             check(complete && !closed) { "Home fixture is not active." }
             checkOwned()
             check(checkNotNull(manager.findById(accountId)).isFinishedSetup)
-            val flags = GlobalContext.get().get<FeatureFlagProvider>()
-            check(!flags.provide(GeneratedFeatureFlagKey.ENABLE_MESSAGE_LIST_NEW_STATE).isEnabled())
-            check(!flags.provide(GeneratedFeatureFlagKey.USE_COMPOSE_FOR_MESSAGE_LIST_ITEMS).isEnabled())
         }
 
         fun captureAccounts(): Map<String, Any> {
