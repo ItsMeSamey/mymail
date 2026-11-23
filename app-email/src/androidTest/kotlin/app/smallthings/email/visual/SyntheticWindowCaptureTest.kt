@@ -1,5 +1,6 @@
 package app.smallthings.email.visual
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.ComponentName
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.InputMethodManager
@@ -31,7 +33,7 @@ class SyntheticWindowCaptureTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun captureSelectedRenderer() {
+    fun captureSelectedRenderer(): Unit = IsolatedVisualDisplay.runIfRequested {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue(arguments.getString("visualCapture") == "true")
         check(arguments.getString("visualFixtureScope") == "synthetic-renderer")
@@ -45,12 +47,15 @@ class SyntheticWindowCaptureTest {
             VisualFixtureAdapter.sourceKind != "reference" || !dialogFixture || Build.VERSION.SDK_INT >= 29,
         )
 
+        var ownerForGuard: Activity? = null
+        var windowForGuard: Window? = null
         lateinit var capture: WindowCapture
         capture = WindowCapture(instrumentation) {
             VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
-            assertOnlySyntheticEditableText(capture, if (id in ServerVisualFixtures.ids) ServerVisualFixtures.permittedEditableValues else emptySet())
+            assertOnlySyntheticEditableText(capture, checkNotNull(ownerForGuard), checkNotNull(windowForGuard),
+                if (id in ServerVisualFixtures.ids) ServerVisualFixtures.permittedEditableValues else emptySet())
         }
-        val activity = instrumentation.startActivitySync(Intent().apply {
+        val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
             component = ComponentName(
                 VisualFixtureAdapter.expectedPackage,
                 "app.smallthings.email.visual.VisualFixtureActivity",
@@ -58,6 +63,8 @@ class SyntheticWindowCaptureTest {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }) as FragmentActivity
 
+        ownerForGuard = activity
+        windowForGuard = activity.window
         var renderer: View? = null
         var dialog: Dialog? = null
         try {
@@ -94,7 +101,7 @@ class SyntheticWindowCaptureTest {
             if (id in ExportVisualFixtures.ids) {
                 if (VisualFixtureAdapter.sourceKind == "reference") {
                     awaitTextFragments(
-                        capture,
+                        capture, activity, activity.window,
                         setOf("Personal preview", "alex@example.invalid", "Work preview", "alex@work.example.invalid"),
                     )
                 } else {
@@ -121,8 +128,9 @@ class SyntheticWindowCaptureTest {
                     if (dialog == null) SystemClock.sleep(100)
                 }
                 checkNotNull(dialog) { "The actual production Dialog did not attach; Activity fallback is forbidden." }
+                windowForGuard = checkNotNull(checkNotNull(dialog).window)
                 if (id == "notification-content") {
-                    awaitTextFragments(capture, setOf("Authentication failed", "Synthetic detailed message."))
+                    awaitTextFragments(capture, activity, checkNotNull(windowForGuard), setOf("Authentication failed", "Synthetic detailed message."))
                 }
                 capture.captureDialog(activity, checkNotNull(dialog), id)
             } else {
@@ -154,12 +162,40 @@ class SyntheticWindowCaptureTest {
     private val supportedIds: Set<String>
         get() = ServerVisualFixtures.ids + NotificationVisualFixtures.ids + ReaderVisualFixtures.ids + MessageRowVisualFixtures.ids + ExportVisualFixtures.ids
 
-    private fun assertOnlySyntheticEditableText(capture: WindowCapture, expected: Set<String>) {
-        val root = checkNotNull(capture.automation.rootInActiveWindow) { "No focused app root." }
-        check(root.packageName?.toString() == VisualFixtureAdapter.expectedPackage) { "Another package is foreground." }
-        check(descendants(root).filter { it.isVisibleToUser && it.isEditable }.all {
-            it.isShowingHintText || it.text.isNullOrEmpty() || it.text.toString() in expected
-        }) { "Unexpected editable content; no screenshot is permitted." }
+    private fun assertOnlySyntheticEditableText(capture: WindowCapture, owner: Activity, window: Window, expected: Set<String>) {
+        check(withOwnedRoot(capture, owner, window) { root ->
+            check(descendants(root).filter { it.isVisibleToUser && it.isEditable }.all {
+                it.isShowingHintText || it.text.isNullOrEmpty() || it.text.toString() in expected
+            }) { "Unexpected editable content; no screenshot is permitted." }
+            true
+        }) { "The retained synthetic Window is not ready." }
+    }
+
+    /** Resolve the retained Window identity before reading any accessibility content. */
+    private fun withOwnedRoot(capture: WindowCapture, owner: Activity, window: Window,
+        block: (AccessibilityNodeInfo) -> Boolean): Boolean {
+        val identity = capture.onMain {
+            check(owner.packageName == VisualFixtureAdapter.expectedPackage &&
+                owner.applicationInfo.uid == android.os.Process.myUid())
+            IsolatedVisualDisplay.checkActivity(owner)
+            val decor = window.decorView
+            if (owner.isFinishing || owner.isDestroyed || !decor.isAttachedToWindow ||
+                !decor.hasWindowFocus() || decor.windowToken == null) null
+            else decor.createAccessibilityNodeInfo()?.windowId?.takeIf { it >= 0 }?.let { it to decor.windowToken }
+        } ?: return false
+        val root = (if (IsolatedVisualDisplay.isActive()) {
+            IsolatedVisualDisplay.ownedRoot(capture.automation, owner, window.decorView)
+        } else capture.automation.rootInActiveWindow) ?: return false
+        if (descendants(root).any { it.packageName?.toString() != VisualFixtureAdapter.expectedPackage ||
+                it.windowId != identity.first }) return false
+        val result = block(root)
+        check(capture.onMain {
+            IsolatedVisualDisplay.checkActivity(owner)
+            !owner.isFinishing && !owner.isDestroyed && window.decorView.isAttachedToWindow &&
+                window.decorView.hasWindowFocus() && window.decorView.windowToken == identity.second &&
+                window.decorView.createAccessibilityNodeInfo()?.windowId == identity.first
+        }) { "Synthetic Window changed during accessibility inspection." }
+        return result
     }
 
     private fun descendants(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
@@ -167,16 +203,15 @@ class SyntheticWindowCaptureTest {
         for (index in 0 until root.childCount) root.getChild(index)?.let { yieldAll(descendants(it)) }
     }
 
-    private fun awaitTextFragments(capture: WindowCapture, expected: Set<String>) {
+    private fun awaitTextFragments(capture: WindowCapture, owner: Activity, window: Window, expected: Set<String>) {
         val deadline = SystemClock.uptimeMillis() + 10_000
         while (SystemClock.uptimeMillis() < deadline) {
-            val root = capture.automation.rootInActiveWindow
-            if (root != null && root.packageName?.toString() == VisualFixtureAdapter.expectedPackage) {
+            if (withOwnedRoot(capture, owner, window) { root ->
                 val texts = descendants(root).filter { it.isVisibleToUser }
                     .flatMap { sequenceOf(it.text?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }
                     .toList()
-                if (expected.all { fragment -> texts.any { fragment in it } }) return
-            }
+                expected.all { fragment -> texts.any { fragment in it } }
+            }) return
             SystemClock.sleep(100)
         }
         error("Synthetic source renderer content did not become ready.")
