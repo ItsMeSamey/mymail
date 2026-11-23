@@ -69,7 +69,7 @@ internal class NativeSetupStateContent(
         updateStarted()
     }
 
-    private fun canAnimate() = !closed && isAttachedToWindow && isLaidOut && !waitingForLayout &&
+    private fun canAnimateTransition() = !closed && isAttachedToWindow && isLaidOut && !waitingForLayout &&
         owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true &&
         loop.durationScale > 0f
 
@@ -77,7 +77,7 @@ internal class NativeSetupStateContent(
     fun begin(key: SetupStatusContentKey) {
         if (closed || motion.current?.key == key) return
         val previous = motion.current
-        val animate = previous != null && canAnimate()
+        val animate = previous != null && canAnimateTransition()
         val snapshot = if (animate) snapshot() else null
         if (snapshot != null && previous != null) {
             snapshots.remove(previous.key)?.bitmap?.recycle()
