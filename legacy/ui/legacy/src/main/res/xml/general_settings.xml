@@ -35,9 +35,6 @@
                 android:title="@string/settings_theme_label"
                 />
 
-
-
-
             <PreferenceScreen
     android:layout="@layout/preference_reverb"
                 android:key="font_size"
@@ -166,7 +163,6 @@
 
             </PreferenceScreen>
 
-
         </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
@@ -202,7 +198,6 @@
             android:key="messagelist_preferences"
             android:title="@string/messagelist_preferences"
             >
-
 
             <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
                 android:dialogTitle="@string/global_settings_preview_lines_label"
@@ -247,8 +242,6 @@
                 android:title="@string/global_settings_show_contact_name_label"
                 />
 
-
-
             <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
                 android:key="messagelist_show_contact_picture"
                 android:summary="@string/global_settings_show_contact_picture_summary"
@@ -273,7 +266,6 @@
                 android:summary="@string/global_settings_threaded_view_summary"
                 android:title="@string/global_settings_threaded_view_label"
                 />
-
 
             <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
                 android:dialogTitle="@string/global_settings_splitview_mode_label"
@@ -330,7 +322,6 @@
         android:title="@string/interaction_preferences"
         app:settingsSearchIgnore="true"
         >
-
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
             android:dialogTitle="@string/general_settings_post_remove_action_title"
@@ -391,11 +382,6 @@
 
     </PreferenceScreen>
 
-
-
-
-
-
     <PreferenceScreen
     android:layout="@layout/preference_reverb"
         android:icon="@drawable/ic_bug_report"
@@ -426,6 +412,5 @@
             android:title="@string/debug_open_secret_debug_screen" />
 
     </PreferenceScreen>
-
 
 </PreferenceScreen>

@@ -42,7 +42,7 @@ internal class ReverbPreferenceSheet(
     private val values: List<String> = when (preference) {
         is ListPreference -> preference.entryValues.map(CharSequence::toString)
         is MultiSelectListPreference -> preference.entryValues.map(CharSequence::toString)
-        is ReverbTimePreference, is ReverbColorPreference -> emptyList()
+        is ReverbTimePreference -> emptyList()
         else -> error("Unsupported preference sheet")
     }
     private val labels: List<String> = when (preference) {
@@ -54,13 +54,11 @@ internal class ReverbPreferenceSheet(
         is ListPreference -> setOfNotNull(preference.value)
         is MultiSelectListPreference -> restoredDraft ?: preference.values
         is ReverbTimePreference -> restoredDraft ?: preference.initialReverbChoiceValues()
-        is ReverbColorPreference -> setOf(preference.color.toString())
         else -> emptySet()
-    }.filterTo(linkedSetOf()) { preference is ReverbTimePreference || preference is ReverbColorPreference || it in values }
+    }.filterTo(linkedSetOf()) { preference is ReverbTimePreference || it in values }
     private var closed = false
     private var multiChanged = restoredMultiChanged
     private var timePicker: NativeSettingsTimeEditor? = null
-    private var colorPalette: NativeSettingsColorGrid? = null
     private val closeGlyph = object : NativeActionDescriptionView(
         anchor.context, anchor.context.getString(android.R.string.cancel),
     ) {
@@ -100,8 +98,6 @@ internal class ReverbPreferenceSheet(
         actions.addView(actionColumn, FrameLayout.LayoutParams(-1, -2))
         if (preference is ReverbTimePreference) {
             createTimePicker(preference)
-        } else if (preference is ReverbColorPreference) {
-            createColorPicker(preference)
         }
         values.forEachIndexed { index, id ->
             val row: View = if (preference is MultiSelectListPreference) {
@@ -199,18 +195,6 @@ internal class ReverbPreferenceSheet(
         body.addView(editor, FrameLayout.LayoutParams(-1, -2))
     }
 
-    private fun createColorPicker(preference: ReverbColorPreference) {
-        val grid = NativeSettingsColorGrid(sheet.context, preference) { color ->
-            if (closed || !preference.isEnabled) false else {
-                if (preference.callChangeListener(color)) preference.color = color
-                close()
-                true
-            }
-        }
-        colorPalette = grid
-        group.addRow(grid, NativeGroupLayout.LayoutParams(-1, -2))
-    }
-
     private fun addButton(label: String, primary: Boolean, action: () -> Unit) {
         val recipe = if (primary) initial.appearance.buttons.filled else initial.appearance.buttons.neutralText
         val button = NativeMaterialButtonView(
@@ -236,7 +220,6 @@ internal class ReverbPreferenceSheet(
             row.isEnabled = preference.isEnabled
         }
         timePicker?.apply { bindEnabled(preference.isEnabled); bindAppearance() }
-        colorPalette?.bindAppearance()
         toggleLabels.forEach { it.setTextColor(ui.colors.ink) }
         toggleRows.forEach { (id, row) ->
             row.bindToggle(id in pending, preference.isEnabled, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
@@ -257,7 +240,6 @@ internal class ReverbPreferenceSheet(
         if (closed) return
         closed = true
         timePicker?.close()
-        colorPalette?.close()
         bodyInput.close()
         actionsInput.close()
         toggleRows.forEach { it.second.close() }
@@ -284,12 +266,11 @@ private fun Preference.dialogTitleText(): String =
     (this as? DialogPreference)?.dialogTitle?.toString() ?: title.toString()
 
 internal fun Preference.supportsReverbChoiceSheet(): Boolean =
-    this is ListPreference || this is MultiSelectListPreference || this is ReverbTimePreference || this is ReverbColorPreference
+    this is ListPreference || this is MultiSelectListPreference || this is ReverbTimePreference
 
 internal fun Preference.initialReverbChoiceValues(): Set<String> = when (this) {
     is ListPreference -> setOfNotNull(value)
     is MultiSelectListPreference -> values.toSet()
-    is ReverbColorPreference -> setOf(color.toString())
     is ReverbTimePreference -> setOf(initialTime().encode())
     else -> emptySet()
 }

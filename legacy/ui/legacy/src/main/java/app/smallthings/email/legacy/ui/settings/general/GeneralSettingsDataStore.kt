@@ -49,11 +49,9 @@ class GeneralSettingsDataStore(
             "messagelist_show_correspondent_names" -> messageListSettings.isShowCorrespondentNames
             "messagelist_sender_above_subject" -> inboxSettings.isMessageListSenderAboveSubject
             "messagelist_show_contact_name" -> messageListSettings.isShowContactName
-            "messagelist_change_contact_name_color" -> messageListSettings.isChangeContactNameColor
             "messagelist_show_contact_picture" -> messageListSettings.isShowContactPicture
             "messagelist_colorize_missing_contact_pictures" -> messageListSettings.isColorizeMissingContactPictures
             "messagelist_background_as_unread_indicator" -> messageListSettings.isUseBackgroundAsUnreadIndicator
-            "show_compose_button" -> inboxSettings.isShowComposeButtonOnMessageList
             "threaded_view" -> inboxSettings.isThreadedViewEnabled
             "messageview_fixedwidth_font" -> visualSettings.isUseMessageViewFixedWidthFont
             "messageview_autofit_width" -> visualSettings.isAutoFitWidth
@@ -86,7 +84,6 @@ class GeneralSettingsDataStore(
             )
 
             "messagelist_show_contact_name" -> setIsShowContactName(isShowContactName = value)
-            "messagelist_change_contact_name_color" -> setIsChangeContactNameColor(isChangeContactNameColor = value)
             "messagelist_show_contact_picture" -> setIsShowContactPicture(isShowContactPicture = value)
             "messagelist_colorize_missing_contact_pictures" -> setIsColorizeMissingContactPictures(
                 isColorizeMissingContactPictures = value,
@@ -96,7 +93,6 @@ class GeneralSettingsDataStore(
                 isUseBackgroundAsUnreadIndicator = value,
             )
 
-            "show_compose_button" -> setIsShowComposeButtonOnMessageList(isShowComposeButtonOnMessageList = value)
             "threaded_view" -> setIsThreadedViewEnabled(isThreadedViewEnabled = value)
             "messageview_fixedwidth_font" -> setIsUseMessageViewFixedWidthFont(isUseMessageViewFixedWidthFont = value)
             "messageview_autofit_width" -> setIsAutoFitWidth(isAutoFitWidth = value)
@@ -122,10 +118,6 @@ class GeneralSettingsDataStore(
 
     override fun getInt(key: String?, defValue: Int): Int {
         return when (key) {
-            "messagelist_contact_name_color" ->
-                generalSettingsManager
-                    .getConfig().display.visualSettings.messageListSettings.contactNameColor
-
             "message_view_content_font_slider" -> LegacyMail.fontSizes.messageViewContentAsPercent
             else -> defValue
         }
@@ -133,7 +125,6 @@ class GeneralSettingsDataStore(
 
     override fun putInt(key: String?, value: Int) {
         when (key) {
-            "messagelist_contact_name_color" -> setContactNameColor(value)
             "message_view_content_font_slider" -> LegacyMail.fontSizes.messageViewContentAsPercent = value
             else -> return
         }
@@ -523,22 +514,6 @@ class GeneralSettingsDataStore(
         }
     }
 
-    private fun setIsChangeContactNameColor(isChangeContactNameColor: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            val displaySettings = settings.display
-            settings.copy(
-                display = displaySettings.copy(
-                    visualSettings = displaySettings.visualSettings.copy(
-                        messageListSettings = displaySettings.visualSettings.messageListSettings.copy(
-                            isChangeContactNameColor = isChangeContactNameColor,
-                        ),
-                    ),
-                ),
-            )
-        }
-    }
-
     private fun setIsColorizeMissingContactPictures(isColorizeMissingContactPictures: Boolean) {
         skipSaveSettings = true
         generalSettingsManager.update { settings ->
@@ -565,19 +540,6 @@ class GeneralSettingsDataStore(
                         messageListSettings = displaySettings.visualSettings.messageListSettings.copy(
                             isUseBackgroundAsUnreadIndicator = isUseBackgroundAsUnreadIndicator,
                         ),
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setIsShowComposeButtonOnMessageList(isShowComposeButtonOnMessageList: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    inboxSettings = settings.display.inboxSettings.copy(
-                        isShowComposeButtonOnMessageList = isShowComposeButtonOnMessageList,
                     ),
                 ),
             )
@@ -873,22 +835,6 @@ class GeneralSettingsDataStore(
             )
         }
     }
-
-    private fun setContactNameColor(contactNameColor: Int) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    visualSettings = settings.display.visualSettings.copy(
-                        messageListSettings = settings.display.visualSettings.messageListSettings.copy(
-                            contactNameColor = contactNameColor,
-                        ),
-                    ),
-                ),
-            )
-        }
-    }
-
 
     private fun updateSwipeAction(value: String, update: SwipeActions.(SwipeAction) -> SwipeActions) {
         skipSaveSettings = true
