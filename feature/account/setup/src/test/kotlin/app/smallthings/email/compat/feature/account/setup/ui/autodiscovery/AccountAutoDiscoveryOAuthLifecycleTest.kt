@@ -61,7 +61,13 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
             idle()
             val secondChild = firstScreen.findViewWithTag<View>("AccountOAuthContent")
             assertThat(secondChild !== firstChild).isTrue()
-            assertThat(secondChild.buttons().single().performClick()).isTrue()
+            // The renderer retains retry and provider controls under GONE ancestors.
+            // Require one actually shown action; hidden controls are not additional sign-in routes.
+            val signIn = secondChild.buttons().filter { it.isShown }.single()
+            assertThat(signIn.isAttachedToWindow).isTrue()
+            assertThat(signIn.isEnabled).isTrue()
+            assertThat(firstRegistry.launches).isEqualTo(emptyList<Int>())
+            assertThat(signIn.performClick()).isTrue()
             idle()
             val requestCode = firstRegistry.launches.single()
 
