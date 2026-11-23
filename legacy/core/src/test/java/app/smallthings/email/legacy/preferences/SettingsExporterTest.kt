@@ -70,6 +70,31 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun exportPreferences_canonicalizesNotificationPrivacyWhileKeepingLegacyWireKeys() = runTest {
+        storageProvider.createStorageEditor()
+            .putString("quietTimeEnabled", "true")
+            .putString("notificationDuringQuietTimeEnabled", "false")
+            .putString("lockScreenNotificationVisibility", "EVERYTHING")
+            .putString("notificationQuickDelete", "NEVER")
+            .putString("quietTimeStarts", "23:45")
+            .putString("quietTimeEnds", "08:15")
+            .commit()
+
+        val document = exportPreferences(true, emptySet())
+        val values = document.rootElement.getChild("global").getChildren("value")
+            .associate { it.getAttributeValue("key") to it.text }
+
+        assertThat(document.rootElement.name).isEqualTo("k9settings")
+        assertThat(values["quietTimeEnabled"]).isEqualTo("false")
+        assertThat(values["notificationDuringQuietTimeEnabled"]).isEqualTo("true")
+        assertThat(values["lockScreenNotificationVisibility"]).isEqualTo("MESSAGE_COUNT")
+        assertThat(values["notificationQuickDelete"]).isEqualTo("NEVER")
+        assertThat(values["quietTimeStarts"]).isEqualTo("23:45")
+        assertThat(values["quietTimeEnds"]).isEqualTo("08:15")
+        assertThat(storageProvider.storage.getAll()["quietTimeEnabled"]).isEqualTo("true")
+    }
+
+    @Test
     fun exportPreferences_producesXML() = runTest {
         val document = exportPreferences(false, emptySet())
 

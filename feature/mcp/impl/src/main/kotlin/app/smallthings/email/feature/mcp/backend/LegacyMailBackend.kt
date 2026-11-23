@@ -131,7 +131,7 @@ class LegacyMailBackend(
 
     override suspend fun prepare(access: MailAccess, mutation: MailMutation): PreparedMailOperation = io {
         val account = account(access, mutation.accountId)
-        val configurationVersion = codec.configurationVersion()
+        val configurationVersion = codec.configurationVersion(account)
         val accountVersion = accountVersion(account, configurationVersion)
         validateMutation(account, mutation)
         val key = sourceKey(mutation)
@@ -148,7 +148,8 @@ class LegacyMailBackend(
             is MailMutation.SendDraft -> codec.buildSendDraft(account, requireNotNull(source).message, configurationVersion)
             else -> null
         }
-        if (codec.configurationVersion() != configurationVersion) fail("configuration_changed")
+        // The native MIME builder can suspend while account settings are saved.
+        requireAccountVersion(account(access, mutation.accountId), accountVersion)
         val inspection = payload?.let(codec::inspect)
         val preview = inspection?.preview
         val destination = destination(account, mutation)
@@ -174,11 +175,7 @@ class LegacyMailBackend(
         val initialAccount = account(access, mutation.accountId)
         val parsed = prepared.payloadCopy()?.let(codec::parse)
         val receipt = controller.runLocalMessageTransaction(initialAccount.id) {
-            val current = account(access, mutation.accountId)
-            validateMutation(current, mutation)
-            if (accountVersion(current, codec.configurationVersion()) != prepared.accountVersion) {
-                fail("configuration_changed")
-            }
+            val current = accountForCommit(access, prepared)
             val key = sourceKey(mutation)
             val source = key?.let { loadCurrent(current, it, prepared.sourceDigest != null) }
             if (key != null && source != null) {
@@ -189,27 +186,29 @@ class LegacyMailBackend(
                 }
             }
             commitGate.commit(prepared.fingerprint) {
+                // Admission may wait; re-read settings inside the gate immediately before local writes.
+                val commitAccount = accountForCommit(access, prepared)
                 when (mutation) {
                     is MailMutation.SaveDraft -> {
                         val message = parsed ?: fail("invalid_preparation")
                         // Draft flags are store metadata and are not serialized in MIME bytes.
                         message.setFlag(Flag.DRAFT, true)
-                        val id = controller.saveDraft(current.id, message, source?.databaseId, message.subject)
+                        val id = controller.saveDraft(commitAccount.id, message, source?.databaseId, message.subject)
                             ?: fail("draft_save_failed") // Throw so all partial local writes roll back.
-                        val resultKey = MailKey(current.id.toString(), requireNotNull(current.draftsFolderId), id)
-                        val resultMessage = loadCurrent(current, resultKey, body = false)
+                        val resultKey = MailKey(commitAccount.id.toString(), requireNotNull(commitAccount.draftsFolderId), id)
+                        val resultMessage = loadCurrent(commitAccount, resultKey, body = false)
                         MailMutationReceipt("saved", resultKey, revision(resultKey, resultMessage))
                     }
                     is MailMutation.SendDraft -> {
                         val message = parsed ?: fail("invalid_preparation")
-                        val id = controller.queueMessageForSending(current.id, message, message.subject)
+                        val id = controller.queueMessageForSending(commitAccount.id, message, message.subject)
                         // Keep the original draft. A later editor revision must never be deleted by this operation.
                         MailMutationReceipt("queued", outboxMessageId = id)
                     }
                     is MailMutation.SetFlag -> {
                         val message = source ?: fail("message_not_found")
                         controller.setFlag(
-                            current.id, mutation.key.folderId, listOf(message),
+                            commitAccount.id, mutation.key.folderId, listOf(message),
                             if (mutation.flag == MailFlag.READ) Flag.SEEN else Flag.FLAGGED, mutation.value,
                         )
                         MailMutationReceipt("queued", mutation.key, revision(mutation.key, message))
@@ -217,7 +216,7 @@ class LegacyMailBackend(
                     else -> {
                         val message = source ?: fail("message_not_found")
                         val sourceFolder = requireNotNull(key).folderId
-                        val target = destination(current, mutation)
+                        val target = destination(commitAccount, mutation)
                         if (target == sourceFolder && mutation !is MailMutation.PermanentDelete) {
                             MailMutationReceipt("unchanged", key, revision(key, message))
                         } else {
@@ -228,7 +227,7 @@ class LegacyMailBackend(
                                 is MailMutation.PermanentDelete -> MessagingController.LocalMessageAction.PERMANENT_DELETE
                                 else -> fail("invalid_action")
                             }
-                            controller.applyLocalMessageAction(current.id, sourceFolder, message.uid, action, target)
+                            controller.applyLocalMessageAction(commitAccount.id, sourceFolder, message.uid, action, target)
                             MailMutationReceipt("queued")
                         }
                     }
@@ -260,6 +259,19 @@ class LegacyMailBackend(
         if (id !in access.accountIds) fail("account_not_allowed")
         return accountManager.findAll().firstOrNull { it.id.toString() == id && it.isFinishedSetup }
             ?: fail("account_unavailable")
+    }
+
+    private fun accountForCommit(access: MailAccess, prepared: PreparedMailOperation): LegacyAccount {
+        val current = account(access, prepared.mutation.accountId)
+        validateMutation(current, prepared.mutation)
+        requireAccountVersion(current, prepared.accountVersion)
+        return current
+    }
+
+    private fun requireAccountVersion(account: LegacyAccount, expectedVersion: String) {
+        if (accountVersion(account, codec.configurationVersion(account)) != expectedVersion) {
+            fail("configuration_changed")
+        }
     }
 
     private fun resolve(account: LegacyAccount, key: MailKey): Resolved {

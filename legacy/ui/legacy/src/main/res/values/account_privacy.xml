@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_settings_client_identity_custom">Custom</string>
+    <string name="account_settings_hide_mail_client_detail">Hide the mail client in message headers and server identification</string>
+    <string name="account_settings_client_identity_unknown">Unrecognized profile</string>
+</resources>

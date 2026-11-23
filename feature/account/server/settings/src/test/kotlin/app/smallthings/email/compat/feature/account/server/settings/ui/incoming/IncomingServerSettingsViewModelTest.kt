@@ -18,6 +18,7 @@ import assertk.assertions.isEqualTo
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
+import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -287,6 +288,7 @@ class IncomingServerSettingsViewModelTest {
                         pathPrefix = null,
                         useCompression = true,
                         sendClientInfo = true,
+                        clientIdPresetKey = ClientIdPresets.EMAIL_MOBILE.key,
                     ),
                 ),
             ),
@@ -344,6 +346,7 @@ class IncomingServerSettingsViewModelTest {
                             pathPrefix = null,
                             useCompression = true,
                             sendClientInfo = true,
+                            clientIdPresetKey = ClientIdPresets.EMAIL_MOBILE.key,
                         ),
                     ),
                 ),

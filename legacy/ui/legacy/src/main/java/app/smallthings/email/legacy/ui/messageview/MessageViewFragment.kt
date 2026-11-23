@@ -952,7 +952,8 @@ class MessageViewFragment :
     private fun onSendAlternate() {
         val message = checkNotNull(message)
 
-        val shareIntent = shareIntentBuilder.createShareIntent(message)
+        val privacyAccount = accountManager.findById(account.id) ?: return
+        val shareIntent = shareIntentBuilder.createShareIntent(message, privacyAccount.isHideTimeZone)
         val shareTitle = getString(R.string.send_alternate_chooser_title)
         val chooserIntent = Intent.createChooser(shareIntent, shareTitle)
 

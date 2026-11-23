@@ -46,7 +46,12 @@ interface StorageHandler<T> {
     fun delete(accountId: AccountId, storage: Storage, editor: StorageEditor)
 }
 
-interface AccountStorageHandler : StorageHandler<LegacyAccount>
+interface AccountStorageHandler : StorageHandler<LegacyAccount> {
+    fun needsPrivacyInitialization(accountId: AccountId, storage: Storage): Boolean = false
+
+    /** Writes only missing mailbox privacy defaults; caller commits before loading. */
+    fun initializePrivacySettings(accountId: AccountId, storage: Storage, editor: StorageEditor): Boolean = false
+}
 
 interface ProfileDtoStorageHandler : StorageHandler<ProfileDto>
 

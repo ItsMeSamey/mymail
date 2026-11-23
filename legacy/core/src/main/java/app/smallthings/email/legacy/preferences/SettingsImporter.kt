@@ -85,8 +85,13 @@ class SettingsImporter internal constructor(
             val erroneousAccounts = mutableListOf<AccountDescription>()
 
             val allContents = settingsFileParser.parseSettings(inputStream)
+            val privacyDefaults = ImportedAccountPrivacy.fromGlobalSettings(allContents.globalSettings)
 
             val contents = filterSettings(allContents, globalSettings, accountUuids)
+
+            // Account loading persists missing per-account privacy keys from the old defaults.
+            // Failure aborts the entire import before any globals or accounts can be written.
+            accountSettingsWriter.prepareForImport()
 
             if (contents.globalSettings != null) {
                 globalSettingsImported = importGeneralSettings(contents.contentVersion, contents.globalSettings)
@@ -94,7 +99,7 @@ class SettingsImporter internal constructor(
 
             for (account in contents.accounts) {
                 try {
-                    val importResult = importAccount(contents.contentVersion, account)
+                    val importResult = importAccount(contents.contentVersion, account, privacyDefaults)
                     importedAccounts.add(importResult)
                 } catch (e: InvalidSettingValueException) {
                     Log.e(TAG, e, "Encountered invalid setting while importing account \"%s\"", account.name)
@@ -158,10 +163,14 @@ class SettingsImporter internal constructor(
     private suspend fun importAccount(
         contentVersion: Int,
         account: SettingsFile.Account,
+        privacyDefaults: ImportedAccountPrivacy,
     ): AccountDescriptionPair {
         val validatedAccount = accountSettingsValidator.validate(contentVersion, account)
 
-        val currentAccount = accountSettingsUpgrader.upgrade(contentVersion, validatedAccount)
+        val currentAccount = privacyDefaults.apply(
+            accountSettingsUpgrader.upgrade(contentVersion, validatedAccount),
+            account.settings,
+        )
 
         val accountMapping = accountSettingsWriter.write(currentAccount)
 

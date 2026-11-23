@@ -393,53 +393,10 @@
             android:title="@string/general_settings_left_swipe_title"
             />
 
-
-    </PreferenceScreen>
-
-    <PreferenceScreen
-    android:layout="@layout/preference_reverb"
-        android:icon="@drawable/ic_notifications"
-        android:key="notification_preferences"
-        android:title="@string/notifications_title"
-        app:settingsSearchIgnore="true"
-        >
-
         <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="quiet_time_enabled"
-            android:summary="@string/quiet_time_description"
-            android:title="@string/quiet_time"
-            />
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:dependency="quiet_time_enabled"
-            android:key="disable_notifications_during_quiet_time"
-            android:summary="@string/quiet_time_notification_description"
-            android:title="@string/quiet_time_notification"
-            />
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbTimePreference
-            android:dependency="quiet_time_enabled"
-            android:key="quiet_time_starts"
-            android:title="@string/quiet_time_starts"
-            app:reverbHourFormat="h24"
-            app:settingsSearchSummary=""
-            />
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbTimePreference
-            android:dependency="quiet_time_enabled"
-            android:key="quiet_time_ends"
-            android:title="@string/quiet_time_ends"
-            app:reverbHourFormat="h24"
-            app:settingsSearchSummary=""
-            />
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
-            android:dialogTitle="@string/global_settings_lock_screen_notification_visibility_title"
-            android:entries="@array/lock_screen_notification_visibility_entries"
-            android:entryValues="@array/lock_screen_notification_visibility_values"
-            android:key="lock_screen_notification_visibility"
-            app:useSimpleSummaryProvider="true"
-            android:title="@string/global_settings_lock_screen_notification_visibility_title"
+            android:key="privacy_incognito_keyboard"
+            android:summary="@string/global_settings_privacy_incognito_keyboard_detail"
+            android:title="@string/global_settings_privacy_incognito_keyboard"
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
@@ -448,57 +405,12 @@
             android:summary="@string/notification_actions_settings_summary"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="notification_summary_delete"
-            android:title="@string/notification_summary_delete_title"
-            android:summary="@string/notification_summary_delete_summary"
-            />
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
-            android:key="notification_show_contact_picture"
-            android:title="@string/notification_show_contact_picture_title"
-            android:summary="@string/notification_show_contact_picture_summary"
-            />
-
     </PreferenceScreen>
 
 
-    <PreferenceScreen
-    android:layout="@layout/preference_reverb"
-        android:icon="@drawable/ic_security"
-        android:key="privacy_preferences"
-        android:title="@string/privacy_preferences"
-        app:settingsSearchIgnore="true"
-        >
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="privacy_hide_useragent"
-            android:summary="@string/global_settings_privacy_hide_useragent_detail"
-            android:title="@string/global_settings_privacy_hide_useragent"
-            />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="privacy_hide_timezone"
-            android:summary="@string/global_settings_privacy_hide_timezone_detail"
-            android:title="@string/global_settings_privacy_hide_timezone"
-            />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="privacy_incognito_keyboard"
-            android:summary="@string/global_settings_privacy_incognito_keyboard_detail"
-            android:title="@string/global_settings_privacy_incognito_keyboard"
-            />
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
-            android:dialogTitle="@string/global_settings_privacy_client_id_preset_title"
-            android:entries="@array/client_id_preset_entries"
-            android:entryValues="@array/client_id_preset_values"
-            android:key="client_id_preset_key"
-            app:useSimpleSummaryProvider="true"
-            android:title="@string/global_settings_privacy_client_id_preset_title"
-            />
-
-    </PreferenceScreen>
 
     <PreferenceScreen
     android:layout="@layout/preference_reverb"

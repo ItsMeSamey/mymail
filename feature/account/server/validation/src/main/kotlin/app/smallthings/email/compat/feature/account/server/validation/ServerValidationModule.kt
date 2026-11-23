@@ -46,6 +46,7 @@ val featureAccountServerValidationModule = module {
         IncomingServerValidationViewModel(
             validateServerSettings = get(),
             accountStateRepository = get(),
+            accountStateLoader = get(),
             authorizationStateRepository = get(),
             certificateErrorRepository = get(),
             oAuthViewModel = get(),
@@ -56,6 +57,7 @@ val featureAccountServerValidationModule = module {
         OutgoingServerValidationViewModel(
             validateServerSettings = get(),
             accountStateRepository = get(),
+            accountStateLoader = get(),
             authorizationStateRepository = get(),
             certificateErrorRepository = get(),
             oAuthViewModel = get(),

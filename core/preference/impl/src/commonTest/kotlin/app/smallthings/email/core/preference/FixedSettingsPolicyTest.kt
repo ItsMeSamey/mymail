@@ -13,6 +13,8 @@ import app.smallthings.email.core.preference.interaction.DefaultInteractionSetti
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.network.DefaultNetworkSettingsPreferenceManager
 import app.smallthings.email.core.preference.network.NetworkSettings
+import app.smallthings.email.core.preference.notification.DefaultNotificationPreferenceManager
+import app.smallthings.email.core.preference.notification.NotificationPreference
 import app.smallthings.email.core.preference.storage.InMemoryStorage
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageEditor
@@ -21,6 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import net.thunderbird.components.core.logging.LoggingControl
@@ -160,6 +163,110 @@ class FixedSettingsPolicyTest {
         assertFalse(loggingEnabled)
         assertFalse(syncLoggingEnabled)
         assertEquals(DebuggingSettings(false, false, false), manager.getConfig())
+    }
+
+    @Test
+    fun `notification policy normalizes old storage without changing single message delete or inactive times`() = runTest {
+        for (visibility in LockScreenNotificationVisibility.entries) {
+            for (quickDelete in NotificationQuickDelete.entries) {
+                val provider = TestStorageProvider(
+                    mapOf(
+                        "quietTimeEnabled" to "true",
+                        "notificationDuringQuietTimeEnabled" to "false",
+                        "isSummaryDeleteActionEnabled" to "false",
+                        "showContactPictureInNotification" to "false",
+                        "lockScreenNotificationVisibility" to visibility.name,
+                        "notificationQuickDelete" to quickDelete.name,
+                        "quietTimeStarts" to "23:45",
+                        "quietTimeEnds" to "08:15",
+                        "messageActionsCutoff" to "2",
+                    ),
+                )
+                val manager = DefaultNotificationPreferenceManager(
+                    TestLogger(), provider, StandardTestDispatcher(testScheduler), this, DefaultPreferenceChangeBroker(),
+                )
+
+                assertCanonicalNotifications(manager.getConfig())
+                assertCanonicalNotifications(manager.getConfigFlow().first())
+                assertEquals(quickDelete, manager.getConfig().notificationQuickDeleteBehaviour)
+                assertEquals("23:45", manager.getConfig().quietTimeStarts)
+                assertEquals("08:15", manager.getConfig().quietTimeEnds)
+                assertEquals(2, manager.getConfig().messageActionsCutoff)
+            }
+        }
+    }
+
+    @Test
+    fun `notification direct saves persist canonical choices and preserve supported action preferences`() = runTest {
+        val provider = TestStorageProvider(emptyMap())
+        val manager = DefaultNotificationPreferenceManager(
+            TestLogger(), provider, StandardTestDispatcher(testScheduler), this, DefaultPreferenceChangeBroker(),
+        )
+        val custom = NotificationPreference(
+            isQuietTimeEnabled = true,
+            isNotificationDuringQuietTimeEnabled = false,
+            isSummaryDeleteActionEnabled = false,
+            isShowContactPictureInNotification = false,
+            lockScreenNotificationVisibility = LockScreenNotificationVisibility.EVERYTHING,
+            notificationQuickDeleteBehaviour = NotificationQuickDelete.NEVER,
+            quietTimeStarts = "23:45",
+            quietTimeEnds = "08:15",
+            messageActionsOrder = NotificationPreference().messageActionsOrder.reversed(),
+            messageActionsCutoff = 2,
+        )
+
+        manager.save(custom)
+        testScheduler.runCurrent()
+
+        assertCanonicalNotifications(manager.getConfig())
+        assertCanonicalNotifications(manager.getConfigFlow().first())
+        assertEquals(NotificationQuickDelete.NEVER, manager.getConfig().notificationQuickDeleteBehaviour)
+        assertEquals(custom.messageActionsOrder, manager.getConfig().messageActionsOrder)
+        assertEquals(2, manager.getConfig().messageActionsCutoff)
+        assertEquals("false", provider.values["quietTimeEnabled"])
+        assertEquals("true", provider.values["notificationDuringQuietTimeEnabled"])
+        assertEquals("true", provider.values["isSummaryDeleteActionEnabled"])
+        assertEquals("true", provider.values["showContactPictureInNotification"])
+        assertEquals("MESSAGE_COUNT", provider.values["lockScreenNotificationVisibility"])
+        assertEquals("NEVER", provider.values["notificationQuickDelete"])
+        assertEquals("23:45", provider.values["quietTimeStarts"])
+        assertEquals("08:15", provider.values["quietTimeEnds"])
+    }
+
+    @Test
+    fun `import notification refresh rejects obsolete choices and no longer migrates summary delete from quick delete`() =
+        runTest {
+            val provider = TestStorageProvider(mapOf("notificationQuickDelete" to "FOR_SINGLE_MSG"))
+            val manager = DefaultNotificationPreferenceManager(
+                TestLogger(), provider, StandardTestDispatcher(testScheduler), this, DefaultPreferenceChangeBroker(),
+            )
+            assertCanonicalNotifications(manager.getConfig())
+            assertFalse(provider.values.containsKey("isSummaryDeleteActionEnabled"))
+
+            for (scope in listOf(PreferenceScope.ALL, PreferenceScope.NOTIFICATION)) {
+                provider.values.putAll(
+                    mapOf(
+                        "quietTimeEnabled" to "true",
+                        "notificationDuringQuietTimeEnabled" to "false",
+                        "isSummaryDeleteActionEnabled" to "false",
+                        "showContactPictureInNotification" to "false",
+                        "lockScreenNotificationVisibility" to "EVERYTHING",
+                        "notificationQuickDelete" to "FOR_SINGLE_MSG",
+                    ),
+                )
+                manager.receive(scope)
+                assertCanonicalNotifications(manager.getConfig())
+                assertCanonicalNotifications(manager.getConfigFlow().first())
+                assertEquals(NotificationQuickDelete.FOR_SINGLE_MSG, manager.getConfig().notificationQuickDeleteBehaviour)
+            }
+        }
+
+    private fun assertCanonicalNotifications(settings: NotificationPreference) {
+        assertFalse(settings.isQuietTimeEnabled)
+        assertTrue(settings.isNotificationDuringQuietTimeEnabled)
+        assertTrue(settings.isSummaryDeleteActionEnabled)
+        assertTrue(settings.isShowContactPictureInNotification)
+        assertEquals(LockScreenNotificationVisibility.MESSAGE_COUNT, settings.lockScreenNotificationVisibility)
     }
 
     private class TestStorageProvider(initial: Map<String, String>) : StorageProvider {

@@ -41,7 +41,7 @@ data class CertificateErrorNotification private constructor(
 
     override fun asLockscreenNotification(): SystemNotification.LockscreenNotification =
         SystemNotification.LockscreenNotification(
-            notification = copy(contentText = lockScreenTitle),
+            notification = copy(title = lockScreenTitle, contentText = lockScreenTitle),
         )
 
     companion object {

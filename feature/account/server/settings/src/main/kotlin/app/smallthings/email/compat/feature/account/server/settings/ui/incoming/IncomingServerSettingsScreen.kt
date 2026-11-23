@@ -58,19 +58,19 @@ fun IncomingServerSettingsScreen(
     val clientInfo = form.toggle(R.string.account_server_settings_incoming_imap_send_client_info_label) {
         viewModel.event(Event.ImapSendClientInfoChanged(it))
     }
-    fun profileLabel(key: String): String = context.getString(when (key) {
-        ClientIdPresets.EMAIL_MOBILE.key -> R.string.account_server_settings_client_mobile
-        ClientIdPresets.EMAIL_DESKTOP.key -> R.string.account_server_settings_client_desktop
-        ClientIdPresets.CUSTOM_KEY -> R.string.account_server_settings_client_custom
-        else -> R.string.account_server_settings_client_default
-    })
+    fun profileLabel(key: String): String = when (key) {
+        ClientIdPresets.EMAIL_MOBILE.key -> context.getString(R.string.account_server_settings_client_mobile)
+        ClientIdPresets.EMAIL_DESKTOP.key -> context.getString(R.string.account_server_settings_client_desktop)
+        ClientIdPresets.CUSTOM_KEY -> context.getString(R.string.account_server_settings_client_custom)
+        else -> key
+    }
     val profile = form.selector(R.string.account_server_settings_client_profile, {
-        val keys = listOf(ClientIdPresets.DEFAULT_KEY, ClientIdPresets.EMAIL_MOBILE.key,
+        val keys = listOf(ClientIdPresets.EMAIL_MOBILE.key,
             ClientIdPresets.EMAIL_DESKTOP.key, ClientIdPresets.CUSTOM_KEY)
         val host = viewModel.state.value.server.value.trim().lowercase()
         // AOL's desktop OAuth registration requires an unsupported TLS loopback callback.
         if (host == "aol.com" || host.endsWith(".aol.com")) keys - ClientIdPresets.EMAIL_DESKTOP.key else keys
-    }, ::profileLabel, { viewModel.state.value.imapClientIdPresetKey }) { viewModel.event(Event.ImapClientIdPresetChanged(it)) }
+    }, ::profileLabel, { normalizeIncomingClientIdPresetKey(viewModel.state.value.imapClientIdPresetKey) }) { viewModel.event(Event.ImapClientIdPresetChanged(it)) }
     val clientName = form.field(R.string.account_server_settings_client_name) {
         viewModel.event(Event.ImapClientIdCustomNameChanged(it))
     }
@@ -112,8 +112,8 @@ fun IncomingServerSettingsScreen(
                 compression.isChecked = state.imapUseCompression
                 clientInfo.visibility = if (imap) View.VISIBLE else View.GONE
                 clientInfo.isChecked = state.imapSendClientInfo
-                profile.bind(visible = imap)
-                val custom = imap && state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY
+                profile.bind()
+                val custom = state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY
                 clientName.bind(state.imapClientIdCustomName.value, visible = custom)
                 clientVersion.bind(state.imapClientIdCustomVersion.value, visible = custom)
                 val customOAuth = custom && state.authenticationType == AuthenticationType.OAuth2

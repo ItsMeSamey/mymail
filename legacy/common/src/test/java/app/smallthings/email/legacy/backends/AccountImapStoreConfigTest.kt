@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.backends
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import app.smallthings.email.legacy.mail.AuthType
@@ -58,17 +59,37 @@ class AccountImapStoreConfigTest {
     }
 
     @Test
-    fun `client identity reads changes after backend creation`() {
-        var presetKey = "mobile"
-        val config = AccountImapStoreConfig(
-            accountManager = accountManager,
-            accountId = account.id,
-            clientInfo = ImapClientInfo(appName = "App", appVersion = "1.0"),
-            clientIdPresetKey = { presetKey },
+    fun `cached backend reads its mailbox identity and privacy changes`() {
+        val provider = testSubject.clientInfoProvider()
+        assertThat(provider()?.appName).isEqualTo("Thunderbird for Android")
+        accountManager.updateSync(account.id) {
+            it.copy(incomingServerSettings = it.incomingServerSettings.copy(
+                extra = mapOf("clientIdPresetKey" to "thunderbird_desktop"),
+            ))
+        }
+        assertThat(provider()?.appName).isEqualTo("Thunderbird")
+        accountManager.updateSync(account.id) { it.copy(isHideUserAgent = true) }
+        assertThat(provider()).isNull()
+        accountManager.updateSync(account.id) { it.copy(isHideUserAgent = false, isSendClientInfoEnabled = false) }
+        assertThat(provider()).isNull()
+    }
+
+    @Test
+    fun `another mailbox does not change this backend identity`() {
+        val other = createAccount(AccountIdFactory.create()).copy(
+            incomingServerSettings = account.incomingServerSettings.copy(
+                extra = mapOf("clientIdPresetKey" to "thunderbird_desktop"),
+            ),
+            isHideUserAgent = true,
         )
-        assertThat(config.defaultClientIdPresetKey()).isEqualTo("mobile")
-        presetKey = "desktop"
-        assertThat(config.defaultClientIdPresetKey()).isEqualTo("desktop")
+        val manager = FakeLegacyAccountManager(listOf(account, other))
+        val config = AccountImapStoreConfig(manager, account.id, ImapClientInfo("App", "1"))
+        val otherConfig = AccountImapStoreConfig(manager, other.id, ImapClientInfo("App", "1"))
+        assertThat(config.clientInfoProvider()()?.appName).isEqualTo("Thunderbird for Android")
+        assertThat(otherConfig.clientInfoProvider()()).isNull()
+        manager.updateSync(other.id) { it.copy(isHideUserAgent = false) }
+        assertThat(otherConfig.clientInfoProvider()()?.appName).isEqualTo("Thunderbird")
+        assertThat(config.clientInfoProvider()()?.appName).isEqualTo("Thunderbird for Android")
     }
 
     private fun createAccount(accountId: AccountId): LegacyAccount {

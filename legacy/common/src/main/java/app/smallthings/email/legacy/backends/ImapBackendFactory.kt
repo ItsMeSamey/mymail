@@ -19,7 +19,6 @@ import app.smallthings.email.backend.api.BackendFactory
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.preference.clientid.ClientIdPreferenceManager
 import app.smallthings.email.feature.account.AccountId
 
 interface ImapBackendFactory : BackendFactory
@@ -34,7 +33,6 @@ class DefaultImapBackendFactory(
     private val context: Context,
     private val clientInfoAppName: String,
     private val clientInfoAppVersion: String,
-    private val clientIdPreferenceManager: ClientIdPreferenceManager,
 ) : ImapBackendFactory {
     override fun createBackend(accountId: AccountId): Backend {
         val account = accountManager.findById(accountId) ?: error("Account not found: $accountId")
@@ -69,7 +67,6 @@ class DefaultImapBackendFactory(
             accountManager = accountManager,
             accountId = account.id,
             clientInfo = ImapClientInfo(appName = clientInfoAppName, appVersion = clientInfoAppVersion),
-            clientIdPresetKey = { clientIdPreferenceManager.getConfig().presetKey },
         )
         return ImapStore.create(
             serverSettings,

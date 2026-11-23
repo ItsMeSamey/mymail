@@ -9,7 +9,6 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.toMailC
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
 import app.smallthings.email.legacy.mail.ServerSettings
-import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.autoDetectNamespace
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdCustomName
@@ -46,7 +45,7 @@ private fun ServerSettings.toIncomingServerSettingsStateOrNull(): State? {
         imapPrefix = StringInputField(value = pathPrefix ?: ""),
         imapUseCompression = isUseCompression,
         imapSendClientInfo = isSendClientInfo,
-        imapClientIdPresetKey = clientIdPresetKey ?: "",
+        imapClientIdPresetKey = normalizeIncomingClientIdPresetKey(clientIdPresetKey),
         imapClientIdCustomName = StringInputField(value = clientIdCustomName ?: ""),
         imapClientIdCustomVersion = StringInputField(value = clientIdCustomVersion ?: ""),
         imapClientIdOauthClientId = StringInputField(value = clientIdOauthClientId ?: ""),
@@ -69,19 +68,26 @@ internal fun State.toServerSettings(): ServerSettings {
 }
 
 private fun State.createExtras(): Map<String, String?> {
-    return if (protocolType == IncomingProtocolType.IMAP) {
+    val protocolExtras = if (protocolType == IncomingProtocolType.IMAP) {
         ImapStoreSettings.createExtra(
             autoDetectNamespace = imapAutodetectNamespaceEnabled,
             pathPrefix = if (imapAutodetectNamespaceEnabled) null else imapPrefix.value.trim(),
             useCompression = imapUseCompression,
             sendClientInfo = imapSendClientInfo,
-            clientIdPresetKey = imapClientIdPresetKey.takeIf { it.isNotEmpty() && it != ClientIdPresets.DEFAULT_KEY },
-            clientIdCustomName = imapClientIdCustomName.value.trim().takeIf { it.isNotEmpty() },
-            clientIdCustomVersion = imapClientIdCustomVersion.value.trim().takeIf { it.isNotEmpty() },
-            clientIdOauthClientId = imapClientIdOauthClientId.value.trim().takeIf { it.isNotEmpty() },
-            clientIdOauthRedirectUri = imapClientIdOauthRedirectUri.value.trim().takeIf { it.isNotEmpty() },
         )
     } else {
         emptyMap()
     }
+    val identityExtras = buildMap<String, String?> {
+        put(ImapStoreSettings.CLIENT_ID_PRESET_KEY, normalizeIncomingClientIdPresetKey(imapClientIdPresetKey))
+        imapClientIdCustomName.value.trim().takeIf { it.isNotEmpty() }
+            ?.let { put(ImapStoreSettings.CLIENT_ID_CUSTOM_NAME, it) }
+        imapClientIdCustomVersion.value.trim().takeIf { it.isNotEmpty() }
+            ?.let { put(ImapStoreSettings.CLIENT_ID_CUSTOM_VERSION, it) }
+        imapClientIdOauthClientId.value.trim().takeIf { it.isNotEmpty() }
+            ?.let { put(ImapStoreSettings.CLIENT_ID_OAUTH_CLIENT_ID, it) }
+        imapClientIdOauthRedirectUri.value.trim().takeIf { it.isNotEmpty() }
+            ?.let { put(ImapStoreSettings.CLIENT_ID_OAUTH_REDIRECT_URI, it) }
+    }
+    return protocolExtras + identityExtras
 }

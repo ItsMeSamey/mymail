@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy
 
 import app.smallthings.email.legacy.notification.PushNotificationState
+import app.smallthings.email.core.android.account.LegacyAccount
 
 interface CoreResourceProvider {
     fun defaultIdentityDescription(): String
@@ -18,6 +19,7 @@ interface CoreResourceProvider {
 
     fun noSubject(): String
     fun userAgent(): String
+    fun userAgent(account: LegacyAccount): String? = userAgent()
 
     fun replyHeader(sender: String): String
     fun replyHeader(sender: String, sentDate: String): String

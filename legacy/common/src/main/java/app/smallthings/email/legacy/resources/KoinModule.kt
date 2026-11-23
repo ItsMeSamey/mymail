@@ -8,7 +8,6 @@ val resourcesModule = module {
     single<CoreResourceProvider> {
         LegacyMailCoreResourceProvider(
             context = get(),
-            clientIdPreferenceManager = get(),
         )
     }
     single<AutocryptStringProvider> {

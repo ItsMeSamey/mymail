@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.notification
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.mail.Address
@@ -112,25 +111,25 @@ class BaseNotificationDataCreatorTest {
     }
 
     @Test
-    fun `do not display notification on lock screen`() {
+    fun `legacy hidden mode still delegates lockscreen visibility to Android`() {
         val notificationData = createNotificationData(
             lockScreenNotificationVisibility = LockScreenNotificationVisibility.NOTHING,
         )
 
         val result = notificationDataCreator.createBaseNotificationData(notificationData)
 
-        assertThat(result.lockScreenNotificationData).isEqualTo(LockScreenNotificationData.None)
+        assertThat(result.lockScreenNotificationData).isEqualTo(LockScreenNotificationData.MessageCount)
     }
 
     @Test
-    fun `display application name on lock screen`() {
+    fun `legacy app-name mode uses count-only redaction`() {
         val notificationData = createNotificationData(
             lockScreenNotificationVisibility = LockScreenNotificationVisibility.APP_NAME,
         )
 
         val result = notificationDataCreator.createBaseNotificationData(notificationData)
 
-        assertThat(result.lockScreenNotificationData).isEqualTo(LockScreenNotificationData.AppName)
+        assertThat(result.lockScreenNotificationData).isEqualTo(LockScreenNotificationData.MessageCount)
     }
 
     @Test
@@ -145,7 +144,7 @@ class BaseNotificationDataCreatorTest {
     }
 
     @Test
-    fun `display message sender names on lock screen`() {
+    fun `legacy sender mode cannot publish sender names`() {
         val notificationData = createNotificationData(
             senders = listOf("Sender One", "Sender Two", "Sender Three"),
             lockScreenNotificationVisibility = LockScreenNotificationVisibility.SENDERS,
@@ -153,21 +152,18 @@ class BaseNotificationDataCreatorTest {
 
         val result = notificationDataCreator.createBaseNotificationData(notificationData)
 
-        assertThat(result.lockScreenNotificationData).isInstanceOf<LockScreenNotificationData.SenderNames>()
-        val senderNamesData = result.lockScreenNotificationData as LockScreenNotificationData.SenderNames
-        assertThat(senderNamesData.senderNames)
-            .isEqualTo("Sender One <irrelevant>, Sender Two <irrelevant>, Sender Three <irrelevant>")
+        assertThat(result.lockScreenNotificationData).isEqualTo(LockScreenNotificationData.MessageCount)
     }
 
     @Test
-    fun `display notification on lock screen`() {
+    fun `legacy public mode cannot publish mail contents`() {
         val notificationData = createNotificationData(
             lockScreenNotificationVisibility = LockScreenNotificationVisibility.EVERYTHING,
         )
 
         val result = notificationDataCreator.createBaseNotificationData(notificationData)
 
-        assertThat(result.lockScreenNotificationData).isEqualTo(LockScreenNotificationData.Public)
+        assertThat(result.lockScreenNotificationData).isEqualTo(LockScreenNotificationData.MessageCount)
     }
 
     @Test

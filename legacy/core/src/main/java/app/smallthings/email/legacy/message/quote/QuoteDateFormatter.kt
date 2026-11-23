@@ -3,27 +3,24 @@ package app.smallthings.email.legacy.message.quote
 import java.text.DateFormat
 import java.util.Date
 import java.util.TimeZone
-import app.smallthings.email.core.preference.GeneralSettingsManager
 
 /**
  * Convert a date into a locale-specific date string suitable for use in a header for a quoted message.
  */
-class QuoteDateFormatter(
-    private val generalSettingsManager: GeneralSettingsManager,
-) {
+class QuoteDateFormatter {
 
-    fun format(date: Date): String {
+    fun format(date: Date, hideTimeZone: Boolean): String {
         return try {
-            val dateFormat = createDateFormat()
+            val dateFormat = createDateFormat(hideTimeZone)
             dateFormat.format(date)
         } catch (e: Exception) {
             ""
         }
     }
 
-    private fun createDateFormat(): DateFormat {
+    private fun createDateFormat(hideTimeZone: Boolean): DateFormat {
         return DateFormat.getDateTimeInstance(DATE_STYLE, TIME_STYLE).apply {
-            if (generalSettingsManager.getSettings().privacy.isHideTimeZone) {
+            if (hideTimeZone) {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
         }

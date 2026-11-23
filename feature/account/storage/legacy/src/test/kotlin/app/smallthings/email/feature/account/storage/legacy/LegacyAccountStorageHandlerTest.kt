@@ -18,6 +18,7 @@ import app.smallthings.email.core.android.account.Expunge
 import app.smallthings.email.core.android.account.FolderMode
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.withConcreteClientIdentity
 import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
@@ -46,6 +47,35 @@ class LegacyAccountStorageHandlerTest {
         profileDtoStorageHandler = profileDtoStorageHandler,
         logger = logger,
     )
+
+    @Test
+    fun `initializer writes only missing privacy keys and materialized inherited profile`() {
+        val storage = createStorageWithAccount(ACCOUNT_ID, mapOf(
+            "hideUserAgent" to "true", "hideTimeZone" to "true",
+            "client_id_preset_key" to "thunderbird_desktop",
+            "$ACCOUNT_ID.hideUserAgent" to "false",
+            "$ACCOUNT_ID.oAuthState" to "opaque-state",
+        ))
+        val editor = FakeStorageEditor()
+        assertThat(testSubject.needsPrivacyInitialization(ACCOUNT_ID, storage)).isTrue()
+        assertThat(testSubject.initializePrivacySettings(ACCOUNT_ID, storage, editor)).isTrue()
+        assertThat(editor.values.keys).isEqualTo(setOf(
+            "$ACCOUNT_ID.hideTimeZone", "$ACCOUNT_ID.incomingServerSettings",
+        ))
+        assertThat(editor.values["$ACCOUNT_ID.hideTimeZone"]).isEqualTo("true")
+        val incoming = serverSettingsDtoSerializer.deserialize(
+            requireNotNull(editor.values["$ACCOUNT_ID.incomingServerSettings"]),
+        )
+        assertThat(incoming.extra["clientIdPresetKey"]).isEqualTo("thunderbird_desktop")
+
+        val committed = FakeStorage(storage.getAll() + editor.values.mapValues { requireNotNull(it.value) })
+        assertThat(testSubject.needsPrivacyInitialization(ACCOUNT_ID, committed)).isFalse()
+        val repeated = FakeStorageEditor()
+        assertThat(testSubject.initializePrivacySettings(ACCOUNT_ID, committed, repeated)).isFalse()
+        assertThat(repeated.values).isEqualTo(emptyMap<String, String?>())
+        assertThat(committed.getBoolean("$ACCOUNT_ID.hideUserAgent", true)).isFalse()
+        assertThat(committed.getString("$ACCOUNT_ID.oAuthState")).isEqualTo("opaque-state")
+    }
 
     @Test
     fun `load should populate email from first identity`() {
@@ -375,7 +405,7 @@ class LegacyAccountStorageHandlerTest {
                 ),
             ),
             deletePolicy = DeletePolicy.ON_DELETE,
-            incomingServerSettings = DEFAULT_SERVER_SETTINGS,
+            incomingServerSettings = DEFAULT_SERVER_SETTINGS.withConcreteClientIdentity(),
             outgoingServerSettings = DEFAULT_SERVER_SETTINGS.copy(type = "smtp", port = 465),
             oAuthState = "oauth-state",
             alwaysBcc = "bcc@example.com",
@@ -419,6 +449,8 @@ class LegacyAccountStorageHandlerTest {
             idleRefreshMinutes = 12,
             useCompression = false,
             isSendClientInfoEnabled = false,
+            isHideUserAgent = true,
+            isHideTimeZone = true,
             isSubscribedFoldersOnly = true,
             maximumPolledMessageAge = 28,
             maximumAutoDownloadMessageSize = 65536,
@@ -488,7 +520,7 @@ class LegacyAccountStorageHandlerTest {
                     avatarIconName = null,
                 ),
             ),
-            incomingServerSettings = DEFAULT_SERVER_SETTINGS,
+            incomingServerSettings = DEFAULT_SERVER_SETTINGS.withConcreteClientIdentity(),
             outgoingServerSettings = DEFAULT_SERVER_SETTINGS,
             identities = listOf(
                 Identity(

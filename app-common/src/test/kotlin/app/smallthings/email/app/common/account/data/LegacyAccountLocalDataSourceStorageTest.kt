@@ -1,7 +1,9 @@
 package app.smallthings.email.app.common.account.data
 
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.hasMessage
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
@@ -17,6 +19,7 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.preference.storage.DefaultStorageProvider
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageProvider
+import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.legacy.LegacyAccountStorageHandler
@@ -105,6 +108,89 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
         val restartedTestSubject = createTestSubject(createStorageProvider())
         assertThat(restartedTestSubject.getById(account.id)).isNull()
         assertThat(restartedTestSubject.loadAll().map { it.id }).containsExactly(otherAccount.id)
+    }
+
+    @Test
+    fun `legacy privacy is committed before load and cannot follow later global changes`() {
+        val original = createAccount().copy(
+            oAuthState = "opaque-auth-state",
+            incomingServerSettings = createServerSettings("imap", 993).copy(
+                extra = mapOf("clientIdPresetKey" to "default", "unrelated" to "preserved"),
+            ),
+        )
+        testSubject.save(original)
+        storageProvider.createStorageEditor()
+            .remove("${original.id}.hideUserAgent")
+            .remove("${original.id}.hideTimeZone")
+            .putString("${original.id}.incomingServerSettings",
+                ServerSettingsDtoSerializer().serialize(original.incomingServerSettings))
+            .putBoolean("hideUserAgent", true)
+            .putBoolean("hideTimeZone", true)
+            .putString("client_id_preset_key", "thunderbird_desktop")
+            .commit()
+
+        val initialized = requireNotNull(testSubject.getById(original.id))
+        assertThat(initialized.isHideUserAgent).isEqualTo(true)
+        assertThat(initialized.isHideTimeZone).isEqualTo(true)
+        assertThat(initialized.incomingServerSettings.extra["clientIdPresetKey"]).isEqualTo("thunderbird_desktop")
+        assertThat(initialized.incomingServerSettings.extra["unrelated"]).isEqualTo("preserved")
+        assertThat(initialized.oAuthState).isEqualTo(original.oAuthState)
+        assertThat(initialized.outgoingServerSettings).isEqualTo(original.outgoingServerSettings)
+
+        storageProvider.createStorageEditor()
+            .putBoolean("hideUserAgent", false).putBoolean("hideTimeZone", false)
+            .putString("client_id_preset_key", "thunderbird_mobile").commit()
+        val restarted = requireNotNull(createTestSubject(createStorageProvider()).getById(original.id))
+        assertThat(restarted.isHideUserAgent).isEqualTo(true)
+        assertThat(restarted.isHideTimeZone).isEqualTo(true)
+        assertThat(restarted.incomingServerSettings.extra).isEqualTo(initialized.incomingServerSettings.extra)
+    }
+
+    @Test
+    fun `explicit mailbox policy and custom OAuth fields survive another mailbox initialization`() {
+        val custom = createAccount().copy(
+            isHideUserAgent = false, isHideTimeZone = true,
+            incomingServerSettings = createServerSettings("pop3", 995).copy(extra = mapOf(
+                "clientIdPresetKey" to "custom",
+                "clientIdCustomName" to "Private Mail", "clientIdCustomVersion" to "1",
+                "clientIdOauthClientId" to "registered-client",
+                "clientIdOauthRedirectUri" to "app.test:/callback",
+            )),
+        )
+        val inherited = createAccount()
+        testSubject.save(custom)
+        testSubject.save(inherited)
+        storageProvider.createStorageEditor()
+            .remove("${inherited.id}.hideUserAgent").remove("${inherited.id}.hideTimeZone")
+            .putBoolean("hideUserAgent", true).putBoolean("hideTimeZone", false).commit()
+        testSubject.loadAll()
+        val actualCustom = requireNotNull(testSubject.getById(custom.id))
+        val actualInherited = requireNotNull(testSubject.getById(inherited.id))
+        assertThat(actualCustom.isHideUserAgent).isEqualTo(false)
+        assertThat(actualCustom.isHideTimeZone).isEqualTo(true)
+        assertThat(actualCustom.incomingServerSettings.extra).isEqualTo(custom.incomingServerSettings.extra)
+        assertThat(actualInherited.isHideUserAgent).isEqualTo(true)
+        assertThat(actualInherited.isHideTimeZone).isEqualTo(false)
+        testSubject.save(actualCustom.copy(isHideTimeZone = false))
+        assertThat(testSubject.getById(inherited.id)).isEqualTo(actualInherited)
+    }
+
+    @Test
+    fun `failed privacy initialization commit never returns an unpersisted account`() {
+        val account = createAccount()
+        testSubject.save(account)
+        storageProvider.createStorageEditor()
+            .remove("${account.id}.hideUserAgent").remove("${account.id}.hideTimeZone").commit()
+        val failingProvider = object : StorageProvider by storageProvider {
+            override fun createStorageEditor(): StorageEditor =
+                object : StorageEditor by storageProvider.createStorageEditor() {
+                    override fun commit(): Boolean = false
+                }
+        }
+        assertFailure { createTestSubject(failingProvider).getById(account.id) }
+            .hasMessage("Failed to initialize account privacy settings")
+        assertThat(storageProvider.storage.contains("${account.id}.hideUserAgent")).isEqualTo(false)
+        assertThat(storageProvider.storage.contains("${account.id}.hideTimeZone")).isEqualTo(false)
     }
 
     private fun createStorageProvider(): StorageProvider {

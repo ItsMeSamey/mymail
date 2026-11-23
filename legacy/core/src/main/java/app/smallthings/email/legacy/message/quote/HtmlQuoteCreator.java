@@ -13,7 +13,6 @@ import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.legacy.mail.Message.RecipientType;
 import app.smallthings.email.legacy.message.html.HtmlConverter;
-import app.smallthings.email.core.preference.GeneralSettingsManager;
 
 
 public class HtmlQuoteCreator {
@@ -46,11 +45,11 @@ public class HtmlQuoteCreator {
      * @return Modified insertable message.
      */
     public static InsertableHtmlContent quoteOriginalHtmlMessage(Message originalMessage,
-            String messageBody, QuoteStyle quoteStyle, GeneralSettingsManager generalSettingsManager) {
+            String messageBody, QuoteStyle quoteStyle, boolean hideTimeZone) {
         CoreResourceProvider resourceProvider = DI.get(CoreResourceProvider.class);
         InsertableHtmlContent insertable = findInsertionPoints(messageBody);
 
-        String sentDate = new QuoteDateFormatter(generalSettingsManager).format(originalMessage.getSentDate());
+        String sentDate = new QuoteDateFormatter().format(originalMessage.getSentDate(), hideTimeZone);
         String fromAddress = Address.toString(originalMessage.getFrom());
         if (quoteStyle == QuoteStyle.PREFIX) {
             StringBuilder header = new StringBuilder();

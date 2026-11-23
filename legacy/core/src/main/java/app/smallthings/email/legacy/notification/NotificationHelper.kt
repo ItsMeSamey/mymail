@@ -10,15 +10,10 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.PendingIntentCompat
-import app.smallthings.email.compat.legacy.di.DI
-import app.smallthings.email.legacy.QuietTimeChecker
 import app.smallthings.email.legacy.notification.NotificationChannelManager.ChannelType
-import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.notification.NotificationPreference
 import app.smallthings.email.feature.account.AccountId
 
 private const val TAG = "NotificationHelper"
@@ -48,6 +43,7 @@ internal class NotificationHelper(
     ): NotificationCompat.Builder {
         val notificationChannel = notificationChannelManager.getChannelIdFor(accountId, channelType, channelVersion)
         return NotificationCompat.Builder(context, notificationChannel)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
     }
 
     fun notify(accountId: AccountId, notificationId: Int, notification: Notification) {
@@ -109,7 +105,7 @@ internal class NotificationHelper(
                 .setContentIntent(notificationSettingsPendingIntent)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setCategory(NotificationCompat.CATEGORY_ERROR)
-                .setErrorAppearance(generalSettingsManager = generalSettingsManager)
+                .setErrorAppearance()
                 .build()
 
         val notificationId = getNotificationId(account.id)
@@ -130,19 +126,15 @@ internal class NotificationHelper(
     }
 }
 
-internal fun NotificationCompat.Builder.setErrorAppearance(
-    generalSettingsManager: GeneralSettingsManager,
-): NotificationCompat.Builder =
+internal fun NotificationCompat.Builder.setErrorAppearance(): NotificationCompat.Builder =
     apply {
         setSilent(true)
 
-        if (!generalSettingsManager.getSettings().notification.isQuietTime) {
-            setLights(
-                NotificationHelper.NOTIFICATION_LED_FAILURE_COLOR,
-                NotificationHelper.NOTIFICATION_LED_FAST_ON_TIME,
-                NotificationHelper.NOTIFICATION_LED_FAST_OFF_TIME,
-            )
-        }
+        setLights(
+            NotificationHelper.NOTIFICATION_LED_FAILURE_COLOR,
+            NotificationHelper.NOTIFICATION_LED_FAST_ON_TIME,
+            NotificationHelper.NOTIFICATION_LED_FAST_OFF_TIME,
+        )
     }
 
 internal fun NotificationCompat.Builder.setAppearance(
@@ -169,19 +161,3 @@ internal fun NotificationCompat.Builder.setAppearance(
         }
     }
 }
-
-@OptIn(ExperimentalTime::class)
-internal val NotificationPreference.isQuietTime: Boolean
-    get() {
-        if (!isQuietTimeEnabled) {
-            return false
-        }
-
-        val clock = DI.get<Clock>()
-        val quietTimeChecker = QuietTimeChecker(
-            clock = clock,
-            quietTimeStart = quietTimeStarts,
-            quietTimeEnd = quietTimeEnds,
-        )
-        return quietTimeChecker.isQuietTime
-    }

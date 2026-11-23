@@ -44,7 +44,7 @@ sealed class MailNotification : AppNotification(), SystemNotification {
     ) : MailNotification() {
         override fun asLockscreenNotification(): SystemNotification.LockscreenNotification =
             SystemNotification.LockscreenNotification(
-                notification = copy(contentText = null),
+                notification = copy(contentText = null, accessibilityText = title),
             )
 
         companion object {
@@ -95,7 +95,7 @@ sealed class MailNotification : AppNotification(), SystemNotification {
     ) : MailNotification() {
         override fun asLockscreenNotification(): SystemNotification.LockscreenNotification =
             SystemNotification.LockscreenNotification(
-                notification = copy(contentText = null),
+                notification = copy(contentText = null, accessibilityText = title),
             )
 
         companion object {
@@ -188,9 +188,6 @@ sealed class MailNotification : AppNotification(), SystemNotification {
             suffix = messagesNotificationChannelSuffix,
         )
 
-        override fun asLockscreenNotification(): SystemNotification.LockscreenNotification =
-            SystemNotification.LockscreenNotification(notification = copy())
-
         override val actions: Set<NotificationAction> = setOf(
             NotificationAction.Reply,
             NotificationAction.MarkAsRead,
@@ -217,6 +214,7 @@ sealed class MailNotification : AppNotification(), SystemNotification {
     data class NewMailSummaryMail private constructor(
         override val accountId: AccountId,
         val accountName: String,
+        val newMessageCount: Int,
         val messagesNotificationChannelSuffix: String,
         override val title: String,
         override val contentText: String?,
@@ -259,6 +257,7 @@ sealed class MailNotification : AppNotification(), SystemNotification {
             ): NewMailSummaryMail = NewMailSummaryMail(
                 accountId = accountId,
                 accountName = accountDisplayName,
+                newMessageCount = newMessageCount,
                 messagesNotificationChannelSuffix = messagesNotificationChannelSuffix,
                 title = getPluralString(
                     Res.plurals.notification_new_messages_title,

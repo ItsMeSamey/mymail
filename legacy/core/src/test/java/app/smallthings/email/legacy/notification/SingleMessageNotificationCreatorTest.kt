@@ -30,6 +30,7 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
     private val accountId = AccountIdFactory.create()
     private val notificationPreferenceManager = FakeNotificationPreferenceManager()
     private val resourceProvider = TestAvatarNotificationResourceProvider()
+    private val lockScreenNotificationCreator = mock<LockScreenNotificationCreator>()
     private val notification = mock<Notification>()
     private val builder = mockBuilder<NotificationCompat.Builder> {
         on { build() } doReturn notification
@@ -43,7 +44,7 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
             notificationHelper = createNotificationHelper(),
             actionCreator = createNotificationActionCreator(),
             resourceProvider = resourceProvider,
-            lockScreenNotificationCreator = mock(),
+            lockScreenNotificationCreator = lockScreenNotificationCreator,
             notificationPreferenceManager = notificationPreferenceManager,
             application = ApplicationProvider.getApplicationContext<Application>(),
         )
@@ -62,7 +63,7 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `create notification skips avatar lookup when notification contact pictures are disabled`() {
+    fun `legacy disabled contact-picture preference does not disable notification avatars`() {
         notificationPreferenceManager.setShowContactPictureInNotification(false)
 
         testSubject.createSingleNotification(
@@ -70,7 +71,7 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
             singleNotificationData = createSingleNotificationData(),
         )
 
-        assertThat(resourceProvider.avatarCalls).isEqualTo(0)
+        assertThat(resourceProvider.avatarCalls).isEqualTo(1)
     }
 
     @Test
@@ -80,7 +81,7 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
             notificationHelper = notificationHelper,
             actionCreator = createNotificationActionCreator(),
             resourceProvider = resourceProvider,
-            lockScreenNotificationCreator = mock(),
+            lockScreenNotificationCreator = lockScreenNotificationCreator,
             notificationPreferenceManager = notificationPreferenceManager,
             application = ApplicationProvider.getApplicationContext<Application>(),
         )
@@ -91,6 +92,16 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
         )
 
         verify(notificationHelper).notify(eq(accountId), eq(23), eq(notification))
+    }
+
+    @Test
+    fun `group child receives explicit privacy even when legacy add-lockscreen flag is false`() {
+        val base = createBaseNotificationData().copy(newMessagesCount = 23)
+        testSubject.createSingleNotification(
+            baseNotificationData = base,
+            singleNotificationData = createSingleNotificationData(),
+        )
+        verify(lockScreenNotificationCreator).configureLockScreenNotification(builder, base.copy(newMessagesCount = 1))
     }
 
     private fun createNotificationHelper(): NotificationHelper {

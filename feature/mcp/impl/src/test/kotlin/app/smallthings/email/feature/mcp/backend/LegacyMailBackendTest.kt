@@ -27,6 +27,9 @@ import app.smallthings.email.legacy.mailstore.LocalStore
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Before
@@ -117,7 +120,9 @@ class LegacyMailBackendTest {
         whenever(message.body).thenReturn(TextBody("Synthetic body"))
         whenever(message.mimeType).thenReturn("text/plain")
         whenever(message.subject).thenReturn("Synthetic")
-        whenever(codec.configurationVersion()).thenReturn("synthetic-settings")
+        whenever(codec.configurationVersion(any())).thenAnswer {
+            configurationVersionFor(it.getArgument<LegacyAccount>(0))
+        }
         whenever(codec.readBody(message)).thenReturn(MailBodyFormat.PLAIN to "A😀B")
         whenever(codec.attachments(message)).thenReturn(emptyList())
         whenever(codec.snapshot(message)).thenReturn(sourceBytes)
@@ -337,6 +342,85 @@ class LegacyMailBackendTest {
         whenever(controller.saveDraft(any(), any(), anyOrNull(), anyOrNull())).thenReturn(null)
         failure("draft_save_failed") { subject.execute(access, prepared, allow) }
         verify(controller, never()).queueMessageForSending(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun privacyChangedWhileSendMimeBuildIsSuspendedRejectsPreparation(): Unit = runBlocking {
+        withTimeout(10_000) {
+            currentFolder = DRAFTS
+            val version = subject.read(access, key).version
+            val enteredBuild = CompletableDeferred<LegacyAccount>()
+            val resumeBuild = CompletableDeferred<Unit>()
+            whenever(codec.buildSendDraft(any(), any(), any())) doSuspendableAnswer { invocation ->
+                enteredBuild.complete(invocation.getArgument<LegacyAccount>(0))
+                resumeBuild.await()
+                finalBytes
+            }
+            val preparing = async {
+                failure("configuration_changed") {
+                    subject.prepare(access, MailMutation.SendDraft(key, version))
+                }
+            }
+            try {
+                val capturedAccount = enteredBuild.await()
+                assertEquals(account, capturedAccount)
+                val originalConfiguration = codec.configurationVersion(capturedAccount)
+                account = account.copy(isHideUserAgent = !capturedAccount.isHideUserAgent)
+                // The builder's immutable input must not silently follow the live account fixture.
+                assertEquals(originalConfiguration, codec.configurationVersion(capturedAccount))
+                assertNotEquals(originalConfiguration, codec.configurationVersion(account))
+            } finally {
+                resumeBuild.complete(Unit)
+            }
+            preparing.await()
+            assertNoWrites()
+        }
+    }
+
+    @Test
+    fun sendGatePrivacyChangeRejectsBeforeOutboxWriteOrDispatch(): Unit = runBlocking {
+        currentFolder = DRAFTS
+        val prepared = subject.prepare(access, MailMutation.SendDraft(key, subject.read(access, key).version))
+        var gateReached = false
+        failure("configuration_changed") {
+            subject.execute(access, prepared, MailCommitGate { fingerprint, write ->
+                gateReached = true
+                assertEquals(prepared.fingerprint, fingerprint)
+                account = account.copy(isHideUserAgent = !account.isHideUserAgent)
+                write()
+            })
+        }
+        assertTrue("Final send gate was not reached", gateReached)
+        assertNoWrites()
+    }
+
+    @Test
+    fun saveGatePrivacyChangeRejectsBeforeDraftWriteOrDispatch(): Unit = runBlocking {
+        currentFolder = DRAFTS
+        val prepared = subject.prepare(access, update(subject.read(access, key).version))
+        var gateReached = false
+        failure("configuration_changed") {
+            subject.execute(access, prepared, MailCommitGate { fingerprint, write ->
+                gateReached = true
+                assertEquals(prepared.fingerprint, fingerprint)
+                account = account.copy(isHideTimeZone = !account.isHideTimeZone)
+                write()
+            })
+        }
+        assertTrue("Final draft-save gate was not reached", gateReached)
+        assertNoWrites()
+    }
+
+    /** Derived only from the supplied immutable account, never the live fixture account. */
+    private fun configurationVersionFor(snapshot: LegacyAccount): String {
+        val profileKeys = listOf(
+            "clientIdPresetKey", "clientIdCustomName", "clientIdCustomVersion",
+            "clientIdOauthClientId", "clientIdOauthRedirectUri",
+        )
+        val fields = listOf(
+            snapshot.id.toString(), snapshot.isHideUserAgent.toString(), snapshot.isHideTimeZone.toString(),
+        ) + profileKeys.flatMap { listOf(it, snapshot.incomingServerSettings.extra[it]) }
+        return fields.joinToString("") { value -> value?.let { "${it.length}:$it" } ?: "-1:" }
     }
 
     private fun update(version: String) = MailMutation.SaveDraft(

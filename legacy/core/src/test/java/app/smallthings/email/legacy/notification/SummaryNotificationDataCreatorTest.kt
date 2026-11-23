@@ -109,7 +109,7 @@ class SummaryNotificationDataCreatorTest {
     }
 
     @Test
-    fun `single notification during quiet time`() {
+    fun `legacy single notification during quiet time does not suppress platform alerts`() {
         setClockTo("23:01")
         setQuietTime(true)
         val notificationData = createNotificationData()
@@ -127,7 +127,7 @@ class SummaryNotificationDataCreatorTest {
         )
 
         val summaryNotificationData = result as SummarySingleNotificationData
-        assertThat(summaryNotificationData.singleNotificationData.isSilent).isTrue()
+        assertThat(summaryNotificationData.singleNotificationData.isSilent).isFalse()
     }
 
     @Test
@@ -146,7 +146,7 @@ class SummaryNotificationDataCreatorTest {
     }
 
     @Test
-    fun `inbox-style notification during quiet time`() {
+    fun `legacy inbox-style notification during quiet time does not suppress platform alerts`() {
         setClockTo("23:01")
         setQuietTime(true)
         val notificationData = createNotificationDataWithMultipleMessages()
@@ -164,7 +164,7 @@ class SummaryNotificationDataCreatorTest {
         )
 
         val summaryNotificationData = result as SummaryInboxNotificationData
-        assertThat(summaryNotificationData.isSilent).isTrue()
+        assertThat(summaryNotificationData.isSilent).isFalse()
     }
 
     @Test
@@ -245,7 +245,7 @@ class SummaryNotificationDataCreatorTest {
     }
 
     @Test
-    fun `show delete action for single notification without confirmation`() {
+    fun `summary Delete remains enabled despite a legacy single-only policy`() {
         setDeleteAction(NotificationQuickDelete.FOR_SINGLE_MSG)
         setConfirmDeleteFromNotification(false)
         val notificationData = createNotificationDataWithMultipleMessages()
@@ -256,13 +256,14 @@ class SummaryNotificationDataCreatorTest {
         )
 
         val summaryNotificationData = result as SummaryInboxNotificationData
-        assertThat(summaryNotificationData.actions).doesNotContain(SummaryNotificationAction.Delete)
-        assertThat(summaryNotificationData.wearActions).doesNotContain(SummaryWearNotificationAction.Delete)
+        assertThat(summaryNotificationData.actions).contains(SummaryNotificationAction.Delete)
+        assertThat(summaryNotificationData.wearActions).contains(SummaryWearNotificationAction.Delete)
     }
 
     @Test
-    fun `never show delete action`() {
+    fun `summary Delete remains enabled despite a legacy disabled policy`() {
         setDeleteAction(NotificationQuickDelete.NEVER)
+        setConfirmDeleteFromNotification(false)
         val notificationData = createNotificationDataWithMultipleMessages()
 
         val result = notificationDataCreator.createSummaryNotificationData(
@@ -271,8 +272,8 @@ class SummaryNotificationDataCreatorTest {
         )
 
         val summaryNotificationData = result as SummaryInboxNotificationData
-        assertThat(summaryNotificationData.actions).doesNotContain(SummaryNotificationAction.Delete)
-        assertThat(summaryNotificationData.wearActions).doesNotContain(SummaryWearNotificationAction.Delete)
+        assertThat(summaryNotificationData.actions).contains(SummaryNotificationAction.Delete)
+        assertThat(summaryNotificationData.wearActions).contains(SummaryWearNotificationAction.Delete)
     }
 
     @Test

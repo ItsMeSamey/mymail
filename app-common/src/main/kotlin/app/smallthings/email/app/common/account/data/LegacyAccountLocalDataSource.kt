@@ -13,6 +13,7 @@ internal class LegacyAccountLocalDataSource(
     private val accountDefaultsProvider: AccountDefaultsProvider,
 ) : AccountLocalDataSource {
 
+    @Synchronized
     override fun loadAll(): List<LegacyAccount> {
         val storage = storageProvider.storage
         val accountUuids = storage.getStringOrNull("accountUuids") ?: return emptyList()
@@ -21,26 +22,40 @@ internal class LegacyAccountLocalDataSource(
             .filter { it.isNotEmpty() }
             .map { uuid ->
                 val accountId = AccountIdFactory.of(uuid)
-                val account = accountStorageHandler.load(accountId, storage)
-                accountDefaultsProvider.applyOverwrites(account, storage)
+                loadInitializedAccount(accountId)
             }
     }
 
+    @Synchronized
     override fun getById(accountId: AccountId): LegacyAccount? {
         val storage = storageProvider.storage
         val accountUuids = storage.getStringOrNull("accountUuids")?.split(",")
         if (accountUuids == null || accountId.toString() !in accountUuids) return null
 
+        return loadInitializedAccount(accountId)
+    }
+
+    private fun loadInitializedAccount(accountId: AccountId): LegacyAccount {
+        val before = storageProvider.storage
+        if (accountStorageHandler.needsPrivacyInitialization(accountId, before)) {
+            val editor = storageProvider.createStorageEditor()
+            if (accountStorageHandler.initializePrivacySettings(accountId, before, editor)) {
+                check(editor.commit()) { "Failed to initialize account privacy settings" }
+            }
+        }
+        val storage = storageProvider.storage
         val account = accountStorageHandler.load(accountId, storage)
         return accountDefaultsProvider.applyOverwrites(account, storage)
     }
 
+    @Synchronized
     override fun save(account: LegacyAccount) {
         val editor = storageProvider.createStorageEditor()
         accountStorageHandler.save(account, storageProvider.storage, editor)
         check(editor.commit()) { "Failed to save account settings" }
     }
 
+    @Synchronized
     override fun delete(accountId: AccountId) {
         val editor = storageProvider.createStorageEditor()
         accountStorageHandler.delete(accountId, storageProvider.storage, editor)

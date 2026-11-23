@@ -67,6 +67,11 @@ internal class AccountSettingsWriter(
     private val folderSettingsWriter = FolderSettingsWriter(generalSettingsManager)
     private val serverSettingsWriter = ServerSettingsWriter(serverSettingsDtoSerializer, generalSettingsManager)
 
+    /** Persist inherited privacy defaults before an import can replace application settings. */
+    fun prepareForImport() {
+        accountManager.findAll()
+    }
+
     suspend fun write(account: ValidatedSettings.Account): Pair<AccountDescription, AccountDescription> {
         val originalAccountName = requireNotNull(account.name)
         val originalAccountId = AccountIdFactory.of(account.uuid)
@@ -206,6 +211,8 @@ internal class AccountSettingsWriter(
             isStripSignature = bool("stripSignature"),
             useCompression = bool("useCompression"),
             isSendClientInfoEnabled = bool("sendClientInfo"),
+            isHideUserAgent = bool("hideUserAgent"),
+            isHideTimeZone = bool("hideTimeZone"),
             isOpenPgpHideSignOnly = bool("openPgpHideSignOnly"),
             isOpenPgpEncryptSubject = bool("openPgpEncryptSubject"),
             isOpenPgpEncryptAllDrafts = bool("openPgpEncryptAllDrafts"),

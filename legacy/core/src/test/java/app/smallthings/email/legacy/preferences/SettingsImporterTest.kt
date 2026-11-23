@@ -70,6 +70,43 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun `imported notification choices cannot restore app quiet time or lockscreen content`() = runTest {
+        val storageProvider = get<StorageProvider>()
+        storageProvider.createStorageEditor()
+            .putString("isSummaryDeleteActionEnabled", "false")
+            .putString("showContactPictureInNotification", "false")
+            .commit()
+        val inputStream = """
+            <k9settings format="1" version="VERSION">
+              <global>
+                <value key="quietTimeEnabled">true</value>
+                <value key="notificationDuringQuietTimeEnabled">false</value>
+                <value key="quietTimeStarts">23:45</value>
+                <value key="quietTimeEnds">08:15</value>
+                <value key="lockScreenNotificationVisibility">EVERYTHING</value>
+                <value key="notificationQuickDelete">NEVER</value>
+                <value key="confirmDelete">false</value>
+              </global>
+              <accounts />
+            </k9settings>
+        """.trimIndent().replace("VERSION", Settings.VERSION.toString()).byteInputStream()
+
+        val result = settingsImporter.importSettings(inputStream, globalSettings = true, accountUuids = emptyList())
+
+        assertThat(result.globalSettings).isTrue()
+        val values = storageProvider.storage.getAll()
+        assertThat(values["quietTimeEnabled"]).isEqualTo("false")
+        assertThat(values["notificationDuringQuietTimeEnabled"]).isEqualTo("true")
+        assertThat(values["isSummaryDeleteActionEnabled"]).isEqualTo("true")
+        assertThat(values["showContactPictureInNotification"]).isEqualTo("true")
+        assertThat(values["lockScreenNotificationVisibility"]).isEqualTo("MESSAGE_COUNT")
+        assertThat(values["notificationQuickDelete"]).isEqualTo("NEVER")
+        assertThat(values["quietTimeStarts"]).isEqualTo("23:45")
+        assertThat(values["quietTimeEnds"]).isEqualTo("08:15")
+        assertThat(values["confirmDelete"]).isEqualTo("false")
+    }
+
+    @Test
     fun `importSettings() should throw on empty file`() = runTest {
         val inputStream = "".byteInputStream()
         val accountUuids = emptyList<String>()

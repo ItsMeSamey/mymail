@@ -35,6 +35,8 @@ import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdge
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
 import app.smallthings.email.legacy.crypto.OpenPgpApiHelper
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
@@ -114,6 +116,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         title = preferenceScreen.title
 
         initializeGeneralSettings()
+        initializePrivacySettings(account)
         initializeReadingMail()
         initializeSyncAndNotifications()
         initializeFetchingMail()
@@ -283,6 +286,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         // we might be returning from OpenPgpAppSelectDialog, make sure settings are up to date
         val account = getAccount()
         initializeCryptoSettings(account)
+        initializePrivacySettings(account)
 
         // Don't update the notification preferences when resuming after the user has selected a new notification sound
         // via NotificationSoundPreference. Otherwise we race the background thread and might read data from the old
@@ -302,6 +306,27 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 context = requireActivity(),
                 target = FeatureLauncherTarget.AccountSettings(accountId),
             )
+        }
+    }
+
+    private fun initializePrivacySettings(account: LegacyAccount) {
+        findPreference<Preference>("account_client_identity")?.apply {
+            summary = getString(
+                when (account.incomingServerSettings.clientIdPresetKey) {
+                    ClientIdPresets.EMAIL_DESKTOP.key -> R.string.global_settings_privacy_client_id_preset_email_desktop
+                    ClientIdPresets.CUSTOM_KEY -> R.string.account_settings_client_identity_custom
+                    null, "", ClientIdPresets.DEFAULT_KEY, ClientIdPresets.EMAIL_MOBILE.key ->
+                        R.string.global_settings_privacy_client_id_preset_email_mobile
+                    else -> R.string.account_settings_client_identity_unknown
+                },
+            )
+            onClick {
+                // Keep profile edits in the existing flow, including custom OAuth registration and token invalidation.
+                FeatureLauncherActivity.launch(
+                    context = requireActivity(),
+                    target = FeatureLauncherTarget.AccountEditIncomingSettings(accountId),
+                )
+            }
         }
     }
 

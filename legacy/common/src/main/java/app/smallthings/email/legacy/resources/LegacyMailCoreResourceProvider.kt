@@ -5,11 +5,14 @@ import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.notification.PushNotificationState
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.core.preference.clientid.ClientIdPreference
-import app.smallthings.email.core.preference.clientid.ClientIdPreferenceManager
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdCustomName
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdCustomVersion
+import app.smallthings.email.legacy.mail.store.imap.resolveImapClientInfo
 
 class LegacyMailCoreResourceProvider(
     private val context: Context,
-    private val clientIdPreferenceManager: ClientIdPreferenceManager? = null,
 ) : CoreResourceProvider {
     override fun defaultIdentityDescription(): String = context.getString(R.string.default_identity_description)
 
@@ -26,10 +29,17 @@ class LegacyMailCoreResourceProvider(
 
     override fun noSubject(): String = context.getString(R.string.general_no_subject)
 
-    override fun userAgent(): String = when (clientIdPreferenceManager?.getConfig()?.presetKey) {
-        ClientIdPreference.EMAIL_MOBILE_KEY -> ClientIdPreference.MOBILE_USER_AGENT
-        ClientIdPreference.EMAIL_DESKTOP_KEY -> ClientIdPreference.DESKTOP_USER_AGENT
-        else -> context.getString(R.string.message_header_mua)
+    override fun userAgent(): String = context.getString(R.string.message_header_mua)
+
+    override fun userAgent(account: LegacyAccount): String? {
+        val settings = account.incomingServerSettings
+        return resolveImapClientInfo(
+            isSendClientInfo = true,
+            perAccountPresetKey = settings.clientIdPresetKey,
+            perAccountCustomName = settings.clientIdCustomName,
+            perAccountCustomVersion = settings.clientIdCustomVersion,
+            defaultPresetKey = ClientIdPreference.EMAIL_MOBILE_KEY,
+        )?.appName
     }
 
     override fun replyHeader(sender: String): String =

@@ -12,13 +12,11 @@ import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
 import java.util.Date
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
-import app.smallthings.email.core.preference.GeneralSettingsManager
 
 class AutocryptTransferMessageCreator(
     private val stringProvider: AutocryptStringProvider,
-    private val generalSettingsManager: GeneralSettingsManager,
 ) {
-    fun createAutocryptTransferMessage(data: ByteArray, address: Address): Message {
+    fun createAutocryptTransferMessage(data: ByteArray, address: Address, hideTimeZone: Boolean): Message {
         try {
             val subjectText = stringProvider.transferMessageSubject()
             val messageText = stringProvider.transferMessageBody()
@@ -46,7 +44,7 @@ class AutocryptTransferMessageCreator(
             message.internalDate = nowDate
             message.addSentDate(
                 nowDate,
-                generalSettingsManager.getSettings().privacy.isHideTimeZone,
+                hideTimeZone,
             )
             message.setFrom(address)
             message.setHeader("To", address.toEncodedString())
