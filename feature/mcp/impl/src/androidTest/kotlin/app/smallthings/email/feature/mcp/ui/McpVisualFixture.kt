@@ -204,7 +204,13 @@ internal class McpVisualFixture private constructor(
     fun metadata(sourceRevision: String): JSONObject {
         requireMain()
         assertUnchanged()
+        val largeText = mcpFontScaleOverride()?.let {
+            requireLargeMcpFont(host)
+            requireLargeMcpFont(window.context)
+            mcpLargeTextMetrics(window.decorView)
+        }
         return JSONObject()
+            .put("largeTextMetrics", largeText ?: JSONObject.NULL)
             .put("sourceRevision", sourceRevision)
             .put("fixtureVersion", 2)
             .put("windowKind", if (isSend) "dialog" else "activity")

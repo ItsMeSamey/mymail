@@ -27,6 +27,38 @@ import org.junit.runner.RunWith
 /** No Email application, provider, account, mail store or network operation is started. */
 @RunWith(AndroidJUnit4::class)
 class McpApprovalInputTest {
+    @Test fun largeFontSheetHasReachableCustomActionAndUnclippedLabel() {
+        org.junit.Assume.assumeTrue(mcpFontScaleOverride() == 2.0f)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        val baseline = Configuration(app.resources.configuration)
+        withSheet { fixture ->
+            var x = 0f
+            var y = 0f
+            main {
+                requireLargeMcpFont(fixture.activity)
+                requireLargeMcpFont(fixture.sheet.context)
+                val target = fixture.button.view.parent as smallthingz.ui.components.NativeButtonTouchTarget
+                requireMcpTouchTarget(target)
+                requireMcpLabelFits(fixture.button.view.label)
+                val location = IntArray(2).also(target::getLocationInWindow)
+                x = location[0] + target.width / 2f
+                y = location[1] + 1f
+                fixture.touch(MotionEvent.ACTION_DOWN, windowX = x, windowY = y)
+                fixture.touch(MotionEvent.ACTION_UP, windowX = x, windowY = y)
+            }
+            await { fixture.calls.get() == 1 }
+            fixture.calls.set(0)
+            main {
+                fixture.touch(MotionEvent.ACTION_DOWN, windowX = x, windowY = y)
+                fixture.touch(MotionEvent.ACTION_CANCEL, windowX = x, windowY = y)
+                fixture.touch(MotionEvent.ACTION_UP, windowX = x, windowY = y)
+            }
+            assertNoAction(fixture)
+        }
+        assertEquals(baseline, app.resources.configuration)
+    }
+
+
     @Test fun unobscuredDownThenObscuredUpNeverApproves() {
         val flags = if (Build.VERSION.SDK_INT >= 29) listOf(MotionEvent.FLAG_WINDOW_IS_OBSCURED,
             MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) else listOf(MotionEvent.FLAG_WINDOW_IS_OBSCURED)
@@ -106,15 +138,15 @@ class McpApprovalInputTest {
         val calls: AtomicInteger,
     ) {
         private var downTime = 0L
-        fun touch(action: Int, flags: Int = 0) {
+        fun touch(action: Int, flags: Int = 0, windowX: Float? = null, windowY: Float? = null) {
             val now = SystemClock.uptimeMillis()
             if (action == MotionEvent.ACTION_DOWN) downTime = now
             val position = IntArray(2)
             button.view.getLocationInWindow(position)
             val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
             val coordinates = MotionEvent.PointerCoords().apply {
-                x = position[0] + button.view.width / 2f
-                y = position[1] + button.view.height / 2f
+                this.x = windowX ?: (position[0] + button.view.width / 2f)
+                this.y = windowY ?: (position[1] + button.view.height / 2f)
                 pressure = 1f
                 size = 1f
             }
@@ -193,7 +225,10 @@ class McpApprovalTestActivity : ComponentActivity() {
         } else {
             Configuration.UI_MODE_NIGHT_NO
         }
-        applyOverrideConfiguration(Configuration().apply { uiMode = fixtureNightMode })
+        applyOverrideConfiguration(Configuration().apply {
+            uiMode = fixtureNightMode
+            mcpFontScaleOverride()?.let { fontScale = it }
+        })
     }
 
     lateinit var anchor: FrameLayout
