@@ -22,6 +22,7 @@ import app.smallthings.email.core.ui.setting.SettingValue
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.core.ui.setting.Settings
 import app.smallthings.email.core.ui.theme.api.nativeBackIcon
+import app.smallthings.email.core.ui.theme.api.nativeExpandMoreIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeChip
@@ -691,7 +692,7 @@ private class NativeSettingScreen(
         val selected = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
             ui.textDensity, ui.fontResolver, palette.content)
         val arrow = ImageView(context).apply {
-            setImageResource(android.R.drawable.arrow_down_float)
+            setImageDrawable(context.nativeExpandMoreIcon())
             contentDescription = setting.title()
         }
         val icons = object : NativeMenuIcons<Unit> {

@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.preference.*
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
+import app.smallthings.email.core.ui.theme.api.nativeExpandMoreIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.*
@@ -153,7 +154,7 @@ private class ReverbPreferenceContent(
                     ui.textDensity, ui.fontResolver, ui.colors.muted)
                 val value = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
                     ui.textDensity, ui.fontResolver, ui.colors.ink)
-                val arrow = ImageView(context).apply { setImageResource(android.R.drawable.arrow_down_float) }
+                val arrow = ImageView(context).apply { setImageDrawable(context.nativeExpandMoreIcon()) }
                 NativeDropdown<String>(context, label, value,
                     NativeDropdownIcon(arrow) { arrow.setColorFilter(it) }, dropdownColors(), inputRoot = { rootView },
                     onBinding = { _, _ -> }, open = { _, _ -> dispatchPreferenceClick() },

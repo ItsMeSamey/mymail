@@ -69,7 +69,7 @@ internal class WindowCapture(
         awaitDraw(decor)
         instrumentation.waitForIdleSync()
         val before = snapshot(owner, decor, window == null)
-        val first = copyWindow(window, decor, before)
+        val first = awaitStableWindow(owner, window, decor, before)
         try {
             SystemClock.sleep(150)
             val middle = snapshot(owner, decor, window == null)
@@ -160,6 +160,63 @@ internal class WindowCapture(
             }
         } finally {
             first.recycle()
+        }
+    }
+
+    /**
+     * Wait for adjacent identical frames without suppressing native animations.
+     * The three-second settle budget rejects late frames; each capture backend
+     * retains its own existing timeout. The caller still checks one further frame.
+     */
+    private fun awaitStableWindow(
+        owner: Activity,
+        window: Window?,
+        decor: View,
+        before: WindowState,
+    ): Bitmap {
+        val deadline = SystemClock.uptimeMillis() + 3_000L
+        var previous: Bitmap? = null
+        try {
+            repeat(20) {
+                check(SystemClock.uptimeMillis() < deadline) {
+                    "Fixture pixels have not settled; no screenshot was saved."
+                }
+                check(before == snapshot(owner, decor, window == null)) {
+                    "Target window changed before stability sample."
+                }
+                assertFixturePrivacy()
+                val current = copyWindow(window, decor, before)
+                var retained = false
+                try {
+                    check(before == snapshot(owner, decor, window == null)) {
+                        "Target window identity, focus, size or lifecycle changed."
+                    }
+                    assertFixturePrivacy()
+                    check(SystemClock.uptimeMillis() <= deadline) {
+                        "Fixture pixels have not settled; no screenshot was saved."
+                    }
+                    val previousFrame = previous
+                    if (
+                        previousFrame != null &&
+                        previousFrame.width == current.width && previousFrame.height == current.height &&
+                        previousFrame.sameAs(current)
+                    ) {
+                        retained = true
+                        return current
+                    }
+                    previousFrame?.recycle()
+                    previous = current
+                    retained = true
+                } finally {
+                    if (!retained) current.recycle()
+                }
+                val remaining = deadline - SystemClock.uptimeMillis()
+                check(remaining > 0) { "Fixture pixels have not settled; no screenshot was saved." }
+                SystemClock.sleep(minOf(150L, remaining))
+            }
+            error("Fixture pixels have not settled; no screenshot was saved.")
+        } finally {
+            previous?.recycle()
         }
     }
 
