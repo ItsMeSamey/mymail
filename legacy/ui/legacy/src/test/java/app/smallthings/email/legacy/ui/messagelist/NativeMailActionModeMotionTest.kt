@@ -9,6 +9,7 @@ import android.view.View
 import androidx.appcompat.view.ActionMode
 import androidx.lifecycle.Lifecycle
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
 import app.smallthings.email.legacy.ui.messagelist.NativeMailActionModeTest.Host
 import java.time.Duration
@@ -16,6 +17,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -31,6 +33,9 @@ import org.robolectric.shadows.ShadowPausedLooper
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeMailActionModeMotionTest : RobolectricTest() {
+    @get:Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     private lateinit var controller: ActivityController<Host>
     private lateinit var host: Host
     private var previousScale = 1f

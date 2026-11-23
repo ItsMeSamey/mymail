@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
@@ -38,6 +39,9 @@ import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 @Config(sdk = [28], manifest = Config.NONE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeDrawerBadgeConsumerTest {
+    @get:org.junit.Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     private val first = account("First", 7)
     private val initial = DrawerContract.State(
         accounts = persistentListOf(first), selectedAccountId = first.id, showAccountSelection = true,
