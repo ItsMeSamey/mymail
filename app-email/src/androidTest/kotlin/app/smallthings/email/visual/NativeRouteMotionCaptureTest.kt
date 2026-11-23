@@ -45,7 +45,7 @@ class NativeRouteMotionCaptureTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun captureForwardRouteMotion() {
+    fun captureForwardRouteMotion(): Unit = IsolatedVisualDisplay.runIfRequested {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("visualCapture") == "true")
         check(args.getString("visualFixtureScope") == "synthetic-native-motion")
@@ -63,7 +63,7 @@ class NativeRouteMotionCaptureTest {
         var completed = false
         var expectedWindow: MotionWindowConfiguration? = null
         try {
-            val activity = instrumentation.startActivitySync(Intent().apply {
+            val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
                 component = ComponentName(VisualFixtureAdapter.expectedPackage,
                     "app.smallthings.email.visual.VisualFixtureActivity")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -367,7 +367,7 @@ class NativeRouteMotionCaptureTest {
         val width: Int, val height: Int, val x: Int, val y: Int,
         val densityDpi: Int, val fontScale: Float, val localeTags: String,
         val uiMode: Int, val orientation: Int, val rotation: Int?,
-        val timeZoneId: String, val themeManagerAppTheme: String,
+        val timeZoneId: String, val themeManagerAppTheme: String, val ownedDisplay: String?,
     )
 
     private fun windowConfiguration(owner: Activity): MotionWindowConfiguration {
@@ -380,6 +380,7 @@ class NativeRouteMotionCaptureTest {
             decor.width, decor.height, position[0], position[1], config.densityDpi, config.fontScale,
             config.locales.toLanguageTags(), config.uiMode, config.orientation, decor.display?.rotation,
             java.util.TimeZone.getDefault().id, VisualFixtureAdapter.effectiveAppTheme(),
+            IsolatedVisualDisplay.snapshot(owner, decor),
         )
     }
 
@@ -392,6 +393,7 @@ class NativeRouteMotionCaptureTest {
     }
 
     private fun assertOwnWindow(owner: Activity) {
+        IsolatedVisualDisplay.snapshot(owner, owner.window.decorView)
         check(owner.packageName == VisualFixtureAdapter.expectedPackage)
         check(owner.applicationInfo.uid == android.os.Process.myUid() && !owner.isFinishing && !owner.isDestroyed)
         check(ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(owner) == Stage.RESUMED)

@@ -106,6 +106,7 @@ internal class WindowCapture(
                         .put("processUid", android.os.Process.myUid())
                         .put("activityClass", owner.javaClass.name)
                         .put("windowKind", kind)
+                        .put("ownedDisplay", before.ownedDisplay?.let(::JSONObject) ?: JSONObject.NULL)
                         .put("captureMethod", if (window == null) "PixelCopy.Request.Builder.ofWindow.View" else if (Build.VERSION.SDK_INT >= 34) "UiAutomation.Window" else "PixelCopy.Window")
                         .put("png", png.name)
                         .put("pngSha256", sha256(png))
@@ -175,6 +176,7 @@ internal class WindowCapture(
         val nightMode: Int,
         val effectiveAppTheme: String,
         val timeZoneId: String,
+        val ownedDisplay: String?,
     )
 
     private fun snapshot(owner: Activity, decor: View, fromView: Boolean): WindowState = onMain {
@@ -204,6 +206,7 @@ internal class WindowCapture(
             config.locales.toLanguageTags(), config.uiMode and Configuration.UI_MODE_NIGHT_MASK,
             VisualFixtureAdapter.effectiveAppTheme(),
             java.util.TimeZone.getDefault().id,
+            IsolatedVisualDisplay.snapshot(owner, decor),
         )
     }
 

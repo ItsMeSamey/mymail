@@ -31,7 +31,7 @@ class WindowCaptureTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun captureSelectedFixture() {
+    fun captureSelectedFixture(): Unit = IsolatedVisualDisplay.runIfRequested {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("Visual capture is opt-in.", arguments.getString("visualCapture") == "true")
         check(arguments.getString("visualFixtureScope") == "empty-visual-install") {
@@ -58,7 +58,7 @@ class WindowCaptureTest {
             }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }
-        val activity = instrumentation.startActivitySync(intent)
+        val activity = IsolatedVisualDisplay.startActivity(intent)
         activityForGuard = activity
         var dialog: Dialog? = null
         var inputGuard: AutoCloseable? = null
@@ -73,7 +73,7 @@ class WindowCaptureTest {
             }
             if (spec.preferenceRoot != null) {
                 if (VisualFixtureAdapter.sourceKind == "reference") {
-                    clickResource(capture, checkNotNull(spec.preferenceLabel))
+                    clickResource(capture, activity, checkNotNull(spec.preferenceLabel))
                 }
                 await("Requested settings leaf did not open.") {
                     capture.onMain {
@@ -83,16 +83,16 @@ class WindowCaptureTest {
                 }
             }
             when (fixture) {
-                "welcome" -> awaitResource(capture, "onboarding_welcome_start_button")
+                "welcome" -> awaitResource(capture, activity, "onboarding_welcome_start_button")
                 "setup-blank" -> await("Blank account email editor did not appear.") {
-                    withTargetRoot(capture) { root -> descendants(root).any { it.isVisibleToUser && it.isEditable } }
+                    withTargetRoot(capture, activity, activity.window) { root -> descendants(root).any { it.isVisibleToUser && it.isEditable } }
                 }
                 "settings-main" -> awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
                 "import-overview", "import-results" -> {
                     awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
-                    clickResource(capture, "settings_import_title")
+                    clickResource(capture, activity, "settings_import_title")
                     awaitFragment(capture, activity, ".feature.settings.import.ui.SettingsImportFragment")
-                    awaitResource(capture, "settings_import_pick_document_button")
+                    awaitResource(capture, activity, "settings_import_pick_document_button")
                     if (fixture == "import-results") {
                         inputGuard = capture.onMain { ImportResultsFixture.bind(activity) }
                         await("Synthetic import result rows did not bind.") {
@@ -102,11 +102,11 @@ class WindowCaptureTest {
                 }
                 "export-overview" -> {
                     awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
-                    clickResource(capture, "settings_export_title")
+                    clickResource(capture, activity, "settings_export_title")
                     awaitFragment(capture, activity, ".ui.settings.export.SettingsExportFragment")
                 }
                 "settings-theme-dialog" -> {
-                    clickResource(capture, "settings_theme_label")
+                    clickResource(capture, activity, "settings_theme_label")
                     await("Production theme preference dialog did not open.") {
                         dialog = capture.onMain {
                             fragments(activity).filterIsInstance<DialogFragment>()
@@ -225,26 +225,29 @@ class WindowCaptureTest {
         return context.getString(id)
     }
 
-    private fun awaitResource(capture: WindowCapture, resource: String) {
+    private fun awaitResource(capture: WindowCapture, owner: Activity, resource: String) {
         val text = resourceText(resource)
         await("Expected fixture control did not appear: $resource") {
-            withTargetRoot(capture) { root ->
+            withTargetRoot(capture, owner, owner.window) { root ->
                 descendants(root).any { it.isVisibleToUser && (it.text?.toString() == text || it.contentDescription?.toString() == text) }
             }
         }
     }
 
-    private fun clickResource(capture: WindowCapture, resource: String) {
+    private fun clickResource(capture: WindowCapture, owner: Activity, resource: String) {
         val text = resourceText(resource)
         repeat(8) {
             VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
-            val clicked = withTargetRoot(capture) { root ->
+            val clicked = withTargetRoot(capture, owner, owner.window) { root ->
                 val node = descendants(root).firstOrNull {
                     it.isVisibleToUser && (it.text?.toString() == text || it.contentDescription?.toString() == text)
                 }
                 var target = node
                 while (target != null && target.packageName?.toString() == VisualFixtureAdapter.expectedPackage) {
-                    if (target.isClickable) return@withTargetRoot target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    if (target.isClickable) {
+                        IsolatedVisualDisplay.beforeSemanticInput(owner, owner.window.decorView, target)
+                        return@withTargetRoot target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    }
                     target = target.parent
                 }
                 false
@@ -253,9 +256,11 @@ class WindowCaptureTest {
                 instrumentation.waitForIdleSync()
                 return
             }
-            val scrolled = withTargetRoot(capture) { root ->
-                descendants(root).firstOrNull { it.isVisibleToUser && it.isScrollable }
-                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+            val scrolled = withTargetRoot(capture, owner, owner.window) { root ->
+                val target = descendants(root).firstOrNull { it.isVisibleToUser && it.isScrollable }
+                    ?: return@withTargetRoot false
+                IsolatedVisualDisplay.beforeSemanticInput(owner, owner.window.decorView, target)
+                target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             }
             if (!scrolled) SystemClock.sleep(100) else SystemClock.sleep(150)
         }
@@ -288,7 +293,7 @@ class WindowCaptureTest {
         }
     }
 
-    /** Never inspect node text until the active root matches the retained fixture Window. */
+    /** Never inspect node text until the selected root matches the retained fixture Window/display. */
     private fun inspectWindowPrivacy(capture: WindowCapture, owner: Activity, window: Window): PrivacyState {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Accessibility checks must run off main." }
         val expected = VisualFixtureAdapter.expectedPackage
@@ -304,7 +309,9 @@ class WindowCaptureTest {
                 !decor.hasWindowFocus() || decor.width <= 0 || decor.height <= 0 || decor.windowToken == null
             ) null else decor.createAccessibilityNodeInfo()?.windowId?.takeIf { it >= 0 }
         } ?: return PrivacyState("owned-window-not-ready")
-        val root = capture.automation.rootInActiveWindow ?: return PrivacyState("active-root-missing")
+        val root = (if (IsolatedVisualDisplay.isActive()) {
+            IsolatedVisualDisplay.ownedRoot(capture.automation, owner, window.decorView)
+        } else capture.automation.rootInActiveWindow) ?: return PrivacyState("owned-root-missing")
         if (root.packageName?.toString() != expected) return PrivacyState("active-root-not-owned")
         if (root.windowId != windowId) return PrivacyState("active-root-window-mismatch")
         var editableCount = 0
@@ -330,9 +337,15 @@ class WindowCaptureTest {
         return PrivacyState(if (stillOwned) "ready" else "owned-window-changed", editableCount)
     }
 
-    private fun withTargetRoot(capture: WindowCapture, block: (AccessibilityNodeInfo) -> Boolean): Boolean {
-        val root = capture.automation.rootInActiveWindow ?: return false
-        if (root.packageName?.toString() != VisualFixtureAdapter.expectedPackage) return false
+    private fun withTargetRoot(capture: WindowCapture, owner: Activity, window: Window,
+        block: (AccessibilityNodeInfo) -> Boolean): Boolean {
+        val root = (if (IsolatedVisualDisplay.isActive()) {
+            IsolatedVisualDisplay.ownedRoot(capture.automation, owner, window.decorView)
+        } else capture.automation.rootInActiveWindow) ?: return false
+        val windowId = capture.onMain { window.decorView.createAccessibilityNodeInfo()?.windowId }
+        if (root.packageName?.toString() != VisualFixtureAdapter.expectedPackage || root.windowId != windowId) return false
+        if (descendants(root).any { it.packageName?.toString() != VisualFixtureAdapter.expectedPackage ||
+                it.windowId != windowId }) return false
         return block(root)
     }
 

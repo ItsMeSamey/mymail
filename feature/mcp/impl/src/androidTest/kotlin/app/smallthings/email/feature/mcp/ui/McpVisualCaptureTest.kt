@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 /** Opt-in synthetic captures in the existing no-network library test APK; never the personal app. */
 @RunWith(AndroidJUnit4::class)
 class McpVisualCaptureTest {
-    @Test fun captureNativeMcpWindow() {
+    @Test fun captureNativeMcpWindow(): Unit = IsolatedVisualDisplay.runIfRequested {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("visualCapture") == "true")
         check(args.getString("visualFixtureScope") == "synthetic-mcp-ui")
@@ -39,9 +39,12 @@ class McpVisualCaptureTest {
         val intent = Intent(instrumentation.context, McpApprovalTestActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            ActivityScenario.launch<McpApprovalTestActivity>(intent).use { scenario ->
+            ActivityScenario.launch<McpApprovalTestActivity>(intent, IsolatedVisualDisplay.optionsFor(intent)).use { scenario ->
                 try {
-                    scenario.onActivity { host -> fixture = McpVisualFixture.create(host, fixtureId) }
+                    scenario.onActivity { host ->
+                        IsolatedVisualDisplay.checkActivity(host)
+                        fixture = McpVisualFixture.create(host, fixtureId)
+                    }
                     val current = checkNotNull(fixture)
                     val readyBy = SystemClock.uptimeMillis() + 5_000
                     while (!capture.onMain { current.activityReady() }) {

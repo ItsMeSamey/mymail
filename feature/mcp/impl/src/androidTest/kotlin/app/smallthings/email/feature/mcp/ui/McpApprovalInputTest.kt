@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 /** No Email application, provider, account, mail store or network operation is started. */
 @RunWith(AndroidJUnit4::class)
 class McpApprovalInputTest {
-    @Test fun largeFontSheetHasReachableCustomActionAndUnclippedLabel() {
+    @Test fun largeFontSheetHasReachableCustomActionAndUnclippedLabel(): Unit = IsolatedVisualDisplay.runIfRequested {
         org.junit.Assume.assumeTrue(mcpFontScaleOverride() == 2.0f)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         val baseline = Configuration(app.resources.configuration)
@@ -152,13 +152,16 @@ class McpApprovalInputTest {
             }
             val event = MotionEvent.obtain(downTime, now, action, 1, arrayOf(properties), arrayOf(coordinates),
                 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, flags)
-            try { sheet.dialog.window!!.callback.dispatchTouchEvent(event) } finally { event.recycle() }
+            try {
+                IsolatedVisualDisplay.beforeLocalInput(activity, sheet.dialog.window!!.decorView)
+                sheet.dialog.window!!.callback.dispatchTouchEvent(event)
+            } finally { event.recycle() }
         }
     }
 
     private fun withSheet(block: (Fixture) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val activity = instrumentation.startActivitySync(Intent(instrumentation.context, McpApprovalTestActivity::class.java)
+        val activity = IsolatedVisualDisplay.startActivity(Intent(instrumentation.context, McpApprovalTestActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as McpApprovalTestActivity
         var fixture: Fixture? = null
         try {
