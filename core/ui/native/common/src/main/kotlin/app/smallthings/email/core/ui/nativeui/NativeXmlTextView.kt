@@ -108,7 +108,6 @@ open class NativeXmlTextView private constructor(
         breakStrategy = source.breakStrategy
         hyphenationFrequency = source.hyphenationFrequency
         justificationMode = source.justificationMode
-        if (xml.hasExplicitTextLocale) textLocales = source.textLocales
         setFontFeatureSettings(source.fontFeatureSettings)
         setLineSpacing(source.lineSpacingExtra, source.lineSpacingMultiplier)
         setText(source.text, xml.bufferType)
@@ -361,7 +360,6 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
     val hintColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorHint)
     val linkColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorLink)
     val highlightColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorHighlight)
-    val hasExplicitTextLocale: Boolean
     val layoutDirection: Int
     val textDirection: Int
     val textAlignment: Int
@@ -373,17 +371,15 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
     init {
         val values = context.obtainStyledAttributes(
             attrs,
-            intArrayOf(android.R.attr.textAppearance, android.R.attr.singleLine, android.R.attr.bufferType, android.R.attr.textColor, android.R.attr.lineHeight, android.R.attr.textLocale, android.R.attr.layoutDirection, android.R.attr.textDirection, android.R.attr.textAlignment),
+            intArrayOf(android.R.attr.textAppearance, android.R.attr.singleLine, android.R.attr.bufferType, android.R.attr.textColor, android.R.attr.lineHeight, android.R.attr.layoutDirection, android.R.attr.textDirection, android.R.attr.textAlignment),
             defStyleAttr, 0,
         )
         var resolvedLineHeight: TypedValue? = null
         try {
             appearance = values.getResourceId(0, 0)
-            hasExplicitTextLocale = values.hasValue(5) ||
-                (appearance != 0 && styleDefines(context, appearance, android.R.attr.textLocale))
-            layoutDirection = values.getInt(6, android.view.View.LAYOUT_DIRECTION_INHERIT)
-            textDirection = values.getInt(7, android.view.View.TEXT_DIRECTION_INHERIT)
-            textAlignment = values.getInt(8, android.view.View.TEXT_ALIGNMENT_INHERIT)
+            layoutDirection = values.getInt(5, android.view.View.LAYOUT_DIRECTION_INHERIT)
+            textDirection = values.getInt(6, android.view.View.TEXT_DIRECTION_INHERIT)
+            textAlignment = values.getInt(7, android.view.View.TEXT_ALIGNMENT_INHERIT)
             resolvedLineHeight = values.peekValue(4)?.let { TypedValue().apply { setTo(it) } }
             singleLine = values.getBoolean(1, false)
             bufferType = when (values.getInt(2, 0)) {
@@ -425,11 +421,6 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
         else if (value.type == TypedValue.TYPE_DIMENSION)
             TypedValue.complexToDimensionPixelSize(value.data, context.resources.displayMetrics)
         else null
-    }
-
-    private fun styleDefines(context: Context, style: Int, attribute: Int): Boolean {
-        val values = context.resources.newTheme().obtainStyledAttributes(style, intArrayOf(attribute))
-        return try { values.hasValue(0) } finally { values.recycle() }
     }
 
     fun resolveColors(context: Context): ColorStateList = inkColors.resolve(context)

@@ -107,10 +107,17 @@ class NativeXmlTextViewTest {
         view.setTypeface(null, Typeface.BOLD)
         view.setLineHeight(80)
         view.setTypeface(null, Typeface.NORMAL)
+        val expected = TextView(context).apply {
+            setTypeface(null, Typeface.BOLD)
+            setTypeface(null, Typeface.NORMAL)
+        }
+        assertNull(expected.typeface) // Null is the platform's default-family representation.
         view.setLineSpacing(3.5f, 1.15f)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
         measure(view)
-        assertFalse(view.typeface.isBold)
+        assertNull(view.typeface)
+        assertEquals(expected.paint.isFakeBoldText, view.paint.isFakeBoldText)
+        assertEquals(expected.paint.textSkewX, view.paint.textSkewX, 0f)
         assertEquals(3.5f, view.lineSpacingExtra, .0001f)
         assertEquals(1.15f, view.lineSpacingMultiplier, .0001f)
         view.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD_ITALIC)
@@ -145,7 +152,7 @@ class NativeXmlTextViewTest {
     fun explicitWidgetStyleColorsOutrankConflictingTextAppearanceAfterRebind() {
         val context = context()
         val attrs = Robolectric.buildAttributeSet()
-            .setStyleAttribute("@android:style/Widget.Material.Button")
+            .setStyleAttribute("@android:style/TextAppearance.Material.Body1")
             .addAttribute(android.R.attr.textAppearance, "@android:style/TextAppearance.Material.Inverse")
             .build()
         val expected = TextView(context, attrs)
@@ -197,11 +204,11 @@ class NativeXmlTextViewTest {
     @Test
     fun explicitTextLocaleRemainsExplicitOnConfigurationChange() {
         val context = context()
-        val attrs = Robolectric.buildAttributeSet()
-            .addAttribute(android.R.attr.textLocale, "de-DE")
-            .build()
-        val expected = TextView(context, attrs)
-        val view = NativeXmlTextView(context, attrs)
+        val explicit = android.os.LocaleList(java.util.Locale.GERMANY)
+        val expected = TextView(context).apply { textLocales = explicit }
+        val view = NativeXmlTextView(context).apply { textLocales = explicit }
+        assertEquals(explicit, expected.textLocales)
+        assertEquals(explicit, view.textLocales)
         val previous = android.os.LocaleList.getDefault()
         try {
             val locales = android.os.LocaleList(java.util.Locale.JAPAN)
@@ -210,7 +217,33 @@ class NativeXmlTextViewTest {
             expected.dispatchConfigurationChanged(changed)
             view.dispatchConfigurationChanged(changed)
             assertEquals(expected.textLocales, view.textLocales)
-            assertEquals("de", view.textLocales[0].language)
+            assertEquals(explicit, view.textLocales)
+        } finally {
+            android.os.LocaleList.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun unsupportedTextLocaleXmlDoesNotFreezeTheFrameworkDefault() {
+        val context = context()
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textLocale, "de-DE")
+            .build()
+        val previous = android.os.LocaleList.getDefault()
+        try {
+            val initial = android.os.LocaleList(java.util.Locale.US)
+            android.os.LocaleList.setDefault(initial)
+            val expected = TextView(context, attrs)
+            val view = NativeXmlTextView(context, attrs)
+            assertEquals(initial, expected.textLocales)
+            assertEquals(expected.textLocales, view.textLocales)
+            val locales = android.os.LocaleList(java.util.Locale.JAPAN)
+            android.os.LocaleList.setDefault(locales)
+            val changed = Configuration(context.resources.configuration).apply { setLocales(locales) }
+            expected.dispatchConfigurationChanged(changed)
+            view.dispatchConfigurationChanged(changed)
+            assertEquals(locales, expected.textLocales)
+            assertEquals(expected.textLocales, view.textLocales)
         } finally {
             android.os.LocaleList.setDefault(previous)
         }
@@ -367,14 +400,23 @@ class NativeXmlTextViewTest {
     fun appThemeAliasResourcesUseTheLiveNativeSchemeOnFirstFrameAndReconfiguration() {
         val themed = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
         val view = NativeXmlTextView(themed)
+        val primary = NativeXmlTextView(themed, Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textColor, "?android:attr/textColorPrimary")
+            .build())
+        // The framework's default small text appearance uses the theme's secondary selector.
+        assertEquals(themed.getColorStateList(ThemeColorsR.color.email_default_color_secondary_text).defaultColor,
+            TextView(themed).textColors.defaultColor)
         val light = themed.nativeColorScheme()
-        assertEquals(light.onSurface, view.textColors.defaultColor)
+        assertEquals(light.onSurfaceVariant, view.textColors.defaultColor)
+        assertEquals(light.onSurface, primary.textColors.defaultColor)
         assertEquals(light.primary, view.linkTextColors.defaultColor)
         assertEquals(light.primaryFixedDim, view.highlightColor)
         themed.setTheme(ThemeColorsR.style.Theme2_Main_Dark)
         view.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
+        primary.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
         val dark = themed.nativeColorScheme()
-        assertEquals(dark.onSurface, view.textColors.defaultColor)
+        assertEquals(dark.onSurfaceVariant, view.textColors.defaultColor)
+        assertEquals(dark.onSurface, primary.textColors.defaultColor)
         assertEquals(dark.primary, view.linkTextColors.defaultColor)
     }
 
