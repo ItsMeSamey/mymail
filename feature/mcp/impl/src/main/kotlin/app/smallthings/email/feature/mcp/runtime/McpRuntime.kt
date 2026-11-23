@@ -231,7 +231,7 @@ internal class McpRuntime(
         val operationId = command.operationId ?: throw McpToolInputException("operation_id_required")
         val fingerprint = if (command is MailCommand.Mutate) {
             mailSlots.withPermit { executor.prepare(command, access).fingerprint }
-        } else executor.readFingerprint(command, grant.allowedAccountIds)
+        } else mailSlots.withPermit { executor.readFingerprint(command, grant.allowedAccountIds) }
         val operation = engine.submit(
             grant, operationId, OperationSpec(command.canonicalCommand, fingerprint, operationKind(command).name.lowercase()),
         )

@@ -21,7 +21,23 @@ internal class MailToolExecutor(
 ) {
     private val pager = MailReadPager(budget)
 
-    suspend fun read(command: MailCommand, access: MailAccess): Map<String, Any?> {
+    suspend fun read(command: MailCommand, access: MailAccess): Map<String, Any?> =
+        read(command, access) {}
+
+    /** Fingerprint the returned snapshot; a later backend lookup could bless different content. */
+    suspend fun readForDisclosure(command: MailCommand, access: MailAccess): Pair<Map<String, Any?>, String> {
+        var targetReadRevision: String? = null
+        val result = read(command, MailAccess(access.accountIds, bindReadSnapshot = true)) { targetReadRevision = it }
+        return result to MailLocalPreview.readFingerprint(
+            command, access.accountIds, targetReadRevision, result.takeIf { command is MailCommand.Read },
+        )
+    }
+
+    private suspend fun read(
+        command: MailCommand,
+        access: MailAccess,
+        snapshot: (String?) -> Unit,
+    ): Map<String, Any?> {
         requireScope(command, access)
         return when (command) {
             is MailCommand.ListAccounts -> {
@@ -59,10 +75,12 @@ internal class MailToolExecutor(
                 if (command.draft) {
                     val content = backend.readDraft(access, command.key, command.offset, command.limit)
                     if (content.key != command.key) invalidBackend()
+                    snapshot(content.readRevision)
                     draftPage(command, content)
                 } else {
                     val content = backend.read(access, command.key, command.offset, command.limit)
                     if (content.message.key != command.key) invalidBackend()
+                    snapshot(content.readRevision)
                     messagePage(command, content)
                 }
             }
@@ -78,8 +96,12 @@ internal class MailToolExecutor(
     fun mutationReceipt(receipt: MailMutationReceipt): Map<String, Any?> =
         budget.requireFits(MailResultJson.receipt(receipt))
 
-    fun readFingerprint(command: MailCommand, allowedAccountIds: Set<String>): String =
-        MailLocalPreview.readFingerprint(command, allowedAccountIds)
+    suspend fun readFingerprint(command: MailCommand, allowedAccountIds: Set<String>): String {
+        val access = MailAccess(allowedAccountIds)
+        requireScope(command, access)
+        return if (command is MailCommand.Read) readForDisclosure(command, access).second
+            else MailLocalPreview.readFingerprint(command, allowedAccountIds)
+    }
 
     suspend fun localPreview(
         command: MailCommand,
@@ -97,6 +119,7 @@ internal class MailToolExecutor(
         }
         val accountId = command.accountIds.singleOrNull()
         if (accountId != null && accountId !in accountLabels) throw MailBackendException("account_not_found")
+        val targetRead = if (command is MailCommand.Read) readForDisclosure(command, access) else null
         val target = if (command is MailCommand.Read) backend.describeTarget(access, command.key) else null
         val needsFolders = command is MailCommand.Search && command.query.folderId != null ||
             command is MailCommand.Mutate && (prepared?.summary?.source != null || prepared?.summary?.destinationFolderId != null)
@@ -106,7 +129,7 @@ internal class MailToolExecutor(
             else -> emptyMap()
         }
         return MailLocalPreview.create(command, prepared, allowedAccountIds,
-            MailPreviewLabels(accountLabels, folders, target?.subject))
+            MailPreviewLabels(accountLabels, folders, targetRead?.first?.get("subject") as? String, targetRead?.second))
     }
 
     private fun messagePage(command: MailCommand.Read, content: MailContent): Map<String, Any?> {

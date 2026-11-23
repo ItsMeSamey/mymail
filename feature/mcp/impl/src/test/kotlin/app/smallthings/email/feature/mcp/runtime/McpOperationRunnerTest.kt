@@ -209,6 +209,75 @@ class McpOperationRunnerTest {
         }
     }
 
+    @Test fun `approved targeted read publishes unchanged snapshot only`() = runBlocking {
+        for (name in listOf("messages.read", "drafts.read")) {
+            val f = Fixture(readMode = PermissionMode.ASK)
+            val operation = f.submit(f.command(name))
+            f.engine.approveOperationLocally(operation.id, f.record(operation).fingerprint)
+            f.runner.run(operation.id)
+            assertEquals(OperationState.SUCCEEDED, f.record(operation).state)
+            assertEquals("Synthetic revision A", McpJson.parseObject(f.record(operation).resultJson!!)["body"])
+            assertEquals(0, f.backend.targetDescriptions)
+            assertEquals(2, f.backend.reads)
+            assertEquals(0, f.backend.writes)
+        }
+    }
+
+    @Test fun `changed targeted snapshot cannot reuse read approval or publish result`() = runBlocking {
+        for (name in listOf("messages.read", "drafts.read")) {
+            val f = Fixture(readMode = PermissionMode.ASK)
+            val operation = f.submit(f.command(name))
+            f.engine.approveOperationLocally(operation.id, f.record(operation).fingerprint)
+            f.backend.readRevision = OTHER_FINGERPRINT
+            f.backend.readBody = "Synthetic revision B"
+            // A later current revision matching A must not bless the already-read B payload.
+            f.backend.afterRead = { f.backend.readRevision = FINGERPRINT }
+            f.runner.run(operation.id)
+            assertEquals(OperationState.FAILED, f.record(operation).state)
+            assertEquals("conflict", f.record(operation).errorCode)
+            assertFalse(f.record(operation).commitAttempted)
+            assertNull(f.record(operation).resultJson)
+            assertNull(f.engine.operationStatus(f.caller, f.connection.token, operation.id).resultJson)
+            assertEquals(0, f.backend.targetDescriptions)
+            assertEquals(2, f.backend.reads)
+            assertEquals(0, f.backend.writes)
+        }
+    }
+
+    @Test fun `later edit cannot replace the approved snapshot already returned by backend`() = runBlocking {
+        val f = Fixture(readMode = PermissionMode.ASK)
+        val operation = f.submit(f.command("drafts.read"))
+        f.engine.approveOperationLocally(operation.id, f.record(operation).fingerprint)
+        f.backend.afterRead = {
+            f.backend.readRevision = OTHER_FINGERPRINT
+            f.backend.readBody = "Synthetic revision B"
+        }
+        f.runner.run(operation.id)
+        assertEquals(OperationState.SUCCEEDED, f.record(operation).state)
+        assertEquals("Synthetic revision A", McpJson.parseObject(f.record(operation).resultJson!!)["body"])
+        assertEquals(0, f.backend.targetDescriptions)
+        assertEquals(0, f.backend.writes)
+    }
+
+    @Test fun `changed returned body with same backend revision cannot reuse approval`() = runBlocking {
+        for (name in listOf("messages.read", "drafts.read")) {
+            val f = Fixture(readMode = PermissionMode.ASK)
+            val operation = f.submit(f.command(name))
+            f.engine.approveOperationLocally(operation.id, f.record(operation).fingerprint)
+            // The backend revision intentionally stays A: the exact returned result must also be bound.
+            f.backend.readBody = "Synthetic revision B"
+            f.runner.run(operation.id)
+            assertEquals(OperationState.FAILED, f.record(operation).state)
+            assertEquals("conflict", f.record(operation).errorCode)
+            assertFalse(f.record(operation).commitAttempted)
+            assertNull(f.record(operation).resultJson)
+            assertNull(f.engine.operationStatus(f.caller, f.connection.token, operation.id).resultJson)
+            assertEquals(0, f.backend.targetDescriptions)
+            assertEquals(2, f.backend.reads)
+            assertEquals(0, f.backend.writes)
+        }
+    }
+
     private class Fixture(
         val sendMode: PermissionMode = PermissionMode.ALLOW,
         val readMode: PermissionMode = PermissionMode.ALLOW,
@@ -246,6 +315,9 @@ class McpOperationRunnerTest {
                 "drafts.send" -> arguments.putAll(mapOf(
                     "account_id" to ACCOUNT, "folder_id" to "12", "message_id" to "34", "expected_version" to "version-1",
                 ))
+                "messages.read", "drafts.read" -> arguments.putAll(mapOf(
+                    "account_id" to ACCOUNT, "folder_id" to "12", "message_id" to "34",
+                ))
                 "folders.list" -> arguments["account_id"] = ACCOUNT
                 "accounts.list" -> Unit
                 else -> error("unsupported fixture")
@@ -253,7 +325,7 @@ class McpOperationRunnerTest {
             return McpToolCodec.parse(name, arguments) as MailCommand
         }
 
-        fun submit(command: MailCommand = command()): OperationView {
+        suspend fun submit(command: MailCommand = command()): OperationView {
             val grant = engine.authorizePrepare(caller, connection.token, command.capability, command.accountIds)
             val fingerprint = if (command is MailCommand.Mutate) FINGERPRINT
                 else executor.readFingerprint(command, grant.allowedAccountIds)
@@ -283,10 +355,14 @@ class McpOperationRunnerTest {
         var beforeGate: suspend () -> Unit = {}
         var afterGate: suspend () -> Unit = {}
         var afterRead: suspend () -> Unit = {}
+        var readRevision = FINGERPRINT
+        var readBody = "Synthetic revision A"
+        var targetDescriptions = 0
 
         override suspend fun describeTarget(access: MailAccess, key: MailKey): MailTarget {
             check(key.accountId in access.accountIds)
             check(key == MailKey(ACCOUNT, 12, 34))
+            targetDescriptions++
             return MailTarget("Synthetic account", "Synthetic folder", "Synthetic")
         }
 
@@ -303,8 +379,25 @@ class McpOperationRunnerTest {
             return listOf(MailFolder(12, "Synthetic folder", "INBOX", 0))
         }
         override suspend fun search(access: MailAccess, accountId: String, query: MailQuery): MailPage = error("unused")
-        override suspend fun read(access: MailAccess, key: MailKey, offset: Int, limit: Int): MailContent = error("unused")
-        override suspend fun readDraft(access: MailAccess, key: MailKey, offset: Int, limit: Int): MailDraftContent = error("unused")
+        override suspend fun read(access: MailAccess, key: MailKey, offset: Int, limit: Int): MailContent {
+            check(key.accountId in access.accountIds)
+            reads++
+            val snapshot = MailContent(
+                MailSummary(key, key.messageId, "Synthetic", emptyList(), emptyList(), 0, false, false, false),
+                emptyList(), emptyList(), readBody, MailBodyFormat.PLAIN, offset, null, true,
+                "version", emptyList(), readRevision,
+            )
+            afterRead()
+            return snapshot
+        }
+        override suspend fun readDraft(access: MailAccess, key: MailKey, offset: Int, limit: Int): MailDraftContent {
+            check(key.accountId in access.accountIds)
+            reads++
+            val snapshot = MailDraftContent(key, "version", 0, "Synthetic", emptyList(), emptyList(), emptyList(),
+                readBody, MailBodyFormat.PLAIN, offset, null, emptyList(), readRevision)
+            afterRead()
+            return snapshot
+        }
 
         override suspend fun prepare(access: MailAccess, mutation: MailMutation): PreparedMailOperation {
             preparations++

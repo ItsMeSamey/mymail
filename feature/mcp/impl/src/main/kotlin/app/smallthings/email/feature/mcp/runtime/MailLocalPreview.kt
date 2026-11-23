@@ -16,6 +16,7 @@ internal class MailPreviewLabels(
     accounts: Map<String, String>,
     folders: Map<Long, String> = emptyMap(),
     val targetSubject: String? = null,
+    val targetReadFingerprint: String? = null,
 ) {
     val accounts = accounts.toMap()
     private val folders = folders.toMap()
@@ -26,13 +27,26 @@ internal class MailPreviewLabels(
 
 /** Local-only approval content. It is never returned by operations.status or any MCP tool. */
 internal object MailLocalPreview {
-    fun readFingerprint(command: MailCommand, allowedAccountIds: Set<String>): String {
+    fun readFingerprint(
+        command: MailCommand,
+        allowedAccountIds: Set<String>,
+        targetReadRevision: String? = null,
+        targetResult: Map<String, Any?>? = null,
+    ): String {
         requireRead(command, allowedAccountIds)
+        if (command is MailCommand.Read) {
+            if (targetReadRevision?.matches(Regex("[0-9a-f]{64}")) != true || targetResult == null) invalid()
+        } else if (targetReadRevision != null || targetResult != null) invalid()
+        // List/search approval authorizes this bounded query over current authorized accounts.
+        // A targeted read authorizes the exact account/message snapshot instead.
         val value = McpJson.encode(mapOf(
-            "domain" to "email-mcp-read-v1",
+            "domain" to if (command is MailCommand.Read) "email-mcp-target-read-v2" else "email-mcp-read-v1",
             "command" to command.canonicalCommand,
             "account_ids" to allowedAccountIds.sorted(),
-        ), canonical = true)
+        ) + if (command is MailCommand.Read) mapOf(
+            "target_revision" to targetReadRevision, "target_result" to targetResult,
+        ) else emptyMap(),
+            canonical = true)
         val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
         val hex = "0123456789abcdef"
         return buildString(bytes.size * 2) {
@@ -52,8 +66,12 @@ internal object MailLocalPreview {
     ): McpLocalPreview {
         if (command !is MailCommand.Mutate) {
             if (prepared != null) invalid()
+            requireRead(command, allowedAccountIds)
+            val fingerprint = if (command is MailCommand.Read) {
+                labels.targetReadFingerprint?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: invalid()
+            } else readFingerprint(command, allowedAccountIds)
             return McpLocalPreview(
-                fingerprint = readFingerprint(command, allowedAccountIds),
+                fingerprint = fingerprint,
                 kind = McpUiOperationKind.READ,
                 subject = labels.targetSubject,
                 targetDescriptions = readTargets(command, allowedAccountIds, labels),

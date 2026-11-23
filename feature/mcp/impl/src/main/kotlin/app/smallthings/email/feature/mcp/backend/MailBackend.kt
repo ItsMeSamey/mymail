@@ -1,7 +1,7 @@
 package app.smallthings.email.feature.mcp.backend
 
 /** Constructed from the live connection policy, never from tool arguments. */
-class MailAccess(accountIds: Set<String>) {
+class MailAccess(accountIds: Set<String>, val bindReadSnapshot: Boolean = false) {
     val accountIds: Set<String> = accountIds.toSet()
 }
 
@@ -37,6 +37,8 @@ data class MailContent(
     val complete: Boolean,
     val version: String,
     val attachments: List<MailAttachment>,
+    /** Private disclosure binding; absent revisions fail closed for Ask. Never included in tool JSON. */
+    val readRevision: String? = null,
 )
 data class MailDraftContent(
     val key: MailKey,
@@ -51,6 +53,8 @@ data class MailDraftContent(
     val bodyOffset: Int,
     val nextBodyOffset: Int?,
     val attachments: List<MailAttachment>,
+    /** Private disclosure binding; absent revisions fail closed for Ask. Never included in tool JSON. */
+    val readRevision: String? = null,
 )
 enum class MailBodyFormat { PLAIN, HTML }
 enum class MailBodyMode { REPLACE, APPEND }
