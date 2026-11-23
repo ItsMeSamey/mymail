@@ -6,6 +6,8 @@ import app.smallthings.email.core.preference.debugging.DefaultDebuggingSettingsP
 import app.smallthings.email.core.preference.debugging.DebuggingSettings
 import app.smallthings.email.core.preference.display.coreSettings.DefaultDisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
+import app.smallthings.email.core.preference.display.inboxSettings.DefaultDisplayInboxSettingsPreferenceManager
+import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DefaultMessageListPreferencesManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
@@ -31,6 +33,46 @@ import net.thunderbird.components.core.logging.ToggleableLogger
 import net.thunderbird.components.core.logging.testing.TestLogger
 
 class FixedSettingsPolicyTest {
+    @Test
+    fun `compose remains available after old storage direct saves and preference reload`() = runTest {
+        val provider = TestStorageProvider(mapOf("showComposeButtonOnMessageList" to "false"))
+        val manager = DefaultDisplayInboxSettingsPreferenceManager(
+            TestLogger(), provider, StandardTestDispatcher(testScheduler), this, DefaultPreferenceChangeBroker(),
+        )
+        assertTrue(manager.getConfig().isShowComposeButtonOnMessageList)
+
+        manager.save(DisplayInboxSettings(isShowComposeButtonOnMessageList = false, isThreadedViewEnabled = false))
+        testScheduler.runCurrent()
+        assertEquals("true", provider.values["showComposeButtonOnMessageList"])
+        assertTrue(manager.getConfig().isShowComposeButtonOnMessageList)
+        assertFalse(manager.getConfig().isThreadedViewEnabled)
+
+        provider.values["showComposeButtonOnMessageList"] = "false"
+        manager.receive(PreferenceScope.DISPLAY_INBOX)
+        assertTrue(manager.getConfig().isShowComposeButtonOnMessageList)
+    }
+
+    @Test
+    fun `contact name color follows theme without losing inactive backup color or other choices`() {
+        val provider = TestStorageProvider(mapOf("changeRegisteredNameColor" to "true", "registeredNameColor" to "-65536"))
+        val manager = DefaultMessageListPreferencesManager(TestLogger(), provider, DefaultPreferenceChangeBroker())
+        assertFalse(manager.getConfig().isChangeContactNameColor)
+        assertEquals(-65536, manager.getConfig().contactNameColor)
+
+        manager.save(
+            DisplayMessageListSettings(isChangeContactNameColor = true, contactNameColor = -16711936, previewLines = 4),
+        )
+        assertEquals("false", provider.values["changeRegisteredNameColor"])
+        assertEquals("-16711936", provider.values["registeredNameColor"])
+        assertFalse(manager.getConfig().isChangeContactNameColor)
+        assertEquals(4, manager.getConfig().previewLines)
+
+        provider.values["changeRegisteredNameColor"] = "true"
+        manager.receive(PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST)
+        assertFalse(manager.getConfig().isChangeContactNameColor)
+        assertEquals(-16711936, manager.getConfig().contactNameColor)
+    }
+
     @Test
     fun `old density is compact on load save and imported preference notification`() {
         val provider = TestStorageProvider(mapOf("messageListDensity" to "Relaxed"))

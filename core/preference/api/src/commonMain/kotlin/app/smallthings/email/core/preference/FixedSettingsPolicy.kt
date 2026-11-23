@@ -2,6 +2,7 @@ package app.smallthings.email.core.preference
 
 import app.smallthings.email.core.preference.debugging.DebuggingSettings
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
+import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
 import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
@@ -25,8 +26,11 @@ object FixedSettingsPolicy {
         messageListSettings = normalize(settings.messageListSettings),
     )
 
+    fun normalize(settings: DisplayInboxSettings): DisplayInboxSettings =
+        settings.copy(isShowComposeButtonOnMessageList = true)
+
     fun normalize(settings: DisplayMessageListSettings): DisplayMessageListSettings =
-        settings.copy(uiDensity = UiDensity.Compact)
+        settings.copy(uiDensity = UiDensity.Compact, isChangeContactNameColor = false)
 
     fun normalize(settings: NetworkSettings): NetworkSettings = settings.copy(backgroundOps = BackgroundOps.ALWAYS)
 
@@ -54,6 +58,8 @@ object FixedSettingsPolicy {
         put("messageComposeTheme", SubTheme.USE_GLOBAL.name)
         put("animations", AnimationPreference.FOLLOW_SYSTEM.name)
         put("messageListDensity", UiDensity.Compact.name)
+        put("showComposeButtonOnMessageList", "true")
+        put("changeRegisteredNameColor", "false")
         put("backgroundOperations", BackgroundOps.ALWAYS.name)
         put("useVolumeKeysForNavigation", "false")
         put("quietTimeEnabled", "false")

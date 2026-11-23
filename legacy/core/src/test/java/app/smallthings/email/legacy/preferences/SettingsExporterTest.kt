@@ -70,6 +70,25 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun exportPreferences_canonicalizesComposeAndContactColorWithoutChangingStoredChoices() = runTest {
+        storageProvider.createStorageEditor()
+            .putString("showComposeButtonOnMessageList", "false")
+            .putString("changeRegisteredNameColor", "true")
+            .putString("registeredNameColor", "-65536")
+            .commit()
+
+        val values = exportPreferences(true, emptySet()).rootElement.getChild("global").getChildren("value")
+            .associate { it.getAttributeValue("key") to it.text }
+
+        assertThat(values["showComposeButtonOnMessageList"]).isEqualTo("true")
+        assertThat(values["changeRegisteredNameColor"]).isEqualTo("false")
+        assertThat(values["registeredNameColor"]).isEqualTo("#ff0000")
+        assertThat(storageProvider.storage.getAll()["showComposeButtonOnMessageList"]).isEqualTo("false")
+        assertThat(storageProvider.storage.getAll()["changeRegisteredNameColor"]).isEqualTo("true")
+        assertThat(storageProvider.storage.getAll()["registeredNameColor"]).isEqualTo("-65536")
+    }
+
+    @Test
     fun exportPreferences_canonicalizesNotificationPrivacyWhileKeepingLegacyWireKeys() = runTest {
         storageProvider.createStorageEditor()
             .putString("quietTimeEnabled", "true")
