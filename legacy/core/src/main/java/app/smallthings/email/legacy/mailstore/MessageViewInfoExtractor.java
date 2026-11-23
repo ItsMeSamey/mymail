@@ -245,12 +245,39 @@ public class MessageViewInfoExtractor {
                 }
             }
 
-            String sanitizedHtml = htmlProcessor.processForDisplay(html.toString());
+            String sanitizedHtml = containsOnlyGeneratedPlainText(viewables) ?
+                    htmlProcessor.processGeneratedContentForDisplay(html.toString()) :
+                    htmlProcessor.processForDisplay(html.toString());
 
             return new ViewableExtractedText(text.toString(), sanitizedHtml);
         } catch (Exception e) {
             throw new MessagingException("Couldn't extract viewable parts", e);
         }
+    }
+
+    /**
+     * Trust comes from the selected MIME viewables, never from sender markup or CSS class names.
+     * Embedded headers, unknown viewables and any selected HTML keep the original display path.
+     */
+    private boolean containsOnlyGeneratedPlainText(List<Viewable> viewables) {
+        if (viewables.isEmpty()) {
+            return false;
+        }
+        for (Viewable viewable : viewables) {
+            if (viewable instanceof Text) {
+                continue;
+            }
+            if (viewable instanceof Alternative) {
+                Alternative alternative = (Alternative) viewable;
+                List<Viewable> selected = alternative.getHtml().isEmpty() ?
+                        alternative.getText() : alternative.getHtml();
+                if (containsOnlyGeneratedPlainText(selected)) {
+                    continue;
+                }
+            }
+            return false;
+        }
+        return true;
     }
 
     /**

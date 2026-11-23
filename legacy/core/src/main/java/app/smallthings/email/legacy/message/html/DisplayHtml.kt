@@ -1,6 +1,6 @@
 package app.smallthings.email.legacy.message.html
 
-import app.smallthings.email.compat.html.cleaner.HtmlHeadProvider
+import app.smallthings.email.compat.html.cleaner.HtmlHeadPrefixProvider
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.CssStyleProvider
@@ -10,7 +10,9 @@ class DisplayHtml(
     private val htmlSettings: HtmlSettings,
     private val cssClassNameProvider: CssClassNameProvider,
     private val cssStyleProviders: List<CssStyleProvider.Factory>,
-) : HtmlHeadProvider {
+) : HtmlHeadPrefixProvider {
+    override val headPrefixHtml: String = MessageHtmlThemeSlot.HEAD_PREFIX_HTML
+
     override val headHtml: String
         @Language("HTML")
         get() = """
@@ -19,11 +21,18 @@ class DisplayHtml(
         """.trimMargin()
 
     fun wrapStatusMessage(status: CharSequence): String {
-        return wrapMessageContent("<div style=\"text-align:center; color: grey;\">$status</div>")
+        return wrapMessageContent(
+            "<div style=\"text-align:center; color: var(${MessageHtmlThemeSlot.STATUS_COLOR_VARIABLE}, grey);\">" +
+                "$status</div>",
+            headPrefixHtml,
+        )
     }
 
     @Language("HTML")
-    fun wrapMessageContent(messageContent: CharSequence): String {
+    fun wrapMessageContent(messageContent: CharSequence): String = wrapMessageContent(messageContent, "")
+
+    private fun wrapMessageContent(messageContent: CharSequence, trustedPrefix: String): String {
+        val displayHead = if (trustedPrefix.isEmpty()) headHtml else "$trustedPrefix\n$headHtml"
         // TODO(#10074): This should be consolidated in a single place. There are many places that
         //               build an HTML document to almost the same purpose (Viewer, Composer, etc).
         //               Current files that build the HTML document: this, HtmlProcessor.kt, and
@@ -32,7 +41,7 @@ class DisplayHtml(
         return """
             |<html dir="auto">
             |  <head>
-            |    $headHtml
+            |    $displayHead
             |  </head>
             |  <body class="${cssClassNameProvider.rootClassName} ${cssClassNameProvider.mainContentClassName}">
             |    $messageContent

@@ -100,7 +100,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
                 new MessageViewInfoExtractor(null, htmlProcessor,
                         new TestCoreResourceProvider());
         String value = "--sanitized html--";
-        when(htmlProcessor.processForDisplay(anyString())).thenReturn(value);
+        when(htmlProcessor.processGeneratedContentForDisplay(anyString())).thenReturn(value);
 
         // Extract text
         List<Part> outputNonViewableParts = new ArrayList<>();
@@ -650,6 +650,9 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
                 return (String) invocation.getArguments()[0];
             }
         });
+
+        when(htmlProcessor.processGeneratedContentForDisplay(anyString())).thenAnswer(
+                invocation -> (String) invocation.getArguments()[0]);
 
         return htmlProcessor;
     }

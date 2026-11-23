@@ -8,14 +8,22 @@ class HtmlProcessor(
 ) {
     private val htmlSanitizer = HtmlSanitizer()
 
-    fun processForDisplay(html: String): String {
+    fun processForDisplay(html: String): String = processForDisplay(html, generatedContent = false)
+
+    /** Only for content generated entirely from escaped plain text or trusted app-owned markup. */
+    fun processGeneratedContentForDisplay(html: String): String = processForDisplay(html, generatedContent = true)
+
+    private fun processForDisplay(html: String, generatedContent: Boolean): String {
         return htmlSanitizer.sanitize(html)
-            .addCustomHeadContents()
+            .addCustomHeadContents(generatedContent)
             .addCustomClasses()
             .toCompactString()
     }
 
-    private fun Document.addCustomHeadContents() = apply {
+    private fun Document.addCustomHeadContents(generatedContent: Boolean) = apply {
+        if (generatedContent) {
+            (htmlHeadProvider as? HtmlHeadPrefixProvider)?.headPrefixHtml?.let { head().prepend(it) }
+        }
         head().append(htmlHeadProvider.headHtml)
     }
 
