@@ -11,8 +11,10 @@ import androidx.appcompat.view.ActionMode
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import app.smallthings.email.legacy.ui.compose.NativeComposerMenu
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar
 import java.time.Duration
 import org.junit.After
@@ -117,6 +119,68 @@ class NativeMenuApiContractTest {
         toolbar.close()
         assertFalse(toolbar.canShowOverflowMenu())
         assertFalse(toolbar.isOverflowMenuShowPending())
+    }
+
+    @Test
+    fun registeredPopupRetiresOnCloseOrAnchorDetachAndRejectsDetachedShow() {
+        val menu = toolbar.menu
+        menu.add(Menu.NONE, 902, Menu.NONE, "Synthetic lifecycle option")
+        val closedPopup = NativeMailMenu(toolbar, menu)
+        val detachedPopup = NativeMailMenu(toolbar, menu)
+        val rejectedPopup = NativeMailMenu(toolbar, menu)
+        try {
+            closedPopup.show()
+            assertTrue(closedPopup.isShowing)
+            closedPopup.close()
+            closedPopup.close()
+            assertFalse(closedPopup.isShowing)
+            closedPopup.show()
+            assertFalse(closedPopup.isShowing)
+
+            detachedPopup.show()
+            assertTrue(detachedPopup.isShowing)
+            activity.setContentView(FrameLayout(activity))
+            assertFalse(toolbar.isAttachedToWindow)
+            assertFalse(detachedPopup.isShowing)
+
+            rejectedPopup.show()
+            assertFalse(rejectedPopup.isShowing)
+        } finally {
+            closedPopup.close()
+            detachedPopup.close()
+            rejectedPopup.close()
+        }
+    }
+
+    @Test
+    fun composerPopupRetiresOnCloseOrAnchorDetachAndRejectsDetachedShow() {
+        val menu = toolbar.menu
+        menu.add(Menu.NONE, 902, Menu.NONE, "Synthetic lifecycle option")
+        val closedPopup = NativeComposerMenu(toolbar, menu)
+        val detachedPopup = NativeComposerMenu(toolbar, menu)
+        val rejectedPopup = NativeComposerMenu(toolbar, menu)
+        try {
+            closedPopup.show()
+            assertTrue(closedPopup.isShowing)
+            closedPopup.close()
+            closedPopup.close()
+            assertFalse(closedPopup.isShowing)
+            closedPopup.show()
+            assertFalse(closedPopup.isShowing)
+
+            detachedPopup.show()
+            assertTrue(detachedPopup.isShowing)
+            activity.setContentView(FrameLayout(activity))
+            assertFalse(toolbar.isAttachedToWindow)
+            assertFalse(detachedPopup.isShowing)
+
+            rejectedPopup.show()
+            assertFalse(rejectedPopup.isShowing)
+        } finally {
+            closedPopup.close()
+            detachedPopup.close()
+            rejectedPopup.close()
+        }
     }
 
     @Test

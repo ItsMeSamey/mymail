@@ -43,7 +43,9 @@ class NativeMailMenu @JvmOverloads constructor(
     private var dismissing = false
     private val path = mutableListOf<MenuItem>().apply { initialSubmenu?.let(::add) }
 
-    val isShowing: Boolean get() = !closed && popup?.isAttachedToWindow == true
+    // This popup is a direct WindowManager root. Its parent is assigned on registration,
+    // before the first traversal attaches it, and cleared when the window is removed.
+    val isShowing: Boolean get() = !closed && popup?.parent != null
 
     private val ownerEvents = LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY) {
@@ -119,6 +121,7 @@ class NativeMailMenu @JvmOverloads constructor(
         if (closed) return
         try {
             window.show()
+            if (closed || popup !== window || window.parent == null) return
             focusObserver = window.viewTreeObserver.also { it.addOnWindowFocusChangeListener(windowFocus) }
         } catch (failure: Throwable) {
             try { close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
