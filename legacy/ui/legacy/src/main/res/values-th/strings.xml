@@ -9,13 +9,6 @@
     <string name="about_website_title">เว็บไซต์</string>
     <string name="get_help_title">รับความช่วยเหลือ</string>
     <string name="license">ใบอนุญาต</string>
-    <string name="changelog_title">บันทึกการเปลี่ยนแปลง</string>
-    <string name="changelog_loading_error">ไม่สามารถโหลดบันทึกการเปลี่ยนแปลงได้</string>
-    <string name="changelog_version_title">เวอร์ชัน %s</string>
-    <string name="changelog_recent_changes_title">มีอะไรใหม่</string>
-    <string name="changelog_show_recent_changes">แสดงความเปลี่ยนแปลงเมื่อแอปได้รับการอัปเดต</string>
-    <string name="changelog_snackbar_text">ค้นหาสิ่งใหม่ในรุ่นนี้</string>
-    <string name="changelog_snackbar_button_text">แสดง</string>
     <string name="account_delete_dlg_instructions_fmt">บัญชี \"<xliff:g id="account">%1$s</xliff:g>\" จะถูกลบออกจาก <xliff:g id="app_name">%2$s</xliff:g></string>
     <string name="authors">ผู้เขียน</string>
     <string name="about_title">เกี่ยวกับ <xliff:g id="app_name">%s</xliff:g></string>

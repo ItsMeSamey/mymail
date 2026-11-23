@@ -13,10 +13,6 @@
     <string name="user_forum_title">Forum Pengguna</string>
     <string name="about_libraries">Perpustakaan</string>
     <string name="license">Lisensi</string>
-    <string name="changelog_title">Catatan Perubahan</string>
-    <string name="changelog_loading_error">Tidak dapat memuat catatan perubahan.</string>
-    <string name="changelog_version_title">Versi %s</string>
-    <string name="changelog_recent_changes_title">Apa yang baru</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
@@ -751,9 +747,6 @@
     <!--A user visible label for the name and email address copied to the clipboard-->
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
-    <string name="changelog_snackbar_text">Cari tahu apa yang baru dalam rilis ini</string>
-    <string name="changelog_show_recent_changes">Tampilkan perubahan terkini saat aplikasi diperbarui</string>
-    <string name="changelog_snackbar_button_text">Lihat</string>
     <string name="choose_folder_move_title">Pindahkan ke…</string>
     <string name="choose_folder_copy_title">Salin ke…</string>
     <string name="new_messages_title">Pesan baru</string>
@@ -927,10 +920,6 @@
     <string name="accessibility_move_cutoff_down">Pindahkan batas tindakan yang ditampilkan ke bawah</string>
     <string name="notification_action_star">Bintang</string>
     <string name="camera_capture_lost">Gambar yang diambil hilang karena aplikasi ditutup. Silakan coba lagi.</string>
-    <string name="changelog_latest_label_text">TERBARU</string>
-    <string name="changelog_type_new_text">BARU</string>
-    <string name="changelog_type_changed_text">DIUBAH</string>
-    <string name="changelog_type_fixed_text">DIPERBAIKI</string>
     <string name="notification_show_contact_picture_title">Tampilkan foto kontak dalam notifikasi</string>
     <string name="notification_show_contact_picture_summary">Tampilkan avatar pengirim dalam notifikasi pesan baru</string>
     <string name="global_settings_privacy_incognito_keyboard">Keyboard inkognito</string>

@@ -13,15 +13,8 @@
     <string name="user_forum_title">Anwenderforum</string>
     <string name="about_libraries">Bibliotheken</string>
     <string name="license">Lizenz</string>
-    <string name="changelog_title">Änderungsprotokoll</string>
-    <string name="changelog_loading_error">Änderungsprotokoll konnte nicht geladen werden.</string>
-    <string name="changelog_version_title">Version %s</string>
-    <string name="changelog_recent_changes_title">Was gibt es Neues</string>
-    <string name="changelog_show_recent_changes">Änderungen nach dem Update der App anzeigen</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Finde heraus, was es Neues in diesem Release gibt</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Ansehen</string>
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
     <string name="authors">Autoren</string>
@@ -932,10 +925,6 @@
     <string name="accessibility_move_cutoff_up">Anzeigegrenze nach oben verschieben</string>
     <string name="accessibility_move_cutoff_down">Anzeigegrenze nach unten verschieben</string>
     <string name="notification_action_star">Favorit</string>
-    <string name="changelog_type_fixed_text">BEHOBEN</string>
-    <string name="changelog_type_new_text">NEU</string>
-    <string name="changelog_latest_label_text">AKTUELL</string>
-    <string name="changelog_type_changed_text">GEÄNDERT</string>
     <string name="notification_show_contact_picture_title">Kontaktbilder in Benachrichtigungen anzeigen</string>
     <string name="notification_show_contact_picture_summary">Profilbild der Absender in Benachrichtigungen über neue Nachrichten anzeigen</string>
     <string name="animation_setting_on">Ein</string>

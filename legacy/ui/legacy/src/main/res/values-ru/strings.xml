@@ -13,15 +13,8 @@
     <string name="user_forum_title">Форум пользователей</string>
     <string name="about_libraries">Библиотеки</string>
     <string name="license">Лицензия</string>
-    <string name="changelog_title">Список изменений</string>
-    <string name="changelog_loading_error">Не удалось загрузить список изменений.</string>
-    <string name="changelog_version_title">Версия %s</string>
-    <string name="changelog_recent_changes_title">Что нового</string>
-    <string name="changelog_show_recent_changes">Показывать последние изменения после обновления приложения</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Узнайте, что нового в этом выпуске</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Показать</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -947,12 +940,8 @@
     <string name="accessibility_move_cutoff_down">Переместить границу отображаемых действий ниже</string>
     <string name="notification_actions_cutoff_description">Граница отображаемых действий</string>
     <string name="notification_action_star">Избранное</string>
-    <string name="changelog_type_new_text">ДОБАВЛЕНО</string>
-    <string name="changelog_type_changed_text">ИЗМЕНЕНО</string>
-    <string name="changelog_type_fixed_text">ИСПРАВЛЕНО</string>
     <string name="notification_show_contact_picture_title">Показывать изображения контактов в уведомлениях</string>
     <string name="notification_show_contact_picture_summary">Показывать аватары отправителей в уведомлениях о новых сообщениях</string>
-    <string name="changelog_latest_label_text">ПОСЛЕДНЕЕ</string>
     <string name="animation_setting_on">Включена</string>
     <string name="animation_setting_off">Отключена</string>
     <string name="animation_setting_follow_system">Как в системе</string>

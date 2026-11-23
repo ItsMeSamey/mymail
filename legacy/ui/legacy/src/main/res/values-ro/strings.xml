@@ -13,15 +13,8 @@
     <string name="user_forum_title">Forum utilizatori</string>
     <string name="about_libraries">Biblioteci</string>
     <string name="license">Licență</string>
-    <string name="changelog_title">Jurnal de modificări</string>
-    <string name="changelog_loading_error">Nu s-a putut încărca jurnalul de modificări.</string>
-    <string name="changelog_version_title">Versiune %s</string>
-    <string name="changelog_recent_changes_title">Ce este nou</string>
-    <string name="changelog_show_recent_changes">Afișează modificările recente atunci când aplicația a fost actualizată</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Află ce este nou în această versiune</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Vizualizare</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -940,10 +933,6 @@
     <string name="notification_actions_cutoff_description">Limitarea acțiunilor afișate</string>
     <string name="accessibility_move_cutoff_up">Mută limita acțiunilor afișate în sus</string>
     <string name="accessibility_move_cutoff_down">Mută limita acțiunilor afișate în jos</string>
-    <string name="changelog_latest_label_text">RECENTE</string>
-    <string name="changelog_type_new_text">NOU</string>
-    <string name="changelog_type_changed_text">SCHIMBAT</string>
-    <string name="changelog_type_fixed_text">REMEDIAT</string>
     <string name="notification_show_contact_picture_title">Afișează imaginile contactelor în notificări</string>
     <string name="notification_show_contact_picture_summary">Afișează avatarurile expeditorilor în notificările privind mesajele noi</string>
     <string name="animation_setting_on">Da</string>

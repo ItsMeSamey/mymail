@@ -6,7 +6,6 @@
     <string name="sort_by_date">Azemz</string>
     <string name="about_libraries">Timsedlisin</string>
     <string name="license">Turagt</string>
-    <string name="changelog_snackbar_button_text">Sken</string>
     <string name="archive_action">Seɣber</string>
     <string name="search_action">Nadi</string>
     <string name="unsubscribe_action">Ffeɣ seg ujerred</string>
@@ -34,7 +33,6 @@
     <string name="account_settings_notification_light_yellow">Tawraɣt</string>
     <string name="manage_identities_edit_action">Ẓreg</string>
     <string name="sort_by_flag">Itri</string>
-    <string name="changelog_title">Aɣmis n ibeddilen</string>
     <string name="authors">Imeskaren</string>
     <string name="accounts_title">Imiḍanen</string>
     <string name="compose_title_reply">Tiririt</string>
@@ -114,8 +112,6 @@
     <string name="folders_action">Sefrek ikaramen</string>
     <string name="account_settings_action">Iɣewwaren n umiḍan</string>
     <string name="remove_account_action">Kkes amiḍan-a</string>
-    <string name="changelog_version_title">Lqem wis %s</string>
-    <string name="changelog_recent_changes_title">D acu i yellan d amaynut</string>
     <string name="compose_title_reply_all">Err-asen akk</string>
     <string name="choose_folder_title">Fren akaram</string>
     <string name="choose_folder_move_title">Smutti-t ɣer…</string>

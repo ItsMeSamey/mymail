@@ -12,13 +12,7 @@
     <string name="user_forum_title">ഉപയോക്തൃ ഫോറം</string>
     <string name="about_libraries">ലൈബ്രറികൾ</string>
     <string name="license">ലൈസൻസ്</string>
-    <string name="changelog_title">ചെയ്ഞ്ച്‍ലോഗ്</string>
-    <string name="changelog_loading_error">ചെയ്ഞ്ച്‍ലോഗ് ലോഡു ചെയ്യാനായില്ല.</string>
-    <string name="changelog_version_title">പതിപ്പ് %s</string>
-    <string name="changelog_recent_changes_title">എന്താണ് പുതിയത്</string>
-    <string name="changelog_show_recent_changes">ആപ്പ് അപ്‌ഡേറ്റ് ചെയ്യുമ്പോൾ സമീപകാല മാറ്റങ്ങൾ കാണിക്കുക</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">ഈ റിലീസിൽ പുതിയത് എന്താണെന്ന് കണ്ടെത്തുക</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->

@@ -12,8 +12,6 @@
     <string name="user_forum_title">brukerforum</string>
     <string name="about_libraries">Bibliotek</string>
     <string name="license">Lisens</string>
-    <string name="changelog_title">Endringslogg</string>
-    <string name="changelog_recent_changes_title">Hva er nytt</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
@@ -785,7 +783,6 @@
     <string name="debug_export_logs_title">Eksporter logger</string>
     <string name="unknown_recipient">&lt;Ukjent mottager&gt;</string>
     <string name="general_settings_show_compose_button_title">Vis flytende «Skriv»-knapp</string>
-    <string name="changelog_snackbar_text">Finn ut hva som er nytt i denne utgaven</string>
     <string name="general_settings_contact_name_color_label">Kontaktnavnsfarge</string>
     <string name="account_settings_notification_light_red">Rød</string>
     <string name="ac_transfer_will_be_sent">Meldingen vil bli sendt til din adresse:</string>
@@ -798,8 +795,6 @@
     <string name="show_unified_inbox_title">Vis sammenslått innboks</string>
     <string name="general_settings_ui_density_relaxed">Avslappet</string>
     <string name="unsubscribe_action">Opphev abonnement</string>
-    <string name="changelog_show_recent_changes">Vis nylige endringer etter at appen har blitt oppdatert</string>
-    <string name="changelog_snackbar_button_text">Vis</string>
     <string name="account_settings_vibrate_pattern_2">Mønster 2</string>
     <string name="account_settings_vibrate_pattern_1">Mønster 1</string>
     <string name="push_notification_state_wait_network">I dvale til nettverk er tilgjengelig</string>
@@ -826,7 +821,6 @@
     <string name="get_help_title">Støtte</string>
     <string name="reply_to_label">Besvar</string>
     <string name="save_or_discard_draft_message_changes">Vil du lagre eller forkaste endringene?</string>
-    <string name="changelog_loading_error">Klarte ikke å laste inn endringsloggen.</string>
     <string name="message_view_additional_recipient_prefix">+</string>
     <string name="push_notification_info">Trykk for å lære mer.</string>
     <string name="account_settings_notification_light_blue">Blå</string>
@@ -835,7 +829,6 @@
     <string name="search_everywhere_action">Søk overalt</string>
     <string name="new_messages_title">Nye meldinger</string>
     <string name="push_info_disable_push_action">Skru av dytting</string>
-    <string name="changelog_version_title">Versjon %s</string>
     <string name="account_settings_notification_light_yellow">Gul</string>
     <string name="account_settings_open_notification_settings_miscellaneous_summary">Oppsettsfeil og statusmerknader</string>
     <string name="account_settings_vibrate_summary_disabled">Avskrudd</string>
@@ -934,10 +927,6 @@
     <string name="notification_action_star">Favoritt</string>
     <string name="accessibility_move_cutoff_up">Flytt grensen for tilgjengelige handlinger opp</string>
     <string name="accessibility_move_cutoff_down">Flytt grensen for tilgjengelige handlinger ned</string>
-    <string name="changelog_latest_label_text">SISTE</string>
-    <string name="changelog_type_new_text">NY</string>
-    <string name="changelog_type_changed_text">ENDRET</string>
-    <string name="changelog_type_fixed_text">FIKSET</string>
     <string name="notification_show_contact_picture_title">Vis kontaktbilder i notifikasjoner</string>
     <string name="message_view_from_me_text">meg</string>
     <string name="global_settings_privacy_incognito_keyboard">Inkognitotastatur</string>

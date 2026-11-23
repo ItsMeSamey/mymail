@@ -471,7 +471,6 @@
     <string name="about_title">Om <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_setup_expunge_policy_label">Fjern sletta meldingar på tenar</string>
     <string name="general_settings_show_compose_button_title">Vis flytande «Skriv»-knapp</string>
-    <string name="changelog_snackbar_text">Finn ut kva som er nytt i denne utgåva</string>
     <string name="size_format_gigabytes">%.1f GB</string>
     <string name="message_view_bcc_label">Blindkopi:</string>
     <string name="authors">Utviklarar</string>
@@ -482,12 +481,6 @@
     <string name="font_size_default">Standard</string>
     <string name="about_libraries">Bibliotek</string>
     <string name="license">Lisens</string>
-    <string name="changelog_title">Endringslogg</string>
-    <string name="changelog_loading_error">Klarte ikkje å laste endringsloggen.</string>
-    <string name="changelog_version_title">Versjon %s</string>
-    <string name="changelog_recent_changes_title">Kva er nytt</string>
-    <string name="changelog_snackbar_button_text">Vis</string>
-    <string name="changelog_show_recent_changes">Vis nylege endringar etter at appen har blitt oppdatert</string>
     <string name="search_everywhere_action">Søk overalt</string>
     <string name="get_help_title">Få hjelp</string>
     <string name="user_forum_title">Brukarforum</string>

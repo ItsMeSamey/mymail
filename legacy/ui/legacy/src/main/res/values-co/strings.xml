@@ -4,10 +4,6 @@
     <string name="about_project_title">Prughjettu à codice di fonte apertu</string>
     <string name="about_website_title">Situ web</string>
     <string name="get_help_title">Ottene aiutu</string>
-    <string name="changelog_title">Ghjurnale di i cambiamenti</string>
-    <string name="changelog_recent_changes_title">Ciò chì hè novu</string>
-    <string name="changelog_show_recent_changes">Affissà i cambiamenti recente quandu l’appiecazione hè stata messa à livellu</string>
-    <string name="changelog_snackbar_button_text">Affissà</string>
     <string name="authors">Autori</string>
     <string name="compose_title_compose">Cumpone</string>
     <string name="compose_title_reply_all">Risponde à tutti</string>
@@ -42,10 +38,7 @@
     <string name="user_forum_title">Foru di l’utilizatori</string>
     <string name="about_libraries">Bibliuteche</string>
     <string name="license">Licenza</string>
-    <string name="changelog_loading_error">Impussibule di caricà u ghjurnale di i cambiamenti.</string>
     <string name="source_code">Codice di fonte</string>
-    <string name="changelog_version_title">Versione %s</string>
-    <string name="changelog_snackbar_text">Scuprite ciò chì hè novu in sta versione</string>
     <string name="accounts_title">Conti</string>
     <string name="compose_title_reply">Risponde</string>
     <string name="compose_title_forward_as_attachment">Trasferisce cum’è pezza ghjunta</string>
@@ -855,10 +848,6 @@
     <string name="message_view_attachments_save_all">Tuttu arregistrà</string>
     <string name="general_settings_message_list_date_time_format_iso">ISO</string>
     <string name="no_network_message_will_be_sent_later_toast">Fora di linea. U messaghju serà mandatu da ch’ella serà dispunibule a cunnessione</string>
-    <string name="changelog_latest_label_text">ULTIMI</string>
-    <string name="changelog_type_new_text">NOVI</string>
-    <string name="changelog_type_changed_text">CAMBIATI</string>
-    <string name="changelog_type_fixed_text">CURRETTI</string>
     <string name="notification_actions_settings_title">Azzioni di nutificazione</string>
     <string name="notification_actions_settings_summary">Sciglite l’azzioni chì appariscenu in e nutificazioni da messaghju elettronicu</string>
     <string name="notification_summary_delete_title">Affissà Squassà per e nutificazioni multi messaghji</string>

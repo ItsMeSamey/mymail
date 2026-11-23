@@ -13,13 +13,7 @@
     <string name="user_forum_title">Kullanıcı forumu</string>
     <string name="about_libraries">Kitaplıklar</string>
     <string name="license">Lisans</string>
-    <string name="changelog_title">Değişiklik günlüğü</string>
-    <string name="changelog_loading_error">Değişiklik günlüğü yüklenemedi.</string>
-    <string name="changelog_version_title">Sürüm %s</string>
-    <string name="changelog_recent_changes_title">Yenilikler</string>
-    <string name="changelog_show_recent_changes">Uygulama güncellendiğinde son değişiklikleri göster</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Bu sürümdeki yenilikleri öğrenin</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -832,7 +826,6 @@
     <string name="message_view_recipients_format">Alıcı: <xliff:g id="recipients">%s</xliff:g></string>
     <string name="push_info_title">Anında İlet Bilgileri</string>
     <string name="general_settings_ui_density_relaxed">Geniş</string>
-    <string name="changelog_snackbar_button_text">Görüntüle</string>
     <string name="account_settings_ignore_chat_messages_summary">E-posta sohbetlerine ait iletiler için bildirim gösterme</string>
     <string name="message_details_loading_error">İleti ayrıntıları yüklenirken bir hata oluştu.</string>
     <string name="action_add_to_contacts">Kişilere ekle</string>
@@ -916,10 +909,6 @@
     <string name="message_view_attachments_save_all">Tümünü kaydet</string>
     <string name="general_settings_message_list_date_time_format_iso">ISO</string>
     <string name="no_network_message_will_be_sent_later_toast">Çevrim dışı. Bağlantı kurulduğunda ileti gönderilecek</string>
-    <string name="changelog_latest_label_text">EN SON</string>
-    <string name="changelog_type_new_text">YENİ</string>
-    <string name="changelog_type_changed_text">DEĞİŞTİ</string>
-    <string name="changelog_type_fixed_text">DÜZELTİLDİ</string>
     <string name="notification_actions_settings_title">Bildirim eylemleri</string>
     <string name="notification_actions_settings_summary">E-posta bildirimlerinde hangi eylemlerin görüneceğini seçin</string>
     <string name="notification_summary_delete_title">Birden fazla ileti içeren bildirimlerde Sil seçeneğini göster</string>

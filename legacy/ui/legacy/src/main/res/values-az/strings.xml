@@ -13,13 +13,7 @@
     <string name="user_forum_title">İstifadəçi mərkəzi</string>
     <string name="about_libraries">Kitabxanalar</string>
     <string name="license">Lisenziya</string>
-    <string name="changelog_title">Dəyişiklik jurnalı</string>
-    <string name="changelog_loading_error">Dəyişiklik jurnalın yükləmək alınmadı.</string>
-    <string name="changelog_version_title">Versiya %s</string>
-    <string name="changelog_recent_changes_title">Nə yenidir</string>
-    <string name="changelog_show_recent_changes">Tətbiq yeniləndisə son dəyişiklikləri göstər</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Bu buraxılışda nə yenidir bil</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -109,7 +103,6 @@
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
     <string name="message_view_theme_action_light">İşıqlı fona keçin</string>
-    <string name="changelog_snackbar_button_text">Baxın</string>
     <string name="prefs_title">Tənzimləmələr</string>
     <string name="message_view_theme_action_dark">Qaranlıq fona keç</string>
     <string name="about_action">Haqqında</string>

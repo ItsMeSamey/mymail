@@ -13,15 +13,8 @@
     <string name="user_forum_title">Felhasználói fórum</string>
     <string name="about_libraries">Programkönyvtárak</string>
     <string name="license">Licenc</string>
-    <string name="changelog_title">Változásnapló</string>
-    <string name="changelog_loading_error">A változásnapló betöltése sikertelen.</string>
-    <string name="changelog_version_title">Verzió: %s</string>
-    <string name="changelog_recent_changes_title">Újdonságok</string>
-    <string name="changelog_show_recent_changes">Friss változások megjelenítése az alkalmazás frissítésekor</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Tudja meg, hogy mik az újdonságok ebben a kiadásban</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Megtekintés</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

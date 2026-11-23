@@ -13,15 +13,8 @@
     <string name="user_forum_title">Gebruikersforum</string>
     <string name="about_libraries">Bibliotheken</string>
     <string name="license">Licentie</string>
-    <string name="changelog_title">Wijzigingslogboek</string>
-    <string name="changelog_loading_error">Het laden van het wijzigingslogboek is mislukt.</string>
-    <string name="changelog_version_title">Versie %s</string>
-    <string name="changelog_recent_changes_title">Wat is er nieuw</string>
-    <string name="changelog_show_recent_changes">Laat wijzigingen zien als de app recentelijk is bijgewerkt</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Ontdek wat er nieuw is in deze versie</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Bekijken</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -933,10 +926,6 @@
     <string name="accessibility_move_cutoff_up">Weergavegrens acties omhoog verplaatsen</string>
     <string name="accessibility_move_cutoff_down">Weergavegrens acties omlaag verplaatsen</string>
     <string name="notification_action_star">Ster</string>
-    <string name="changelog_latest_label_text">LAATSTE</string>
-    <string name="changelog_type_new_text">NIEUW</string>
-    <string name="changelog_type_changed_text">GEWIJZIGD</string>
-    <string name="changelog_type_fixed_text">GEFIXT</string>
     <string name="notification_show_contact_picture_title">Contactafbeeldingen in notificaties tonen</string>
     <string name="notification_show_contact_picture_summary">Afzenderavatars in nieuw-berichtnotificaties tonen</string>
     <string name="animation_setting_on">Aan</string>

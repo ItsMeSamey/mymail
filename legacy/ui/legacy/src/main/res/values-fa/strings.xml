@@ -13,15 +13,8 @@
     <string name="user_forum_title">انجمن کاربری</string>
     <string name="about_libraries">کتابخانه‌ها</string>
     <string name="license">مجوز</string>
-    <string name="changelog_title">گزارش تغییرات</string>
-    <string name="changelog_loading_error">گزارش تغییرات بار نشد.</string>
-    <string name="changelog_version_title">نسخهٔ %s</string>
-    <string name="changelog_recent_changes_title">تازه‌ها</string>
-    <string name="changelog_show_recent_changes">هنگامی که برنامه به‌روز‌رسانی شد تغییرات تازه را نشان بده</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">از تازه‌های این نسخه باخبر شوید</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">مشاهده</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -930,10 +923,6 @@
     </plurals>
     <string name="notification_summary_delete_summary">کنش حذف را به آگاهی‌ای که چندین پیام جدید را خلاصه می‌کند می‌افزاید</string>
     <string name="camera_capture_lost">تصویر ثبت‌شده به دلیل بسته‌شدن برنامه از دست رفت. لطفاً دوباره تلاش کنید.</string>
-    <string name="changelog_latest_label_text">جدیدترین</string>
-    <string name="changelog_type_new_text">جدید</string>
-    <string name="changelog_type_changed_text">تغییر‌یافته</string>
-    <string name="changelog_type_fixed_text">رفع‌شده</string>
     <string name="notification_show_contact_picture_title">نمایش تصویر مخاطب در آگاهی‌ها</string>
     <string name="notification_show_contact_picture_summary">نمایش تصویر فرستنده در آگاهی پیام‌های جدید</string>
     <string name="notification_actions_cutoff_description">حد نمایش اقدام‌ها</string>

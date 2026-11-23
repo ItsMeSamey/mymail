@@ -12,9 +12,6 @@
     <string name="user_forum_title">Užívateľské fórum</string>
     <string name="about_libraries">Softwarové knižnice</string>
     <string name="license">Licencia</string>
-    <string name="changelog_title">História zmien</string>
-    <string name="changelog_loading_error">Nepodarilo sa načítať históriu zmien.</string>
-    <string name="changelog_version_title">Verzia %s</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
@@ -678,14 +675,10 @@
     <!--A user visible label for the email address copied to the clipboard-->
     <string name="clipboard_label_email_address">E-mailová adresa</string>
     <string name="get_help_title">Získať pomoc</string>
-    <string name="changelog_recent_changes_title">Čo je nové</string>
-    <string name="changelog_show_recent_changes">Po aktualizácii aplikácie zobrazovať najnovšie zmeny</string>
     <string name="search_everywhere_action">Hľadať všade</string>
     <string name="new_messages_title">Nové správy</string>
     <string name="notification_certificate_error_public">Chyba certifikátu</string>
     <string name="notification_notify_error_title">Chyba oznámení</string>
-    <string name="changelog_snackbar_text">Zistite, čo je nové v tomto vydaní</string>
-    <string name="changelog_snackbar_button_text">Zobraziť</string>
     <string name="choose_folder_move_title">Presunúť do…</string>
     <string name="choose_folder_copy_title">Skopírovať do…</string>
     <string name="unsubscribe_action">Odhlásiť odber</string>

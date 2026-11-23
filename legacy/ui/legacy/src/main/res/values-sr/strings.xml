@@ -12,9 +12,6 @@
     <string name="user_forum_title">Кориснички форум</string>
     <string name="about_libraries">Библиотеке</string>
     <string name="license">Лиценца</string>
-    <string name="changelog_title">Евиденција промена</string>
-    <string name="changelog_loading_error">Није могуће учитати евиденцију промена.</string>
-    <string name="changelog_version_title">Верзија %s</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
@@ -761,8 +758,6 @@
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
     <string name="about_app_authors_email">Тим Email Mobile-а</string>
-    <string name="changelog_show_recent_changes">Прикажи недавне промене након ажурирања апликације</string>
-    <string name="changelog_recent_changes_title">Шта је ново</string>
     <string name="get_help_title">Потражи помоћ</string>
     <string name="unsubscribe_action">Откажи претплату</string>
     <string name="notification_channel_push_title">Синхронизуј (Push)</string>
@@ -840,8 +835,6 @@
     <string name="about_title">О <xliff:g id="app_name">%s</xliff:g></string>
     <string name="clipboard_label_name_and_email_address">Име и имејл адреса</string>
     <string name="push_notification_state_alarm_permission_missing">Недостаје дозвола за заказивање аларма</string>
-    <string name="changelog_snackbar_text">Сазнај шта је ново у овом издању</string>
-    <string name="changelog_snackbar_button_text">Прикажи</string>
     <string name="general_settings_post_mark_as_unread_action_stay">Остани на тренутној поруци</string>
     <string name="account_settings_vibrate_pattern_label">Шаблон вибрације</string>
     <string name="debug_export_logs_success">Извоз успешан. Евиденције могу садржати осетљиве информације. Будите пажљиви коме их шаљете.</string>

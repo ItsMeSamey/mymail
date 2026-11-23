@@ -13,15 +13,8 @@
     <string name="user_forum_title">Erabiltzaileen foroa</string>
     <string name="about_libraries">Liburutegiak</string>
     <string name="license">Lizentziak</string>
-    <string name="changelog_title">Aldaketen egunkaria</string>
-    <string name="changelog_loading_error">Ezin izan aldaketen egunkaria kargatu.</string>
-    <string name="changelog_version_title">%s bertsioa</string>
-    <string name="changelog_recent_changes_title">Zer berri</string>
-    <string name="changelog_show_recent_changes">Erakutsi azken aldaketak aplikazioa eguneratu ostean</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Ikusi zer den berria bertsio honetan</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Ikusi</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

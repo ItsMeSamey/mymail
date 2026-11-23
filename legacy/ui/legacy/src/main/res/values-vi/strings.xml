@@ -13,15 +13,8 @@
     <string name="user_forum_title">Diễn đàn người dùng</string>
     <string name="about_libraries">Thư viện</string>
     <string name="license">Giấy phép</string>
-    <string name="changelog_title">Nhật kí sửa đổi</string>
-    <string name="changelog_loading_error">Không thể mở nhật kí sửa đổi.</string>
-    <string name="changelog_version_title">Phiên bản %s</string>
-    <string name="changelog_recent_changes_title">Thông tin mới</string>
-    <string name="changelog_show_recent_changes">Hiển thị những thay đổi gần đây khi ứng dụng được cập nhật</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Xem thay đổi trong bản cập nhật mới</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Hiển thị</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

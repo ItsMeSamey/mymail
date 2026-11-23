@@ -13,15 +13,8 @@
     <string name="user_forum_title">منتدى المستخدم</string>
     <string name="about_libraries">المكتبات</string>
     <string name="license">الرخصة</string>
-    <string name="changelog_title">سجل التغييرات</string>
-    <string name="changelog_loading_error">تعذر تحميل سجل التغيير.</string>
-    <string name="changelog_version_title">الإصدار %s</string>
-    <string name="changelog_recent_changes_title">مالجديد</string>
-    <string name="changelog_show_recent_changes">إظهار التغييرات الأخيرة عندما تم تحديث التطبيق</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">اكتشف الجديد في هذا الإصدار</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">عرض</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

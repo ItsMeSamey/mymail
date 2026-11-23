@@ -13,13 +13,7 @@
     <string name="user_forum_title">Uporabniški forum</string>
     <string name="about_libraries">Knjižnice</string>
     <string name="license">Dovoljenje</string>
-    <string name="changelog_title">Dnevnik sprememb</string>
-    <string name="changelog_loading_error">Dnevnika sprememb ni bilo mogoče naložiti.</string>
-    <string name="changelog_version_title">Različica %s</string>
-    <string name="changelog_recent_changes_title">Novosti</string>
-    <string name="changelog_show_recent_changes">Pokaže zadnje spremembe po posodobitvi programa</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Novosti v tej izdaji</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -852,7 +846,6 @@
     <string name="general_settings_message_list_density_title">Gostota</string>
     <string name="general_settings_post_remove_action_show_previous_message">Pokaži prejšnje sporočilo</string>
     <string name="general_settings_ui_density_relaxed">Široko</string>
-    <string name="changelog_snackbar_button_text">Poglej</string>
     <string name="general_settings_ui_density_compact">Strnjeno</string>
     <string name="general_settings_post_remove_action_show_next_message">Pokaži naslednje sporočilo</string>
     <string name="general_settings_post_remove_action_title">Po brisanju ali premikanju sporočila</string>
@@ -912,10 +905,6 @@
     <string name="print_message_action">Natisni</string>
     <string name="account_setup_auto_select_folder">Samodejno izberi mapo</string>
     <string name="debug_feature_flags">RAZHROŠČ.: zastavice značilnosti</string>
-    <string name="changelog_latest_label_text">ZADNJE</string>
-    <string name="changelog_type_new_text">NOVO</string>
-    <string name="changelog_type_changed_text">SPREMENJENO</string>
-    <string name="changelog_type_fixed_text">POPRAVLJENO</string>
     <string name="notification_actions_settings_title">Dejanja obvestil</string>
     <string name="notification_actions_settings_summary">Izberite, katera dejanja naj se pojavijo v obvestilih o e-pošti.</string>
     <string name="notification_actions_cutoff_description">Omejitev prikazanih dejanj</string>

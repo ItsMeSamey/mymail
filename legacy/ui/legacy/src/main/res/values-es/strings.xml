@@ -13,15 +13,8 @@
     <string name="user_forum_title">Foro de usuarios</string>
     <string name="about_libraries">Bibliotecas de código</string>
     <string name="license">Licencia</string>
-    <string name="changelog_title">Registro de cambios</string>
-    <string name="changelog_loading_error">No se pudo cargar el registro de cambios.</string>
-    <string name="changelog_version_title">Versión %s</string>
-    <string name="changelog_recent_changes_title">Novedades</string>
-    <string name="changelog_show_recent_changes">Ver cambios recientes al actualizar la aplicación</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Descubre las novedades de esta versión</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Texto del botón de la barra de notificaciones que aparece cuando se actualiza la aplicación. Texto del botón de la barra de notificaciones que aparece cuando se actualiza la aplicación.</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -945,10 +938,6 @@
     <string name="animation_setting_on">Sí</string>
     <string name="animation_setting_off">No</string>
     <string name="animation_setting_follow_system">Utilizar ajustes del sistema</string>
-    <string name="changelog_type_fixed_text">ARREGLO</string>
-    <string name="changelog_type_changed_text">CAMBIOS</string>
-    <string name="changelog_type_new_text">NOVEDADES</string>
-    <string name="changelog_latest_label_text">RECIENTES</string>
     <string name="camera_capture_lost">La imagen capturada se ha perdido porque se cerró la aplicación. Inténtalo de nuevo.</string>
     <string name="message_view_from_me_text">Aparece en la pantalla de detalles del mensaje cuando el usuario lo ha enviado. Se muestra después de la etiqueta De. Es posible que, en algunos idiomas, se requiera una forma gramatical diferente a la de message_view_to_me_text. En inglés, ambas son me.</string>
     <string name="global_settings_privacy_incognito_keyboard">Teclado incognito</string>

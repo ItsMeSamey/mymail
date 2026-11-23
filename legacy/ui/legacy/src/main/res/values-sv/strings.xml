@@ -13,15 +13,8 @@
     <string name="user_forum_title">Användarforum</string>
     <string name="about_libraries">Bibliotek</string>
     <string name="license">Licens</string>
-    <string name="changelog_title">Ändringslogg</string>
-    <string name="changelog_loading_error">Det gick inte att läsa in ändringsloggen.</string>
-    <string name="changelog_version_title">Version %s</string>
-    <string name="changelog_recent_changes_title">Vad är nytt</string>
-    <string name="changelog_show_recent_changes">Visa senaste ändringar när appen uppdaterades</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Ta reda på vad som är nytt i denna utgåva</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Visa</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -931,10 +924,6 @@
     <string name="accessibility_move_item_down">Flytta <xliff:g id="item">%1$s</xliff:g> ner</string>
     <string name="accessibility_move_cutoff_up">Flytta uppåt i avgränsningsområdet för visade åtgärder</string>
     <string name="accessibility_move_cutoff_down">Flytta nedåt i avgränsningsområdet för visade åtgärder</string>
-    <string name="changelog_latest_label_text">SENASTE</string>
-    <string name="changelog_type_new_text">NY</string>
-    <string name="changelog_type_changed_text">ÄNDRAD</string>
-    <string name="changelog_type_fixed_text">FIXAT</string>
     <string name="unknown_recipient">&lt;Okänd mottagare&gt;</string>
     <string name="unknown_sender">&lt;Okänd avsändare&gt;</string>
     <string name="notification_show_contact_picture_title">Visa kontaktbilder i aviseringar</string>

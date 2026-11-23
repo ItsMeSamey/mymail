@@ -3,6 +3,7 @@ package app.smallthings.email.android.dev
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscovery
 import app.smallthings.email.compat.autodiscovery.demo.DemoAutoDiscovery
 import app.smallthings.email.backend.api.BackendFactory
+import app.smallthings.email.app.common.core.configstore.appCommonConfigStoreModule
 import app.smallthings.email.core.featureflag.inject.qualifier.InjectQualifier
 import app.smallthings.email.core.featureflag.provider.CatalogFeatureFlagProvider
 import app.smallthings.email.core.featureflag.provider.RuntimeDebugOverrideFeatureFlagProvider
@@ -10,6 +11,8 @@ import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 
 fun Module.developmentModuleAdditions() {
+    includes(appCommonConfigStoreModule)
+
     single {
         DemoBackendFactory(
             backendStorageFactory = get(),

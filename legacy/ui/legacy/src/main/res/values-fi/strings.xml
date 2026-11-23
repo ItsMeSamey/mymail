@@ -13,15 +13,8 @@
     <string name="user_forum_title">Käyttäjäfoorumi</string>
     <string name="about_libraries">Kirjastot</string>
     <string name="license">Lisenssi</string>
-    <string name="changelog_title">Muutosloki</string>
-    <string name="changelog_loading_error">Muutoslokia ei voitu ladata.</string>
-    <string name="changelog_version_title">Versio %s</string>
-    <string name="changelog_recent_changes_title">Mitä uutta</string>
-    <string name="changelog_show_recent_changes">Näytä viimeisimmät muutokset kun sovellus päivitettiin</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Selvitä mitä uutta tämä julkaisu sisältää</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Näytä</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

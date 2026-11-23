@@ -13,13 +13,7 @@
     <string name="user_forum_title">Naudotojų forumas</string>
     <string name="about_libraries">Bibliotekos</string>
     <string name="license">Licencija</string>
-    <string name="changelog_title">Pakeitimų sąrašas</string>
-    <string name="changelog_loading_error">Nepavyko įkelti pakeitimų žurnalo.</string>
-    <string name="changelog_version_title">%s versija</string>
-    <string name="changelog_recent_changes_title">Kas naujo</string>
-    <string name="changelog_show_recent_changes">Rodyti naujausius pakeitimus, kai programa buvo atnaujinta</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Sužinokite, kas naujo šioje laidoje</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -859,7 +853,6 @@
     <string name="action_compose_message_to">Rašyti laišką</string>
     <string name="background_work_notification_remove_account">Šalinama paskyra…</string>
     <string name="message_list_content_description_unread_prefix">neskaityti, %s</string>
-    <string name="changelog_snackbar_button_text">Peržiūrėti</string>
     <string name="about_app_authors_email">„Email Mobile“ komanda</string>
     <string name="account_delete_dlg_instructions_fmt">Paskyra \"<xliff:g id="account">%1$s</xliff:g>\" bus pašalinta iš „<xliff:g id="app_name">%2$s</xliff:g>“.</string>
     <string name="about_title">Apie „<xliff:g id="app_name">%s</xliff:g>“</string>

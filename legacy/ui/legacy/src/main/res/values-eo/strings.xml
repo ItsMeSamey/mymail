@@ -12,13 +12,7 @@
     <string name="user_forum_title">Forumo por uzantoj</string>
     <string name="about_libraries">Bibliotekoj</string>
     <string name="license">Permesilo</string>
-    <string name="changelog_title">Ŝanĝoprotokolo</string>
-    <string name="changelog_loading_error">Ne povas enlegi la ŝanĝoprotokolon.</string>
-    <string name="changelog_version_title">Versio %s</string>
-    <string name="changelog_recent_changes_title">Kio estas nova</string>
-    <string name="changelog_show_recent_changes">Montri lastajn ŝanĝojn je ĝisdatigo de la aplikaĵo</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Kio estas nova en tiu ĉi versio</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -793,7 +787,6 @@
     <string name="unsubscribe_action">Malaboni</string>
     <string name="notification_notify_error_title">Sciiga eraro</string>
     <string name="message_view_show_remote_images_action">Montri forajn bildojn</string>
-    <string name="changelog_snackbar_button_text">Vidi</string>
     <string name="about_title">Pri <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">La konto \"<xliff:g id="account">%1$s</xliff:g>\" estos forigita el <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="get_help_title">Ricevi helpon</string>

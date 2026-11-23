@@ -12,10 +12,6 @@
     <string name="user_forum_title">Fòram an luchd-chleachdaidh</string>
     <string name="about_libraries">Leabhar-lannan</string>
     <string name="license">An ceadachas</string>
-    <string name="changelog_title">Loga nan atharraichean</string>
-    <string name="changelog_loading_error">Cha b’ urrainn dhuinn loga nan atharraichean a luchdadh.</string>
-    <string name="changelog_version_title">Tionndadh %s</string>
-    <string name="changelog_recent_changes_title">Na tha ùr</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
@@ -743,9 +739,6 @@
     <string name="message_view_recipients_format">gu <xliff:g id="recipients">%s</xliff:g></string>
     <string name="notification_channel_miscellaneous_description">Measgachadh de bhrathan, mar mhearachdan is msaa.</string>
     <string name="version">Tionndadh</string>
-    <string name="changelog_snackbar_text">Faic na tha ùr san sgaoileadh seo</string>
-    <string name="changelog_show_recent_changes">Seall na chaidh atharrachadh an cois ùrachadh na h-aplacaid</string>
-    <string name="changelog_snackbar_button_text">Seall</string>
     <string name="about_title">Mu dhèidhinn <xliff:g id="app_name">%s</xliff:g></string>
     <string name="notification_notify_error_text">Dh’èirich mearachd fhad ’s a bha sinn airson brath siostaim a chruthachadh airson teachdaireachd ùr. Mar is trice, tachraidh sin ma tha fuaim bratha a dhìth.\n\nThoir gnogag a dh’fhosgladh roghainnean nam fuaimean.</string>
     <string name="message_view_additional_recipient_prefix">⁊</string>

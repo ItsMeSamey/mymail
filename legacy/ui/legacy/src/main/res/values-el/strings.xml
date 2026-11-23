@@ -13,15 +13,8 @@
     <string name="user_forum_title">Φόρουμ χρηστών</string>
     <string name="about_libraries">Βιβλιοθήκες</string>
     <string name="license">Άδεια</string>
-    <string name="changelog_title">Αρχείο καταγραφής αλλαγών</string>
-    <string name="changelog_loading_error">Δεν ήταν δυνατή η φόρτωση του αρχείου καταγραφής αλλαγών.</string>
-    <string name="changelog_version_title">Έκδοση %s</string>
-    <string name="changelog_recent_changes_title">Τι νέο υπάρχει</string>
-    <string name="changelog_show_recent_changes">Εμφάνιση πρόσφατων αλλαγών από την ενημέρωση της εφαρμογής</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Δείτε τι έχει αλλάξει σε αυτή την έκδοση</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Προβολή</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -906,10 +899,6 @@
     <string name="message_view_attachments_view">Προβολή</string>
     <string name="message_view_attachments_title">Συνημμένα</string>
     <string name="notification_action_star">Αστέρι</string>
-    <string name="changelog_latest_label_text">ΤΕΛΕΥΤΑΙΑ</string>
-    <string name="changelog_type_new_text">ΝΕΑ</string>
-    <string name="changelog_type_changed_text">ΑΛΛΑΓΕΣ</string>
-    <string name="changelog_type_fixed_text">ΔΙΟΡΘΩΣΕΙΣ</string>
     <string name="general_settings_message_list_date_time_format_full">Πλήρης</string>
     <string name="general_settings_message_list_date_time_format_title">Μορφή ημερομηνίας/ώρας</string>
     <string name="accessibility_move_down">Μετακίνηση κάτω</string>

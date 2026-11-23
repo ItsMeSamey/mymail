@@ -15,15 +15,8 @@
     <string name="user_forum_title">Қолданушылар форумы</string>
     <string name="about_libraries">Кітапханалар</string>
     <string name="license">Лицензия</string>
-    <string name="changelog_title">Өзгерістер журналы</string>
-    <string name="changelog_loading_error">Өзгерістер журналы жүктелмеді.</string>
-    <string name="changelog_version_title">Нұсқа %s</string>
-    <string name="changelog_recent_changes_title">Жаңалықтар</string>
-    <string name="changelog_show_recent_changes">Қолданба жаңартылған кезде соңғы өзгерістерді көрсету</string>
-    <string name="changelog_snackbar_button_text">Көрсету</string>
     <string name="about_project_title">Ашық бастапқы код жобасы</string>
     <string name="camera_permission_denied">Камераға рұқсат берілмеді! Фото түсіру мүмкін емес</string>
-    <string name="changelog_snackbar_text">Бұл шығарылымдағы жаңа мүмкіндіктерді біліңіз</string>
     <string name="account_delete_dlg_instructions_fmt">\"<xliff:g id="account">%1$s</xliff:g>\" есептік жазбасы <xliff:g id="app_name">%2$s</xliff:g> қолданбасынан жойылады.</string>
     <string name="about_app_authors_email">Email мобильдік әзірлеу тобы</string>
     <string name="about_app_authors_k9">Email ит серуендетушілері</string>

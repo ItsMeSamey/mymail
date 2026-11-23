@@ -13,15 +13,8 @@
     <string name="user_forum_title">Fòrum d\'usuaris</string>
     <string name="about_libraries">Biblioteques informàtiques</string>
     <string name="license">Llicència</string>
-    <string name="changelog_title">Registre de canvis</string>
-    <string name="changelog_loading_error">No s\'ha pogut carregar el registre de canvis.</string>
-    <string name="changelog_version_title">Versió %s</string>
-    <string name="changelog_recent_changes_title">Novetats</string>
-    <string name="changelog_show_recent_changes">Mostra els canvis recents quan s\'ha actualitzat l\'aplicació</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Esbrineu les novetats d’aquesta versió</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Mostra</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

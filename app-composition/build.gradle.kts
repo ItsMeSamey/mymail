@@ -10,8 +10,6 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.core.common)
-            implementation(projects.core.configstore.api)
-            implementation(projects.core.configstore.implBackend)
             implementation(projects.core.file)
             implementation(projects.core.logging.api)
             implementation(projects.core.logging.internal)

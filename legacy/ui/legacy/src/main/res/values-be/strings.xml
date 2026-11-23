@@ -13,15 +13,8 @@
     <string name="user_forum_title">Форум</string>
     <string name="about_libraries">Бібліятэкі</string>
     <string name="license">Ліцэнзія</string>
-    <string name="changelog_title">Спіс зменаў</string>
-    <string name="changelog_loading_error">Не ўдалося загрузіць спіс зменаў.</string>
-    <string name="changelog_version_title">Версія %s</string>
-    <string name="changelog_recent_changes_title">Што новага</string>
-    <string name="changelog_show_recent_changes">Пры абнаўленні праграмы паказваць апошнія змены</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Даведайцеся, што новага ў гэтым выпуску</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Праглядзець</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

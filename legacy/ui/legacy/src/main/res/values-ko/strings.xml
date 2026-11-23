@@ -13,13 +13,7 @@
     <string name="user_forum_title">사용자 포럼</string>
     <string name="about_libraries">라이브러리</string>
     <string name="license">라이선스</string>
-    <string name="changelog_title">변경 내용</string>
-    <string name="changelog_loading_error">변경 내용을 불러오지 못했습니다.</string>
-    <string name="changelog_version_title">버전 %s</string>
-    <string name="changelog_recent_changes_title">새로운 사항</string>
-    <string name="changelog_show_recent_changes">앱 업데이트 시 최근 변경 내용 표시</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">이 릴리즈의 새로운 기능 알아보기</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -722,7 +716,6 @@
     <string name="recipient_error_non_ascii">현재 특수 문자는 지원되지 않습니다!</string>
     <string name="disable_encryption">암호화 비활성화</string>
     <string name="message_list_error_title">오류</string>
-    <string name="changelog_snackbar_button_text">보기</string>
     <string name="account_settings_vibrate_pattern_label">진동 패턴</string>
     <string name="locked_attach_unlock">잠금 해제</string>
     <string name="account_settings_autodownload_message_size_5120">5 MiB</string>
@@ -928,10 +921,6 @@
     <string name="notification_actions_cutoff_description">표시 동작 경계선</string>
     <string name="accessibility_move_cutoff_up">표시 동작 경계선 위로 이동</string>
     <string name="accessibility_move_cutoff_down">표시 동작 경계선 아래로 이동</string>
-    <string name="changelog_latest_label_text">최신</string>
-    <string name="changelog_type_new_text">신규</string>
-    <string name="changelog_type_changed_text">변경</string>
-    <string name="changelog_type_fixed_text">수정</string>
     <string name="notification_show_contact_picture_title">알림에서 연락처 사진 표시</string>
     <string name="notification_show_contact_picture_summary">새 메시지 알림에 발신인 아바타를 표시합니다</string>
     <string name="account_settings_mark_message_as_read_on_view_label">열 때 읽음으로 표시</string>

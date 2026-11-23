@@ -13,15 +13,8 @@
     <string name="user_forum_title">Uživatelské fórum</string>
     <string name="about_libraries">Softwarové knihovny</string>
     <string name="license">Licence</string>
-    <string name="changelog_title">Seznam změn</string>
-    <string name="changelog_loading_error">Nepodařilo se nahrát seznam změn.</string>
-    <string name="changelog_version_title">Verze %s</string>
-    <string name="changelog_recent_changes_title">Co je nového</string>
-    <string name="changelog_show_recent_changes">Po aktualizaci aplikace zobrazovat nejnovější změny</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Zjistěte, co je v tomto vydání nového</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Zobrazit</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -947,10 +940,6 @@
     <string name="accessibility_move_cutoff_up">Přesunout hranici zobrazených akcí nahoru</string>
     <string name="accessibility_move_cutoff_down">Přesunout hranici zobrazených akcí dolů</string>
     <string name="notification_action_star">Hvězdička</string>
-    <string name="changelog_latest_label_text">NEJNOVĚJŠÍ</string>
-    <string name="changelog_type_new_text">NOVINKY</string>
-    <string name="changelog_type_fixed_text">OPRAVY</string>
-    <string name="changelog_type_changed_text">ZMĚNY</string>
     <string name="notification_show_contact_picture_title">Zobrazit obrázky kontaktů v oznámeních</string>
     <string name="notification_show_contact_picture_summary">Zobrazit avatary odesílatelů v oznámeních o nových zprávách</string>
     <string name="animation_setting_on">Zapnuty</string>

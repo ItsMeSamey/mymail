@@ -11,7 +11,7 @@ dependencies {
     implementation(project(":native-ui"))
     implementation(libs.androidx.fragment)
 
-    implementation(libs.ksoup)
+    implementation(libs.jsoup)
     implementation(projects.core.common)
     implementation(projects.core.ui.theme.api)
 }

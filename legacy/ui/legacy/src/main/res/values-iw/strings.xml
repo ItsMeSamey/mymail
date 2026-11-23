@@ -9,12 +9,7 @@
     <string name="about_project_title">פרויקט קוד פתוח</string>
     <string name="about_libraries">ספריות</string>
     <string name="license">רישיון</string>
-    <string name="changelog_title">יומן שינויים</string>
-    <string name="changelog_version_title">גירסה %s</string>
-    <string name="changelog_recent_changes_title">מה חדש</string>
-    <string name="changelog_show_recent_changes">הצג שינויים אחרונים לאחר עדכון האפליקציה</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">גלה מה חדש בגירסה זו</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -657,13 +652,11 @@
     <string name="openpgp_inline_plus_compat">לקוחות (clients) מסויימים תומכים רק בפורמט זה</string>
     <string name="openpgp_inline_minus_transit">חתימות עלולות להישבר במהלך המעבר</string>
     <string name="recipient_from">מאת</string>
-    <string name="changelog_loading_error">לא ניתן לטעון את יומן השינויים.</string>
     <string name="authors">יוצרים</string>
     <string name="message_view_show_remote_images_action">הצגת תמונות מרוחקות</string>
     <string name="font_size_message_view_recipients">נמענים</string>
     <string name="disable_inline_pgp">כבה PGP/INLINE</string>
     <string name="settings_export_success_generic">הגדרות יוצאו בהצלחה</string>
-    <string name="changelog_snackbar_button_text">הצג</string>
     <string name="global_settings_sender_above_subject_label">שם השולח מעל הנושא</string>
     <string name="general_settings_swipe_action_toggle_selection">החלפת בחירה</string>
     <string name="general_settings_left_swipe_title">החלקה שמאלה</string>
@@ -935,10 +928,6 @@
     <string name="general_settings_message_list_date_time_format_iso">ISO</string>
     <string name="sort_by_then_by">ואז לפי…</string>
     <string name="no_network_message_will_be_sent_later_toast">לא מקוון. ההודעה תישלח כשיתאפשר חיבור</string>
-    <string name="changelog_latest_label_text">חדש ביותר</string>
-    <string name="changelog_type_new_text">חדש</string>
-    <string name="changelog_type_changed_text">שונה</string>
-    <string name="changelog_type_fixed_text">תוקן</string>
     <string name="notification_actions_settings_title">פעולות התרעה</string>
     <string name="notification_actions_settings_summary">בחרו אילו פעולות יופיעו בהתרעות מייל</string>
     <string name="notification_summary_delete_title">הצג מחיקה בהתרעה על מספר הודעות</string>

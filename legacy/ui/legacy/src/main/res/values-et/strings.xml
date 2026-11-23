@@ -13,15 +13,8 @@
     <string name="user_forum_title">Foorum huvilistele</string>
     <string name="about_libraries">Teegid</string>
     <string name="license">Litsents</string>
-    <string name="changelog_title">Muudatuste logi</string>
-    <string name="changelog_loading_error">Muudatuste logi laadimine ei õnnestunud.</string>
-    <string name="changelog_version_title">Versioon %s</string>
-    <string name="changelog_recent_changes_title">Rakenduse muudatused</string>
-    <string name="changelog_show_recent_changes">Pärast rakenduse uuendamist näita viimaseid muudatusi</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Vaata mis on selles versioonis muutunud</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Vaata</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -919,10 +912,6 @@
     <string name="no_network_message_will_be_sent_later_toast">Võrguühendus puudub. Kiri saadetakse selle taastumisel</string>
     <string name="notification_actions_settings_title">Toimingud teavitustes</string>
     <string name="notification_actions_settings_summary">Saad valida tegevused, mis kuvatakse e-kirjade teavitustes</string>
-    <string name="changelog_latest_label_text">VIIMASED</string>
-    <string name="changelog_type_new_text">UUS</string>
-    <string name="changelog_type_changed_text">MUUTUNUD</string>
-    <string name="changelog_type_fixed_text">PARANDATUD</string>
     <string name="notification_summary_delete_title">Näita mitme kirja teavituses kustutusnuppu</string>
     <string name="notification_summary_delete_summary">Lisab kustutusnupu teavitustele, mis ühendavad teabe mitme kirja kohta</string>
     <string name="accessibility_move_item_down">Tõsta <xliff:g id="item">%1$s</xliff:g> allapoole</string>

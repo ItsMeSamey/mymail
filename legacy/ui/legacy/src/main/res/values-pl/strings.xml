@@ -13,15 +13,8 @@
     <string name="user_forum_title">Forum użytkowników</string>
     <string name="about_libraries">Biblioteki</string>
     <string name="license">Licencja</string>
-    <string name="changelog_title">Dziennik zmian</string>
-    <string name="changelog_loading_error">Nie udało się wczytać dziennika zmian.</string>
-    <string name="changelog_version_title">Wersja %s</string>
-    <string name="changelog_recent_changes_title">Co nowego</string>
-    <string name="changelog_show_recent_changes">Pokaż ostatnie zmiany po aktualizacji aplikacji</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Dowiedz się, co nowego w tej wersji</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Wyświetl</string>
     <!--General strings that include the app name-->
     <string name="account_delete_dlg_instructions_fmt">Konto „<xliff:g id="account">%1$s</xliff:g>” zostanie usunięte z <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <!--=== General strings ==================================================================-->
@@ -946,10 +939,6 @@
     <string name="notification_action_star">Gwiazdka</string>
     <string name="accessibility_move_cutoff_up">Przesuń odcięcie wyświetlanych czynności w górę</string>
     <string name="accessibility_move_cutoff_down">Przesuń odcięcie wyświetlanych czynności w dół</string>
-    <string name="changelog_latest_label_text">NAJNOWSZE</string>
-    <string name="changelog_type_new_text">NOWE</string>
-    <string name="changelog_type_changed_text">ZMIENIONE</string>
-    <string name="changelog_type_fixed_text">NAPRAWIONE</string>
     <string name="notification_show_contact_picture_title">Pokazuj zdjęcia kontaktów w powiadomieniach</string>
     <string name="notification_show_contact_picture_summary">Wyświetlaj awatary nadawców w powiadomieniach o nowych wiadomościach</string>
     <string name="animation_setting_on">Włącz</string>

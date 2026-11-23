@@ -13,15 +13,8 @@
     <string name="user_forum_title">用户论坛</string>
     <string name="about_libraries">库</string>
     <string name="license">许可</string>
-    <string name="changelog_title">更新日志</string>
-    <string name="changelog_loading_error">无法加载更新日志。</string>
-    <string name="changelog_version_title">版本 %s</string>
-    <string name="changelog_recent_changes_title">新增功能</string>
-    <string name="changelog_show_recent_changes">在应用更新时显示最近的更改</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">了解此版本的新增功能</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">查看</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -926,10 +919,6 @@
     <string name="accessibility_move_cutoff_up">将显示的操作分界线向上移动</string>
     <string name="accessibility_move_cutoff_down">将显示的操作分界线向下移动</string>
     <string name="notification_action_star">星标</string>
-    <string name="changelog_latest_label_text">最新</string>
-    <string name="changelog_type_new_text">新增</string>
-    <string name="changelog_type_changed_text">变更</string>
-    <string name="changelog_type_fixed_text">修复</string>
     <string name="notification_show_contact_picture_title">在通知中显示联系人图片</string>
     <string name="notification_show_contact_picture_summary">在新邮件通知中显示发件人头像</string>
     <string name="animation_setting_follow_system">使用系统默认</string>

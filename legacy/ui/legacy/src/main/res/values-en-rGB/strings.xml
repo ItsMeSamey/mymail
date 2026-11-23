@@ -78,7 +78,6 @@
     <string name="empty_subject">Subject is empty, click again to send anyway</string>
     <string name="forward_as_attachment_action">Forward as attachment</string>
     <string name="about_libraries">Libraries</string>
-    <string name="changelog_recent_changes_title">What\'s new</string>
     <string name="compose_title_forward_as_attachment">Forward as attachment</string>
     <string name="copy_subject_to_clipboard">Subject text copied to clipboard</string>
     <string name="edit_as_new_message_action">Edit as new message</string>
@@ -112,7 +111,6 @@
     <string name="unflag_action">Remove star</string>
     <string name="refile_action">Refile…</string>
     <string name="source_code">Source code</string>
-    <string name="changelog_snackbar_text">Find out what\'s new in this release</string>
     <string name="flag_action">Add star</string>
     <string name="move_action">Move</string>
     <string name="general_settings_contact_name_color_label">Contact name colour</string>
@@ -121,13 +119,10 @@
     <string name="font_size_settings_title">Font size</string>
     <string name="discard_action">Discard</string>
     <string name="unsubscribe_action">Unsubscribe</string>
-    <string name="changelog_show_recent_changes">Show recent changes when app was updated</string>
-    <string name="changelog_snackbar_button_text">View</string>
     <string name="about_project_title">Open Source Project</string>
     <string name="compose_title_reply">Reply</string>
     <string name="license">Licence</string>
     <string name="refresh_folders_action">Refresh folder list</string>
-    <string name="changelog_title">Changelog</string>
     <string name="filter_folders_action">Find folder</string>
     <string name="message_view_theme_action_dark">Switch to dark theme</string>
     <string name="notification_channel_push_title">Synchronise (Push)</string>
@@ -144,7 +139,6 @@
     <string name="app_license">Apache Licence, Version 2.0</string>
     <string name="about_website_title">Website</string>
     <string name="get_help_title">Get help</string>
-    <string name="changelog_loading_error">Couldn\'t load the changelog.</string>
     <string name="search_results">Search results</string>
     <string name="send_action">Send</string>
     <string name="read_receipt">Read receipt</string>
@@ -152,7 +146,6 @@
     <string name="send_alternate_action">Share</string>
     <string name="accounts_title">Accounts</string>
     <string name="new_messages_title">New messages</string>
-    <string name="changelog_version_title">Version %s</string>
     <string name="delete_action">Delete</string>
     <string name="account_settings_mail_display_count_label">Local folder size</string>
     <string name="notification_certificate_error_public">Certificate error</string>

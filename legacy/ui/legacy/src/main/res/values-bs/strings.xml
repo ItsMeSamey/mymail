@@ -5,11 +5,6 @@
     <string name="about_website_title">Veb-sajt</string>
     <string name="about_libraries">Biblioteke</string>
     <string name="license">Licenca</string>
-    <string name="changelog_title">Dnevnik izmjena</string>
-    <string name="changelog_version_title">Verzija %s</string>
-    <string name="changelog_recent_changes_title">Šta je novo</string>
-    <string name="changelog_show_recent_changes">Prikaži skorije izmjene kad se aplikacija ažurira</string>
-    <string name="changelog_snackbar_button_text">Pogledaj</string>
     <string name="compose_title_reply">Odgovori</string>
     <string name="choose_folder_move_title">Premjesti u…</string>
     <string name="choose_folder_copy_title">Kopiraj u…</string>
@@ -82,8 +77,6 @@
     <string name="get_help_title">Zatražite pomoć</string>
     <string name="about_project_title">Projekat otvorenog koda</string>
     <string name="user_forum_title">Korisnički forum</string>
-    <string name="changelog_loading_error">Nije moguće učitati dnevnik izmjena.</string>
-    <string name="changelog_snackbar_text">Vidite šta je novo u ovom izdanju</string>
     <string name="authors">Autori</string>
     <string name="compose_title_compose">Sastavi</string>
     <string name="accounts_title">Računi</string>

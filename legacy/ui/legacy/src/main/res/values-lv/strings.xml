@@ -13,15 +13,8 @@
     <string name="user_forum_title">Lietotāju forums</string>
     <string name="about_libraries">Vārdnīcas</string>
     <string name="license">Licence</string>
-    <string name="changelog_title">Izmaiņu žurnāls</string>
-    <string name="changelog_loading_error">Nevarēja ielādēt izmaiņu žurnālu.</string>
-    <string name="changelog_version_title">Versija %s</string>
-    <string name="changelog_recent_changes_title">Kas jauns</string>
-    <string name="changelog_show_recent_changes">Parādīt pēdējās izmaiņas kopš lietotnes atjaunošanas</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Uzzināt, kas jauns šajā versijā</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Skatīt</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

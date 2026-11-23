@@ -12,13 +12,7 @@
     <string name="user_forum_title">Foro da persoa usuaria</string>
     <string name="about_libraries">Bibliotecas</string>
     <string name="license">Licenza</string>
-    <string name="changelog_title">Rexistro dos cambios</string>
-    <string name="changelog_loading_error">Non puido cargar o rexistro dos cambios.</string>
-    <string name="changelog_version_title">Versión %s</string>
-    <string name="changelog_recent_changes_title">Novidades</string>
-    <string name="changelog_show_recent_changes">Amosar os cambios recentes cando o aplicativo se actualice</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Mira as novidades deste lanzamento</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -833,7 +827,6 @@
     <string name="background_work_notification_remove_account">Eliminando conta…</string>
     <string name="notification_notify_error_title">Erro de notificación</string>
     <string name="get_help_title">Obter axuda</string>
-    <string name="changelog_snackbar_button_text">Vista</string>
     <string name="message_view_recipients_format">aos <xliff:g id="destinatarios">%s</xliff:g></string>
     <string name="message_view_additional_recipient_prefix">+</string>
     <string name="general_settings_swipe_action_toggle_read">Marcar como lido/non lido</string>
@@ -880,10 +873,6 @@
     <string name="general_settings_message_list_date_time_format_contextual">Contextual</string>
     <string name="general_settings_message_list_date_time_format_full">Completo</string>
     <string name="camera_capture_lost">A imaxe capturada perdeuse porque a aplicación se pechou. Por favor, téntao de novo.</string>
-    <string name="changelog_latest_label_text">ÚLTIMO</string>
-    <string name="changelog_type_new_text">NOVO</string>
-    <string name="changelog_type_changed_text">CAMBIADO</string>
-    <string name="changelog_type_fixed_text">FIXO</string>
     <string name="notification_actions_settings_title">Accións de notificación</string>
     <string name="notification_actions_settings_summary">Escolle que accións aparecen nas notificacións por correo electrónico</string>
     <string name="notification_summary_delete_title">Amosar Eliminar nas notificacións de varias mensaxes</string>

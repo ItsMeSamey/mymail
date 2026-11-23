@@ -13,15 +13,8 @@
     <string name="user_forum_title">Spjallsvæði notenda</string>
     <string name="about_libraries">Aðgerðasöfn</string>
     <string name="license">Notkunarleyfi</string>
-    <string name="changelog_title">Breytingaskrá</string>
-    <string name="changelog_loading_error">Gat ekki hlaðið inn breytingaskránni.</string>
-    <string name="changelog_version_title">Útgáfa %s</string>
-    <string name="changelog_recent_changes_title">Nýtt á döfinni</string>
-    <string name="changelog_show_recent_changes">Birta nýlegar breytingar þegar forritið er uppfært</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Skoðaðu hvað sé nýtt við þessa útgáfu</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Skoða</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

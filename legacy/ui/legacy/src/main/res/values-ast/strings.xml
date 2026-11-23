@@ -27,7 +27,6 @@
     <string name="general_settings_swipe_action_delete">Desaniciar</string>
     <string name="dialog_confirm_spam_cancel_button">Non</string>
     <string name="source_code">Códigu fonte</string>
-    <string name="changelog_snackbar_button_text">Ver</string>
     <string name="about_action">Tocante a</string>
     <string name="message_compose_quote_header_from">De:</string>
     <string name="message_view_cc_label">CC:</string>
@@ -63,7 +62,6 @@
     <string name="folder_settings_notifications_label">Notificaciones</string>
     <string name="animations_title">Animación</string>
     <string name="dialog_confirm_spam_confirm_button">Sí</string>
-    <string name="changelog_recent_changes_title">Novedaes</string>
     <string name="delete_action">Desaniciar</string>
     <string name="account_settings_folders">Carpetes</string>
     <string name="font_size_message_view">Mensaxes</string>
@@ -73,7 +71,6 @@
     <string name="notification_action_delete">Desaniciar</string>
     <string name="notification_channel_messages_title">Mensaxes</string>
     <string name="message_to_label">Pa:</string>
-    <string name="changelog_version_title">Versión %s</string>
     <string name="edit_identity_signature_label">Robla</string>
     <string name="sort_by_date">Data</string>
     <string name="account_settings_remote_search_num_results_entries_100">100</string>

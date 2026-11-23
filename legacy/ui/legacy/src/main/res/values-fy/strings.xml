@@ -13,15 +13,8 @@
     <string name="user_forum_title">Brûkersfoarum</string>
     <string name="about_libraries">Biblioteken</string>
     <string name="license">Lisinsje</string>
-    <string name="changelog_title">Wizigingslochboek</string>
-    <string name="changelog_loading_error">It laden fan it wizigingslochboek is mislearre.</string>
-    <string name="changelog_version_title">Ferzje %s</string>
-    <string name="changelog_recent_changes_title">Wat is der nij</string>
-    <string name="changelog_show_recent_changes">Lit wizigingen sjen as de app resintlik bywurke is</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Untdek wat der nij is yn dizze ferzje</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Besjen</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -933,10 +926,6 @@
     <string name="accessibility_move_cutoff_up">Werjeftegrins aksjes omheech ferpleatse</string>
     <string name="accessibility_move_cutoff_down">Werjeftegrins aksjes omleech ferpleatse</string>
     <string name="notification_action_star">Stjer</string>
-    <string name="changelog_latest_label_text">LÊSTE</string>
-    <string name="changelog_type_new_text">NIJ</string>
-    <string name="changelog_type_changed_text">WIZIGE</string>
-    <string name="changelog_type_fixed_text">FIKST</string>
     <string name="notification_show_contact_picture_title">Kontaktôfbyldingen yn notifikaasjes toane</string>
     <string name="notification_show_contact_picture_summary">Ofstjoerderavatars yn nij-berjochtnotifikaasjes toane</string>
     <string name="animation_setting_on">Oan</string>

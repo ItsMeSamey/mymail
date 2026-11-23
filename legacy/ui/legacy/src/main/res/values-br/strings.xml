@@ -725,17 +725,10 @@
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
     <string name="about_app_authors_email">Skipailh Email evit ardivinkoù hezoug</string>
     <string name="get_help_title">Bezañ skoazellet</string>
-    <string name="changelog_loading_error">N\'eus ket bet gallet kargañ marilh ar c\'hemmoù.</string>
-    <string name="changelog_recent_changes_title">Petra nevez</string>
     <string name="about_website_title">Lec\'hienn Web</string>
     <string name="source_code">Kod tarzh</string>
-    <string name="changelog_version_title">Stumm %s</string>
     <string name="about_project_title">Raktres digor e god tarzh</string>
     <string name="user_forum_title">Forom an implijerien</string>
-    <string name="changelog_title">Marilh ar c\'hemmoù</string>
-    <string name="changelog_show_recent_changes">Diskouez ar c\'hemmoù diwezhañ goude hizivadenn an arload</string>
-    <string name="changelog_snackbar_text">Taolit ur sell war ar pezh zo nevez er stumm-mañ</string>
-    <string name="changelog_snackbar_button_text">Diskouez</string>
     <string name="save_attachment_action">Enrollañ ar stagadenn</string>
     <string name="general_settings_post_remove_action_show_next_message">Diskouez ar postel a zeu</string>
     <string name="global_settings_lock_screen_notification_visibility_message_count">Niver a bosteloù nevez</string>
@@ -896,8 +889,6 @@
     <string name="general_settings_message_list_date_time_format_full">Leun</string>
     <string name="sort_by_then_by">Goude dre…</string>
     <string name="message_view_from_me_text">me</string>
-    <string name="changelog_type_new_text">NEVEZ</string>
-    <string name="changelog_type_fixed_text">REIZHET</string>
     <string name="message_view_attachments_view">Diskouez</string>
     <string name="message_view_attachments_title">Pezhioù stag</string>
     <string name="sort_by_indicator">•</string>

@@ -12,13 +12,7 @@
     <string name="user_forum_title">Потребителски форум</string>
     <string name="about_libraries">Библиотеки</string>
     <string name="license">Лиценз</string>
-    <string name="changelog_title">Списък на промените</string>
-    <string name="changelog_loading_error">Не може да зареди списъка с промените.</string>
-    <string name="changelog_version_title">Версия %s</string>
-    <string name="changelog_recent_changes_title">Какво ново</string>
-    <string name="changelog_show_recent_changes">Показване на последните промени при обновяване на програмата</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Научете какво ново има в това издание</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
     <!--General strings that include the app name-->
@@ -768,7 +762,6 @@
     <string name="clipboard_label_email_address">Имейл адрес</string>
     <string name="notification_notify_error_title">Грешка при известие</string>
     <string name="unsubscribe_action">Отписване</string>
-    <string name="changelog_snackbar_button_text">Показване</string>
     <string name="get_help_title">Помощ</string>
     <string name="general_settings_post_mark_as_unread_action_stay">Остани на сегашното съобщение</string>
     <string name="general_settings_swipe_action_toggle_read">Отбележи като прочетено/непрочетено</string>

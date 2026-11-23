@@ -13,15 +13,8 @@
     <string name="user_forum_title">Bruger forum</string>
     <string name="about_libraries">Biblioteker</string>
     <string name="license">Licens</string>
-    <string name="changelog_title">Ændringslog</string>
-    <string name="changelog_loading_error">Kunne ikke indlæse ændringsloggen.</string>
-    <string name="changelog_version_title">Version %s</string>
-    <string name="changelog_recent_changes_title">Hvad er nyt</string>
-    <string name="changelog_show_recent_changes">Vis ændringer efter opdatering</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Find ud af hvad der er nyt i denne version</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Vis</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

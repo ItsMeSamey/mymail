@@ -13,15 +13,8 @@
     <string name="user_forum_title">Форум користувача</string>
     <string name="about_libraries">Бібліотеки</string>
     <string name="license">Ліцензія</string>
-    <string name="changelog_title">Журнал змін</string>
-    <string name="changelog_loading_error">Не вдалося завантажити список змін.</string>
-    <string name="changelog_version_title">Версія %s</string>
-    <string name="changelog_recent_changes_title">Що нового</string>
-    <string name="changelog_show_recent_changes">Показувати останні зміни після оновлення застосунку</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Дізнайтеся, що нового у цьому випуску</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Показати</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->
@@ -937,12 +930,8 @@
     <string name="accessibility_move_cutoff_up">Перемістити границю відображених дій вище</string>
     <string name="accessibility_move_cutoff_down">Перемістити границю відображених дій нижче</string>
     <string name="notification_action_star">Помітити зіркою</string>
-    <string name="changelog_latest_label_text">ОСТАННІ</string>
-    <string name="changelog_type_new_text">НОВИЙ</string>
-    <string name="changelog_type_changed_text">ЗМІНЕННІ</string>
     <string name="notification_show_contact_picture_title">Відображати зображення контакту в сповіщеннях</string>
     <string name="camera_capture_lost">Захоплене зображення було загублене тому що додаток був закритий. Будь-ласка спробуйте ще раз.</string>
-    <string name="changelog_type_fixed_text">ПОЛАГОДЖЕНО</string>
     <string name="notification_show_contact_picture_summary">Відображати аватар відправника в нових сповіщеннях по повідомленням</string>
     <string name="global_settings_privacy_incognito_keyboard">Інкогніто клавіатура</string>
     <string name="global_settings_privacy_incognito_keyboard_detail">Запитати клавіатуру, щоб вона не вивчала з того що ви набираєте коли створюєте повідомлення</string>

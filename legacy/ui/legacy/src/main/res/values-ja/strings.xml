@@ -13,15 +13,8 @@
     <string name="user_forum_title">ユーザーフォーラム</string>
     <string name="about_libraries">ライブラリー</string>
     <string name="license">ライセンス</string>
-    <string name="changelog_title">更新履歴</string>
-    <string name="changelog_loading_error">更新履歴を読み込めませんでした。</string>
-    <string name="changelog_version_title">バージョン %s</string>
-    <string name="changelog_recent_changes_title">新着情報</string>
-    <string name="changelog_show_recent_changes">アプリの更新後に更新履歴を表示する</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">このリリースの新着情報を確認してください</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">表示</string>
     <!--General strings that include the app name-->
     <string name="account_delete_dlg_instructions_fmt">アカウント \"<xliff:g id="account">%1$s</xliff:g>\" は <xliff:g id="app_name">%2$s</xliff:g> から削除されます。</string>
     <!--=== General strings ==================================================================-->
@@ -900,10 +893,6 @@
     <string name="sort_by_then_by">次に…</string>
     <string name="global_settings_splitview_when_unfolded">端末が折り畳まれていないとき分割</string>
     <string name="camera_capture_lost">アプリが閉じられたため、撮影した画像が削除されました。もう一度お試しください。</string>
-    <string name="changelog_latest_label_text">最新</string>
-    <string name="changelog_type_new_text">新機能</string>
-    <string name="changelog_type_changed_text">変更</string>
-    <string name="changelog_type_fixed_text">修正</string>
     <string name="notification_actions_settings_title">通知アクション</string>
     <string name="notification_actions_settings_summary">メール通知に表示するアクションを選択します</string>
     <string name="notification_summary_delete_title">複数メッセージの通知に削除ボタンを表示する</string>

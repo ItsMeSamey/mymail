@@ -13,15 +13,8 @@
     <string name="user_forum_title">Forum përdoruesish</string>
     <string name="about_libraries">Librari</string>
     <string name="license">Licencë</string>
-    <string name="changelog_title">Regjistër ndryshimesh</string>
-    <string name="changelog_loading_error">S’u ngarkua dot regjistri i ndryshimeve.</string>
-    <string name="changelog_version_title">Version %s</string>
-    <string name="changelog_recent_changes_title">Ç’ka të re</string>
-    <string name="changelog_show_recent_changes">Shfaq ndryshime së fundi, kur përditësohet aplikacioni</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
-    <string name="changelog_snackbar_text">Mësoni ç’ka të re në këtë hedhje në qarkullim</string>
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
-    <string name="changelog_snackbar_button_text">Shiheni</string>
     <!--Default signature-->
     <!--General strings that include the app name-->
     <!--=== General strings ==================================================================-->

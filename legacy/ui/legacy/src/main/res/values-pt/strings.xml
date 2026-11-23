@@ -6,10 +6,8 @@
     <string name="get_help_title">Obter ajuda</string>
     <string name="source_code">Código fonte</string>
     <string name="about_libraries">Bibliotecas</string>
-    <string name="changelog_snackbar_button_text">Ver</string>
     <string name="authors">Autores</string>
     <string name="choose_folder_title">Escolher Pasta</string>
-    <string name="changelog_version_title">Versão %s</string>
     <string name="accounts_title">Contas</string>
     <string name="reply_action">Responder</string>
     <string name="compose_title_reply_all">Responder a todos</string>
