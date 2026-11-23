@@ -216,18 +216,6 @@
     <string name="global_settings_notification_quick_delete_never">Aldrig</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">För enstaka meddelandeavisering</string>
     <string name="global_settings_notification_quick_delete_always">Alltid</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Aviseringar på låsskärmen</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Inga aviseringar på låsskärmen</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Applikationsnamn</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Nytt meddelandeantal</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Meddelandeantal och avsändare</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Samma som när skärmen är olåst</string>
-    <string name="quiet_time">Tyst tid</string>
-    <string name="quiet_time_description">Inaktivera ringsignaler, vibration och blinkande på natten</string>
-    <string name="quiet_time_notification">Stäng av aviseringar</string>
-    <string name="quiet_time_notification_description">Inaktivera aviseringar helt under tyst tid</string>
-    <string name="quiet_time_starts">Tyst tid börjar</string>
-    <string name="quiet_time_ends">Tyst tid slutar</string>
     <string name="account_setup_basics_title">Konfigurera ett nytt konto</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ta inte bort från servern</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Ta bort från servern</string>
@@ -875,8 +863,6 @@
     <string name="notification_actions_settings_title">Aviseringsåtgärder</string>
     <string name="notification_actions_settings_summary">Välj vilka åtgärder som visas i e-postaviseringar</string>
     <string name="notification_action_star">Stjärna</string>
-    <string name="notification_summary_delete_title">Visa Ta bort vid aviseringar om flera meddelanden</string>
-    <string name="notification_summary_delete_summary">Lägger till en borttagningsåtgärd till aviseringar som sammanfattar flera nya meddelanden</string>
     <string name="notification_actions_settings_description">Ändra ordning på aviseringsåtgärder.</string>
     <string name="notification_actions_shown_state">Visas i avisering</string>
     <string name="notification_actions_hidden_state">Visas inte i avisering</string>
@@ -884,8 +870,6 @@
     <string name="accessibility_move_item_down">Flytta <xliff:g id="item">%1$s</xliff:g> ner</string>
     <string name="unknown_recipient">&lt;Okänd mottagare&gt;</string>
     <string name="unknown_sender">&lt;Okänd avsändare&gt;</string>
-    <string name="notification_show_contact_picture_title">Visa kontaktbilder i aviseringar</string>
-    <string name="notification_show_contact_picture_summary">Visa avsändaravatarer i aviseringar om nya meddelanden</string>
     <string name="animation_setting_on">På</string>
     <string name="animation_setting_off">Av</string>
     <string name="animation_setting_follow_system">Använd systemstandard</string>

@@ -189,17 +189,6 @@
     <string name="global_settings_notification_quick_delete_never">Tidak pernah</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Untuk notifikasi pesan tunggal</string>
     <string name="global_settings_notification_quick_delete_always">Selalu</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Notifikasi Layar Penguncian</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Tidak ada notifikasi layar kunci</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Nama aplikasi</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Jumlah pesan dan pengirim</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Sama seperti saat layar tidak dikunci</string>
-    <string name="quiet_time">Waktu Tenang</string>
-    <string name="quiet_time_description">Nonaktifkan dering, dengung, dan berkedip di malam hari</string>
-    <string name="quiet_time_notification">Nonaktifkan notifikasi</string>
-    <string name="quiet_time_notification_description">Nonaktifkan notifikasi sepenuhnya saat Waktu Tenang</string>
-    <string name="quiet_time_starts">Awal Waktu Tenang</string>
-    <string name="quiet_time_ends">Akhir Waktu Tenang</string>
     <string name="account_setup_basics_title">Siapkan akun baru</string>
     <string name="account_setup_incoming_delete_policy_never_label">Jangan hapus dari server</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Hapus dari server</string>
@@ -724,7 +713,6 @@
     <string name="notification_channel_push_title">Sinkronisasi (Dorongan)</string>
     <string name="debug_export_logs_failure">Ekspor gagal.</string>
     <string name="show_starred_count_title">Tampilkan jumlah pesan berbintang</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Jumlah pesan baru</string>
     <string name="notification_notify_error_title">Kesalahan notifikasi</string>
     <string name="notification_channel_push_description">Ditampilkan saat menunggu pesan baru</string>
     <string name="debug_export_logs_title">Ekspor log</string>
@@ -870,8 +858,6 @@
     <string name="no_network_message_will_be_sent_later_toast">Offline. Pesan akan dikirim setelah koneksi tersedia</string>
     <string name="notification_actions_settings_title">Tindakan notifikasi</string>
     <string name="notification_actions_settings_summary">Pilih tindakan mana yang muncul dalam notifikasi email</string>
-    <string name="notification_summary_delete_title">Tampilkan Hapus pada notifikasi multi-pesan</string>
-    <string name="notification_summary_delete_summary">Menambahkan tindakan Hapus pada notifikasi yang merangkum beberapa pesan baru</string>
     <string name="notification_actions_settings_description">Urutkan ulang tindakan notifikasi.</string>
     <string name="notification_actions_shown_state">Ditampilkan dalam notifikasi</string>
     <string name="notification_actions_hidden_state">Tidak ditampilkan dalam notifikasi</string>
@@ -879,8 +865,6 @@
     <string name="accessibility_move_item_down">Pindahkan <xliff:g id="item">%1$s</xliff:g> ke bawah</string>
     <string name="notification_action_star">Bintang</string>
     <string name="camera_capture_lost">Gambar yang diambil hilang karena aplikasi ditutup. Silakan coba lagi.</string>
-    <string name="notification_show_contact_picture_title">Tampilkan foto kontak dalam notifikasi</string>
-    <string name="notification_show_contact_picture_summary">Tampilkan avatar pengirim dalam notifikasi pesan baru</string>
     <string name="global_settings_privacy_incognito_keyboard">Keyboard inkognito</string>
     <string name="global_settings_privacy_incognito_keyboard_detail">Minta keyboard agar tidak mempelajari apa yang Anda ketik saat menulis pesan</string>
     <string name="account_settings_signature_html_label">Tanda Tangan HTML</string>

@@ -216,18 +216,6 @@
     <string name="global_settings_notification_quick_delete_never">Ποτέ</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Για ειδοποίηση ενός μηνύματος</string>
     <string name="global_settings_notification_quick_delete_always">Πάντα</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Ειδοποιήσεις οθόνης κλειδώματος</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Χωρίς ειδοποιήσεις οθόνης κλειδώματος</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Όνομα εφαρμογής</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Αριθμός νέων μηνυμάτων</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Αριθμός μηνυμάτων και αποστολείς</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Ομοίως με τότε που η οθόνη είναι ξεκλείδωτη</string>
-    <string name="quiet_time">Ώρες ησυχίας</string>
-    <string name="quiet_time_description">Απενεργοποιηση κουδουνίσματος, βουητού και αναβοσβησίματος τη νύχτα</string>
-    <string name="quiet_time_notification">Απενεργοποίηση ειδοποιήσεων</string>
-    <string name="quiet_time_notification_description">Πλήρης απενεργοποίηση ειδοποιήσεων για όσο διαρκούν οι Ώρες Ησυχίας</string>
-    <string name="quiet_time_starts">Έναρξη Ωρών Ησυχίας</string>
-    <string name="quiet_time_ends">Λήξη Ωρών Ησυχίας</string>
     <string name="account_setup_basics_title">Ρύθμιση νέου λογαριασμού</string>
     <string name="account_setup_incoming_delete_policy_never_label">Να μη διαγράφεται στον διακομιστή</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Να διαγράφεται από τον διακομιστή</string>
@@ -870,10 +858,6 @@
     <string name="accessibility_move_item_up">Μετακίνηση <xliff:g id="item">%1$s</xliff:g> πάνω</string>
     <string name="accessibility_move_item_down">Μετακίνηση <xliff:g id="item">%1$s</xliff:g> κάτω</string>
     <string name="camera_capture_lost">Η εικόνα που καταγράφηκε χάθηκε επειδή η εφαρμογή έκλεισε. Παρακαλώ δοκιμάστε ξανά.</string>
-    <string name="notification_summary_delete_title">Εμφάνιση της επιλογής «Διαγραφή» στις ειδοποιήσεις για πολλά μηνύματα</string>
-    <string name="notification_summary_delete_summary">Προσθέτει μια ενέργεια «Διαγραφή» στις ειδοποιήσεις που συνοψίζουν πολλά νέα μηνύματα</string>
-    <string name="notification_show_contact_picture_title">Εμφάνιση φωτογραφιών επαφών στις ειδοποιήσεις</string>
-    <string name="notification_show_contact_picture_summary">Εμφάνιση των προφίλ των αποστολέων στις ειδοποιήσεις για νέα μηνύματα</string>
     <string name="notification_actions_settings_description">Αναδιάταξη των ενεργειών ειδοποίησης.</string>
     <string name="notification_actions_shown_state">Εμφανίζεται στην ειδοποίηση</string>
     <string name="notification_actions_hidden_state">Δεν εμφανίζεται στην ειδοποίηση</string>

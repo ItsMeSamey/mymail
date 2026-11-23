@@ -187,17 +187,6 @@
     <string name="global_settings_notification_quick_delete_never">Nikada</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Za pojedinačnu obavijest poruke</string>
     <string name="global_settings_notification_quick_delete_always">Uvijek</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Obavijesti Zaključanog Zaslona</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Nema obavijesti zaključanog zaslona</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Naziv aplikacije</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Broj poruka i pošiljatelja</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Isto kao kod otključanog zaslona</string>
-    <string name="quiet_time">Tiho Vrijeme</string>
-    <string name="quiet_time_description">Onemogućava zvonjavu, vibriranje i blicanje noću</string>
-    <string name="quiet_time_notification">Onemogući obavijesti</string>
-    <string name="quiet_time_notification_description">Potpuno onemogući obavijesti tijekom Vremena Tišine</string>
-    <string name="quiet_time_starts">Vrijeme Tišine započinje</string>
-    <string name="quiet_time_ends">Vrijeme Tišine završava</string>
     <string name="account_setup_basics_title">Postavi novi račun</string>
     <string name="account_setup_incoming_delete_policy_never_label">Nemoj brisati na poslužitelju</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Obriši sa poslužitelja</string>
@@ -728,7 +717,6 @@
     <string name="general_settings_swipe_action_toggle_star">Dodaj/ukloni zvjezdicu</string>
     <string name="general_settings_ui_density_compact">Kompaktno</string>
     <string name="general_settings_ui_density_relaxed">Opušteno</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Broj novih poruka</string>
     <string name="about_title">O aplikaciji <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">Račun \"<xliff:g id="account">%1$s</xliff:g>\" biti će uklonjen iz <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="choose_folder_move_title">Premjesti u…</string>

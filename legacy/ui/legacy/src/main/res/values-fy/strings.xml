@@ -216,18 +216,6 @@
     <string name="global_settings_notification_quick_delete_never">Nea</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Melding foar inkeld berjocht</string>
     <string name="global_settings_notification_quick_delete_always">Altyd</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Startskermmelding</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Gjin startskermmelding</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Applikaasjenamme</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Tal nije berjochten</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Berjochteteller (ek ferstjoerd)</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Itselde. Ek nei skermûntskoatteling</string>
-    <string name="quiet_time">Stilteperioade</string>
-    <string name="quiet_time_description">Beltoan, trille en leds yn de nacht útskeakelje</string>
-    <string name="quiet_time_notification">Meldingen útskeakelje</string>
-    <string name="quiet_time_notification_description">Meldingen wylst stilteperioade folslein útskeakelje</string>
-    <string name="quiet_time_starts">Stilteperioade start</string>
-    <string name="quiet_time_ends">Stilteperioade einiget</string>
     <string name="account_setup_basics_title">In nije account ynstelle</string>
     <string name="account_setup_incoming_delete_policy_never_label">Net fan server fuortsmite</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Fan server fuortsmite</string>
@@ -876,16 +864,12 @@
     <string name="no_network_message_will_be_sent_later_toast">Offline. Berjocht sil ferstjoerd wurde as de ferbining beskikber is</string>
     <string name="notification_actions_settings_title">Meldingsaksjes</string>
     <string name="notification_actions_settings_summary">Kies hokker aksjes yn e-mailmeldingen ferskine</string>
-    <string name="notification_summary_delete_title">‘Fuortsmite’ op meardere-berjochtmeldingen toane</string>
-    <string name="notification_summary_delete_summary">Foeget in Fuortsmyt-aksje ta oan meldingen dy’t meardere nije berjochten gearfetsje</string>
     <string name="notification_actions_settings_description">Meldingsaksjes opnij skikke.</string>
     <string name="notification_actions_shown_state">Yn de melding toand</string>
     <string name="notification_actions_hidden_state">Net yn de melding toand</string>
     <string name="accessibility_move_item_up"><xliff:g id="item">%1$s</xliff:g> omheech ferpleatste</string>
     <string name="accessibility_move_item_down"><xliff:g id="item">%1$s</xliff:g> omleech ferpleatste</string>
     <string name="notification_action_star">Stjer</string>
-    <string name="notification_show_contact_picture_title">Kontaktôfbyldingen yn notifikaasjes toane</string>
-    <string name="notification_show_contact_picture_summary">Ofstjoerderavatars yn nij-berjochtnotifikaasjes toane</string>
     <string name="animation_setting_on">Oan</string>
     <string name="animation_setting_off">Ut</string>
     <string name="animation_setting_follow_system">Systeemstandert brûke</string>

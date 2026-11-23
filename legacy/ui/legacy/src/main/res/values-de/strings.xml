@@ -215,18 +215,6 @@
     <string name="global_settings_notification_quick_delete_never">Nie</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Für einzelne Nachricht</string>
     <string name="global_settings_notification_quick_delete_always">Immer</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Sperrbildschirm-Benachrichtigungen</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Keine Sperrbildschirm-Benachrichtigungen</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Anwendungsname</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Anzahl der neuen Nachrichten</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Nachrichtenanzahl und Absender</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Wie bei entsperrtem Bildschirm</string>
-    <string name="quiet_time">Ruhezeit</string>
-    <string name="quiet_time_description">Klingeln, Vibrieren und Leuchten in der Nacht deaktivieren</string>
-    <string name="quiet_time_notification">Benachrichtigungen deaktivieren</string>
-    <string name="quiet_time_notification_description">Benachrichtigungen während der Ruhezeit komplett deaktivieren</string>
-    <string name="quiet_time_starts">Ruhezeit startet</string>
-    <string name="quiet_time_ends">Ruhezeit endet</string>
     <string name="account_setup_basics_title">E-Mail-Konto einrichten</string>
     <string name="account_setup_incoming_delete_policy_never_label">Nie auf Server löschen</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Auch auf Server löschen</string>
@@ -875,16 +863,12 @@
     <string name="no_network_message_will_be_sent_later_toast">Offline. Die Nachricht wird gesendet, sobald eine Verbindung verfügbar ist.</string>
     <string name="notification_actions_settings_title">Benachrichtigungsaktionen</string>
     <string name="notification_actions_settings_summary">Auswählen, welche Aktionen in E-Mail-Benachrichtigungen angezeigt werden sollen</string>
-    <string name="notification_summary_delete_title">„Löschen“ bei Benachrichtigungen mit mehreren Nachrichten anzeigen</string>
-    <string name="notification_summary_delete_summary">Fügt Benachrichtigungen, die mehrere neue Nachrichten zusammenfassen, eine Löschfunktion hinzu</string>
     <string name="notification_actions_settings_description">Benachrichtigungsaktionen neu anordnen.</string>
     <string name="notification_actions_shown_state">In der Benachrichtigung angezeigt</string>
     <string name="notification_actions_hidden_state">In der Benachrichtigung nicht angezeigt</string>
     <string name="accessibility_move_item_up"><xliff:g id="item">%1$s</xliff:g> nach oben verschieben</string>
     <string name="accessibility_move_item_down"><xliff:g id="item">%1$s</xliff:g> nach unten verschieben</string>
     <string name="notification_action_star">Favorit</string>
-    <string name="notification_show_contact_picture_title">Kontaktbilder in Benachrichtigungen anzeigen</string>
-    <string name="notification_show_contact_picture_summary">Profilbild der Absender in Benachrichtigungen über neue Nachrichten anzeigen</string>
     <string name="animation_setting_on">Ein</string>
     <string name="animation_setting_off">Aus</string>
     <string name="animation_setting_follow_system">Systemstandard verwenden</string>

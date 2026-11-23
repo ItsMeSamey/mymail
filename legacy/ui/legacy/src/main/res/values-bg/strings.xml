@@ -198,17 +198,6 @@
     <string name="global_settings_notification_quick_delete_never">Никога</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">За отделни съобщения</string>
     <string name="global_settings_notification_quick_delete_always">Винаги</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Известия при заключен екран</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Без известия при заключен екран</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Име на програмата</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Брояч на съобщения и изпращачи</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Същото, както когато екранът е заключен</string>
-    <string name="quiet_time">Тих режим</string>
-    <string name="quiet_time_description">Изключи звънене, вибриране и мигане през нощта</string>
-    <string name="quiet_time_notification">Забранете известията</string>
-    <string name="quiet_time_notification_description">Напълно забранете известията по време на Тих Период</string>
-    <string name="quiet_time_starts">Тих режим започва</string>
-    <string name="quiet_time_ends">Тих режим свършва</string>
     <string name="account_setup_basics_title">Настрой нов профил</string>
     <string name="account_setup_incoming_delete_policy_never_label">Не изтривай от сървъра</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Изтривай от сървъра</string>
@@ -780,7 +769,6 @@
     <string name="account_settings_autodownload_message_size_2048">2 МБ</string>
     <string name="message_details_replyto_section_title">Отговори</string>
     <string name="account_settings_notification_light_magenta">Пурпурен</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Брой нови съобщения</string>
     <string name="action_add_to_contacts">Добави към контакти</string>
     <string name="general_settings_left_swipe_title">Жест наляво</string>
     <string name="general_settings_ui_density_compact">Компактен</string>

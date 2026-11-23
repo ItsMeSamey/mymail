@@ -216,18 +216,6 @@
     <string name="global_settings_notification_quick_delete_never">Nooit</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Melding voor los bericht</string>
     <string name="global_settings_notification_quick_delete_always">Altijd</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Startschermmeldingen</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Geen startschermmelding</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Applicatienaam</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Aantal nieuwe berichten</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Berichtenteller (ook verzonden)</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Hetzelfde. Ook na schermontgrendeling</string>
-    <string name="quiet_time">Stilteperiode</string>
-    <string name="quiet_time_description">Beltoon, trillen en leds gedurende de nacht uitschakelen</string>
-    <string name="quiet_time_notification">Meldingen uitschakelen</string>
-    <string name="quiet_time_notification_description">Meldingen tijdens stilteperiode volledig uitschakelen</string>
-    <string name="quiet_time_starts">Stilteperiode start</string>
-    <string name="quiet_time_ends">Stilteperiode eindigt</string>
     <string name="account_setup_basics_title">Een nieuwe account instellen</string>
     <string name="account_setup_incoming_delete_policy_never_label">Niet van server verwijderen</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Van server verwijderen</string>
@@ -876,16 +864,12 @@
     <string name="no_network_message_will_be_sent_later_toast">Offline. Bericht zal worden verzonden wanneer de verbinding beschikbaar is</string>
     <string name="notification_actions_settings_title">Meldingsacties</string>
     <string name="notification_actions_settings_summary">Kies welke acties in e-mailmeldingen verschijnen</string>
-    <string name="notification_summary_delete_title">‘Verwijderen’ op meerdere-berichtmeldingen tonen</string>
-    <string name="notification_summary_delete_summary">Voegt een Verwijder-actie toe aan meldingen die meerdere nieuwe berichten samenvatten</string>
     <string name="notification_actions_settings_description">Meldingsacties herschikken.</string>
     <string name="notification_actions_shown_state">In de melding getoond</string>
     <string name="notification_actions_hidden_state">Niet in de melding getoond</string>
     <string name="accessibility_move_item_up"><xliff:g id="item">%1$s</xliff:g> omhoog verplaatsen</string>
     <string name="accessibility_move_item_down"><xliff:g id="item">%1$s</xliff:g> omlaag verplaatsen</string>
     <string name="notification_action_star">Ster</string>
-    <string name="notification_show_contact_picture_title">Contactafbeeldingen in notificaties tonen</string>
-    <string name="notification_show_contact_picture_summary">Afzenderavatars in nieuw-berichtnotificaties tonen</string>
     <string name="animation_setting_on">Aan</string>
     <string name="animation_setting_off">Uit</string>
     <string name="animation_setting_follow_system">Systeemstandaard gebruiken</string>

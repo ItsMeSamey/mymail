@@ -217,18 +217,6 @@
     <string name="global_settings_notification_quick_delete_never">Jamais</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Pour une notification de courriel unique</string>
     <string name="global_settings_notification_quick_delete_always">Toujours</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Notifications sur l’écran verrouillé</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Aucune notification si l’écran est verrouillé</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Nom de l’application</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Nombre de nouveaux courriels</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Nombre de courriels et expéditeurs</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Identiques à celles de l’écran déverrouillé</string>
-    <string name="quiet_time">Période calme</string>
-    <string name="quiet_time_description">Désactiver la sonnerie, la vibration et le clignotement pendant la nuit</string>
-    <string name="quiet_time_notification">Désactiver les notifications</string>
-    <string name="quiet_time_notification_description">Désactiver complètement les notifications en période calme</string>
-    <string name="quiet_time_starts">Début de la période calme</string>
-    <string name="quiet_time_ends">Fin de la période calme</string>
     <string name="account_setup_basics_title">Configurer un nouveau compte</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ne pas supprimer sur le serveur</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Supprimer sur le serveur</string>
@@ -882,16 +870,12 @@
     <string name="no_network_message_will_be_sent_later_toast">Hors ligne. Le courriel sera envoyé dès que la connexion sera accessible</string>
     <string name="notification_action_star">Étoiler</string>
     <string name="notification_actions_settings_title">Actions de notification</string>
-    <string name="notification_summary_delete_title">Afficher Supprimer pour les notifications groupées</string>
-    <string name="notification_summary_delete_summary">Ajoute une action Supprimer aux notifications qui résument plusieurs nouveaux courriels</string>
     <string name="notification_actions_settings_description">Réorganiser les actions de notification.</string>
     <string name="notification_actions_shown_state">Apparaît dans la notification</string>
     <string name="notification_actions_hidden_state">N’apparaît pas dans la notification</string>
     <string name="accessibility_move_item_up">Déplacer <xliff:g id="item">%1$s</xliff:g> vers le haut</string>
     <string name="accessibility_move_item_down">Déplacer <xliff:g id="item">%1$s</xliff:g> vers le bas</string>
     <string name="notification_actions_settings_summary">Choisissez les actions qui apparaissent dans les notifications par courriel</string>
-    <string name="notification_show_contact_picture_title">Afficher la photo des contact dans les notifications</string>
-    <string name="notification_show_contact_picture_summary">Afficher l’avatar des expéditeurs dans les notifications de nouveaux messages</string>
     <string name="animation_setting_on">Activée</string>
     <string name="animation_setting_off">Désactivée</string>
     <string name="animation_setting_follow_system">Utiliser la valeur par défaut du système</string>

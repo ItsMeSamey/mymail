@@ -190,17 +190,6 @@
     <string name="global_settings_notification_quick_delete_never">Aldri</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">For enkeltmeldingsvarsel</string>
     <string name="global_settings_notification_quick_delete_always">Alltid</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Varslinger på låseskjerm</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Ingen varslinger på låseskjerm</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Programnavn</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Meldingsantall og avsendere</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Samme som når skjermen er ulåst</string>
-    <string name="quiet_time">Stilletid</string>
-    <string name="quiet_time_description">Ingen ringing, vibrasjon eller blinking om natten</string>
-    <string name="quiet_time_notification">Skru av varslinger</string>
-    <string name="quiet_time_notification_description">Skru av alle varsler under stilletid</string>
-    <string name="quiet_time_starts">Stilletiden starter</string>
-    <string name="quiet_time_ends">Stilletiden opphører</string>
     <string name="account_setup_basics_title">Sett opp en ny konto</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ikke slett på tjener</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Slett fra tjener</string>
@@ -775,7 +764,6 @@
     <string name="notification_channel_push_title">Synkroniser (dytting)</string>
     <string name="message_details_replyto_section_title">Besvar</string>
     <string name="account_settings_notification_light_magenta">Magentarød</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Antall nye meldinger</string>
     <string name="push_notification_state_wait_background_sync">I dvale til bakgrunnssynkronisering er tillatt</string>
     <string name="action_add_to_contacts">Legg til i kontakter</string>
     <string name="choose_folder_copy_title">Kopier til …</string>
@@ -877,19 +865,15 @@
     <string name="no_network_message_will_be_sent_later_toast">Frakoblet. Meldingen vil sendes når internett er tilgjengelig</string>
     <string name="notification_actions_settings_title">Varslingshandlinger</string>
     <string name="notification_actions_settings_summary">Velg hvilke handlinger som skal vises i e-postvarsler</string>
-    <string name="notification_summary_delete_title">Vis «Slett» i varslinger om flere meldinger</string>
-    <string name="notification_summary_delete_summary">Legger til en «Slett»-knapp til varsler som oppsummerer flere nye meldinger</string>
     <string name="notification_actions_settings_description">Endre rekkefølge på varselhandlinger.</string>
     <string name="notification_actions_shown_state">Vises i varselet</string>
     <string name="notification_actions_hidden_state">Vises ikke i varselet</string>
     <string name="accessibility_move_item_up">Flytt <xliff:g id="item">%1$s</xliff:g> opp</string>
     <string name="accessibility_move_item_down">Flytt <xliff:g id="item">%1$s</xliff:g> ned</string>
     <string name="notification_action_star">Favoritt</string>
-    <string name="notification_show_contact_picture_title">Vis kontaktbilder i notifikasjoner</string>
     <string name="message_view_from_me_text">meg</string>
     <string name="global_settings_privacy_incognito_keyboard">Inkognitotastatur</string>
     <string name="camera_capture_lost">Bildet ble tapt fordi appen ble lukket. Prøv igjen.</string>
-    <string name="notification_show_contact_picture_summary">Vis profilbilde til avsender i varslinger om nye meldinger</string>
     <string name="global_settings_privacy_incognito_keyboard_detail">Be tastaturet om å ikke lære fra hvordan du skriver når du skriver meldinger</string>
     <string name="account_setup_visibility_and_syncing">Mappesynkronisering og -pushing</string>
     <string name="account_settings_sync_and_notifications">Synkronisering og varslinger</string>

@@ -218,18 +218,6 @@
     <string name="global_settings_notification_quick_delete_never">Никогда</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Для одиночного</string>
     <string name="global_settings_notification_quick_delete_always">Всегда</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Встроить в экран блокировки</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Убрать с экрана блокировки</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Имя приложения</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Счётчик новых</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Счётчик сообщений и отправители</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Как без блокировки</string>
-    <string name="quiet_time">Промежуток тишины</string>
-    <string name="quiet_time_description">Отключить мелодию, вибрацию и индикатор на ночь</string>
-    <string name="quiet_time_notification">Отключить уведомления</string>
-    <string name="quiet_time_notification_description">Полностью, в промежуток тишины</string>
-    <string name="quiet_time_starts">Начало</string>
-    <string name="quiet_time_ends">Конец</string>
     <string name="account_setup_basics_title">Создание учётной записи</string>
     <string name="account_setup_incoming_delete_policy_never_label">Оставить</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Удалить</string>
@@ -888,16 +876,12 @@
     <string name="no_network_message_will_be_sent_later_toast">Нет сети. Сообщение будет отправлено, как только появится соединение.</string>
     <string name="notification_actions_settings_title">Действия в уведомлениях</string>
     <string name="notification_actions_settings_summary">Выбор действий, которые будут доступны в уведомлениях об электронной почте</string>
-    <string name="notification_summary_delete_title">\"Удалить\" в сводных уведомлениях</string>
-    <string name="notification_summary_delete_summary">Показывать команду удаления в сводных уведомлениях о нескольких новых сообщениях</string>
     <string name="notification_actions_settings_description">Изменение порядка действий в уведомлениях</string>
     <string name="notification_actions_shown_state">Отображается в уведомлении</string>
     <string name="notification_actions_hidden_state">Не отображается в уведомлении</string>
     <string name="accessibility_move_item_up">Переместить <xliff:g id="item">%1$s</xliff:g> выше</string>
     <string name="accessibility_move_item_down">Переместить <xliff:g id="item">%1$s</xliff:g> ниже</string>
     <string name="notification_action_star">Избранное</string>
-    <string name="notification_show_contact_picture_title">Показывать изображения контактов в уведомлениях</string>
-    <string name="notification_show_contact_picture_summary">Показывать аватары отправителей в уведомлениях о новых сообщениях</string>
     <string name="animation_setting_on">Включена</string>
     <string name="animation_setting_off">Отключена</string>
     <string name="animation_setting_follow_system">Как в системе</string>

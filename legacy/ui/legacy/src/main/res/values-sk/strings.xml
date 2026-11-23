@@ -192,17 +192,6 @@
     <string name="global_settings_notification_quick_delete_never">Nikdy</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Oznámenie pre jednu správu</string>
     <string name="global_settings_notification_quick_delete_always">Vždy</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Oznámenia na obrazovke uzamknutia</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Žiadne oznámenia na obrazovke uzamknutia</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Názov aplikácie</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Počet správ a odosielatelia</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Rovnaké ako pri odomknutej obrazovke</string>
-    <string name="quiet_time">Čas ticha</string>
-    <string name="quiet_time_description">Zakázať vyzváňanie, bzučanie a blikanie v noci</string>
-    <string name="quiet_time_notification">Vypnúť oznámenia</string>
-    <string name="quiet_time_notification_description">Úplne vypnúť upozornenia počas Času ticha</string>
-    <string name="quiet_time_starts">Čas ticha začína o</string>
-    <string name="quiet_time_ends">Čas ticha končí o</string>
     <string name="account_setup_basics_title">Nastaviť nový účet</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ponechať na serveri</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Vymazať na serveri</string>
@@ -669,7 +658,6 @@
     <string name="general_settings_post_remove_action_show_next_message">Zobraziť nasledujúcu správu</string>
     <string name="general_settings_right_swipe_title">Potiahnuť doprava</string>
     <string name="general_settings_swipe_action_toggle_star">Pridať/odobrať hviezdičku</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Počet nových správ</string>
     <string name="account_settings_ignore_chat_messages_label">Ignorovať správy konverzácie</string>
     <string name="account_settings_ignore_chat_messages_summary">Nezobrazovať upozornenia na správy patriace do e-mailovej konverzácie</string>
     <string name="account_settings_open_notification_settings_miscellaneous_summary">Nastaviť chybové a stavové notifikácie</string>

@@ -217,18 +217,6 @@
     <string name="global_settings_notification_quick_delete_never">Nunca</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Para notificaciones con un solo correo</string>
     <string name="global_settings_notification_quick_delete_always">Siempre</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Ver notificaciones al bloquear la pantalla</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">No mostrar notificaciones al bloquear</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Nombre de la aplicación</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Cantidad de correos nuevos</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Cantidad de correos y sus remitentes</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Mismo comportamiento que al desbloquear</string>
-    <string name="quiet_time">Horario de descanso</string>
-    <string name="quiet_time_description">Desactivar y silenciar los sonidos, alertas y luces de notificación por la noche</string>
-    <string name="quiet_time_notification">Desactivar notificaciones</string>
-    <string name="quiet_time_notification_description">Desactivar completamente cualquier notificación durante el tiempo de descanso</string>
-    <string name="quiet_time_starts">El horario de descanso comienza</string>
-    <string name="quiet_time_ends">El horario de descanso termina</string>
     <string name="account_setup_basics_title">Configurar nueva cuenta</string>
     <string name="account_setup_incoming_delete_policy_never_label">No borrar del servidor</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Borrar del servidor</string>
@@ -884,14 +872,10 @@
     <string name="notification_actions_shown_state">Aparece en la notificación</string>
     <string name="notification_actions_settings_title">Acciones en la notificación</string>
     <string name="notification_actions_settings_summary">Elige los botones que aparecen en tus notificaciones de correos</string>
-    <string name="notification_summary_delete_title">Mostrar «Borrar» en notificaciones con varios correos</string>
-    <string name="notification_summary_delete_summary">Añade un botón de «Borrar» en notificaciones en las que se reciban varios correos a la vez</string>
     <string name="notification_actions_settings_description">Reordena el orden de los botones de acciones.</string>
     <string name="accessibility_move_item_up">Subir <xliff:g id="item">%1$s</xliff:g></string>
     <string name="accessibility_move_item_down">Bajar <xliff:g id="item">%1$s</xliff:g></string>
     <string name="notification_action_star">Destacar</string>
-    <string name="notification_show_contact_picture_title">Mostrar imágenes de contactos en notificaciones</string>
-    <string name="notification_show_contact_picture_summary">Mostrar avatares de remitentes en notificaciones de nuevos mensajes</string>
     <string name="animation_setting_on">Sí</string>
     <string name="animation_setting_off">No</string>
     <string name="animation_setting_follow_system">Utilizar ajustes del sistema</string>

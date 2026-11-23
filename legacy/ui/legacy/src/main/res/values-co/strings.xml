@@ -167,15 +167,6 @@
     <string name="global_settings_privacy_hide_timezone_detail">Impiegà UTC invece di u fusu orariu lucale in l’intestature di messaghju è di risposta</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Per a nutificazione d’un messaghju unicu</string>
     <string name="global_settings_notification_quick_delete_always">Sempre</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Nutificazioni di u screnu d’ammarchjunata</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Nome di l’appiecazione</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Numeru di messaghji novi</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Numeru di messaghji è speditori</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Listessu chè quandu u screnu hè spalancatu</string>
-    <string name="quiet_time">Periodu zittu</string>
-    <string name="quiet_time_notification">Disattivà e nutificazioni</string>
-    <string name="quiet_time_starts">Principiu di u periodu zittu</string>
-    <string name="quiet_time_ends">Fine di u periodu zittu</string>
     <string name="account_setup_basics_title">Cunfigurà un contu novu</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Squassà nant’à u servitore</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Marcà cum’è lettu nant’à u servitore</string>
@@ -223,9 +214,6 @@
     <string name="general_settings_ui_density_compact">Cumpatta</string>
     <string name="global_settings_notification_quick_delete_never">Mai</string>
     <string name="general_settings_ui_density_relaxed">Allungata</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Nisuna nutificazione quandu u screnu hè ammarchjunatu</string>
-    <string name="quiet_time_description">Disattivà a suneria, a vibrazione è u cinnulamentu di notte</string>
-    <string name="quiet_time_notification_description">Disattivà cumpletamente e nutificazioni durante u periodu zittu</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ùn squassà micca nant’à u servitore</string>
     <string name="trash_folder_label">Cartulare di a curbella</string>
     <string name="account_setup_incoming_subscribed_folders_only_label">Affissà solu i cartulari à quelli mi sò abbunatu</string>
@@ -814,10 +802,6 @@
     <string name="no_network_message_will_be_sent_later_toast">Fora di linea. U messaghju serà mandatu da ch’ella serà dispunibule a cunnessione</string>
     <string name="notification_actions_settings_title">Azzioni di nutificazione</string>
     <string name="notification_actions_settings_summary">Sciglite l’azzioni chì appariscenu in e nutificazioni da messaghju elettronicu</string>
-    <string name="notification_summary_delete_title">Affissà Squassà per e nutificazioni multi messaghji</string>
-    <string name="notification_summary_delete_summary">Aghjunghje un’azzione di squassatura à e nutificazioni chì riassumenu parechji messaghji novi</string>
-    <string name="notification_show_contact_picture_title">Affissà a fiura di i cuntatti in e nutificazioni</string>
-    <string name="notification_show_contact_picture_summary">Affissà a riprisentazione virtuale di i speditori in e nutificazioni di i messaghji novi</string>
     <string name="notification_actions_settings_description">Riurdinà l’azzioni di nutificazione.</string>
     <string name="notification_actions_shown_state">Affissata in a nutificazione</string>
     <string name="notification_actions_hidden_state">Non affissata in a nutificazione</string>

@@ -214,18 +214,6 @@
     <string name="global_settings_notification_quick_delete_never">Kurrë</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Për njoftim mesazhi njësh</string>
     <string name="global_settings_notification_quick_delete_always">Përherë</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Njoftime Nën Ekran të Kyçur</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Pa njoftime nën ekran të kyçur</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Emër aplikacioni</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Numër mesazhesh të rinj</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Numër mesazhesh dhe dërgues</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Njësoj si kur ekrani është i kyçur</string>
-    <string name="quiet_time">Qetësi</string>
-    <string name="quiet_time_description">Çaktivizo zilet, dridhjet dhe xixëllimet natën</string>
-    <string name="quiet_time_notification">Çaktivizo njoftime</string>
-    <string name="quiet_time_notification_description">Çaktivizoji plotësisht njoftimet gjatë Qetësisë</string>
-    <string name="quiet_time_starts">Qetësia fillon më</string>
-    <string name="quiet_time_ends">Qetësia mbaron më</string>
     <string name="account_setup_basics_title">Ujdisni një llogari të re</string>
     <string name="account_setup_incoming_delete_policy_never_label">Mos e fshi te shërbyesi</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Fshije te shërbyesi</string>
@@ -875,8 +863,6 @@
     <string name="no_network_message_will_be_sent_later_toast">Pa lidhje në internet. Mesazhi do të dërgohet sapo të ketë lidhje</string>
     <string name="notification_actions_settings_title">Veprime njoftimesh</string>
     <string name="notification_actions_settings_summary">Zgjidhni cilat veprime shfaqen te njoftime email</string>
-    <string name="notification_summary_delete_title">Shfaq “Fshije” në njoftime për shumë mesazhe</string>
-    <string name="notification_summary_delete_summary">Shton një veprim “Fshije” te njoftime që përmbledhin disa mesazhe të reja njëherësh</string>
     <string name="notification_actions_settings_description">Rirenditni veprime njoftimesh.</string>
     <string name="notification_actions_shown_state">Shfaqur te njoftimi</string>
     <string name="notification_actions_hidden_state">Jo i shfaqur te njoftimi</string>

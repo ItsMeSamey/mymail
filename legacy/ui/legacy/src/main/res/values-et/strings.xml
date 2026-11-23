@@ -216,18 +216,6 @@
     <string name="global_settings_notification_quick_delete_never">Mitte kunagi</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Ühest kirjast teatamiseks</string>
     <string name="global_settings_notification_quick_delete_always">Alati</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Lukustuskuva teatised</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Ühtegi lukustuskuva teatist</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Rakenduse nimi</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Uusi kirju</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Kirjade arv ja saatjad</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Sama, kui ekraan lukustamata</string>
-    <string name="quiet_time">Vaikne aeg</string>
-    <string name="quiet_time_description">Keela öösel helinad, värinad ja plinkivad tuled</string>
-    <string name="quiet_time_notification">Keela teatised</string>
-    <string name="quiet_time_notification_description">Keela täielikult teatised vaiksel ajal</string>
-    <string name="quiet_time_starts">Vaikne aeg algab</string>
-    <string name="quiet_time_ends">Vaikne aeg lõpeb</string>
     <string name="account_setup_basics_title">Seadista uus konto</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ära kustuta seda serveris</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Kustuta serveris</string>
@@ -876,16 +864,12 @@
     <string name="no_network_message_will_be_sent_later_toast">Võrguühendus puudub. Kiri saadetakse selle taastumisel</string>
     <string name="notification_actions_settings_title">Toimingud teavitustes</string>
     <string name="notification_actions_settings_summary">Saad valida tegevused, mis kuvatakse e-kirjade teavitustes</string>
-    <string name="notification_summary_delete_title">Näita mitme kirja teavituses kustutusnuppu</string>
-    <string name="notification_summary_delete_summary">Lisab kustutusnupu teavitustele, mis ühendavad teabe mitme kirja kohta</string>
     <string name="accessibility_move_item_down">Tõsta <xliff:g id="item">%1$s</xliff:g> allapoole</string>
     <string name="accessibility_move_item_up">Tõsta <xliff:g id="item">%1$s</xliff:g> ülespoole</string>
     <string name="notification_actions_hidden_state">Pole teavituses näidatud</string>
     <string name="notification_actions_shown_state">On teavituses näidatud</string>
     <string name="notification_actions_settings_description">Muuda teavituste toimingute järjestust.</string>
     <string name="notification_action_star">Märgi tähega</string>
-    <string name="notification_show_contact_picture_title">Näita teavitustes kontaktide pilte</string>
-    <string name="notification_show_contact_picture_summary">Näita uute kirjade teavitustes kontaktide tunnuspilte</string>
     <string name="animation_setting_on">Sisselülitatud</string>
     <string name="animation_setting_off">Väljalülitatud</string>
     <string name="animation_setting_follow_system">Kasuta süsteemi vaikimisi eelistust</string>

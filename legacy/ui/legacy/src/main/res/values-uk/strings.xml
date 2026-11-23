@@ -218,18 +218,6 @@
     <string name="global_settings_notification_quick_delete_never">Ніколи</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Для сповіщення одного повідомлення</string>
     <string name="global_settings_notification_quick_delete_always">Завжди</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Сповіщення на Заблокованому Екрані</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Без сповіщень на заблокованому екрані</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Назва застосунку</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Лічильник нових повідомлень</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Кількість повідомлень і відправники</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Так само як на розблокованому екрані</string>
-    <string name="quiet_time">Тиха Година</string>
-    <string name="quiet_time_description">Вимкнути звук, вібрацію та блимання у нічний час</string>
-    <string name="quiet_time_notification">Вимкнути сповіщення</string>
-    <string name="quiet_time_notification_description">Повністю вимкнути сповіщення під час Тихої Години</string>
-    <string name="quiet_time_starts">Початок Тихої Години</string>
-    <string name="quiet_time_ends">Кінець Тихої Години</string>
     <string name="account_setup_basics_title">Налаштувати новий обліковий запис</string>
     <string name="account_setup_incoming_delete_policy_never_label">Не видаляти на сервері</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Видаляти на сервері</string>
@@ -878,17 +866,13 @@
     <string name="no_network_message_will_be_sent_later_toast">Офлайн. Повідомлення буде вислано як тільки з\'явиться з\'єднання</string>
     <string name="notification_actions_settings_title">Дії сповіщень</string>
     <string name="notification_actions_settings_summary">Оберіть які дії з\'являтимуться в сповіщеннях електронної пошти</string>
-    <string name="notification_summary_delete_title">Відображати Видалити на сповіщеннях багатьох-повідомлень</string>
-    <string name="notification_summary_delete_summary">Додає дію Видалити до сповіщень які групують багато нових повідомлень</string>
     <string name="notification_actions_settings_description">Змінити порядок дій сповіщень.</string>
     <string name="notification_actions_shown_state">Відображено в сповіщені</string>
     <string name="notification_actions_hidden_state">Не відображено в сповіщені</string>
     <string name="accessibility_move_item_up">Перемістити <xliff:g id="item">%1$s</xliff:g> вище</string>
     <string name="accessibility_move_item_down">Перемістити <xliff:g id="item">%1$s</xliff:g> нижче</string>
     <string name="notification_action_star">Помітити зіркою</string>
-    <string name="notification_show_contact_picture_title">Відображати зображення контакту в сповіщеннях</string>
     <string name="camera_capture_lost">Захоплене зображення було загублене тому що додаток був закритий. Будь-ласка спробуйте ще раз.</string>
-    <string name="notification_show_contact_picture_summary">Відображати аватар відправника в нових сповіщеннях по повідомленням</string>
     <string name="global_settings_privacy_incognito_keyboard">Інкогніто клавіатура</string>
     <string name="global_settings_privacy_incognito_keyboard_detail">Запитати клавіатуру, щоб вона не вивчала з того що ви набираєте коли створюєте повідомлення</string>
     <string name="account_settings_signature_html_label">HTML Підпис</string>

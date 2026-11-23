@@ -216,18 +216,6 @@
     <string name="global_settings_notification_quick_delete_never">هرگز</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">برای آگاهی پیام تکی</string>
     <string name="global_settings_notification_quick_delete_always">همیشه</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">آگاهی‌های صفحهٔ قفل</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">در صفحهٔ قفل آگاهیی نباشد</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">نام برنامه</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">تعداد پیام‌های جدید</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">تعداد پیام و فرستندگان</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">همانند زمانی که صفحه قفل نیست</string>
-    <string name="quiet_time">زمان خاموشی</string>
-    <string name="quiet_time_description">زنگ‌خوردن، دینگ‌دینگ‌کردن و چشمک‌زدن را در شب غیرفعال می‌کند</string>
-    <string name="quiet_time_notification">غیرفعال‌کردن آگاهی‌ها</string>
-    <string name="quiet_time_notification_description">در زمان خاموشی، آگاهی‌ها به‌طور کامل غیرفعال شود</string>
-    <string name="quiet_time_starts">آغاز زمان خاموشی</string>
-    <string name="quiet_time_ends">پایان زمان خاموشی</string>
     <string name="account_setup_basics_title">راه‌اندازی حساب کاربری جدید</string>
     <string name="account_setup_incoming_delete_policy_never_label">در سرور پاک نشود</string>
     <string name="account_setup_incoming_delete_policy_delete_label">در سرور نیز پاک شود</string>
@@ -874,7 +862,6 @@
     <string name="notification_actions_shown_state">نمایش داده در آگاهی</string>
     <string name="accessibility_move_item_up">جابه‌جایی <xliff:g id="item">%1$s</xliff:g> به بالا</string>
     <string name="accessibility_move_item_down">جابه‌جایی <xliff:g id="item">%1$s</xliff:g> به پایین</string>
-    <string name="notification_summary_delete_title">نمایش حذف روی آگاهی‌های چندپیامه</string>
     <string name="notification_actions_hidden_state">نمایش نداده در آگاهی</string>
     <string name="notification_actions_settings_summary">گزینش کنش‌های نمایش داده در آگاهی‌های رایانامه</string>
     <string name="no_network_message_will_be_sent_later_toast">برون‌خط. پیام‌ها پس از موجود شدن اتّصال فرستاده خواهند شد</string>
@@ -882,10 +869,7 @@
         <item quantity="one">‫‏<xliff:g id="count">%1$d</xliff:g> پیوست (<xliff:g id="اندازه">%2$s</xliff:g>)</item>
         <item quantity="other">‫‏<xliff:g id="count">%1$d</xliff:g> پیوست (<xliff:g id="اندازه">%2$s</xliff:g>)</item>
     </plurals>
-    <string name="notification_summary_delete_summary">کنش حذف را به آگاهی‌ای که چندین پیام جدید را خلاصه می‌کند می‌افزاید</string>
     <string name="camera_capture_lost">تصویر ثبت‌شده به دلیل بسته‌شدن برنامه از دست رفت. لطفاً دوباره تلاش کنید.</string>
-    <string name="notification_show_contact_picture_title">نمایش تصویر مخاطب در آگاهی‌ها</string>
-    <string name="notification_show_contact_picture_summary">نمایش تصویر فرستنده در آگاهی پیام‌های جدید</string>
     <string name="message_view_from_me_text">من</string>
     <string name="global_settings_privacy_incognito_keyboard">صفحه‌کلید ناشناس</string>
     <string name="global_settings_privacy_incognito_keyboard_detail">هنگام نوشتن پیام‌ها، از صفحه‌کلید بخواهید آنچه تایپ می‌کنید یاد نگیرد</string>

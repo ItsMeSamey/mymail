@@ -42,9 +42,6 @@
     <string name="message_view_no_viewer">Ní féidir an t-amharcóir a aimsiú le haghaidh <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="global_settings_confirm_action_delete">Scrios</string>
     <string name="general_settings_right_swipe_title">Svaidhpeáil ar dheis</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Líon nua teachtaireachtaí</string>
-    <string name="quiet_time_notification">Díchumasaigh fógraí</string>
-    <string name="quiet_time_notification_description">Fógraí a dhíchumasú go hiomlán le linn Am Ciúin</string>
     <string name="trash_folder_label">Fillteán bruscair</string>
     <string name="archive_folder_label">Fillteán cartlainne</string>
     <string name="spam_folder_label">Fillteán turscair</string>
@@ -284,15 +281,6 @@
     <string name="global_settings_notification_quick_delete_never">Riamh</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Le haghaidh fógra teachtaireachta aonair</string>
     <string name="global_settings_notification_quick_delete_always">I gcónaí</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Cuir Fógraí Scáileáin faoi Ghlas</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Gan fógraí scáileáin glasála</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Ainm an fheidhmchláir</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Líon na dteachtaireachtaí agus seoltóirí</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Mar an gcéanna nuair a dhíghlasáil an scáileán</string>
-    <string name="quiet_time">Am Ciúin</string>
-    <string name="quiet_time_description">Díchumasaigh fáinne, buzzing agus flashing san oíche</string>
-    <string name="quiet_time_starts">Tosaíonn Am Ciúin</string>
-    <string name="quiet_time_ends">Críochnaíonn Am Ciúin</string>
     <string name="account_setup_basics_title">Cuntas nua a chumrú</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Marcáil mar a léitear ar an bhfreastalaí</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ná scrios ar an bhfreastalaí</string>
@@ -832,16 +820,12 @@
     <string name="no_network_message_will_be_sent_later_toast">As líne. Seolfar teachtaireacht a luaithe a bheidh nasc ar fáil</string>
     <string name="notification_actions_settings_title">Gníomhartha fógra</string>
     <string name="notification_actions_settings_summary">Roghnaigh cé na gníomhartha a thaispeánfar i bhfógraí ríomhphoist</string>
-    <string name="notification_summary_delete_title">Taispeáin Scrios ar fhógraí ilteachtaireachtaí</string>
-    <string name="notification_summary_delete_summary">Cuireann gníomh Scrios le fógraí a dhéanann achoimre ar il-theachtaireachtaí nua</string>
     <string name="notification_actions_settings_description">Athordaigh gníomhartha fógra.</string>
     <string name="notification_actions_shown_state">Taispeántar san fhógra</string>
     <string name="notification_actions_hidden_state">Ní thaispeántar san fhógra</string>
     <string name="accessibility_move_item_up">Bog <xliff:g id="item">%1$s</xliff:g> suas</string>
     <string name="accessibility_move_item_down">Bog <xliff:g id="item">%1$s</xliff:g> síos</string>
     <string name="notification_action_star">Réalta</string>
-    <string name="notification_show_contact_picture_title">Taispeáin pictiúir teagmhála i bhfógraí</string>
-    <string name="notification_show_contact_picture_summary">Taispeáin abhatáranna an tseoltóra i bhfógraí teachtaireachtaí nua</string>
     <string name="animation_setting_on">Ar siúl</string>
     <string name="animation_setting_off">Múchta</string>
     <string name="animation_setting_follow_system">Úsáid réamhshocrú an chórais</string>

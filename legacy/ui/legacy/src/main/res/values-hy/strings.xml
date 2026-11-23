@@ -159,17 +159,6 @@
     <string name="global_settings_notification_quick_delete_never">Երբեք</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Մի նամակի ծանուցման համար</string>
     <string name="global_settings_notification_quick_delete_always">Միշտ</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Արգելափակուած էկրանի ծանուցումներ</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Չծանուցել երբ արգելափակուած է</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Ծրագրի անունը</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Նամակների քանակն ու ուղարկողները</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Նոյնն ինչպէս երբ էկրանն արգելափակուած է</string>
-    <string name="quiet_time">Հանգստի ժամանակ</string>
-    <string name="quiet_time_description">Անջատել զանգը, վիբրացիան եւ լոյսային ազդանշաները գիշերը։</string>
-    <string name="quiet_time_notification">Անջատել ծանուցումները</string>
-    <string name="quiet_time_notification_description">Բացառապէս անջատել ծանուցումները Հանգստի Ժամանակ</string>
-    <string name="quiet_time_starts">Հանգստի Ժամանակը սկսւում է</string>
-    <string name="quiet_time_ends">Հանգստի Ժամանակն աւարտւում է</string>
     <string name="account_setup_basics_title">Աւելացնել նոր հաշիւ</string>
     <string name="account_setup_incoming_delete_policy_never_label">Չհեռացնել սպասարկչից</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Հեռացնել սպասարկչից</string>

@@ -215,18 +215,6 @@
     <string name="global_settings_notification_quick_delete_never">从不</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">对于单封邮件通知</string>
     <string name="global_settings_notification_quick_delete_always">始终</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">锁屏通知</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">无锁屏通知</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">应用程序名称</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">新邮件计数</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">邮件计数和发件人</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">与屏幕解锁时相同</string>
-    <string name="quiet_time">勿扰时段</string>
-    <string name="quiet_time_description">夜间禁用铃声、振动和闪光灯</string>
-    <string name="quiet_time_notification">禁用通知</string>
-    <string name="quiet_time_notification_description">在勿扰时段完全禁用通知</string>
-    <string name="quiet_time_starts">勿扰时段开始</string>
-    <string name="quiet_time_ends">勿扰时段结束</string>
     <string name="account_setup_basics_title">设置新账号</string>
     <string name="account_setup_incoming_delete_policy_never_label">不在服务器上删除</string>
     <string name="account_setup_incoming_delete_policy_delete_label">从服务器删除</string>
@@ -870,16 +858,12 @@
     <string name="no_network_message_will_be_sent_later_toast">离线。一旦网络连接可用将发送消息</string>
     <string name="notification_actions_settings_title">通知操作</string>
     <string name="notification_actions_settings_summary">选择要在电子邮件通知中显示的操作</string>
-    <string name="notification_summary_delete_title">在多条邮件通知中显示删除</string>
-    <string name="notification_summary_delete_summary">在汇总多条新邮件的通知中添加“删除”操作</string>
     <string name="notification_actions_settings_description">重新排序通知操作。</string>
     <string name="notification_actions_shown_state">显示在通知中</string>
     <string name="notification_actions_hidden_state">不显示在通知中</string>
     <string name="accessibility_move_item_up">将 <xliff:g id="item">%1$s</xliff:g> 向上移动</string>
     <string name="accessibility_move_item_down">将 <xliff:g id="item">%1$s</xliff:g> 向下移动</string>
     <string name="notification_action_star">星标</string>
-    <string name="notification_show_contact_picture_title">在通知中显示联系人图片</string>
-    <string name="notification_show_contact_picture_summary">在新邮件通知中显示发件人头像</string>
     <string name="animation_setting_follow_system">使用系统默认</string>
     <string name="animation_setting_on">开</string>
     <string name="animation_setting_off">关</string>

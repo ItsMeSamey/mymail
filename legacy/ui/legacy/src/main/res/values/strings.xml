@@ -125,10 +125,6 @@
     <string name="notification_action_mark_all_as_read">Mark All Read</string>
     <string name="notification_actions_settings_title">Notification actions</string>
     <string name="notification_actions_settings_summary">Choose which actions appear in email notifications</string>
-    <string name="notification_summary_delete_title">Show Delete on multi-message notifications</string>
-    <string name="notification_summary_delete_summary">Adds a Delete action to notifications that summarize multiple new messages</string>
-    <string name="notification_show_contact_picture_title">Show contact pictures in notifications</string>
-    <string name="notification_show_contact_picture_summary">Display sender avatars in new message notifications</string>
     <string name="notification_actions_settings_description">Reorder notification actions.</string>
     <string name="notification_actions_shown_state">Shown in the notification</string>
     <string name="notification_actions_hidden_state">Not shown in the notification</string>
@@ -334,19 +330,7 @@
     <string name="global_settings_notification_quick_delete_when_single_msg">For single message notification</string>
     <string name="global_settings_notification_quick_delete_always">Always</string>
 
-    <string name="global_settings_lock_screen_notification_visibility_title">Lock Screen Notifications</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">No lock screen notifications</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Application name</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">New message count</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Message count and senders</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Same as when screen unlocked</string>
 
-    <string name="quiet_time">Quiet Time</string>
-    <string name="quiet_time_description">Disable ringing, buzzing and flashing at night</string>
-    <string name="quiet_time_notification">Disable notifications</string>
-    <string name="quiet_time_notification_description">Completely disable notifications during Quiet Time</string>
-    <string name="quiet_time_starts">Quiet Time starts</string>
-    <string name="quiet_time_ends">Quiet Time ends</string>
 
     <string name="account_setup_basics_title">Set up a new account</string>
 

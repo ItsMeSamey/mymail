@@ -183,17 +183,6 @@
     <string name="global_settings_notification_quick_delete_never">Morse</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Evit ar rebuzadurioù gant ur gemennadenn</string>
     <string name="global_settings_notification_quick_delete_always">Atav</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Rebuzadurioù ar skramm-prennañ</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Rebuzadur ebet er skramm prennañ</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Anv an arload</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Niver a gemennadennoù ha kaserien</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Memes tra ha p’eo dibrenn ar skramm</string>
-    <string name="quiet_time">Prantad didrouz</string>
-    <string name="quiet_time_description">Diweredekaat ar soniri, ar froumal hag ar gouloù diouzh an noz</string>
-    <string name="quiet_time_notification">Diweredekaat ar rebuziñ</string>
-    <string name="quiet_time_notification_description">Diweredekaat ar rebuziñ penn-da-benn e-pad ar prantad didrouz</string>
-    <string name="quiet_time_starts">Deroù ar prantad didrouz</string>
-    <string name="quiet_time_ends">Dibenn ar prantad didrouz</string>
     <string name="account_setup_basics_title">Ouzhpennañ ur gont</string>
     <string name="account_setup_incoming_delete_policy_never_label">Na zilemel war an dafariad</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Dilemel war an dafariad</string>
@@ -698,7 +687,6 @@
     <string name="about_project_title">Raktres digor e god tarzh</string>
     <string name="save_attachment_action">Enrollañ ar stagadenn</string>
     <string name="general_settings_post_remove_action_show_next_message">Diskouez ar postel a zeu</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Niver a bosteloù nevez</string>
     <string name="account_settings_vibrate_pattern_5">Patrom 5</string>
     <string name="account_settings_vibrate_summary_disabled">Diweredekaet</string>
     <string name="account_settings_notification_light_red">Ruz</string>

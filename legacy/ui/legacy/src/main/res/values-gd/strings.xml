@@ -192,17 +192,6 @@
     <string name="global_settings_notification_quick_delete_never">Chan ann idir</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Airson brath aon teachdaireachd</string>
     <string name="global_settings_notification_quick_delete_always">An-còmhnaidh</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Brathan air an sgrìn-ghlasaidh</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Na seall brathan air an sgrìn-ghlasaidh</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Ainm na h-aplacaid</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Co mheud teachdaireachd is seòladair</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">An aon rud nuair nach bi an sgrìn glaiste</string>
-    <string name="quiet_time">Amannan sàmhach</string>
-    <string name="quiet_time_description">Cuir seirm, crith is boillsgeadh à comas rè na h-oidhche</string>
-    <string name="quiet_time_notification">Cuir na brathan à comas</string>
-    <string name="quiet_time_notification_description">Cuir na brathan à comas buileach rè nan amannan sàmhach</string>
-    <string name="quiet_time_starts">Tòisichidh an t-àm sàmhach</string>
-    <string name="quiet_time_ends">Thig an t-àm sàmhach gu crìoch</string>
     <string name="account_setup_basics_title">Suidhich cunntas ùr</string>
     <string name="account_setup_incoming_delete_policy_never_label">Na sguab às an fhrithealaiche e</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Sguab às an fhrithealaiche e</string>
@@ -809,7 +798,6 @@
     <string name="toast_account_not_found">Mearachd inntearnail: cunntas mì-dhligheach!</string>
     <string name="general_settings_right_swipe_title">Grad-shlaighd gun taobh deas</string>
     <string name="general_settings_swipe_action_toggle_star">Thoir an rionnag air falbh no cuir ris tè</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Co mheud teachdaireachd ùr</string>
     <string name="switch_off">Dheth</string>
     <string name="folder_settings_visible_label">Seall am pasgan</string>
     <string name="account_settings_mark_message_as_read_on_delete_label">Cuir comharra gun deach a leughadh nuair a thèid a sguabadh às</string>

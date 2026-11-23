@@ -210,7 +210,6 @@
     <string name="global_settings_preview_lines_label">முன்னோட்ட வரிகள்</string>
     <string name="global_settings_messageview_fixedwidth_label">நிலையான அகல எழுத்துருக்கள்</string>
     <string name="general_settings_left_swipe_title">இடது ச்வைப்</string>
-    <string name="quiet_time_notification">முடக்கு notifications</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Mark அச் read on சேவையகம்</string>
     <string name="account_setup_expunge_policy_manual">கைமுறையாக</string>
     <string name="account_setup_options_mail_check_frequency_12hour">ஒவ்வொரு 12 மணி நேரமும்</string>
@@ -232,8 +231,6 @@
     <string name="global_settings_show_correspondent_names_summary">நிருபர் பெயர்களை அவர்களின் மின்னஞ்சல் முகவரிகளைக் காட்டிலும் காண்பி</string>
     <string name="global_settings_privacy_hide_useragent">அஞ்சல் கிளையண்டை மறைக்கவும்</string>
     <string name="global_settings_privacy_hide_timezone">மறை timezone</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">திரை திறக்கப்படும் போது</string>
-    <string name="quiet_time_ends">அமைதியான நேரம் முடிகிறது</string>
     <string name="idle_refresh_period_2min">ஒவ்வொரு 2 நிமிடங்களுக்கும்</string>
     <string name="account_setup_options_mail_display_count_250">250 செய்திகள்</string>
     <plurals name="notification_new_messages_title">
@@ -321,13 +318,6 @@
     <string name="general_settings_ui_density_relaxed">நிதானமாக</string>
     <string name="global_settings_privacy_hide_useragent_detail">அஞ்சல் தலைப்புகளிலிருந்து பயனர் முகவர் அகற்றவும்</string>
     <string name="global_settings_privacy_hide_timezone_detail">Use UTC instead of local timezone in mail தலைப்பிகளுக்கு and reply தலைப்பி</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">பூட்டு திரை அறிவிப்புகள்</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">பூட்டு திரை அறிவிப்புகள் இல்லை</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">பயன்பாட்டு பெயர்</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">செய்தி எண்ணிக்கை மற்றும் அனுப்புநர்கள்</string>
-    <string name="quiet_time">அமைதியான நேரம்</string>
-    <string name="quiet_time_description">இரவில் ரிங்கிங், சலசலப்பு மற்றும் ஒளிரும் முடக்கு</string>
-    <string name="quiet_time_notification_description">அமைதியான நேரத்தில் அறிவிப்புகளை முழுமையாக முடக்கு</string>
     <string name="trash_folder_label">குப்பை கோப்புறை</string>
     <string name="archive_folder_label">காப்பக கோப்புறை</string>
     <string name="spam_folder_label">ச்பேம் கோப்புறை</string>
@@ -348,7 +338,6 @@
     <string name="notification_action_archive_all">அனைத்தையும் காப்பகப்படுத்துங்கள்</string>
     <string name="general_settings_post_remove_action_title">ஒரு செய்தியை நீக்கிவிட்ட பிறகு அல்லது நகர்த்திய பிறகு</string>
     <string name="global_settings_confirm_menu_discard">செய்தியை நிராகரிக்கவும்</string>
-    <string name="quiet_time_starts">அமைதியான நேரம் தொடங்குகிறது</string>
     <string name="account_settings_notify_summary">அஞ்சல் வரும்போது நிலை பட்டியில் அறிவிக்கவும்</string>
     <string name="account_notify_contacts_mail_only_label">தொடர்புகள் மட்டுமே</string>
     <string name="account_settings_ignore_chat_messages_label">அரட்டை செய்திகளை புறக்கணிக்கவும்</string>
@@ -365,7 +354,6 @@
     <string name="size_format_kilobytes">%.1f KB</string>
     <string name="notification_channel_miscellaneous_title">மற்றவை</string>
     <string name="version">பதிப்பு</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">புதிய செய்தி எண்ணிக்கை</string>
     <string name="idle_refresh_period_12min">ஒவ்வொரு 12 நிமிடங்களுக்கும்</string>
     <string name="idle_refresh_period_24min">ஒவ்வொரு 24 நிமிடங்களுக்கும்</string>
     <string name="account_setup_options_mail_display_count_all">அனைத்து செய்திகளும்</string>

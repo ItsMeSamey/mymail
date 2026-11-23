@@ -217,18 +217,6 @@
     <string name="global_settings_notification_quick_delete_never">Mai</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Per la notifica di un singolo messaggio</string>
     <string name="global_settings_notification_quick_delete_always">Sempre</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Notifiche schermata di blocco</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Nessuna notifica</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Nome applicazione</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Conteggio nuovi messaggi</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Conteggio messaggi e mittenti</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Come con schermo sbloccato</string>
-    <string name="quiet_time">Tempo di riposo</string>
-    <string name="quiet_time_description">Disabilita suoneria, vibrazione e lampeggi di notte</string>
-    <string name="quiet_time_notification">Disabilita notifiche</string>
-    <string name="quiet_time_notification_description">Disabilita totalmente le notifiche nel tempo di riposo</string>
-    <string name="quiet_time_starts">Attiva tempo di riposo alle</string>
-    <string name="quiet_time_ends">Disattiva tempo di riposo alle</string>
     <string name="account_setup_basics_title">Configura nuovo account</string>
     <string name="account_setup_incoming_delete_policy_never_label">Non eliminare dal server</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Rimuovi dal server</string>
@@ -882,8 +870,6 @@
     <string name="no_network_message_will_be_sent_later_toast">Offline. Il messaggio sarà inviato quando la connessione sarà disponibile</string>
     <string name="notification_actions_settings_title">Azioni di notifica</string>
     <string name="notification_actions_settings_summary">Scegli quali azioni vengono visualizzate nelle notifiche e-mail</string>
-    <string name="notification_summary_delete_title">Mostra Elimina nelle notifiche multi-messaggio</string>
-    <string name="notification_summary_delete_summary">Aggiunge un\'azione Elimina alle notifiche che riassumono più nuovi messaggi</string>
     <string name="notification_actions_settings_description">Riordina le azioni di notifica.</string>
     <string name="notification_actions_shown_state">Mostrato nella notifica</string>
     <string name="notification_actions_hidden_state">Non mostrato nella notifica</string>

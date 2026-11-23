@@ -191,17 +191,6 @@
     <string name="global_settings_notification_quick_delete_never">Никада</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">У обавештењу једне поруке</string>
     <string name="global_settings_notification_quick_delete_always">Увек</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Обавештења на закључаном екрану</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Без обавештења на закључаном екрану</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Назив апликације</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Број порука и пошиљаоци</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Исто као и када је откључан екран</string>
-    <string name="quiet_time">Тихо време</string>
-    <string name="quiet_time_description">Онемогућите звоњење, вибрирање и трептање ноћу</string>
-    <string name="quiet_time_notification">Онемогући обавештења</string>
-    <string name="quiet_time_notification_description">Потпуно онемогућите обавештења током тихог времена</string>
-    <string name="quiet_time_starts">Почетак тихог времена</string>
-    <string name="quiet_time_ends">Крај тихог времена</string>
     <string name="account_setup_basics_title">Подесите нови налог</string>
     <string name="account_setup_incoming_delete_policy_never_label">Не бриши са сервера</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Избриши са сервера</string>
@@ -747,7 +736,6 @@
     <string name="general_settings_swipe_action_toggle_read">Означи као прочитано/непрочитано</string>
     <string name="general_settings_swipe_action_toggle_star">Додај/уклони звездицу</string>
     <string name="general_settings_post_mark_as_unread_action_title">Након означавања поруке као непрочитане</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Број нових порука</string>
     <string name="account_settings_open_notification_settings_messages_summary">Конфигуришите обавештења за нове поруке</string>
     <string name="account_delete_dlg_instructions_fmt">Налог „<xliff:g id="account">%1$s</xliff:g>“ ће бити уклоњен из <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="search_everywhere_action">Претражи свуда</string>

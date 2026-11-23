@@ -217,18 +217,6 @@
     <string name="global_settings_notification_quick_delete_never">Nunca</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Nas notificações de mensagens individuais</string>
     <string name="global_settings_notification_quick_delete_always">Sempre</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Notificações na tela de bloqueio</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Sem notificações na tela de bloqueio</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Nome do aplicativo</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Número de mensagens novas</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Número de mensagens e remetentes</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">O mesmo de quando a tela está desbloqueada</string>
-    <string name="quiet_time">Período de silêncio</string>
-    <string name="quiet_time_description">Desabilita som, vibração e luz de notificação à noite</string>
-    <string name="quiet_time_notification">Desativar notificações</string>
-    <string name="quiet_time_notification_description">Desabilita completamente as notificações durante o período de silêncio</string>
-    <string name="quiet_time_starts">Início do período de silêncio</string>
-    <string name="quiet_time_ends">Término do período de silêncio</string>
     <string name="account_setup_basics_title">Configurar uma nova conta</string>
     <string name="account_setup_incoming_delete_policy_never_label">Não excluí-la no servidor</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Excluí-la no servidor</string>
@@ -870,8 +858,6 @@
     <string name="sort_by_then_by">Então por…</string>
     <string name="notification_actions_settings_title">Ações de notificação</string>
     <string name="notification_actions_settings_summary">Escolha quais ações aparecem nas notificações por e-mail</string>
-    <string name="notification_summary_delete_title">Mostrar Excluir em notificações de múltiplas mensagens</string>
-    <string name="notification_summary_delete_summary">Adiciona a ação Excluir às notificações que resumem várias mensagens novas</string>
     <string name="notification_actions_settings_description">Reordena as ações de notificação.</string>
     <string name="notification_actions_shown_state">Mostrado na notificação</string>
     <string name="notification_actions_hidden_state">Não mostrado na notificação</string>
@@ -890,8 +876,6 @@
     <string name="message_view_attachments_save_all">Salvar todos</string>
     <string name="general_settings_message_list_date_time_format_iso">ISO</string>
     <string name="no_network_message_will_be_sent_later_toast">Offline. A mensagem será enviada assim que a conexão estiver disponível</string>
-    <string name="notification_show_contact_picture_title">Mostrar imagem dos contatos nas notificações</string>
-    <string name="notification_show_contact_picture_summary">Mostrar avatar dos remetentes nas notificações de nova mensagem</string>
     <string name="animation_setting_on">Sim</string>
     <string name="animation_setting_off">Não</string>
     <string name="animation_setting_follow_system">Usar padrão do sistema</string>

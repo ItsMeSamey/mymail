@@ -183,12 +183,6 @@
     <string name="global_settings_privacy_hide_timezone">הסתר איזור זמן</string>
     <string name="global_settings_notification_quick_delete_never">אף פעם</string>
     <string name="global_settings_notification_quick_delete_always">תמיד</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">התראות מסך נעילה</string>
-    <string name="quiet_time">שעות שקט</string>
-    <string name="quiet_time_description">השבת צלצול, זמזום והבהוב בלילה</string>
-    <string name="quiet_time_notification">בטל התראות</string>
-    <string name="quiet_time_starts">התחלת שעות שקט</string>
-    <string name="quiet_time_ends">סוף זמן שקט</string>
     <string name="account_setup_basics_title">הגדר חשבון חדש</string>
     <string name="account_setup_incoming_delete_policy_never_label">לא ימחק בשרת</string>
     <string name="account_setup_incoming_delete_policy_delete_label">מחק מהשרת</string>
@@ -523,7 +517,6 @@
     <string name="general_settings_ui_density_compact">קומפקטית</string>
     <string name="general_settings_ui_density_relaxed">נוחה</string>
     <string name="global_settings_privacy_hide_useragent_detail">הסר סוכן־משתמש של Email מכותרות הדואר</string>
-    <string name="quiet_time_notification_description">השבת לחלוטין התראות בזמן שקט</string>
     <string name="account_settings_ignore_chat_messages_summary">הסתר התראות של הודעות השייכות לצ\'אט דוא\"ל</string>
     <string name="account_settings_mark_message_as_read_on_view_label">סימון כנקרא בפתיחה</string>
     <string name="account_settings_mark_message_as_read_on_delete_label">כשנמחקת הודעה סמן שנקראה</string>
@@ -594,11 +587,6 @@
     <string name="global_settings_privacy_hide_useragent">הסתר לקוח דוא\"ל</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">עבור התראת הודעה יחידה</string>
     <string name="global_settings_privacy_hide_timezone_detail">השתמש ב־UTC במקום אזור זמן מקומי בכותרות הדואר וכותרת המענה</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">ללא התראות במסך נעילה</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">שם אפליקציה</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">כמות הודעות חדשות</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">זהה למצב בו המסך אינו נעול</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">כמות הודעות ושולחים</string>
     <string name="show_starred_count_title">הצג כמות הודעות מסומנות בכוכב</string>
     <string name="send_failed_reason">שליחה נכשלה: %s</string>
     <string name="dialog_confirm_clear_local_folder_title">למחוק הודעות מקומיות?</string>
@@ -892,10 +880,6 @@
     <string name="no_network_message_will_be_sent_later_toast">לא מקוון. ההודעה תישלח כשיתאפשר חיבור</string>
     <string name="notification_actions_settings_title">פעולות התרעה</string>
     <string name="notification_actions_settings_summary">בחרו אילו פעולות יופיעו בהתרעות מייל</string>
-    <string name="notification_summary_delete_title">הצג מחיקה בהתרעה על מספר הודעות</string>
-    <string name="notification_summary_delete_summary">מוסיף פעולת מחיקה להתרעות שמסכמות מספר הודעות חדשות</string>
-    <string name="notification_show_contact_picture_title">הצג תמונות איש קשר בהתרעות</string>
-    <string name="notification_show_contact_picture_summary">הצג אווטאר של השולח בהתרעות הודעה חדשה</string>
     <string name="notification_actions_settings_description">סדר מחדש פעולות התרעה.</string>
     <string name="notification_actions_shown_state">מוצג בהתרעה</string>
     <string name="notification_actions_hidden_state">לא מוצג בהתרעה</string>

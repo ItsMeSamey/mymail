@@ -162,12 +162,6 @@
     <string name="global_settings_privacy_hide_timezone_detail">ლოკალური დროის ნაცვლად UTC დროის გამოყენება წერილის სათაურებსა და პასუხის სათაურში</string>
     <string name="global_settings_notification_quick_delete_never">არასდროს</string>
     <string name="global_settings_notification_quick_delete_always">ყოველთვის</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">აპლიკაციის სახელი</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">მესიჯების რაოდენობა და გამგზავნები</string>
-    <string name="quiet_time">უხმაურობის დრო</string>
-    <string name="quiet_time_notification_description">შეტყობინებების სრულად გათიშვა უხმაურობის დროს</string>
-    <string name="quiet_time_starts">უხმაურობის დროის დასაწყისი</string>
-    <string name="quiet_time_ends">უხმაურობის დროის დასასრული</string>
     <string name="account_setup_basics_title">ახალი ანგარიშის გამართვა</string>
     <string name="account_setup_incoming_delete_policy_never_label">არ წაიშალოს სერვერზე</string>
     <string name="account_setup_incoming_delete_policy_delete_label">სერვერიდან წაშლა</string>

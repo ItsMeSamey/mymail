@@ -218,18 +218,6 @@
     <string name="global_settings_notification_quick_delete_never">Nikdy</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Pro mazaní jedné zprávy</string>
     <string name="global_settings_notification_quick_delete_always">Vždy</string>
-    <string name="global_settings_lock_screen_notification_visibility_title">Oznámení na uzamčené obrazovce</string>
-    <string name="global_settings_lock_screen_notification_visibility_nothing">Žádná oznámení na uzamčené obrazovce</string>
-    <string name="global_settings_lock_screen_notification_visibility_app_name">Jméno aplikace</string>
-    <string name="global_settings_lock_screen_notification_visibility_message_count">Počet nových zpráv</string>
-    <string name="global_settings_lock_screen_notification_visibility_senders">Počet zpráv a odesilatelů</string>
-    <string name="global_settings_lock_screen_notification_visibility_everything">Stejné jako při odemčené obrazovce</string>
-    <string name="quiet_time">Doba klidu</string>
-    <string name="quiet_time_description">Zakázat v noci zvonění, vibrace a blikání</string>
-    <string name="quiet_time_notification">Vypnout oznamování</string>
-    <string name="quiet_time_notification_description">Kompletně vypnout oznamování v režimu Doba klidu</string>
-    <string name="quiet_time_starts">Doba klidu začíná</string>
-    <string name="quiet_time_ends">Doba klidu končí</string>
     <string name="account_setup_basics_title">Založit nový účet</string>
     <string name="account_setup_incoming_delete_policy_never_label">Nemazat ji na serveru</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Smazat na serveru</string>
@@ -888,16 +876,12 @@
     <string name="no_network_message_will_be_sent_later_toast">Jste offline. Zpráva bude odeslána, jakmile bude dostupné připojení</string>
     <string name="notification_actions_settings_title">Akce oznámení</string>
     <string name="notification_actions_settings_summary">Vyberte, které akce se zobrazí v oznámeních o e-mailech</string>
-    <string name="notification_summary_delete_title">Zobrazit tlačítko Odstranit u oznámeních s vícero zprávami</string>
-    <string name="notification_summary_delete_summary">Přidá akci Odstranit k oznámením, které shrnují několik nových zpráv</string>
     <string name="notification_actions_settings_description">Změnit pořadí akcí oznámení.</string>
     <string name="notification_actions_shown_state">Zobrazeno v oznámení</string>
     <string name="notification_actions_hidden_state">Nezobrazeno v oznámení</string>
     <string name="accessibility_move_item_up">Přesunout <xliff:g id="item">%1$s</xliff:g> nahoru</string>
     <string name="accessibility_move_item_down">Přesunout <xliff:g id="item">%1$s</xliff:g> dolů</string>
     <string name="notification_action_star">Hvězdička</string>
-    <string name="notification_show_contact_picture_title">Zobrazit obrázky kontaktů v oznámeních</string>
-    <string name="notification_show_contact_picture_summary">Zobrazit avatary odesílatelů v oznámeních o nových zprávách</string>
     <string name="animation_setting_on">Zapnuty</string>
     <string name="animation_setting_off">Vypnuty</string>
     <string name="animation_setting_follow_system">Podle systému</string>
