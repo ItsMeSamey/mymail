@@ -79,8 +79,10 @@ User instructions take precedence over inherited upstream conventions.
 
 - Read relevant code and docs before editing. Confirm file ownership with other
   active agents; avoid simultaneous edits to shared build, navigation or resources.
-- Use the connected CM/Termux workspace for this project unless the user directs
-  otherwise. Do not modify Injector, Control or shared library source checkouts.
+- Edit source in the connected CM/Termux checkout and push committed revisions to Git.
+  Build only on RD in /mnt/downloads/dev/ai/email; keep each running build on its exact
+  checked-out revision. Transfer APKs back to CM for signing, installation and testing.
+  Keep signing keys on CM. Do not modify Injector, Control or shared library checkouts.
 - Keep changes focused and reviewable. Delete obsolete modules only after removing
   callers, dependency edges and build includes.
 - Do not run `scripts/rename-fork.py --apply` while other authors or builds are active.
@@ -94,8 +96,12 @@ User instructions take precedence over inherited upstream conventions.
 ## Build and verification
 
 - Prioritize frequent builds over broad test suites during the migration.
-- On Termux use `./scripts/build-termux.sh :app-email:assembleFossDebug`.
-  On a standard SDK machine use the matching Gradle task directly.
+- Do not run Gradle builds on CM. On RD use a supported JDK (currently JDK21) and
+  `./gradlew -PunsignedDebug=true :app-email:assembleFossDebug`. Add
+  `-PoptimizeDebug=true` for the optimized debug artifact; ordinary debug remains unminified.
+- Verify APK SHA-256 after RD-to-CM transfer. Sign on CM with the existing key and
+  preserve package, certificate, version and user data when updating the installed app.
+  Use the physical CM device for Android runtime/UI testing; do not use emulators.
 - Use focused tests for changed state transitions, serialization, account data,
   authentication, import/export and lifecycle behavior. Add regressions for real
   bugs; do not spend early cycles mirroring trivial implementation details.
