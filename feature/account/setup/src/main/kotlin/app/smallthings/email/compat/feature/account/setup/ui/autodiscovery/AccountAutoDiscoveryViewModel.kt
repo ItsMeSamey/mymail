@@ -48,7 +48,7 @@ internal class AccountAutoDiscoveryViewModel(
     }
 
     override suspend fun collectEffects(onEffect: (Effect) -> Unit) {
-        super.collectEffects { effect ->
+        super<BaseViewModel>.collectEffects { effect ->
             if (effect.configurationGeneration == configurationGeneration) onEffect(effect)
         }
     }
