@@ -214,6 +214,8 @@ androidComponents {
         variant.packaging.dex.useLegacyPackaging.set(true)
         variant.packaging.resources.excludes.addAll(
             "META-INF/*.version",
+            // Apache's unused PSL loader is removed by R8; keep OkHttp's active database.
+            "org/publicsuffix/list/effective_tld_names.dat",
         )
     }
 }
