@@ -3,8 +3,10 @@ package app.smallthings.email.legacy.preferences;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import android.content.Context;
@@ -32,6 +34,7 @@ import app.smallthings.email.legacy.preferences.upgrader.GeneralSettingsUpgrader
 import app.smallthings.email.core.android.account.AccountDefaultsProvider;
 import app.smallthings.email.core.android.account.SortType;
 import app.smallthings.email.core.common.action.SwipeAction;
+import app.smallthings.email.core.common.notification.NotificationActionTokens;
 import app.smallthings.email.core.preference.AnimationPreference;
 import app.smallthings.email.core.preference.AppTheme;
 import app.smallthings.email.core.preference.BackgroundOps;
@@ -66,6 +69,9 @@ import static app.smallthings.email.core.preference.display.visualSettings.Displ
 import static app.smallthings.email.core.preference.notification.NotificationPreferenceKt.NOTIFICATION_PREFERENCE_DEFAULT_IS_QUIET_TIME_ENABLED;
 import static app.smallthings.email.core.preference.notification.NotificationPreferenceKt.NOTIFICATION_PREFERENCE_DEFAULT_QUIET_TIME_END;
 import static app.smallthings.email.core.preference.notification.NotificationPreferenceKt.NOTIFICATION_PREFERENCE_DEFAULT_QUIET_TIME_STARTS;
+import static app.smallthings.email.core.preference.notification.NotificationPreferenceKt.NOTIFICATION_PREFERENCE_DEFAULT_MESSAGE_ACTIONS_CUTOFF;
+import static app.smallthings.email.core.preference.notification.NotificationPreferenceKt.NOTIFICATION_PREFERENCE_MAX_MESSAGE_ACTIONS_SHOWN;
+import static app.smallthings.email.core.preference.privacy.PrivacySettingsKt.PRIVACY_SETTINGS_DEFAULT_INCOGNITO_KEYBOARD;
 import static app.smallthings.email.core.preference.privacy.PrivacySettingsKt.PRIVACY_SETTINGS_DEFAULT_HIDE_TIME_ZONE;
 import static app.smallthings.email.core.preference.privacy.PrivacySettingsKt.PRIVACY_SETTINGS_DEFAULT_HIDE_USER_AGENT;
 
@@ -350,6 +356,17 @@ class GeneralSettingsDescriptions {
             new V(110, new EnumSetting<>(MessageListDateTimeFormat.class, MessageListDateTimeFormat.Contextual))
         ));
 
+        s.put("incognitoKeyboard", Settings.versions(
+            new V(116, new BooleanSetting(PRIVACY_SETTINGS_DEFAULT_INCOGNITO_KEYBOARD))
+        ));
+        s.put("messageActionsOrder", Settings.versions(
+            new V(116, new NotificationActionOrderSetting())
+        ));
+        s.put("messageActionsCutoff", Settings.versions(
+            new V(116, new IntegerRangeSetting(0, NOTIFICATION_PREFERENCE_MAX_MESSAGE_ACTIONS_SHOWN,
+                NOTIFICATION_PREFERENCE_DEFAULT_MESSAGE_ACTIONS_CUTOFF))
+        ));
+
         SETTINGS = Collections.unmodifiableMap(s);
 
         Map<Integer, SettingsUpgrader> u = new HashMap<>();
@@ -385,6 +402,26 @@ class GeneralSettingsDescriptions {
             }
         }
         return result;
+    }
+
+    private static class NotificationActionOrderSetting extends SettingsDescription<String> {
+        NotificationActionOrderSetting() {
+            super(NotificationActionTokens.INSTANCE.serializeOrder(NotificationActionTokens.INSTANCE.getDEFAULT_ORDER()));
+        }
+
+        @Override
+        public String fromString(String value) throws InvalidSettingValueException {
+            String[] tokens = value.split(",", -1);
+            Set<String> seen = new HashSet<>();
+            for (int index = 0; index < tokens.length; index++) {
+                String token = tokens[index].trim();
+                if (!NotificationActionTokens.INSTANCE.getDEFAULT_ORDER().contains(token) || !seen.add(token)) {
+                    throw new InvalidSettingValueException();
+                }
+                tokens[index] = token;
+            }
+            return String.join(",", tokens);
+        }
     }
 
     private static class LanguageSetting extends PseudoEnumSetting<String> {
