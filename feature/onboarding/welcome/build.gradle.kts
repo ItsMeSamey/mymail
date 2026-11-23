@@ -1,15 +1,15 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.onboarding.welcome"
+    namespace = "app.smallthings.email.compat.feature.onboarding.welcome"
     resourcePrefix = "onboarding_welcome_"
 }
 
 dependencies {
     implementation(projects.core.common)
-    implementation(projects.feature.onboarding.migration.api)
+    implementation(projects.core.ui.theme.api)
 }
 
 codeCoverage {

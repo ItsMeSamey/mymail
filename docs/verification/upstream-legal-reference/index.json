@@ -1,0 +1,89 @@
+{
+  "classification": "Historical upstream reference only; not a current runtime dependency inventory",
+  "source_commit": "2d881297d9005af4d8035d382f078d07aaa0e079",
+  "attribution_source": "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/settings/AboutViewModel.kt",
+  "attribution_sha256": "f9cfa7d92ba87d5206cf222d7a41f3f83022166e090c98897ecd2a31b54b9e53",
+  "reference_release": "Thunderbird 25.0",
+  "reference_apk_sha256": "c9f474e81439641deca161eddfefa5704a97ab0602b14efbd7324eb3835632bd",
+  "notices": [
+    {
+      "original_apk_path": "META-INF/NOTICE.md",
+      "reference_file": "992ed62dd3ee17d73ce6a4a5e02dd0fed9eb326bf386aa5304e6a512214df540-NOTICE.md",
+      "sha256": "992ed62dd3ee17d73ce6a4a5e02dd0fed9eb326bf386aa5304e6a512214df540",
+      "bytes": 1074
+    },
+    {
+      "original_apk_path": "META-INF/androidx/annotation/annotation/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/androidx/collection/collection-ktx/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/androidx/collection/collection/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/androidx/constraintlayout/constraintlayout-core/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/androidx/datastore/datastore-core-okio/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/androidx/datastore/datastore-preferences-external-protobuf/LICENSE.txt",
+      "reference_file": "a01b712fbb30f80b86851468b6fa58e80eab68f69f325e88bbc7ddf47cf1b063-LICENSE.txt",
+      "sha256": "a01b712fbb30f80b86851468b6fa58e80eab68f69f325e88bbc7ddf47cf1b063",
+      "bytes": 1434
+    },
+    {
+      "original_apk_path": "META-INF/androidx/datastore/datastore-preferences-proto/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/androidx/lifecycle/lifecycle-common-java8/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/androidx/room/room-common/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    },
+    {
+      "original_apk_path": "META-INF/jsoup/LICENSE",
+      "reference_file": "12f89090b34132ac86980044fba5f6d45cfbc02c1eb08e0b53a22b7cb40be446-LICENSE",
+      "sha256": "12f89090b34132ac86980044fba5f6d45cfbc02c1eb08e0b53a22b7cb40be446",
+      "bytes": 1102
+    },
+    {
+      "original_apk_path": "META-INF/org/jetbrains/androidx/lifecycle/lifecycle-common/LICENSE.txt",
+      "reference_file": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0-LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "bytes": 10175
+    }
+  ],
+  "verification_gap": "Inspect the final resolved release APK and active artifact notices; do not infer current dependencies from this reference."
+}

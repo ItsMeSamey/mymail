@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmpCompose)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.feature.mail.message.reader.impl"
+        namespace = "app.smallthings.email.feature.mail.message.reader.impl"
     }
     sourceSets {
         commonMain.dependencies {
@@ -18,6 +18,7 @@ kotlin {
         }
 
         androidMain.dependencies {
+            implementation(project(":native-ui"))
             // Ideally temporary; once the message reader is rewritten, we might be able
             // to drop below dependency. Needed because of AttachmentViewInfo.
             implementation(projects.legacy.core)

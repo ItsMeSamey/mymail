@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.account.oauth"
+    namespace = "app.smallthings.email.compat.feature.account.oauth"
     resourcePrefix = "account_oauth_"
 
     testOptions {
@@ -14,8 +14,15 @@ android {
 }
 
 dependencies {
+    testImplementation(projects.core.android.testing)
+    implementation(projects.mail.protocols.imap)
+    implementation(projects.core.preference.api)
     implementation(projects.core.common)
-    implementation(projects.core.ui.compose.common)
+    implementation(projects.core.ui.contract)
+    implementation(projects.core.ui.theme.api)
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
 
     implementation(projects.legacy.logging)
     implementation(projects.mail.common)
@@ -23,10 +30,9 @@ dependencies {
     implementation(projects.feature.account.common)
 
     implementation(libs.appauth)
-    implementation(libs.jetbrains.compose.material3)
 
-    testImplementation(projects.core.ui.compose.testing)
 
+    testImplementation(libs.robolectric)
     testImplementation(libs.mockito.kotlin)
 }
 

@@ -1,250 +1,125 @@
-# AI Agent Guide for Thunderbird for Android
-
-This file defines requirements for AI coding agents and automated systems contributing to this repository.
-
-AI-generated or AI-assisted contributions are acceptable only if they comply with these rules and meet the same
-standards as human-written contributions.
-
-## Applicability
-
-These requirements apply to:
-
-- All modules in this repository
-- All pull requests created fully or partially using AI tools
-- Automated refactoring, formatting, or code generation
-
-## Repository Context
-
-Thunderbird for Android is a privacy-focused email client.
-
-The repository implements a white-label architecture producing:
-
-- `app-thunderbird`: Thunderbird for Android
-- `app-k9mail`: K-9 Mail
-
-Project documentation resides in the `docs/` directory.
-Architectural Decision Records (ADRs) are located in `docs/engineering/adr/`.
-
-Agents MUST consult relevant documentation before making architectural or structural changes.
-
-## Required Agent Workflow
-
-Before making changes, agents MUST:
-
-### 1. Understand the Request
-
-- Confirm that requirements are clear and consistent with project rules
-- If requirements are incomplete, ambiguous, or conflicting:
-  - **Do NOT guess**
-  - Document assumptions
-  - Request clarification before proceeding
-
-### 2. Research Context
-
-- Read `README.md`, `docs/CONTRIBUTING.md`, and relevant documentation in `docs/`
-- Review existing implementations in affected modules
-- Check for related ADRs in `docs/engineering/adr/`
-- Understand the module's role in the white-label architecture
-
-### 3. Make Changes
-
-- Modify **only** files directly related to the requested change
-- Follow existing patterns and conventions in the affected modules
-- Maintain consistency with the established architecture
-
-### 4. Verify Changes
-
-- Run appropriate Gradle tasks (see [Build and Verification Requirements](#build-and-verification-requirements))
-- Ensure all checks pass before proposing changes
-
-## Architectural Requirements
-
-### Module Types
-
-- `app-*` — Application entry points (`app-thunderbird`, `app-k9mail`)
-- `app-common` — Wiring layer for features and dependency injection
-- `feature:*` — User-facing features (split into `:api` and `:internal` modules per ADR-0009)
-- `core:*` — Shared infrastructure and utilities (split into `:api` and `:internal` modules per ADR-0009)
-- `library:*` — Reusable libraries
-- `legacy:*` — Migration targets (contains original K-9 Mail codebase; avoid adding new logic here)
-
-### API / Internal Boundary
-
-Agents MUST:
-
-- Depend only on other modules' `:api` modules
-- Never depend on another module's `:internal` or `:internal-*` modules
-- Only `app-common`, `app-thunderbird`, and `app-k9mail` may depend on `:internal` modules (for DI wiring)
-- Keep implementation details internal using the `internal` modifier
-- Bind implementations in `app-common` or app modules only
-
-New code MUST NOT violate the API/internal boundary, see [ADR-0009](docs/engineering/adr/0009-api-internal-split.md).
-
-If existing code violates this boundary, agents MUST NOT replicate the pattern and SHOULD move the code toward the
-intended architecture when modifying it.
-
-Agents MUST NOT change module structure, dependency graphs, or architectural boundaries unless explicitly requested.
-
-## Technology Requirements
-
-Agents MUST use:
-
-- Kotlin for new code
-- Jetpack Compose for UI (mandatory for new features)
-- Atomic Design system components (see `docs/architecture/design-system.md`)
-- Koin for dependency injection (constructor injection)
-- Coroutines and Flow for concurrency
-- MVI (Unidirectional Data Flow) pattern (see `docs/architecture/ui-architecture.md`)
-
-Testing libraries:
-
-- `assertk`
-- `kotlinx-coroutines-test`
-- Turbine
-
-Testing policy:
-
-- Prefer **fakes over mocks** (see [Testing Guide](docs/contributing/testing-guide.md))
-- Avoid mocking frameworks unless strongly justified
-- Use Arrange-Act-Assert (AAA) pattern
-- Name the object under test `testSubject`
-
-Agents MUST NOT introduce alternative frameworks.
-
-## Coding Requirements
-
-Agents MUST:
-
-- Make small, focused, reviewable changes
-- Prioritize privacy, security, and correctness over convenience or shorter code
-- Modify only files directly related to the requested change
-- Follow the exact naming and formatting conventions of the file and module being modified
-- NOT reformat, modernize, or clean up unrelated code
-- Avoid speculative refactoring
-
-### UI Constraints
-
-- Use Atomic Design components from the design system (see `docs/architecture/design-system.md`)
-- Raw Material components are NOT allowed outside design system modules and the catalog app
-- For existing View-based code, maintain consistency using legacy design system components
-- Do NOT introduce new design systems; extend the existing system within its modules
-
-### Logging and Privacy
-
-Privacy is a core value of this project.
-
-Agents MUST:
-
-- Use `net.thunderbird.core.logging.Logger` via dependency injection
-- NEVER log PII (Personally Identifiable Information)
-- NEVER log credentials, passwords, or authentication tokens
-- NEVER log message content or email addresses
-
-## Security Requirements
-
-This is a privacy-focused email client. Security is non-negotiable.
-
-Agents MUST NOT:
-
-- Add telemetry, analytics, ads, or tracking of any kind
-- Add permissions without explicit request and justification
-- Introduce insecure cryptography or unsafe networking
-- Hardcode secrets, credentials, API keys, or tokens
-- Modify OAuth configuration unless explicitly instructed
-- Change licensing headers or license terms
-- Introduce dependencies with known vulnerabilities
-
-All external input MUST be treated as untrusted. Validate and sanitize user input.
-
-## Build and Verification Requirements
-
-Before proposing changes, agents MUST run the narrowest relevant Gradle tasks and ensure they pass.
-
-### Build
-
-- `./gradlew assemble`
-- `./gradlew build`
-- `./gradlew :app-thunderbird:assembleDebug`
-- `./gradlew :app-k9mail:assembleDebug`
-
-### Tests
-
-- `./gradlew test`
-- `./gradlew connectedAndroidTest`
-
-### Code Quality
-
-- `./gradlew lint`
-- `./gradlew detekt`
-- `./gradlew spotlessCheck`
-- `./gradlew spotlessApply` (to fix formatting issues)
-
-### Bug Fix Requirements
-
-When fixing bugs, agents MUST:
-
-- Add or update tests to cover the bug
-- Ensure tests **fail before the fix** (when applicable)
-- Ensure all relevant tasks **pass after the fix**
-- Run at least: `./gradlew test lint detekt spotlessCheck`
-
-### Limitations
-
-If required tasks cannot be executed locally (e.g., no Android device/emulator for `connectedAndroidTest`):
-
-- Agents MUST explicitly state which tasks were not run and why
-- Include this information in the pull request description
-
-## Commit Requirements
-
-This repository uses Conventional Commits for all commit messages.
-
-Agents MUST:
-
-- Use appropriate prefixes (`feat:`, `fix:`, `refactor:`, `style:`, `test:`, `chore:`)
-- Keep commits small and logically scoped
-- Separate formatting-only changes into `style:` commits
-- Separate refactoring from functional changes
-- Avoid mixing behavior changes and formatting in a single commit
-
-## Pull Request Requirements
-
-Pull requests MUST include:
-
-- A clear description of changes
-- The reason for the change
-- Exact Gradle commands used for testing
-- Known risks or trade-offs
-- Disclosure of AI assistance (if applicable)
-
-AI assistance does not reduce review standards.
-
-## Escalation
-
-### When to Stop and Ask
-
-If uncertain about:
-
-- Requirements (incomplete, ambiguous, or conflicting)
-- Architectural decisions
-- Module boundaries or dependencies
-- Technology choices
-- Security implications
-
-**Then:**
-
-1. Stop — Do not proceed with uncertain changes
-2. Document assumptions — Write down what you understand and what's unclear
-3. Request clarification — Ask specific questions
-
-### What NOT to Do
-
-Agents MUST NOT:
-
-- Invent architecture or design patterns
-- Bypass module boundaries to "make it work"
-- Prioritize elegance over established project conventions
-- Guess at requirements or implementation details
-- Make breaking changes without explicit approval
-
-When in doubt, ask. It's always better to clarify than to guess wrong.
+# Agent guide for Email
+
+This repository is a complete Android mail-client fork in active migration.
+User instructions take precedence over inherited upstream conventions.
+
+## Product and architecture
+
+- Temporary product name: Email. Application ID: `app.smallthings.email`.
+- Pin every app variant to visible version `0.1.0` and internal version code `4`.
+  Change neither without explicit user instruction. Do not add automatic bumps,
+  branch/date/CI version overrides, or beta/daily/debug version-name suffixes.
+- The app module is `app-email`; the coordinated namespace rename is applied.
+- Use SmallThingz Native UI and native Android Views. Do not introduce Jetpack
+  Compose or new Compose dependencies. Remove obsolete UI only after preserving
+  the corresponding working behavior.
+- Preserve the mail engine, offline data, account settings, backup and compatible
+  import/export. Keep authentication, synchronization and message rendering functional.
+- Modernize and reskin the UI using Reverb guidance and the native SmallThingz
+  library. Keep the home screen and email list close to their original layout and
+  behavior. The later reskin request supersedes global pixel-identical parity;
+  preserve familiar navigation, accessibility and working mail flows.
+- Keep product copy short. Do not add explanation banners, affiliation claims or
+  promotional disclaimers.
+- Main settings expose former General submenus directly. Backup, import/export
+  and account-specific settings remain. Get Help, Support and About are absent.
+- Do not add telemetry, analytics, donation prompts or upstream promotional links.
+
+## Requested settings behavior
+
+- Use the actual SmallThingz library theme selector and its native settings styling.
+  Application theme is the sole choice; message reading, composition and previews
+  follow its effective theme, including changes to the system theme.
+- Follow system animation settings and retain accessibility font scaling.
+  Layout density is always compact; volume-key navigation is disabled.
+- Show swipe actions directly within Interactions, without a separate submenu.
+- The application-wide background-sync switch is fixed on. Preserve account-specific
+  polling intervals, folder synchronization rules and Android scheduling constraints.
+- Debugging menus, search results and entry points are available only in debug builds.
+  Release builds must never enable sensitive logging, including through imported
+  preferences or old persisted settings.
+- Enforce fixed choices in runtime consumers and preference/import boundaries,
+  rather than only hiding controls. Keep existing backup formats and wire keys
+  compatible while normalizing unsupported choices.
+
+## MCP connection permissions
+
+- Provide configurable permissions per MCP connection for read, draft, edit, send
+  and delete actions. Each action supports allow, ask or deny.
+- Enforce the connection's action permission at execution, not only in the UI.
+  Ask requires approval before the operation proceeds; deny blocks the operation.
+  Keep approvals tied to the connection, final operation payload and relevant
+  account/message revision; revalidate permissions before committing a side effect.
+  Settings import/export must not restore MCP credentials, approvals or grants.
+- Do not send real email during this implementation session. Use isolated test
+  data and test doubles for send and other destructive-operation verification.
+- Preserve existing authentication fixes, account storage and compatible settings
+  import/export while adding MCP access. Do not introduce Compose or telemetry.
+
+## Compatibility and provenance
+
+- Preserve LICENSE, NOTICE, COPYING, dependency licenses and required copyright
+  attribution exactly. Keep source provenance separate from product UI.
+- Preserve settings backup formats, serialized schema names, stored keys and
+  compatible import behavior. The legacy `.k9s` extension and `k9settings` XML root
+  are compatibility identifiers, not display branding.
+- Remove historical app/database upgrade chains and initialize the current schemas
+  directly for new stores. Keep existing current-format data readable; never reset,
+  delete or recreate user data to handle an unsupported schema or an open failure.
+- Preserve the user-requested existing OAuth registrations, callback URIs, client
+  profiles, User-Agent and protocol identity preset values exactly. Do not invent
+  replacements. Local packages and display branding may change independently.
+- Never log credentials, tokens, email content or personally identifying data.
+- Keep upstream issue snapshots, reference APK evidence and council review source
+  records accurate. Do not rewrite their historical identities to describe the fork.
+- Preserve API/internal module boundaries where practical. Architecture changes
+  authorized by this fork may replace upstream Compose-specific boundaries.
+
+## Working on the shared checkout
+
+- Read relevant code and docs before editing. Confirm file ownership with other
+  active agents; avoid simultaneous edits to shared build, navigation or resources.
+- Use the connected CM/Termux workspace for this project unless the user directs
+  otherwise. Do not modify Injector, Control or shared library source checkouts.
+- Keep changes focused and reviewable. Delete obsolete modules only after removing
+  callers, dependency edges and build includes.
+- Do not run `scripts/rename-fork.py --apply` while other authors or builds are active.
+  The parent coordinates the final rename after reviewing its dry-run mapping,
+  collisions and compatibility exceptions.
+- Preserve unrelated user changes. Do not reset work or remove device/account data.
+- The installed debug app is personally used. Do not run synthetic fixtures against
+  it, clear its data or uninstall it. Use a separate visual-test application ID and
+  test package; that build must not register the personal app's OAuth callbacks.
+
+## Build and verification
+
+- Prioritize frequent builds over broad test suites during the migration.
+- On Termux use `./scripts/build-termux.sh :app-email:assembleFossDebug`.
+  On a standard SDK machine use the matching Gradle task directly.
+- Use focused tests for changed state transitions, serialization, account data,
+  authentication, import/export and lifecycle behavior. Add regressions for real
+  bugs; do not spend early cycles mirroring trivial implementation details.
+- Validate the built app on device. Review the reskin against Reverb guidance,
+  and compare home/email-list behavior with the original reference. Do not claim
+  pixel parity or completed UI coverage without matching evidence.
+- Measure the actual optimized APK before claiming size or performance improvements.
+- Obtain independent council review of architecture, data/authentication, navigation
+  and UI parity. Resolve high-impact findings before declaring the fork ready.
+- Report exactly what built and what was tested, with material blockers and remaining
+  gaps. Never describe unverified functionality or pixel parity as complete.
+
+## Current state
+
+The native fork builds locally, and a corrected 0.1.0 debug APK has passed package,
+license, signature and callback-manifest checks. Reverb reskin, MCP access, historical
+upgrade removal, focused regressions and isolated device validation remain in progress.
+Optimized release size, performance and complete UI coverage are not yet verified.
+
+## Commit attribution
+
+- Create incremental local commits for this fork as Snyam Brar using
+  92444995+ItsMeSamey@users.noreply.github.com.
+- Include Co-authored-by: Codex <codex@openai.com> in each commit message.
+- Preserve upstream commit authorship. Only correct authorship on commits created
+  during this fork work when needed; do not rewrite unrelated or upstream history.
+- The coordinating parent owns staging and commits in the shared checkout.

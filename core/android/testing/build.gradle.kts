@@ -1,16 +1,21 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.core.android.testing"
+    namespace = "app.smallthings.email.core.android.testing"
 }
 
 dependencies {
+    api(projects.core.testing)
+    api(projects.core.ui.contract)
+    api(libs.kotlinx.coroutines.test)
+    api(libs.turbine)
+
     implementation(projects.core.preference.api)
     implementation(projects.core.preference.impl)
 
-    implementation(libs.assertk)
+    api(libs.assertk)
     implementation(libs.koin.test.junit4)
     implementation(libs.kotlin.test.junit)
     implementation(libs.robolectric)

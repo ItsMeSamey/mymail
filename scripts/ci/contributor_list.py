@@ -126,7 +126,7 @@ def generate_contributor_list(
     contributors = get_contributors(commits)
 
     # Don't include bots in contributor list
-    for bot in {'dependabot[bot]', 'thunderbird-botmobile[bot]', 'weblate'}:
+    for bot in {'dependabot[bot]', 'email-botmobile[bot]', 'weblate'}:
         contributors.pop(bot, None)
 
     first_contributions = get_first_contributions(contributors)
@@ -159,7 +159,7 @@ def main():
     parser.add_argument(
         "--regex",
         "-r",
-        default=r"^THUNDERBIRD_\d+_\d+$",
+        default=r"^EMAIL_\d+_\d+$",
         help="Regex Pattern to use to search recent tags",
     )
     parser.add_argument(

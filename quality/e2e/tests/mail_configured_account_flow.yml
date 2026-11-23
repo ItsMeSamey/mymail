@@ -1,7 +1,7 @@
 appId: ${MAESTRO_APP_ID}
 ---
 
-## Get started with Thunderbird, then compose and test message details
+## Get started with Email, then compose and test message details
 - runFlow:
     file: init_with_account.yml
 

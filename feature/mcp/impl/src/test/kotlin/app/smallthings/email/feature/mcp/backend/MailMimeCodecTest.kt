@@ -1,0 +1,252 @@
+package app.smallthings.email.feature.mcp.backend
+
+import app.smallthings.email.core.android.account.Identity
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
+import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.preference.GeneralSettings
+import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.privacy.PrivacySettings
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.storage.profile.AvatarDto
+import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
+import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import app.smallthings.email.legacy.CoreResourceProvider
+import app.smallthings.email.legacy.LegacyMail
+import app.smallthings.email.legacy.logging.Log
+import app.smallthings.email.legacy.mail.AuthType
+import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.legacy.mail.ServerSettings
+import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.message.mcpBuilderFixture
+import java.security.MessageDigest
+import java.util.Date
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import net.thunderbird.components.core.logging.testing.TestLogger
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.mockito.Mockito
+import org.robolectric.Robolectric
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.annotation.SQLiteMode
+
+@Config(sdk = [28])
+@LooperMode(LooperMode.Mode.LEGACY)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class MailMimeCodecTest : RobolectricTest() {
+    private val settings = MutableSettings()
+    private val resources = Mockito.mock(CoreResourceProvider::class.java)
+    private var beforeBuilder: () -> Unit = {}
+    private val codec = MailMimeCodec(settings,
+        builderFactory = { beforeBuilder(); mcpBuilderFixture(settings, resources) },
+        now = { Date(1_000_000) }, userAgent = { "Email test" })
+    private val account = account()
+
+    @Before fun setup() {
+        Log.logger = TestLogger()
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        Mockito.`when`(resources.userAgent()).thenReturn("Email test")
+    }
+    @After fun cleanup() {
+        Dispatchers.resetMain()
+        Log.logger = TestLogger()
+    }
+
+    @Test fun `fingerprint ignores generated fields but binds envelope body and attachments`() {
+        val first = fixture()
+        assertEquals(codec.finalSemanticDigest(first), codec.finalSemanticDigest(
+            fixture(boundary = "different", date = "Tue, 02 Jan 2024 12:00:00 +0000", id = "two")))
+        listOf(fixture(bcc = "other@example.org"), fixture(body = "Changed text"),
+            fixture(attachment = "YWJk"), fixture(filename = "different.bin"),
+            fixture().toString(Charsets.UTF_8).replace("From: Sender", "From: Other").toByteArray(),
+        ).forEach { assertNotEquals(codec.finalSemanticDigest(first), codec.finalSemanticDigest(it)) }
+    }
+
+    @Test fun `preview uses decoded attachment bytes and actual separate bcc`() {
+        val value = codec.inspect(fixture()).preview
+        assertEquals("sender@example.org", value.from!!.email)
+        assertEquals(listOf("hidden@example.org"), value.bcc.map { it.email })
+        assertEquals("Body text", value.body)
+        assertEquals("data.bin", value.attachments.single().name)
+        assertEquals(3L, value.attachments.single().size)
+        assertEquals(sha256("abc"), value.attachments.single().sha256)
+        assertEquals(codec.finalSemanticDigest(fixture()), codec.finalSemanticDigest(codec.snapshot(codec.parse(fixture()))))
+    }
+
+    @Test fun `compose append and send uses actual builder and adds signature once`() {
+        val draft = full(build { codec.buildDraft(account, command("Hello"), null) })
+        assertEquals("Hello", codec.readDraft(account, draft).body)
+        assertFalse(codec.readBody(draft).second.contains("Signature marker"))
+        val appended = full(build { codec.buildDraft(account, command(" world", mode = MailBodyMode.APPEND), draft) })
+        assertEquals("Hello world", codec.readDraft(account, appended).body)
+        val sent = build { codec.buildSendDraft(account, appended) }
+        val preview = codec.inspect(sent).preview
+        assertEquals(listOf("audit@example.org"), preview.bcc.map { it.email })
+        assertEquals(1, Regex("Signature marker").findAll(preview.body).count())
+        assertTrue(preview.body.startsWith("Hello world"))
+        assertTrue(codec.parse(sent).getHeader(LegacyMail.IDENTITY_HEADER).isEmpty())
+    }
+
+    @Test fun `attachment content survives draft editing and final send`() {
+        val original = full(fixture())
+        val edited = full(build { codec.buildDraft(account, command("New body"), original) })
+        assertEquals("New body", codec.readDraft(account, edited).body)
+        val preview = codec.inspect(build { codec.buildSendDraft(account, edited) }).preview
+        assertEquals(sha256("abc"), preview.attachments.single().sha256)
+        assertEquals("data.bin", preview.attachments.single().name)
+    }
+
+    @Test fun `html draft exposes authored plain body and preserves output format`() {
+        val draft = full(build { codec.buildDraft(account, command("A & B", MailBodyFormat.HTML), null) })
+        val decoded = codec.readDraft(account, draft)
+        assertEquals("A & B", decoded.body.trimEnd())
+        assertEquals(MailBodyFormat.HTML, decoded.format)
+        val preview = codec.inspect(build { codec.buildSendDraft(account, draft) }).preview
+        assertTrue(preview.body.contains("A & B"))
+        assertEquals(1, Regex("Signature marker").findAll(preview.body).count())
+    }
+
+    @Test fun `frozen privacy survives setting change inside asynchronous builder`() {
+        settings.value = settings.value.copy(privacy = PrivacySettings(isHideUserAgent = true))
+        val expected = codec.configurationVersion()
+        beforeBuilder = { settings.value = settings.value.copy(privacy = PrivacySettings(isHideUserAgent = false)) }
+        val draft = codec.parse(build { codec.buildDraft(account, command("Body"), null, expected) })
+        assertTrue(draft.getHeader("User-Agent").isEmpty())
+        assertNotEquals(expected, codec.configurationVersion())
+    }
+
+    @Test fun `stale configuration refuses before building`() {
+        val expected = codec.configurationVersion()
+        settings.value = settings.value.copy(privacy = PrivacySettings(isHideTimeZone = true))
+        beforeBuilder = { fail("Builder must not run") }
+        expectCode("configuration_changed") { build { codec.buildDraft(account, command("Body"), null, expected) } }
+    }
+
+    @Test fun `partial encrypted and oversized drafts fail without truncation`() {
+        expectCode("draft_not_fully_downloaded") { codec.readDraft(account, codec.parse(fixture())) }
+        val encrypted = full(fixture().toString(Charsets.UTF_8)
+            .replace("multipart/mixed", "multipart/encrypted").toByteArray())
+        expectCode("requires_interactive_crypto") { codec.readDraft(account, encrypted) }
+        expectCode("draft_chunk_too_large") { build { codec.buildDraft(account, command("x".repeat(8193)), null) } }
+    }
+
+    @Test fun `legacy and incomplete metadata never silently expose hidden quotes`() {
+        listOf("NQ==:c2lnbmF0dXJl", "!l=5&o=0&q=HIDE").forEach { header ->
+            val original = full(fixture()).apply { setHeader(LegacyMail.IDENTITY_HEADER, header) }
+            expectCode("unsupported_draft_metadata") { codec.readDraft(account, original) }
+            expectCode("unsupported_draft_metadata") { build { codec.buildSendDraft(account, original) } }
+        }
+    }
+
+    @Test fun `hidden quoted text remains hidden after editing and sending`() {
+        val original = full(fixture(body = "Hello\r\n\r\nSecret quote")).apply {
+            setHeader(LegacyMail.IDENTITY_HEADER, "!l=5&o=0&f=TEXT&q=HIDE&qs=PREFIX")
+        }
+        assertEquals("Hello", codec.readDraft(account, original).body)
+        expectCode("draft_format_change_requires_editor") {
+            build { codec.buildDraft(account, command("Updated", MailBodyFormat.HTML), original) }
+        }
+        val edited = full(build { codec.buildDraft(account, command("Updated"), original) })
+        assertEquals("Updated", codec.readDraft(account, edited).body)
+        assertTrue(codec.readBody(edited).second.contains("Secret quote"))
+        val sent = codec.inspect(build { codec.buildSendDraft(account, edited) }).preview
+        assertTrue(sent.body.startsWith("Updated"))
+        assertFalse(sent.body.contains("Secret quote"))
+    }
+
+    @Test fun `same account reply reference round trips without dereferencing`() {
+        val reference = app.smallthings.email.compat.legacy.message.controller.MessageReference(account.id, 7L, "synthetic-uid")
+        val encoded = android.net.Uri.encode(reference.toIdentityString())
+        val original = full(fixture(body = "Hello")).apply {
+            setHeader(LegacyMail.IDENTITY_HEADER, "!l=5&o=0&f=TEXT&q=NONE&m=$encoded")
+        }
+        val edited = full(build { codec.buildDraft(account, command("Updated"), original) })
+        val metadata = app.smallthings.email.legacy.message.IdentityHeaderParser.parse(
+            edited.getHeader(LegacyMail.IDENTITY_HEADER).single())
+        assertEquals(reference.toIdentityString(), metadata[app.smallthings.email.legacy.message.IdentityField.ORIGINAL_MESSAGE])
+        val other = app.smallthings.email.compat.legacy.message.controller.MessageReference(AccountIdFactory.create(), 7L, "synthetic-uid")
+        original.setHeader(LegacyMail.IDENTITY_HEADER, "!l=5&o=0&f=TEXT&q=NONE&m=${android.net.Uri.encode(other.toIdentityString())}")
+        expectCode("cross_account_draft_reference") { codec.readDraft(account, original) }
+    }
+
+    @Test fun `multipart body rejects aggregate UTF8 overflow before reading later parts`() {
+        val multipart = app.smallthings.email.legacy.mail.internet.MimeMultipart("multipart/mixed", "aggregate")
+        // Each part is individually valid at 2 MiB. Together their separator exceeds 4 MiB.
+        repeat(2) {
+            multipart.addBodyPart(app.smallthings.email.legacy.mail.internet.MimeBodyPart.create(
+                app.smallthings.email.legacy.mail.internet.TextBody("é".repeat(1024 * 1024)), "text/plain"))
+        }
+        val unread = object : app.smallthings.email.legacy.mail.internet.TextBody("unread") {
+            override fun getRawText(): String = throw AssertionError("Read past the aggregate body budget")
+            override fun getInputStream(): java.io.InputStream = throw AssertionError("Read past the aggregate body budget")
+        }
+        multipart.addBodyPart(app.smallthings.email.legacy.mail.internet.MimeBodyPart.create(unread, "text/plain"))
+        val message = MimeMessage().apply {
+            app.smallthings.email.legacy.mail.internet.MimeMessageHelper.setBody(this, multipart)
+        }
+        expectCode("body_too_large") { codec.readBody(message) }
+    }
+
+    private fun <T> build(block: suspend () -> T): T = runBlocking {
+        val result = async(start = CoroutineStart.UNDISPATCHED) { block() }
+        Robolectric.flushBackgroundThreadScheduler()
+        Robolectric.flushForegroundThreadScheduler()
+        assertTrue("Builder must complete without external data or network", result.isCompleted)
+        result.await()
+    }
+    private fun full(bytes: ByteArray): MimeMessage = codec.parse(bytes).apply { setFlag(Flag.X_DOWNLOADED_FULL, true) }
+    private fun command(body: String, format: MailBodyFormat = MailBodyFormat.PLAIN, mode: MailBodyMode = MailBodyMode.REPLACE) =
+        MailMutation.SaveDraft(accountId = account.id.toString(), existing = null, expectedVersion = null, identityIndex = 0,
+            subject = "Subject", to = listOf(MailAddress("recipient@example.org")), cc = emptyList(), bcc = emptyList(),
+            body = body, format = format, bodyMode = mode)
+
+    private fun fixture(boundary: String = "boundary", date: String = "Mon, 01 Jan 2024 12:00:00 +0000", id: String = "one",
+        bcc: String = "hidden@example.org", body: String = "Body text", attachment: String = "YWJj", filename: String = "data.bin",
+    ): ByteArray = listOf(
+        "Date: $date", "Message-ID: <$id@example.org>", "From: Sender <sender@example.org>",
+        "To: recipient@example.org", "Bcc: $bcc", "Subject: Subject", "MIME-Version: 1.0",
+        "Content-Type: multipart/mixed; boundary=\"$boundary\"", "", "--$boundary",
+        "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", body,
+        "--$boundary", "Content-Type: application/octet-stream; name=\"$filename\"",
+        "Content-Disposition: attachment; filename=\"$filename\"; size=999", "Content-ID: <opaque@example.org>",
+        "Content-Transfer-Encoding: base64", "", attachment, "--$boundary--", "",
+    ).joinToString("\r\n").toByteArray()
+
+    private fun sha256(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    private fun expectCode(code: String, block: () -> Unit) {
+        try { block(); fail("Expected $code") } catch (error: MailBackendException) { assertEquals(code, error.code) }
+    }
+    private class MutableSettings : GeneralSettingsManager {
+        var value = GeneralSettings(object : PlatformConfigProvider { override val isDebug = false })
+        override fun getSettings() = value
+        override fun getSettingsFlow() = flowOf(value)
+        override fun getConfig() = value
+        override fun getConfigFlow() = flowOf(value)
+        override fun save(config: GeneralSettings) { value = config }
+    }
+    private fun account(): LegacyAccount {
+        val id = AccountIdFactory.create()
+        val server = ServerSettings("imap", "mail.example.org", 993, ConnectionSecurity.SSL_TLS_REQUIRED,
+            AuthType.PLAIN, "synthetic", null, null)
+        return LegacyAccount(id = id, name = "Synthetic", email = "sender@example.org",
+            profile = ProfileDto(id, "Synthetic", -1, AvatarDto(id, AvatarTypeDto.MONOGRAM, "S", null, null)),
+            incomingServerSettings = server, outgoingServerSettings = server.copy(type = "smtp", port = 465),
+            identities = listOf(Identity(name = "Sender", email = "sender@example.org", signature = "Signature marker", signatureUse = true)),
+            alwaysBcc = "audit@example.org")
+    }
+}

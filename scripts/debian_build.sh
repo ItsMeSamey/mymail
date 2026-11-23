@@ -54,15 +54,15 @@ fi
 #keytool -genkey -v -keystore example.keystore -alias \
 #    "$SIGNING_NAME" -keyalg RSA -keysize 4096
 #jarsigner -verbose -keystore example.keystore \
-#    k9mail-release-unsigned.apk "$SIGNING_NAME"
+#    compat-release-unsigned.apk "$SIGNING_NAME"
 
 # cleaning up
-cd $PROJECT_HOME/k9mail/build/outputs/apk
-if [ ! -f k9mail-debug.apk ]; then
-    echo 'k9mail-debug.apk was not found'
+cd $PROJECT_HOME/compat/build/outputs/apk
+if [ ! -f compat-debug.apk ]; then
+    echo 'compat-debug.apk was not found'
     exit -3
 fi
 echo 'Build script ended successfully'
 echo -n 'apk is available at: '
-echo "$PROJECT_HOME/k9mail/build/outputs/apk/k9mail-debug.apk"
+echo "$PROJECT_HOME/compat/build/outputs/apk/compat-debug.apk"
 exit 0

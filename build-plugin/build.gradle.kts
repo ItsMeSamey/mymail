@@ -13,9 +13,7 @@ dependencies {
     implementation(plugin(libs.plugins.android.application))
     implementation(plugin(libs.plugins.android.library))
 
-    implementation(plugin(libs.plugins.compose))
 
-    implementation(plugin(libs.plugins.jetbrains.compose))
 
     implementation(plugin(libs.plugins.dependency.check))
     implementation(plugin(libs.plugins.detekt))

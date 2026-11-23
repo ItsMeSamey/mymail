@@ -1,6 +1,6 @@
 # SCA scan configuration for Fluid Attacks' standalone SCA scanner.
 # See: https://help.fluidattacks.com/portal/en/kb/articles/use-standalone-scanners
-namespace: thunderbird-android
+namespace: email-android
 working_dir: /repo
 language: EN
 output:

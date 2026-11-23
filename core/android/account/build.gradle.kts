@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
     alias(libs.plugins.kotlin.parcelize)
 }
 
 android {
-    namespace = "net.thunderbird.core.android.account"
+    namespace = "app.smallthings.email.core.android.account"
 }
 
 dependencies {

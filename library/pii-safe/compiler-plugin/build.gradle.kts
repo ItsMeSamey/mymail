@@ -2,12 +2,12 @@ import java.util.Properties
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    id(ThunderbirdPlugins.Library.jvm)
+    id(EmailPlugins.Library.jvm)
     alias(libs.plugins.buildconfig)
 }
 
 description = "Pii-safe K2 compiler plugin: FIR errors, and toString() override generation for " +
-    "data classes annotated with net.thunderbird.piisafe.annotations.Pii."
+    "data classes annotated with app.smallthings.email.piisafe.annotations.Pii."
 
 kotlin {
     explicitApi()
@@ -37,7 +37,7 @@ dependencies {
 }
 
 buildConfig {
-    packageName("net.thunderbird.piisafe.compiler.plugin.buildconfig")
+    packageName("app.smallthings.email.piisafe.compiler.plugin.buildconfig")
     val piiSafePluginId = providers.gradleProperty("tfa.piisafe.compiler.plugin.id").get()
     buildConfigField(name = "PII_SAFE_PLUGIN_ID", value = piiSafePluginId)
     val piiSafePluginEnabled = try {

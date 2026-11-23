@@ -1,13 +1,14 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmp)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.core.testing"
+        namespace = "app.smallthings.email.core.testing"
     }
     sourceSets {
         commonMain.dependencies {
+            api(libs.kotlinx.coroutines.test)
             implementation(libs.kotlin.test)
             implementation(libs.assertk)
             implementation(libs.turbine)

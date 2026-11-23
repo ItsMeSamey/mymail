@@ -1,0 +1,11 @@
+These unmodified components are governed by the Mozilla Public License 2.0.
+Their Source Code Form is available from the versioned publisher archives below.
+
+net.thunderbird.components.core.logging:core-android:0.1.0
+Source Code Form (MPL-2.0): https://repo.maven.apache.org/maven2/net/thunderbird/components/core/logging/core-android/0.1.0/core-android-0.1.0-sources.jar
+
+net.thunderbird.components.core.logging:file-android:0.1.0
+Source Code Form (MPL-2.0): https://repo.maven.apache.org/maven2/net/thunderbird/components/core/logging/file-android/0.1.0/file-android-0.1.0-sources.jar
+
+net.thunderbird.components.core:outcome-android:0.1.0
+Source Code Form (MPL-2.0): https://repo.maven.apache.org/maven2/net/thunderbird/components/core/outcome-android/0.1.0/outcome-android-0.1.0-sources.jar

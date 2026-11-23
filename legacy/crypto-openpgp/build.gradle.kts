@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 dependencies {
@@ -7,7 +7,7 @@ dependencies {
 }
 
 android {
-    namespace = "com.fsck.k9.crypto.openpgp"
+    namespace = "app.smallthings.email.legacy.crypto.openpgp"
 }
 
 codeCoverage {

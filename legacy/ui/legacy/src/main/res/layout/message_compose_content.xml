@@ -22,7 +22,7 @@ the 'composer theme' setting).
 
         <include layout="@layout/message_compose_recipients" />
 
-        <LinearLayout
+        <app.smallthings.email.legacy.ui.compose.NativeComposerFieldGroup
             android:layout_height="wrap_content"
             android:layout_width="match_parent"
             android:gravity="center_vertical"
@@ -46,7 +46,7 @@ the 'composer theme' setting).
                 android:paddingBottom="10dp"
                 android:textAppearance="?attr/textAppearanceBodyLarge"
                 />
-        </LinearLayout>
+        </app.smallthings.email.legacy.ui.compose.NativeComposerFieldGroup>
 
         <View
             android:layout_width="match_parent"
@@ -84,14 +84,14 @@ the 'composer theme' setting).
             android:textAppearance="?attr/textAppearanceBodyLarge"
             />
 
-        <com.fsck.k9.view.MessageWebView
+        <app.smallthings.email.legacy.view.MessageWebView
             android:id="@+id/upper_signature_html_preview"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
             android:visibility="gone"
             />
 
-        <com.google.android.material.button.MaterialButton
+        <app.smallthings.email.legacy.ui.compose.NativeComposerActionView
             android:id="@+id/quoted_text_show"
             android:text="@string/message_compose_show_quoted_text_action"
             android:padding="0dip"
@@ -118,7 +118,7 @@ the 'composer theme' setting).
                 android:textAppearance="?attr/textAppearanceBodyLarge"
                 />
 
-            <com.fsck.k9.view.MessageWebView
+            <app.smallthings.email.legacy.view.MessageWebView
                 android:id="@+id/quoted_html"
                 android:layout_height="wrap_content"
                 android:layout_width="fill_parent"
@@ -132,23 +132,19 @@ the 'composer theme' setting).
                 android:layout_alignParentEnd="true"
                 >
 
-                <com.google.android.material.button.MaterialButton
-                    style="@style/Widget.Material3.Button.IconButton.Filled"
+                <app.smallthings.email.legacy.ui.compose.NativeComposerActionView
                     android:id="@+id/quoted_text_edit"
                     android:contentDescription="@string/message_compose_description_edit_quoted_text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
-                    app:icon="@drawable/ic_edit"
                     />
 
-                <com.google.android.material.button.MaterialButton
-                    style="@style/Widget.Material3.Button.IconButton.Filled"
+                <app.smallthings.email.legacy.ui.compose.NativeComposerActionView
                     android:id="@+id/quoted_text_delete"
                     android:contentDescription="@string/message_compose_description_delete_quoted_text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    app:icon="@drawable/ic_close"
                     />
 
             </LinearLayout>
@@ -167,7 +163,7 @@ the 'composer theme' setting).
             android:textAppearance="?attr/textAppearanceBodyLarge"
             />
 
-        <com.fsck.k9.view.MessageWebView
+        <app.smallthings.email.legacy.view.MessageWebView
             android:id="@+id/lower_signature_html_preview"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"

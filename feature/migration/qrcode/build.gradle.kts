@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.migration.qrcode"
+    namespace = "app.smallthings.email.compat.feature.migration.qrcode"
     resourcePrefix = "migration_qrcode_"
 
     testOptions {
@@ -14,6 +14,10 @@ android {
 }
 
 dependencies {
+    implementation(projects.core.ui.theme.api)
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(projects.core.common)
     implementation(projects.core.android.account)
     implementation(projects.core.featureflag)
@@ -31,7 +35,7 @@ dependencies {
     implementation(libs.okio)
     implementation(libs.zxing)
 
-    testImplementation(projects.core.ui.compose.testing)
+    testImplementation(projects.core.android.testing)
 }
 
 codeCoverage {

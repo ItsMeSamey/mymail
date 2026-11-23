@@ -1,11 +1,11 @@
 plugins {
-    id(ThunderbirdPlugins.App.jvm)
+    id(EmailPlugins.App.jvm)
 }
 
 version = "unspecified"
 
 application {
-    mainClass.set("app.k9mail.cli.autodiscovery.MainKt")
+    mainClass.set("app.smallthings.email.compat.cli.autodiscovery.MainKt")
 }
 
 dependencies {

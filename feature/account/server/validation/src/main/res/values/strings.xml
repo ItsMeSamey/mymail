@@ -16,4 +16,5 @@
     <string name="account_server_validation_outgoing_loading_error">Checking outgoing server settings failed</string>
     <string name="account_server_validation_outgoing_success">Outgoing server settings verified</string>
     <string name="account_server_validation_sign_in">Please sign in</string>
+    <string name="account_server_validation_retry">Retry</string>
 </resources>

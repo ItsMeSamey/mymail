@@ -1,0 +1,39 @@
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.findProject(':app-email')
+    if (app != null) {
+        app.tasks.register('writeEmailRuntimeArtifactInventory') {
+            group = 'verification'
+            description = 'Report selected external runtime artifacts for exact notice verification.'
+            doLast {
+                def variant = app.findProperty('emailNoticeVariant') ?: 'fossDebug'
+                def configurationName = "${variant}RuntimeClasspath"
+                def configuration = app.configurations.getByName(configurationName)
+                def externalView = configuration.incoming.artifactView {
+                    componentFilter { id -> id instanceof ModuleComponentIdentifier }
+                }
+                def artifacts = externalView.artifacts.artifacts.collect { artifact ->
+                    def id = artifact.id.componentIdentifier
+                    [component: "${id.group}:${id.module}:${id.version}",
+                     componentIdentifier: id.displayName, external: true,
+                     artifactIdentifier: artifact.id.displayName,
+                     path: artifact.file.absolutePath, exists: artifact.file.exists()]
+                }.sort { left, right -> (left.component + left.path) <=> (right.component + right.path) }
+                def projectComponents = configuration.incoming.resolutionResult.allComponents.findAll {
+                    !(it.id instanceof ModuleComponentIdentifier)
+                }.collect { it.id.displayName }.sort()
+                def output = app.findProperty('emailNoticeReport') ? new File(app.property('emailNoticeReport').toString()) :
+                    new File(app.buildDir, "reports/legal/${variant}-runtime-artifacts.json")
+                output.parentFile.mkdirs()
+                output.text = JsonOutput.prettyPrint(JsonOutput.toJson([
+                    project: app.path, variant: variant, configuration: configurationName,
+                    scope: 'Selected runtime dependency artifacts; not proof of APK class retention or notice packaging.',
+                    artifacts: artifacts, projectComponents: projectComponents,
+                ])) + '\n'
+                println "Runtime notice inventory: ${artifacts.size()} artifacts -> ${output}"
+            }
+        }
+    }
+}

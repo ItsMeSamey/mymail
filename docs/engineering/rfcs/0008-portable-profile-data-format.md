@@ -15,7 +15,7 @@ Define one versioned, user-controlled portable profile-data format for mail, app
 account profile data. The format supports portable export/import immediately and carries the stable identities,
 revisions, tombstones, and merge metadata required by a future synchronization service. It does not add that service.
 
-Mail uses the current PDPArchive folder and JSON structure inside a ZIP64 container. Thunderbird-owned settings and
+Mail uses the current PDPArchive folder and JSON structure inside a ZIP64 container. Email-owned settings and
 profile records use a separate, versioned namespace in the same archive. A full app backup encrypts the complete
 portable bundle using a user passphrase, while portable export remains a user-selected data export.
 
@@ -39,7 +39,7 @@ The app defines a versioned portable profile-data bundle with these parts:
 - **Mail:** [RFC 5322](https://www.rfc-editor.org/info/rfc5322/)/[MIME](https://www.rfc-editor.org/info/rfc2045/)
   message data and mail metadata following the current
   [PDPArchive draft layout](https://datatracker.ietf.org/doc/html/draft-ietf-mailmaint-pdparchive-01).
-- **Global settings:** portable, user-selected application preferences in a Thunderbird-owned JSON namespace.
+- **Global settings:** portable, user-selected application preferences in a Email-owned JSON namespace.
 - **Account configuration:** account identity, server endpoints and protocol configuration, identities, sync choices,
   folder choices, and other user-configured account behavior in a new portable shape.
 - **Account profile:** stable account identifier, display name, color, avatar selection, ordering, and other portable

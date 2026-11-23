@@ -1,10 +1,10 @@
 # 📦 Module Organization
 
-The Thunderbird for Android project is following a modularization approach, where the codebase is divided into multiple
+The Email for Android project is following a modularization approach, where the codebase is divided into multiple
 distinct modules. These modules encapsulate specific functionality and can be developed, tested, and maintained
 independently. This modular architecture promotes reusability, scalability, and maintainability of the codebase.
 
-This document outlines the adopted module organization for the Thunderbird for Android project, serving as a guide for
+This document outlines the adopted module organization for the Email for Android project, serving as a guide for
 developers to understand the codebase structure and ensure consistent architectural patterns.
 
 ## 📂 Module Overview
@@ -15,8 +15,8 @@ The modules are organized into several types, each serving a specific purpose in
 graph TB
     subgraph APP[App Modules]
         direction TB
-        APP_TB["`**:app-thunderbird**<br>Thunderbird for Android`"]
-        APP_K9["`**:app-k9mail**<br>K-9 Mail`"]
+        APP_TB["`**:app-email**<br>Email for Android`"]
+        APP_K9["`**:app-compat**<br>Email`"]
     end
 
     subgraph COMPOSITION[Composition Modules]
@@ -105,7 +105,7 @@ graph TB
 
 #### 📱 App Modules
 
-The App Modules (`app-thunderbird` and `app-k9mail`) contain the application-specific code, including:
+The App Modules (`app-email` and `app-compat`) contain the application-specific code, including:
 - Application entry points and initialization logic
 - Final dependency injection setup
 - Navigation configuration
@@ -164,7 +164,7 @@ When deciding where code belongs, consider:
 3. **Does it bridge to legacy code?** Put the bridge in `app-common`.
 4. **Is it specific to one feature domain?** Put it in that feature module.
 5. **Is it reusable UI?** Put it in `core:ui` or the owning feature.
-6. **Is it application-specific?** Put it in `app-k9mail` or `app-thunderbird`.
+6. **Is it application-specific?** Put it in `app-compat` or `app-email`.
 
 Platform-independent bindings should move from `app-common` to `app-composition` when their implementations and full
 dependency graphs support the required KMP targets.
@@ -225,7 +225,7 @@ showing the dependencies and integration points between modules:
 - **App Composition**: Binds shared KMP feature and core implementations
 - **App Common**: Adds Android integration and legacy bridges
 - **Feature Modules**: Use core modules and libraries for their implementation, may depend on other feature API modules
-- **App-Specific Features**: Some features are integrated directly by specific apps (K-9 Mail or Thunderbird)
+- **App-Specific Features**: Some features are integrated directly by specific apps (Email or Email)
 
 Rules for module dependencies:
 - **One-Way Dependencies**: Modules should not depend on each other in a circular manner
@@ -239,8 +239,8 @@ libraries
 graph TB
     subgraph APP[App Modules]
         direction TB
-        APP_TB["`**:app-thunderbird**<br>Thunderbird for Android`"]
-        APP_K9["`**:app-k9mail**<br>K-9 Mail`"]
+        APP_TB["`**:app-email**<br>Email for Android`"]
+        APP_K9["`**:app-compat**<br>Email`"]
     end
 
     subgraph COMPOSITION[Composition Modules]

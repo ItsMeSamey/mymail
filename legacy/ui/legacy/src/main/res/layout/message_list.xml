@@ -5,7 +5,7 @@
     android:id="@+id/navigation_drawer_layout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    tools:context="com.fsck.k9.activity.MessageHomeActivity"
+    tools:context="app.smallthings.email.legacy.activity.MessageHomeActivity"
     >
 
     <!--
@@ -68,7 +68,7 @@
                 android:visibility="invisible"
                 />
 
-            <com.fsck.k9.view.ViewSwitcher
+            <app.smallthings.email.legacy.view.ViewSwitcher
                 android:id="@+id/container"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -88,7 +88,7 @@
                     tools:layout="@layout/message"
                     />
 
-            </com.fsck.k9.view.ViewSwitcher>
+            </app.smallthings.email.legacy.view.ViewSwitcher>
 
         </FrameLayout>
 

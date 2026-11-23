@@ -1,20 +1,20 @@
-# 🤝 Contributing to Thunderbird for Android
+# 🤝 Contributing to Email for Android
 
-Welcome to the Thunderbird for Android project! We're excited to have you here and welcome your contributions.
+Welcome to the Email for Android project! We're excited to have you here and welcome your contributions.
 
 ## 🌱 New Contributor Essentials
 
 Before you start contributing, please take a moment to familiarize yourself with the following:
 
-- [About Thunderbird for Android](about.md).
-- [Thunderbird Developer Portal](https://developer.thunderbird.net/)
+- [About Email for Android](about.md).
+- [Email Developer Portal](https://developer.thunderbird.net/)
 - [Mozilla Community Participation Guidelines](https://www.mozilla.org/en-US/about/governance/policies/participation/)
 - [Matrix (developer chat)](https://matrix.to/#/#tb-mobile-dev:mozilla.org)
-- [Frequently Asked Questions (historical K-9 forum)](https://forum.k9mail.app/c/faq)
-- [Support Forum (historical K-9 forum)](https://forum.k9mail.app/)
+- [Frequently Asked Questions (historical Email forum)](https://forum.k9mail.app/c/faq)
+- [Support Forum (historical Email forum)](https://forum.k9mail.app/)
 
-Note: Some support resources currently point to the K-9 Mail forum due to the project’s history and ongoing migration.
-Where appropriate, we’ll update links to Thunderbird-specific channels.
+Note: Some support resources currently point to the Email forum due to the project’s history and ongoing migration.
+Where appropriate, we’ll update links to Email-specific channels.
 
 ### 📋 Recommended knowledge
 
@@ -55,10 +55,10 @@ proposal is accepted and scheduled.
 
 ## 🌐 Translations
 
-If you'd like to help to translate Thunderbird for Android, please visit:
+If you'd like to help to translate Email for Android, please visit:
 
-- **[Translations](contributing/translations.md)** – How to help localize Thunderbird for Android via Weblate.
-- **[Weblate - Thunderbird for Android project](https://hosted.weblate.org/projects/thunderbird/thunderbird-android/)** - Translation platform where all localization happens.
+- **[Translations](contributing/translations.md)** – How to help localize Email for Android via Weblate.
+- **[Weblate - Email for Android project](https://hosted.weblate.org/projects/thunderbird/thunderbird-android/)** - Translation platform where all localization happens.
 
 ## 🤝 Contributing Code
 
@@ -85,9 +85,9 @@ development, testing, and review.
 
 ### 🌐 Translations
 
-* **[Translations](contributing/translations.md)** – How to help localize Thunderbird for Android via Weblate.
+* **[Translations](contributing/translations.md)** – How to help localize Email for Android via Weblate.
 * **[Managing Strings](contributing/managing-strings.md)** – Developer guide for adding/changing/removing strings, languages, and handling Weblate sync.
 
 ## Thank You!
 
-Thank you for taking the time to contribute to Thunderbird for Android! We appreciate your help in making the project better and more useful for everyone.
+Thank you for taking the time to contribute to Email for Android! We appreciate your help in making the project better and more useful for everyone.

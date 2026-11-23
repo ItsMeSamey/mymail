@@ -24,6 +24,6 @@ If you want a code example, you can pass the `--print-all` argument. It will pri
 
 This output can be used to update:
 
-- `resourceConfigurations` in `app-k9mail/build.gradle.kts` and `app-thunderbird/build.gradle.kts`
+- `resourceConfigurations` in `app-compat/build.gradle.kts` and `app-email/build.gradle.kts`
 - `supported_languages` in `legacy/core/src/res/values/arrays_general_settings_values.xml`
 

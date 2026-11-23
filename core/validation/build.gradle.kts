@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmp)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.core.validation"
+        namespace = "app.smallthings.email.core.validation"
     }
     sourceSets {
         commonMain.dependencies {

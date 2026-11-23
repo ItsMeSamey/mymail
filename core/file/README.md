@@ -1,4 +1,4 @@
-# Thunderbird Core File Module
+# Email Core File Module
 
 This module provides a simple, consistent API for common file operations across Android and JVM platforms.
 
@@ -100,7 +100,7 @@ val source = "file:///path/to/file.txt".toKmpUri()
 
 - Android (AndroidFileSystemManager):
   - `content://` via `ContentResolver`
-  - `file://` via `ContentResolver`
+  - `file://` streams via `ContentResolver`; deletion via `java.io.File` using the decoded URI path
 - JVM (JvmFileSystemManager):
   - `file://` URIs only (non-`file:` schemes are not supported and will return null).
 - iOS: No actual yet in this repository, but the API is compatible. An iOS actual can use `NSFileManager`/`NSURL`.

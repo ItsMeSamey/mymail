@@ -5,6 +5,6 @@
     android:previewImage="@drawable/preview_unread_widget"
     android:minHeight="40dp"
     android:minWidth="40dp"
-    android:configure="app.k9mail.feature.widget.unread.UnreadWidgetConfigurationActivity"
+    android:configure="app.smallthings.email.compat.feature.widget.unread.UnreadWidgetConfigurationActivity"
     android:updatePeriodMillis="0"
     />

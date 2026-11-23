@@ -1,5 +1,5 @@
-// Thunderbird for Android
-rootProject.name = "tfa"
+// Email for Android
+rootProject.name = "email"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {
@@ -23,7 +23,8 @@ plugins {
 }
 
 dependencyResolutionManagement {
-    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    // The pinned native View library declares repositories; settings remain authoritative.
+    repositoriesMode = RepositoriesMode.PREFER_SETTINGS
     repositories {
         mavenLocal {
             content {
@@ -35,12 +36,6 @@ dependencyResolutionManagement {
                 includeGroupAndSubgroups("androidx")
                 includeGroupAndSubgroups("com.android")
                 includeGroupAndSubgroups("com.google")
-            }
-        }
-        maven(url = "https://maven.mozilla.org/maven2") {
-            mavenContent {
-                includeGroup("org.mozilla.components")
-                includeGroup("org.mozilla.telemetry")
             }
         }
         maven(url = "https://jitpack.io") {
@@ -59,36 +54,10 @@ dependencyResolutionManagement {
     }
 }
 
-val useLocalComponents = providers.gradleProperty("tb.components.local")
-    .map(String::toBoolean)
-    .getOrElse(true)
-
-val useLocalBolt = providers.gradleProperty("tb.components.local.bolt")
-    .map(String::toBoolean)
-    .getOrElse(useLocalComponents)
-
-if (useLocalComponents || useLocalBolt) {
-    includeBuild("components") {
-        dependencySubstitution {
-            if (useLocalBolt) {
-                substitute(module("net.thunderbird.components.ui.bolt:bolt")).using(project(":ui:bolt"))
-            }
-
-            if (useLocalComponents) {
-                substitute(module("net.thunderbird.components.ui:testing")).using(project(":ui:testing"))
-            }
-        }
-    }
-}
-
 include(
-    ":app-k9mail",
-    ":app-k9mail:benchmarks",
-    ":app-thunderbird",
-    ":app-thunderbird:benchmarks",
+    ":app-email",
 )
 
-include(":benchmarks")
 
 include(
     ":app-common",
@@ -97,6 +66,11 @@ include(
 
 include(
     ":feature:launcher",
+)
+
+include(
+    ":feature:mcp:api",
+    ":feature:mcp:impl",
 )
 
 include(
@@ -128,13 +102,6 @@ include(
 )
 
 include(
-    ":feature:funding:api",
-    ":feature:funding:googleplay",
-    ":feature:funding:link",
-    ":feature:funding:noop",
-)
-
-include(
     ":feature:mail:account:api",
     ":feature:mail:account:fake",
     ":feature:mail:folder:api",
@@ -152,17 +119,12 @@ include(
 )
 
 include(
-    ":feature:migration:provider",
     ":feature:migration:qrcode",
-    ":feature:migration:launcher:api",
-    ":feature:migration:launcher:noop",
-    ":feature:migration:launcher:thunderbird",
 )
 
 include(
     ":feature:navigation:drawer:api",
     ":feature:navigation:drawer:dropdown",
-    ":feature:changelog:api",
 )
 
 include(
@@ -175,9 +137,6 @@ include(
     ":feature:onboarding:main",
     ":feature:onboarding:welcome",
     ":feature:onboarding:permissions",
-    ":feature:onboarding:migration:api",
-    ":feature:onboarding:migration:thunderbird",
-    ":feature:onboarding:migration:noop",
 )
 
 include(
@@ -188,15 +147,10 @@ include(
     ":feature:settings:import",
 )
 
-include(
-    ":feature:telemetry:api",
-    ":feature:telemetry:noop",
-    ":feature:telemetry:glean",
-)
 
 include(
     ":feature:widget:message-list",
-    ":feature:widget:message-list-glance",
+    ":feature:widget:message-list-native",
     ":feature:widget:shortcut",
     ":feature:widget:unread",
 )
@@ -239,12 +193,11 @@ include(
 include(
     ":core:ui:account",
     ":core:ui:animation:manager",
-    ":core:ui:compose:common",
-    ":core:ui:compose:testing",
+    ":core:ui:native:common",
     ":core:ui:legacy:designsystem",
     ":core:ui:legacy:theme2:common",
-    ":core:ui:legacy:theme2:k9mail",
-    ":core:ui:legacy:theme2:thunderbird",
+    ":core:ui:legacy:theme2:compat",
+    ":core:ui:legacy:theme2:email",
     ":core:ui:navigation",
     ":core:ui:theme:api",
     ":core:ui:theme:manager",
@@ -263,7 +216,6 @@ include(
     ":backend:testing",
     ":backend:imap",
     ":backend:pop3",
-    ":backend:jmap",
     ":backend:demo",
 )
 
@@ -312,16 +264,9 @@ include(
     ":feature:debug-settings",
 )
 
-include(
-    ":feature:thundermail:api",
-    ":feature:thundermail:internal:common",
-    ":feature:thundermail:thunderbird",
-    ":feature:thundermail:k9mail",
-)
-
 check(JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_21)) {
     """
-        Java 21+ is required to build Thunderbird for Android.
+        Java 21+ is required to build Email for Android.
         But it found an incompatible Java version ${{ JavaVersion.current() }}.
 
         Java Home: [${System.getProperty("java.home")}]
@@ -330,5 +275,6 @@ check(JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_21)) {
         https://developer.android.com/build/jdks#jdk-config-in-studio
     """.trimIndent()
 }
-include(":feature:changelog:internal")
-include(":feature:funding:common")
+
+// Retained native Android View components, pinned to the shared application library.
+apply(from = "gradle/native-ui.settings.gradle")

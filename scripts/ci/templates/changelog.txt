@@ -1,7 +1,7 @@
-{% if application == 'thunderbird' %}
-Thunderbird version {{ version }}
+{% if application == 'email' %}
+Email version {{ version }}
 {% else %}
-K-9 Mail version {{ version }}
+Email version {{ version }}
 {% endif -%}
 {% for tag, short_notes in short_notes.items() %}
 {{ tag }}:

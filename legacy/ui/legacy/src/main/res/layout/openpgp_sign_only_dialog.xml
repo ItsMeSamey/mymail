@@ -10,7 +10,7 @@
     android:paddingRight="10dp"
     android:paddingTop="14dp"
     android:paddingBottom="14dp"
-    tools:context="com.fsck.k9.activity.compose.PgpSignOnlyDialog"
+    tools:context="app.smallthings.email.legacy.activity.compose.PgpSignOnlyDialog"
     >
 
     <LinearLayout

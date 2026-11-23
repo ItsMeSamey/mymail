@@ -74,7 +74,7 @@
     <ID>ReturnCount:SaveMessageOperationsTest.kt:SaveMessageOperationsTest$private fun Message.getDownloadState: MessageDownloadState</ID>
     <ID>ReturnCount:StorageMigrationTo19.kt:StorageMigrationTo19$private fun markIfGmailAccount</ID>
     <ID>SwallowedException:SaveMessageOperations.kt:SaveMessageOperations$e: IOException</ID>
-    <ID>TooManyFunctions:K9MessageStore.kt:K9MessageStore : MessageStore</ID>
+    <ID>TooManyFunctions:LegacyMailMessageStore.kt:LegacyMailMessageStore : MessageStore</ID>
     <ID>TooManyFunctions:MigrationTo73.kt:MigrationTo73</ID>
     <ID>TooManyFunctions:RetrieveFolderOperations.kt:RetrieveFolderOperations</ID>
     <ID>TooManyFunctions:SaveMessageOperations.kt:SaveMessageOperations</ID>

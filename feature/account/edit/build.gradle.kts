@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.account.edit"
+    namespace = "app.smallthings.email.compat.feature.account.edit"
     resourcePrefix = "account_edit_"
 
     testOptions {
@@ -17,6 +17,12 @@ android {
 disableReleaseUnitTests()
 
 dependencies {
+    testImplementation(projects.core.android.testing)
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation("androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0")
+
     implementation(projects.core.common)
     implementation(projects.core.validation)
     implementation(projects.core.ui.contract)
@@ -30,7 +36,8 @@ dependencies {
     implementation(projects.feature.account.server.settings)
     implementation(projects.feature.account.server.certificate)
     implementation(projects.feature.account.server.validation)
-    testImplementation(projects.core.ui.compose.testing)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
     testImplementation(projects.mail.protocols.imap)
 }
 

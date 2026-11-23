@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.library.tokenautocomplete"
+    namespace = "app.smallthings.email.compat.library.tokenautocomplete"
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

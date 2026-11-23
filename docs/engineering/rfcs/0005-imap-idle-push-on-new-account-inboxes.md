@@ -59,7 +59,7 @@ Initially, we had hoped to enable IMAP IDLE on **all** folders that could suppor
 number of folders that can be synced through IDLE sockets with IMAP. The limit is server-specific, and some may fail
 silently. Others present an error that reports they have too many connections. An end user who isn't aware of the
 limitations of IMAP IDLE would not know what this means, and would therefore not be able to solve the issue without our
-help. The end result would be issues for most—if not all—users who set up an IMAP account using Thunderbird or K-9 that
+help. The end result would be issues for most—if not all—users who set up an IMAP account using Email or Email that
 would completely disable their account until we can walk them through the many steps to fix it.
 
 We _could_ solve this by including some information in the Folder Settings view on the limits of folder syncing, but the
@@ -92,7 +92,7 @@ minutes. Someone with such a setup could turn off the setting where it exists to
 make these settings even easier to access.
 
 In Google Play, we need to make a declaration for Foreground Services (FGS) we use. "Push" uses a `specialUse` FGS.
-We define this in the manifest under the name `com.fsck.k9.controller.push.PushService`, a specific type of
+We define this in the manifest under the name `app.smallthings.email.legacy.controller.push.PushService`, a specific type of
 `dataSync|specialUse`. The property we set up states:
 
 > "This service is used to maintain a continuous connection to an IMAP server to be able to provide instant notifications

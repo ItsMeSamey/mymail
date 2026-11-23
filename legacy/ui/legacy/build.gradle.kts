@@ -1,10 +1,11 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
     alias(libs.plugins.kotlin.parcelize)
 }
 
 dependencies {
-    api(projects.feature.changelog.api)
+    implementation(projects.feature.mcp.api)
+    implementation(project(":native-ui"))
     api(projects.legacy.ui.base)
     api(projects.core.ui.account)
     api(projects.legacy.ui.folder)
@@ -17,10 +18,9 @@ dependencies {
     implementation(projects.uiUtils.toolbarBottomSheet)
     implementation(projects.core.android.contact)
     implementation(projects.core.android.webkit)
-    implementation(projects.feature.changelog.internal)
 
     implementation(projects.core.featureflag)
-    implementation(projects.core.ui.compose.common)
+    implementation(projects.core.ui.native.common)
     implementation(projects.core.ui.theme.api)
     implementation(projects.feature.launcher)
     implementation(projects.feature.account.settings.api)
@@ -32,10 +32,8 @@ dependencies {
     implementation(projects.feature.account.oauth)
     implementation(projects.feature.account.avatar.api)
     implementation(projects.feature.account.avatar.impl)
-    implementation(projects.feature.funding.api)
     implementation(projects.feature.search.implLegacy)
     implementation(projects.feature.settings.import)
-    implementation(projects.feature.telemetry.api)
     implementation(projects.feature.mail.message.list.api)
     implementation(projects.feature.mail.message.composer.api)
     implementation(projects.feature.mail.message.export.api)
@@ -89,7 +87,6 @@ dependencies {
     testImplementation(projects.core.android.testing)
     testImplementation(projects.mail.testing)
     testImplementation(projects.legacy.storage)
-    testImplementation(projects.feature.telemetry.noop)
 
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.mockito.kotlin)
@@ -97,7 +94,7 @@ dependencies {
 }
 
 android {
-    namespace = "com.fsck.k9.ui"
+    namespace = "app.smallthings.email.legacy.ui"
 
     buildFeatures {
         buildConfig = true

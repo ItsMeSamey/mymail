@@ -1,17 +1,18 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmpCompose)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     explicitApi()
 
     android {
-        namespace = "net.thunderbird.core.ui.contract"
+        namespace = "app.smallthings.email.core.ui.contract"
     }
 
     sourceSets {
         commonMain.dependencies {
             api(projects.core.common)
+            api(libs.androidx.lifecycle.viewmodel)
         }
 
         commonTest.dependencies {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.fsck.k9.ui.compose.RecipientTokenLayout
+<app.smallthings.email.legacy.ui.compose.RecipientTokenLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -15,7 +15,7 @@
         android:background="?attr/contactTokenBackgroundColor"
         />
 
-    <com.fsck.k9.ui.compose.RecipientCircleImageView
+    <app.smallthings.email.legacy.ui.compose.RecipientCircleImageView
         android:id="@+id/contact_photo"
         android:layout_width="0dp"
         android:layout_height="match_parent"
@@ -78,4 +78,4 @@
 
     </FrameLayout>
 
-</com.fsck.k9.ui.compose.RecipientTokenLayout>
+</app.smallthings.email.legacy.ui.compose.RecipientTokenLayout>

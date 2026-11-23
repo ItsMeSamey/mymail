@@ -75,8 +75,8 @@ if [[ $# -eq 4 ]]; then
   fi
 fi
 
-OWNER="thunderbird"
-REPO="thunderbird-android"
+OWNER="email"
+REPO="email-android"
 BRANCHES=("main" "beta" "release")
 DEFAULT_STATUS="Review"
 
@@ -161,10 +161,10 @@ map_version() {
   local first_tag
   if [[ "$mode" == "release" ]]; then
     # Exclude tags containing 'b' (betas)
-    first_tag="$(git -C "$TMP_REPO" tag --list "THUNDERBIRD_*" --contains "$sha" --sort=version:refname | grep -v "b" | head -n 1)"
+    first_tag="$(git -C "$TMP_REPO" tag --list "EMAIL_*" --contains "$sha" --sort=version:refname | grep -v "b" | head -n 1)"
   else
     # Only tags containing 'b' (betas)
-    first_tag="$(git -C "$TMP_REPO" tag --list "THUNDERBIRD_*b*" --contains "$sha" --sort=version:refname | head -n 1)"
+    first_tag="$(git -C "$TMP_REPO" tag --list "EMAIL_*b*" --contains "$sha" --sort=version:refname | head -n 1)"
   fi
 
   if [[ -n "$first_tag" ]]; then

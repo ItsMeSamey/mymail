@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmpCompose)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.feature.notification.testing"
+        namespace = "app.smallthings.email.feature.notification.testing"
     }
     sourceSets {
         commonMain.dependencies {

@@ -1,6 +1,6 @@
 # 🏗️ Architecture
 
-The application follows a modular architecture with clear separation between different layers and components. The architecture is designed to support both the Thunderbird for Android and K-9 Mail applications while maximizing code reuse, maintainability and enable adoption of Kotlin Multiplatform in the future.
+The application follows a modular architecture with clear separation between different layers and components. The architecture is designed to support both the Email for Android and Email applications while maximizing code reuse, maintainability and enable adoption of Kotlin Multiplatform in the future.
 
 ## 🔑 Key Architectural Principles
 
@@ -34,7 +34,7 @@ For more details on how these artifacts work together, see the [Engineering](../
 
 The application is organized into several module types:
 
-- **📱 App Modules**: `app-thunderbird` and `app-k9mail` - Application entry points
+- **📱 App Modules**: `app-email` and `app-compat` - Application entry points
 - **🧩 App Composition**: `app-composition` - Shared Kotlin Multiplatform application bindings
 - **🔄 App Common**: `app-common` - Android integration and legacy bridges
 - **✨ Feature Modules**: `feature:*` - Independent feature modules
@@ -64,7 +64,7 @@ See [API Module](module-structure.md#-api-module) and
 
 ### Clean Architecture
 
-Thunderbird for Android uses **Clean Architecture** with three main layers (UI, domain, and data) to break down complex
+Email for Android uses **Clean Architecture** with three main layers (UI, domain, and data) to break down complex
 feature implementation into manageable components. Each layer has a specific responsibility:
 
 ```mermaid
@@ -341,12 +341,12 @@ Cross-cutting concerns are aspects of the application that affect multiple featu
 individually for every feature. These concerns require consistent implementation throughout the codebase to ensure
 maintainability an reliability.
 
-In Thunderbird for Android, several cross-cutting concerns are implemented as dedicated core modules to provide
+In Email for Android, several cross-cutting concerns are implemented as dedicated core modules to provide
 standardized solutions that can be reused across the application:
 
-- **⚠️ Error Handling**: The Thunderbird Mobile Components `outcome` artifact transforms exceptions into domain-specific
+- **⚠️ Error Handling**: The Email Mobile Components `outcome` artifact transforms exceptions into domain-specific
   errors and provides user-friendly feedback.
-- **📋 Logging**: [Thunderbird Mobile Components](../developer/thunderbird-mobile-components.md) supplies the logger and
+- **📋 Logging**: [Email Mobile Components](../developer/email-mobile-components.md) supplies the logger and
   sinks. The `core/logging` module provides app-specific configuration and exports.
 - **🔒 Security**: Modules like `core/security` handle encryption, authentication, and secure data storage.
 
@@ -514,7 +514,7 @@ When implementing error handling in your code:
 The application uses a structured logging system with a well-defined API:
 
 - 📊 **Logging Architecture**:
-  - [Thunderbird Mobile Components](../developer/thunderbird-mobile-components.md) logging core
+  - [Email Mobile Components](../developer/email-mobile-components.md) logging core
     (`net.thunderbird.components.core.logging:core`) defines `Logger`, `LogSink`, and the console and composite sinks.
     Its file artifact provides `FileLogSink`.
   - `core/logging/api` exposes app-specific debug-log configuration and export contracts. `core/logging/internal` binds
@@ -671,7 +671,7 @@ for the application.
 ## 🔙 Legacy Integration
 
 The application includes legacy code that is gradually being migrated to the new architecture:
-- **📦 Legacy Modules**: Contain code from the original K-9 Mail application
+- **📦 Legacy Modules**: Contain code from the original Email application
 - **🔄 Migration Strategy**: Gradual migration to the new architecture
 - **🔌 Integration Points**: Clear interfaces between legacy and new code
 

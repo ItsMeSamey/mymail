@@ -1,0 +1,308 @@
+package app.smallthings.email.visual
+
+import android.app.Activity
+import android.app.Dialog
+import android.app.Instrumentation
+import android.app.UiAutomation
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.Window
+import android.view.inspector.WindowInspector
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONObject
+
+/**
+ * Captures only a retained app Window. Never falls back to a whole-display screenshot.
+ * This helper is packaged exclusively in the instrumentation APK.
+ */
+internal class WindowCapture(
+    private val instrumentation: Instrumentation,
+    private val ownedSyntheticAccountIds: () -> List<String> = { emptyList() },
+    private val assertFixturePrivacy: () -> Unit,
+) {
+    val automation: UiAutomation = checkNotNull(
+        instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES),
+    ) { "Window capture could not connect; existing accessibility services are left enabled." }
+
+    fun captureActivity(activity: Activity, fixtureId: String): File =
+        capture(activity, activity.window, fixtureId, "activity")
+
+    fun captureDialog(owner: Activity, dialog: Dialog, fixtureId: String): File {
+        check(onMain { dialog.isShowing }) { "Fixture dialog is not showing." }
+        return capture(owner, checkNotNull(dialog.window), fixtureId, "dialog")
+    }
+
+    /** Exact current-process popup/dialog Window surface; no display screenshot or hidden APIs. */
+    fun captureViewWindow(owner: Activity, decor: View, fixtureId: String): File {
+        check(Build.VERSION.SDK_INT >= 34) { "Window-from-View PixelCopy requires API 34." }
+        return capture(owner, null, fixtureId, "window-from-view", decor)
+    }
+
+    private fun capture(
+        owner: Activity,
+        window: Window?,
+        fixtureId: String,
+        kind: String,
+        decor: View = checkNotNull(window).decorView,
+    ): File {
+        require(fixtureId.matches(Regex("[a-z0-9_-]+"))) { "Unsafe fixture identifier." }
+        assertFixturePrivacy()
+        awaitDraw(decor)
+        instrumentation.waitForIdleSync()
+        val before = snapshot(owner, decor, window == null)
+        val first = copyWindow(window, decor, before)
+        try {
+            SystemClock.sleep(150)
+            val middle = snapshot(owner, decor, window == null)
+            check(before == middle) { "Target window changed before stability sample." }
+            val second = copyWindow(window, decor, middle)
+            try {
+                val after = snapshot(owner, decor, window == null)
+                check(before == after) { "Target window identity, focus, size or lifecycle changed." }
+                assertFixturePrivacy()
+                check(first.width == second.width && first.height == second.height && first.sameAs(second)) {
+                    "Fixture pixels have not settled; no screenshot was saved."
+                }
+                check(first.width > 0 && first.height > 0)
+                val context = instrumentation.targetContext
+                val output = File(context.filesDir, "visual-captures").apply { check(isDirectory || mkdirs()) }
+                val stem = "${VisualFixtureAdapter.sourceKind}-$fixtureId-${SystemClock.uptimeMillis()}"
+                val png = File(output, "$stem.png")
+                val json = File(output, "$stem.json")
+                try {
+                    png.outputStream().use { check(first.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                    val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+                    val syntheticIds = ownedSyntheticAccountIds().sorted()
+                    check(syntheticIds.distinct().size == syntheticIds.size)
+                    val metadata = JSONObject()
+                        .put("status", "captured-unreviewed")
+                        .put("fixture", fixtureId)
+                        .put("fixtureVersion", 3)
+                        .put("fixtureScope", args.getString("visualFixtureScope", "unspecified"))
+                        .put("sourceKind", VisualFixtureAdapter.sourceKind)
+                        .put("sourceBaseCommit", VisualFixtureAdapter.baseCommit)
+                        .put("sourceRevision", args.getString("visualSourceRevision", "unrecorded"))
+                        .put("applicationId", context.packageName)
+                        .put("applicationUid", context.applicationInfo.uid)
+                        .put("processUid", android.os.Process.myUid())
+                        .put("activityClass", owner.javaClass.name)
+                        .put("windowKind", kind)
+                        .put("captureMethod", if (window == null) "PixelCopy.Request.Builder.ofWindow.View" else if (Build.VERSION.SDK_INT >= 34) "UiAutomation.Window" else "PixelCopy.Window")
+                        .put("png", png.name)
+                        .put("pngSha256", sha256(png))
+                        .put("apkSha256", sha256(File(context.applicationInfo.sourceDir)))
+                        .put("widthPx", first.width)
+                        .put("heightPx", first.height)
+                        .put("decorWidthPx", before.width)
+                        .put("decorHeightPx", before.height)
+                        .put("densityDpi", before.densityDpi)
+                        .put("fontScale", before.fontScale.toDouble())
+                        .put("localeTags", before.localeTags)
+                        .put("timeZoneId", before.timeZoneId)
+                        .put("nightMode", before.nightMode)
+                        .put("themeManagerAppTheme", before.effectiveAppTheme)
+                        .put("effectiveAppTheme", when (before.nightMode) {
+                            Configuration.UI_MODE_NIGHT_YES -> "dark"
+                            Configuration.UI_MODE_NIGHT_NO -> "light"
+                            else -> "undefined"
+                        })
+                        .put("activityLocalNightMode", onMain {
+                            (owner as? androidx.appcompat.app.AppCompatActivity)?.delegate?.localNightMode
+                                ?: androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_UNSPECIFIED
+                        })
+                        .put("decorXOnScreenPx", before.x)
+                        .put("decorYOnScreenPx", before.y)
+                        .put("api", Build.VERSION.SDK_INT)
+                        .put("model", Build.MODEL)
+                        .put("colorSpace", first.colorSpace?.name ?: "unknown")
+                        .put("createdAtEpochMillis", System.currentTimeMillis())
+                        .put("initialExistingAccountCount", 0)
+                        .put("currentSyntheticAccountCount", syntheticIds.size)
+                        .put("ownedSyntheticAccountIds", org.json.JSONArray(syntheticIds))
+                        .put("telemetry", "runtime-not-asserted-by-capture; see build graph audit")
+                        .put("wholeDisplayCapture", false)
+                    json.writeText(metadata.toString(2) + "\n")
+                    // Recheck after encoding as well; a changed foreground must not publish an artifact.
+                    check(before == snapshot(owner, decor, window == null))
+                    assertFixturePrivacy()
+                    instrumentation.sendStatus(0, Bundle().apply {
+                        putString("visualCapturePng", png.absolutePath)
+                        putString("visualCaptureMetadata", json.absolutePath)
+                    })
+                    return png
+                } catch (failure: Throwable) {
+                    png.delete()
+                    json.delete()
+                    throw failure
+                }
+            } finally {
+                second.recycle()
+            }
+        } finally {
+            first.recycle()
+        }
+    }
+
+    private data class WindowState(
+        val token: IBinder,
+        val width: Int,
+        val height: Int,
+        val activityClass: String,
+        val x: Int,
+        val y: Int,
+        val densityDpi: Int,
+        val fontScale: Float,
+        val localeTags: String,
+        val nightMode: Int,
+        val effectiveAppTheme: String,
+        val timeZoneId: String,
+    )
+
+    private fun snapshot(owner: Activity, decor: View, fromView: Boolean): WindowState = onMain {
+        val target = instrumentation.targetContext.packageName
+        check(owner.packageName == target && decor.context.packageName == target)
+        check(!owner.isFinishing && !owner.isDestroyed)
+        check(ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(owner) == Stage.RESUMED)
+        if (fromView) {
+            check(Build.VERSION.SDK_INT >= 34 && decor.rootView === decor)
+            check(WindowInspector.getGlobalWindowViews().any { it === decor }) { "Window root is no longer owned by this process." }
+            var context: Context? = decor.context
+            val visited = mutableSetOf<Context>()
+            while (context is ContextWrapper && context !is Activity && visited.add(context)) {
+                context = context.baseContext
+            }
+            check(context === owner) { "Popup Window does not belong to the retained fixture Activity." }
+        }
+        check(decor.isAttachedToWindow && decor.isShown && decor.windowVisibility == View.VISIBLE)
+        check(decor.hasWindowFocus()) { "Target window is not focused; capture aborted." }
+        check(decor.width > 0 && decor.height > 0)
+        val location = IntArray(2)
+        decor.getLocationOnScreen(location)
+        val config = owner.resources.configuration
+        WindowState(
+            checkNotNull(decor.windowToken), decor.width, decor.height, owner.javaClass.name,
+            location[0], location[1], owner.resources.displayMetrics.densityDpi, config.fontScale,
+            config.locales.toLanguageTags(), config.uiMode and Configuration.UI_MODE_NIGHT_MASK,
+            VisualFixtureAdapter.effectiveAppTheme(),
+            java.util.TimeZone.getDefault().id,
+        )
+    }
+
+    private fun awaitDraw(view: View) {
+        val drawn = CountDownLatch(1)
+        lateinit var listener: ViewTreeObserver.OnDrawListener
+        onMain {
+            listener = ViewTreeObserver.OnDrawListener {
+                view.post {
+                    if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnDrawListener(listener)
+                    drawn.countDown()
+                }
+            }
+            view.viewTreeObserver.addOnDrawListener(listener)
+            view.invalidate()
+        }
+        if (!drawn.await(5, TimeUnit.SECONDS)) {
+            onMain {
+                val observer = view.viewTreeObserver
+                if (observer.isAlive) observer.removeOnDrawListener(listener)
+            }
+            error("Fixture window did not draw; no screenshot was taken.")
+        }
+    }
+
+    private fun copyWindow(window: Window?, decor: View, state: WindowState): Bitmap {
+        if (window == null) return copyViewWindow(decor)
+        if (Build.VERSION.SDK_INT >= 34) {
+            return checkNotNull(automation.takeScreenshot(window)) { "Target Window screenshot returned null." }
+        }
+        val bitmap = Bitmap.createBitmap(state.width, state.height, Bitmap.Config.ARGB_8888)
+        val copied = CountDownLatch(1)
+        var status = PixelCopy.ERROR_UNKNOWN
+        try {
+            onMain {
+                PixelCopy.request(window, bitmap, { result ->
+                    status = result
+                    copied.countDown()
+                }, Handler(Looper.getMainLooper()))
+            }
+            check(copied.await(5, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS) {
+                "PixelCopy did not produce a valid target-window frame."
+            }
+            return bitmap
+        } catch (failure: Throwable) {
+            // A timed-out PixelCopy may still hold this bitmap; never recycle it in flight.
+            if (copied.count == 0L) bitmap.recycle()
+            throw failure
+        }
+    }
+
+    private fun copyViewWindow(decor: View): Bitmap {
+        check(Build.VERSION.SDK_INT >= 34)
+        val copied = CountDownLatch(1)
+        val abandoned = AtomicBoolean(false)
+        val status = AtomicInteger(PixelCopy.ERROR_UNKNOWN)
+        val image = AtomicReference<Bitmap?>(null)
+        try {
+            onMain {
+                val request = PixelCopy.Request.Builder.ofWindow(decor).build()
+                PixelCopy.request(request, decor.context.mainExecutor) { result ->
+                    status.set(result.status)
+                    if (result.status == PixelCopy.SUCCESS) {
+                        val bitmap = result.bitmap
+                        if (abandoned.get()) bitmap.recycle() else {
+                            image.set(bitmap)
+                            if (abandoned.get()) image.getAndSet(null)?.recycle()
+                        }
+                    }
+                    copied.countDown()
+                }
+            }
+            check(copied.await(5, TimeUnit.SECONDS) && status.get() == PixelCopy.SUCCESS) {
+                "PixelCopy did not produce the retained popup Window."
+            }
+            return checkNotNull(image.getAndSet(null))
+        } catch (failure: Throwable) {
+            abandoned.set(true)
+            image.getAndSet(null)?.recycle()
+            throw failure
+        }
+    }
+
+    fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return checkNotNull(result).getOrThrow()
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+}
