@@ -231,7 +231,11 @@ class NativeDrawerHeaderConsumerTest {
             val events = mutableListOf<DrawerContract.Event>()
             val drawer = NativeDrawerView(controller.get(), events::add)
             controller.get().setContentView(drawer, ViewGroup.LayoutParams(320, 800))
+            // Deliver attachment before the first render can start native motion.
+            idle(16)
+            assertTrue("Drawer must attach before focus dispatch", drawer.isAttachedToWindow)
             controller.windowFocusChanged(true)
+            assertTrue(drawer.isShown && drawer.hasWindowFocus())
             drawer.render(initial)
             drawer.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
             drawer.layout(0, 0, 320, 800)

@@ -1,11 +1,13 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import android.animation.ValueAnimator
 import android.os.Looper
 import android.provider.Settings
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import androidx.appcompat.view.ActionMode
+import androidx.lifecycle.Lifecycle
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
 import app.smallthings.email.legacy.ui.messagelist.NativeMailActionModeTest.Host
@@ -21,10 +23,13 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowPausedLooper
 
 @Config(sdk = [28])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
+@LooperMode(LooperMode.Mode.PAUSED)
 class NativeMailActionModeMotionTest : RobolectricTest() {
     private lateinit var controller: ActivityController<Host>
     private lateinit var host: Host
@@ -35,6 +40,14 @@ class NativeMailActionModeMotionTest : RobolectricTest() {
     fun setUp() {
         controller = Robolectric.buildActivity(Host::class.java).setup().visible()
         host = controller.get()
+        // visible() can leave the initial window traversal queued in a paused looper.
+        // Admit motion only after the same window/lifecycle gates used by ToolbarFade.
+        val looper = shadowOf(Looper.getMainLooper()) as ShadowPausedLooper
+        repeat(32) { if (!hasReadyToolbarWindow()) looper.runOneTask() }
+        assertTrue("Toolbar must be attached before exercising its fade", host.toolbar.isAttachedToWindow)
+        assertTrue("Toolbar ancestors must be shown before exercising its fade", host.toolbar.isShown)
+        assertEquals(View.VISIBLE, host.toolbar.windowVisibility)
+        assertTrue(host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         host.content.measure(
             View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY),
@@ -132,8 +145,15 @@ class NativeMailActionModeMotionTest : RobolectricTest() {
         mode.finish()
     }
 
+    private fun hasReadyToolbarWindow(): Boolean =
+        host.toolbar.isAttachedToWindow && host.toolbar.isShown &&
+            host.toolbar.windowVisibility == View.VISIBLE &&
+            host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
     private fun scale(value: Float) {
-        Settings.Global.putFloat(host.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, value)
+        assertTrue(Settings.Global.putFloat(host.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, value))
+        assertEquals(value, Settings.Global.getFloat(host.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, -1f), 0f)
+        assertEquals(value > 0f, ValueAnimator.areAnimatorsEnabled())
     }
 
     private fun incoming(): View = (0 until host.content.childCount)

@@ -405,6 +405,10 @@ class NativeDrawerFolderConsumerTest {
             try {
                 restored.setViewTreeLifecycleOwner(f.owner)
                 activity.setContentView(restored, ViewGroup.LayoutParams(320, 800))
+                // Attach to the existing focused window before restoring any folder state.
+                idle(16)
+                assertTrue("restored drawer must attach", restored.isAttachedToWindow)
+                assertTrue("restored drawer must inherit window focus", restored.hasWindowFocus())
                 restored.onVisibilityAggregated(true)
                 // Accounts may load before the selected account and its folder tree.
                 restored.render(f.state.copy(selectedAccountId = null, rootFolder = DrawerContract.State().rootFolder))
@@ -413,6 +417,7 @@ class NativeDrawerFolderConsumerTest {
                 assertEquals(0, list.adapter!!.itemCount)
                 restored.render(f.state)
                 layout(restored)
+                assertReady(restored)
                 val layoutManager = list.layoutManager as LinearLayoutManager
                 val restoredFirst = layoutManager.findFirstVisibleItemPosition()
                 assertEquals(62, list.adapter!!.itemCount)
@@ -468,6 +473,23 @@ class NativeDrawerFolderConsumerTest {
         drawer.layout(0, 0, 320, 800)
     }
 
+    private fun assertReady(drawer: NativeDrawerView) {
+        assertTrue("drawer must attach to the decor", drawer.isAttachedToWindow)
+        assertEquals("window must be visible", View.VISIBLE, drawer.windowVisibility)
+        assertTrue("drawer and ancestors must be shown", drawer.isShown)
+        assertTrue("drawer must have real window focus", drawer.hasWindowFocus())
+        assertEquals(320, drawer.width)
+        assertEquals(800, drawer.height)
+        val visible = Rect()
+        assertTrue("drawer must intersect the visible decor", drawer.getGlobalVisibleRect(visible))
+        assertTrue(visible.width() > 0 && visible.height() > 0)
+        val list = drawer.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
+        assertTrue("RecyclerView must attach", list.isAttachedToWindow)
+        assertTrue("RecyclerView must have a viewport", list.width > 0 && list.height > 0)
+        assertTrue("RecyclerView must intersect the visible decor", list.getGlobalVisibleRect(visible))
+        assertTrue(visible.width() > 0 && visible.height() > 0)
+    }
+
     private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
 
     private fun withDrawer(nodes: List<DisplayTreeFolder>, scale: Float = 1f, block: (Fixture) -> Unit) {
@@ -495,12 +517,15 @@ class NativeDrawerFolderConsumerTest {
                 drawer = active
                 active.setViewTreeLifecycleOwner(owner)
                 context.setContentView(active, ViewGroup.LayoutParams(320, 800))
+                // Paused vsync needs one real traversal before focus; no tree motion exists yet.
+                idle(16)
+                assertTrue("drawer must attach before focus dispatch", active.isAttachedToWindow)
                 controller.windowFocusChanged(true)
                 active.onVisibilityAggregated(true)
                 val state = initial.copy(rootFolder = initial.rootFolder.copy(children = nodes.toPersistentList()))
                 active.render(state)
                 layout(active)
-                assertTrue(active.isShown && active.hasWindowFocus())
+                assertReady(active)
                 val list = active.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
                 block(Fixture(active, list, events, state, owner))
             } finally {
