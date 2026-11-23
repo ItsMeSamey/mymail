@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.validation.ui
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Color
@@ -9,6 +10,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.lifecycle.Lifecycle
@@ -44,6 +46,7 @@ class ValidationItemTransitionTest {
     private val attachmentEvents = mutableListOf<String>()
     private var originalScale: String? = null
     private var numericScale = 1f
+    private var originalAnimatorScale = 1f
     private var originalFramePause = false
     private var originalFrameDelay = Duration.ZERO
 
@@ -55,6 +58,7 @@ class ValidationItemTransitionTest {
         val app = RuntimeEnvironment.getApplication()
         originalScale = Settings.Global.getString(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE)
         numericScale = Settings.Global.getFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        originalAnimatorScale = ValueAnimator::class.java.getDeclaredMethod("getDurationScale").invoke(null) as Float
         setScale(1f)
         // Focus an empty window before mounting any frame-producing control.
         controller = Robolectric.buildActivity(Activity::class.java)
@@ -62,7 +66,7 @@ class ValidationItemTransitionTest {
         owner = TestOwner()
         owner.registry.currentState = Lifecycle.State.STARTED
         viewport = FrameLayout(controller.get()).apply { clipChildren = true }
-        controller.get().setContentView(viewport)
+        controller.get().setContentView(viewport, ViewGroup.LayoutParams(200, 100))
         host = ValidationItemTransition(controller.get(), owner)
         viewport.addView(host, FrameLayout.LayoutParams(200, 400))
         layout()
@@ -70,16 +74,29 @@ class ValidationItemTransitionTest {
 
     @After fun tearDown() {
         try {
-            if (::host.isInitialized) host.close()
-            if (::controller.isInitialized) controller.pause().stop().destroy()
+            try {
+                if (::host.isInitialized) host.close()
+            } finally {
+                if (::controller.isInitialized) controller.pause().stop().destroy()
+            }
         } finally {
             val resolver = RuntimeEnvironment.getApplication().contentResolver
             try { Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, numericScale) }
             finally {
                 try { Settings.Global.putString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale) }
                 finally {
-                    ShadowChoreographer.setFrameDelay(originalFrameDelay)
-                    ShadowChoreographer.setPaused(originalFramePause)
+                    try {
+                        setPlatformScale(originalAnimatorScale)
+                    } finally {
+                        try {
+                            // Owners are retired before delivering only current-time observer work.
+                            resolver.notifyChange(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null)
+                            shadowOf(Looper.getMainLooper()).idle()
+                        } finally {
+                            try { ShadowChoreographer.setFrameDelay(originalFrameDelay) }
+                            finally { ShadowChoreographer.setPaused(originalFramePause) }
+                        }
+                    }
                 }
             }
         }
@@ -211,12 +228,24 @@ class ValidationItemTransitionTest {
     private fun ghosts() = (0 until host.childCount).map(host::getChildAt).filterIsInstance<ImageView>()
     private fun advance(milliseconds: Long) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(milliseconds))
+        assertEquals(200, viewport.width)
+        assertEquals(100, viewport.height)
+        assertEquals(400, host.height)
     }
 
     private fun setScale(value: Float) {
         val app = RuntimeEnvironment.getApplication()
         assertTrue(Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, value))
+        setPlatformScale(value)
+        app.contentResolver.notifyChange(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null)
+        // Called before mounting or with settled items in the zero-scale case; do not advance frame time.
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(value, readCachedAnimatorDurationScale(app), 0f)
+        assertEquals(value != 0f, ValueAnimator.areAnimatorsEnabled())
+    }
+
+    private fun setPlatformScale(value: Float) {
+        ValueAnimator::class.java.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE).invoke(null, value)
     }
 
     private inner class TrackingView(private val name: String) : View(controller.get()) {
