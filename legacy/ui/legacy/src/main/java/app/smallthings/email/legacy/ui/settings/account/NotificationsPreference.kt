@@ -6,12 +6,13 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.util.AttributeSet
+import app.smallthings.email.legacy.ui.R
+import androidx.preference.PreferenceViewHolder
+import app.smallthings.email.legacy.ui.settings.general.bindNative
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat.startActivity
 import androidx.core.content.res.TypedArrayUtils
-import androidx.fragment.app.DialogFragment
 import androidx.preference.Preference
-import com.takisoft.preferencex.PreferenceFragmentCompat
 
 typealias NotificationChannelIdProvider = () -> String
 
@@ -29,6 +30,13 @@ constructor(
     ),
     defStyleRes: Int = 0,
 ) : Preference(context, attrs, defStyleAttr, defStyleRes) {
+    init { layoutResource = R.layout.preference_reverb }
+
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        bindNative(holder, this, forceAction = true)
+    }
+
 
     var notificationChannelIdProvider: NotificationChannelIdProvider? = null
 
@@ -47,12 +55,4 @@ constructor(
         }
     }
 
-    companion object {
-        init {
-            PreferenceFragmentCompat.registerPreferenceFragment(
-                NotificationsPreference::class.java,
-                DialogFragment::class.java,
-            )
-        }
-    }
 }

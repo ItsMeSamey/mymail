@@ -6,6 +6,7 @@ import android.os.Bundle;
 
 import androidx.annotation.IdRes;
 import app.smallthings.email.legacy.ui.R;
+import app.smallthings.email.legacy.ui.compose.NativeCryptoPrompt;
 
 
 public class PgpEncryptDescriptionDialog extends NativeCryptoDialogFragment {
@@ -21,7 +22,7 @@ public class PgpEncryptDescriptionDialog extends NativeCryptoDialogFragment {
 
     @Override
     public Dialog onCreateDialog(Bundle savedInstanceState) {
-        return createNativeCryptoDialog(R.layout.openpgp_encrypt_description_dialog,
+        return createNativeCryptoDialog(NativeCryptoPrompt.ENCRYPTION_DESCRIPTION,
                 R.string.openpgp_sign_only_ok, (dialog, which) -> dialog.dismiss(), 0, null);
     }
 }

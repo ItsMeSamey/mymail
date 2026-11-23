@@ -6,13 +6,8 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import com.takisoft.datetimepicker.widget.TimePicker
+import app.smallthings.email.legacy.ui.R
 import androidx.preference.DialogPreference
-import com.takisoft.preferencex.TimePickerPreference
-import com.takisoft.preferencex.ColorPickerPreference
-import com.takisoft.colorpicker.ColorPickerPaletteFlex
-import com.takisoft.colorpicker.ColorPickerDialog
-import java.util.Calendar
 import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
@@ -47,7 +42,7 @@ internal class ReverbPreferenceSheet(
     private val values: List<String> = when (preference) {
         is ListPreference -> preference.entryValues.map(CharSequence::toString)
         is MultiSelectListPreference -> preference.entryValues.map(CharSequence::toString)
-        is TimePickerPreference, is ColorPickerPreference -> emptyList()
+        is ReverbTimePreference, is ReverbColorPreference -> emptyList()
         else -> error("Unsupported preference sheet")
     }
     private val labels: List<String> = when (preference) {
@@ -58,14 +53,14 @@ internal class ReverbPreferenceSheet(
     private val pending = when (preference) {
         is ListPreference -> setOfNotNull(preference.value)
         is MultiSelectListPreference -> restoredDraft ?: preference.values
-        is TimePickerPreference -> restoredDraft ?: preference.initialReverbChoiceValues()
-        is ColorPickerPreference -> setOf(preference.color.toString())
+        is ReverbTimePreference -> restoredDraft ?: preference.initialReverbChoiceValues()
+        is ReverbColorPreference -> setOf(preference.color.toString())
         else -> emptySet()
-    }.filterTo(linkedSetOf()) { preference is TimePickerPreference || preference is ColorPickerPreference || it in values }
+    }.filterTo(linkedSetOf()) { preference is ReverbTimePreference || preference is ReverbColorPreference || it in values }
     private var closed = false
     private var multiChanged = restoredMultiChanged
-    private var timePicker: TimePicker? = null
-    private var colorPalette: ColorPickerPaletteFlex? = null
+    private var timePicker: NativeSettingsTimeEditor? = null
+    private var colorPalette: NativeSettingsColorGrid? = null
     private val closeGlyph = object : NativeActionDescriptionView(
         anchor.context, anchor.context.getString(android.R.string.cancel),
     ) {
@@ -103,9 +98,9 @@ internal class ReverbPreferenceSheet(
         require(labels.size == values.size)
         body.addView(group, FrameLayout.LayoutParams(-1, -2))
         actions.addView(actionColumn, FrameLayout.LayoutParams(-1, -2))
-        if (preference is TimePickerPreference) {
+        if (preference is ReverbTimePreference) {
             createTimePicker(preference)
-        } else if (preference is ColorPickerPreference) {
+        } else if (preference is ReverbColorPreference) {
             createColorPicker(preference)
         }
         values.forEachIndexed { index, id ->
@@ -149,14 +144,12 @@ internal class ReverbPreferenceSheet(
             group.addRow(row, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = index > 0 })
         }
         addButton(sheet.context.getString(android.R.string.cancel), primary = false) { close() }
-        if (preference is TimePickerPreference) {
+        if (preference is ReverbTimePreference) {
             addButton(sheet.context.getString(android.R.string.ok), primary = true) {
                 val picker = requireNotNull(timePicker)
-                if (!picker.validateInput()) return@addButton
-                picker.clearFocus()
-                val time = TimePickerPreference.TimeWrapper(picker.hour, picker.minute)
+                val time = picker.validate() ?: return@addButton
                 if (preference.isEnabled) {
-                    if (preference.callChangeListener(time)) preference.setTime(time.hour, time.minute)
+                    if (preference.callChangeListener(time)) preference.setTime(time)
                     close()
                 }
             }
@@ -177,7 +170,7 @@ internal class ReverbPreferenceSheet(
                 sheet.contentContext.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
                 sheet.contentContext.hit(actions, listOf(actionsInput), minimumTouchTarget = Size.Zero),
             ),
-            scrollable = preference !is ColorPickerPreference,
+            scrollable = true,
         )
         bindAppearance()
     }
@@ -186,64 +179,36 @@ internal class ReverbPreferenceSheet(
 
     fun refresh() = bindAppearance()
 
-    /** Transient widget state only; never writes a preference or applies a pending edit. */
+    /** Raw native editor drafts, selection, errors and period stay transient. */
     fun savePickerState(): android.util.SparseArray<android.os.Parcelable>? = timePicker?.let { picker ->
-        android.util.SparseArray<android.os.Parcelable>().also(picker::saveHierarchyState)
+        android.util.SparseArray<android.os.Parcelable>().apply {
+            put(R.id.settings_time_editor_state, picker.saveState())
+        }
     }
 
-    private fun createTimePicker(preference: TimePickerPreference) {
-        val source = pending.firstOrNull()?.split(":")?.mapNotNull(String::toIntOrNull)
-        val fallback = preference.initialReverbChoiceValues().single().split(":").map(String::toInt)
-        val hour = source?.getOrNull(0)?.takeIf { it in 0..23 } ?: fallback[0]
-        val minute = source?.getOrNull(1)?.takeIf { it in 0..59 } ?: fallback[1]
-        val pickerContext = android.view.ContextThemeWrapper(
-            sheet.context, com.takisoft.datetimepicker.R.style.ThemeOverlay_Material_Dialog_TimePicker,
-        )
-        val content = android.view.LayoutInflater.from(pickerContext).inflate(
-            com.takisoft.datetimepicker.R.layout.time_picker_dialog, group, false,
-        )
-        val picker = content.findViewById<TimePicker>(com.takisoft.datetimepicker.R.id.timePicker).apply {
-            setIs24HourView(when (preference.hourFormat) {
-                TimePickerPreference.FORMAT_24H -> true
-                TimePickerPreference.FORMAT_12H -> false
-                else -> android.text.format.DateFormat.is24HourFormat(context)
-            })
-            this.hour = hour
-            this.minute = minute
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            filterTouchesWhenObscured = true
-            setOnTimeChangedListener { _, h, m ->
-                pending.clear()
-                pending.add("$h:$m")
-                onDraftChanged(pending.toSet())
-            }
+    private fun createTimePicker(preference: ReverbTimePreference) {
+        val value = ReverbTimeValue.parse(pending.firstOrNull()) ?: preference.initialTime()
+        val state = restoredPickerState?.get(R.id.settings_time_editor_state) as? android.os.Bundle
+        val editor = NativeSettingsTimeEditor(sheet.context, value, preference.use24HourClock, state) { next ->
+            pending.clear()
+            pending.add(next.encode())
+            onDraftChanged(pending.toSet())
         }
-        timePicker = picker
-        restoredPickerState?.let(picker::restoreHierarchyState)
-        group.addRow(content, NativeGroupLayout.LayoutParams(-1, -2))
+        timePicker = editor
+        body.removeView(group)
+        body.addView(editor, FrameLayout.LayoutParams(-1, -2))
     }
 
-    private fun createColorPicker(preference: ColorPickerPreference) {
-        val params = ColorPickerDialog.Params.Builder(sheet.context)
-            .setSelectedColor(preference.color)
-            .setColors(preference.colors)
-            .setColorContentDescriptions(preference.colorDescriptions)
-            .setSize(preference.size)
-            .setSortColors(preference.isSortColors)
-            .setColumns(preference.columns)
-            .build()
-        val palette = ColorPickerPaletteFlex(sheet.context).apply {
-            filterTouchesWhenObscured = true
-            setOnColorSelectedListener { color ->
-                if (!closed && preference.isEnabled) {
-                    if (preference.callChangeListener(color)) preference.color = color
-                    close()
-                }
+    private fun createColorPicker(preference: ReverbColorPreference) {
+        val grid = NativeSettingsColorGrid(sheet.context, preference) { color ->
+            if (closed || !preference.isEnabled) false else {
+                if (preference.callChangeListener(color)) preference.color = color
+                close()
+                true
             }
-            setup(params)
         }
-        colorPalette = palette
-        group.addRow(palette, NativeGroupLayout.LayoutParams(-1, -2))
+        colorPalette = grid
+        group.addRow(grid, NativeGroupLayout.LayoutParams(-1, -2))
     }
 
     private fun addButton(label: String, primary: Boolean, action: () -> Unit) {
@@ -270,8 +235,8 @@ internal class ReverbPreferenceSheet(
             row.isSelected = id in pending
             row.isEnabled = preference.isEnabled
         }
-        timePicker?.isEnabled = preference.isEnabled
-        colorPalette?.isEnabled = preference.isEnabled
+        timePicker?.apply { bindEnabled(preference.isEnabled); bindAppearance() }
+        colorPalette?.bindAppearance()
         toggleLabels.forEach { it.setTextColor(ui.colors.ink) }
         toggleRows.forEach { (id, row) ->
             row.bindToggle(id in pending, preference.isEnabled, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
@@ -291,6 +256,8 @@ internal class ReverbPreferenceSheet(
     private fun dispose() {
         if (closed) return
         closed = true
+        timePicker?.close()
+        colorPalette?.close()
         bodyInput.close()
         actionsInput.close()
         toggleRows.forEach { it.second.close() }
@@ -317,16 +284,12 @@ private fun Preference.dialogTitleText(): String =
     (this as? DialogPreference)?.dialogTitle?.toString() ?: title.toString()
 
 internal fun Preference.supportsReverbChoiceSheet(): Boolean =
-    this is ListPreference || this is MultiSelectListPreference || this is TimePickerPreference || this is ColorPickerPreference
+    this is ListPreference || this is MultiSelectListPreference || this is ReverbTimePreference || this is ReverbColorPreference
 
 internal fun Preference.initialReverbChoiceValues(): Set<String> = when (this) {
     is ListPreference -> setOfNotNull(value)
     is MultiSelectListPreference -> values.toSet()
-    is ColorPickerPreference -> setOf(color.toString())
-    is TimePickerPreference -> {
-        val calendar = Calendar.getInstance()
-        (time ?: pickerTime)?.let { calendar.time = it }
-        setOf("${calendar.get(Calendar.HOUR_OF_DAY)}:${calendar.get(Calendar.MINUTE)}")
-    }
+    is ReverbColorPreference -> setOf(color.toString())
+    is ReverbTimePreference -> setOf(initialTime().encode())
     else -> emptySet()
 }

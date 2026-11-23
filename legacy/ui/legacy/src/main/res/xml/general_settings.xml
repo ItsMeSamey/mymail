@@ -422,18 +422,16 @@
             android:dependency="quiet_time_enabled"
             android:key="quiet_time_starts"
             android:title="@string/quiet_time_starts"
-            app:pref_hourFormat="h24"
+            app:reverbHourFormat="h24"
             search:summary=""
-            app:pref_summaryHasTime="%s"
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbTimePreference
             android:dependency="quiet_time_enabled"
             android:key="quiet_time_ends"
             android:title="@string/quiet_time_ends"
-            app:pref_hourFormat="h24"
+            app:reverbHourFormat="h24"
             search:summary=""
-            app:pref_summaryHasTime="%s"
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference

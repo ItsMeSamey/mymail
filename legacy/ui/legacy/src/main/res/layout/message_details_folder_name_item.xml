@@ -31,7 +31,7 @@
         tools:srcCompat="@drawable/ic_folder"
         />
 
-    <com.google.android.material.textview.MaterialTextView
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
         android:id="@+id/folder_name"
         android:layout_width="0dp"
         android:layout_height="wrap_content"

@@ -3,10 +3,11 @@ package app.smallthings.email.legacy.ui.settings.account
 import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
+import androidx.preference.PreferenceViewHolder
+import app.smallthings.email.legacy.ui.settings.general.bindNative
 import androidx.core.content.res.TypedArrayUtils
 import androidx.preference.ListPreference
 import app.smallthings.email.legacy.ui.R
-import com.takisoft.preferencex.PreferenceFragmentCompat
 import app.smallthings.email.feature.notification.VibratePattern
 
 /**
@@ -25,6 +26,13 @@ constructor(
     ),
     defStyleRes: Int = 0,
 ) : ListPreference(context, attrs, defStyleAttr, defStyleRes) {
+    init { layoutResource = R.layout.preference_reverb }
+
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        bindNative(holder, this, forceAction = true)
+    }
+
     internal var isVibrationEnabled: Boolean = false
         private set
 
@@ -73,12 +81,6 @@ constructor(
         private val DEFAULT_VIBRATE_PATTERN = VibratePattern.Default
         private const val DEFAULT_VIBRATION_TIMES = 1
 
-        init {
-            PreferenceFragmentCompat.registerPreferenceFragment(
-                VibrationPreference::class.java,
-                VibrationDialogFragment::class.java,
-            )
-        }
 
         fun encode(isVibrationEnabled: Boolean, vibratePattern: VibratePattern, vibrationTimes: Int): String {
             return "$isVibrationEnabled|${vibratePattern.name}|$vibrationTimes"

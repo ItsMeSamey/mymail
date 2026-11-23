@@ -3,11 +3,12 @@ package app.smallthings.email.legacy.ui.settings.account
 import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
+import androidx.preference.PreferenceViewHolder
+import app.smallthings.email.legacy.ui.settings.general.bindNative
 import androidx.core.content.res.TypedArrayUtils
 import androidx.core.content.withStyledAttributes
 import androidx.preference.DialogPreference
 import app.smallthings.email.legacy.ui.R
-import com.takisoft.preferencex.PreferenceFragmentCompat
 
 @SuppressLint("RestrictedApi")
 class AutocryptPreferEncryptPreference
@@ -22,6 +23,13 @@ constructor(
     ),
     defStyleRes: Int = 0,
 ) : DialogPreference(context, attrs, defStyleAttr, defStyleRes) {
+    init { layoutResource = R.layout.preference_reverb }
+
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        bindNative(holder, this, forceAction = true)
+    }
+
 
     internal var isPreferEncryptEnabled: Boolean = false
         private set
@@ -58,12 +66,4 @@ constructor(
         summary = if (isPreferEncryptEnabled) summaryOn else summaryOff
     }
 
-    companion object {
-        init {
-            PreferenceFragmentCompat.registerPreferenceFragment(
-                AutocryptPreferEncryptPreference::class.java,
-                AutocryptPreferEncryptDialogFragment::class.java,
-            )
-        }
-    }
 }

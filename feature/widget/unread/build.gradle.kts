@@ -10,7 +10,9 @@ dependencies {
     implementation(projects.legacy.core)
     implementation(projects.core.android.account)
 
-    implementation(libs.preferencex)
+    implementation(project(":native-ui"))
+    implementation(projects.core.ui.theme.api)
+    implementation(projects.core.ui.native.common)
 
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.koin.test)

@@ -44,7 +44,7 @@
             app:tint="?attr/colorSecondary"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/attachment_name"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -62,7 +62,7 @@
             tools:text="filename.ext"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/attachment_size"
             android:layout_width="0dp"
             android:layout_height="wrap_content"

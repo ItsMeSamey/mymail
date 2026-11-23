@@ -132,16 +132,15 @@ class PasswordPromptDialogFragment : DialogFragment() {
             editor.setSelection(start.coerceAtMost(editor.length()), end.coerceAtMost(editor.length()))
         }
         fun visibilityAction(field: NativeLabeledTextField, isIncoming: Boolean): NativeMaterialButtonView {
-            val eye = ImageView(context).apply {
-                setImageResource(com.google.android.material.R.drawable.design_password_eye)
-            }
+            val eye = ImageView(context)
             lateinit var action: NativeMaterialButtonView
             fun bindAction() {
                 val visible = if (isIncoming) state.incomingVisible else state.outgoingVisible
                 action.contentDescription = getString(if (visible) R.string.settings_import_hide_password
                     else R.string.settings_import_show_password)
                 action.isSelected = visible
-                eye.setImageState(if (visible) intArrayOf(android.R.attr.state_checked) else intArrayOf(), true)
+                eye.setImageResource(if (visible) R.drawable.settings_import_ic_visibility_off
+                    else R.drawable.settings_import_ic_visibility)
                 action.bindTypography(ui.textDensity, ui.fontResolver)
                 action.bind("", true, ui.colors.buttonPalette)
                 action.setLeadingImageTint(ui.colors.ink)

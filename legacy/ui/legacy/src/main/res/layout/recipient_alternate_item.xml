@@ -35,7 +35,7 @@
             android:orientation="vertical"
             >
 
-            <com.google.android.material.textview.MaterialTextView
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 android:id="@+id/alternate_header_name"
                 android:textColor="?attr/textColorPrimaryRecipientDropdown"
                 android:textAppearance="?attr/textAppearanceBodyLarge"
@@ -47,7 +47,7 @@
                 tools:text="Mr. Firstname Lastname"
                 />
 
-            <com.google.android.material.textview.MaterialTextView
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 android:id="@+id/alternate_header_label"
                 android:textColor="?attr/textColorPrimaryRecipientDropdown"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
@@ -83,7 +83,7 @@
         android:id="@+id/alternate_container_item"
         >
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/alternate_address_label"
             android:textColor="?attr/textColorSecondaryRecipientDropdown"
             android:textAppearance="?attr/textAppearanceBodyMedium"
@@ -95,7 +95,7 @@
             tools:text="Home"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/alternate_address"
             android:textColor="?attr/textColorSecondaryRecipientDropdown"
             android:textAppearance="?attr/textAppearanceBodyMedium"

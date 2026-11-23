@@ -7,12 +7,14 @@ import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.util.AttributeSet
+import app.smallthings.email.legacy.ui.R
+import androidx.preference.PreferenceViewHolder
+import app.smallthings.email.legacy.ui.settings.general.bindNative
 import androidx.core.content.res.TypedArrayUtils
 import androidx.preference.Preference
-import com.takisoft.preferencex.PreferenceActivityResultListener
-import com.takisoft.preferencex.PreferenceFragmentCompat
+import androidx.fragment.app.Fragment
 
-private const val REQUEST_CODE_RINGTONE = 1
+internal const val REQUEST_CODE_RINGTONE = 1
 
 @SuppressLint("RestrictedApi")
 class NotificationSoundPreference
@@ -26,18 +28,25 @@ constructor(
         android.R.attr.preferenceStyle,
     ),
     defStyleRes: Int = 0,
-) : Preference(context, attrs, defStyleAttr, defStyleRes), PreferenceActivityResultListener {
+) : Preference(context, attrs, defStyleAttr, defStyleRes) {
+    init { layoutResource = R.layout.preference_reverb }
+
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        bindNative(holder, this, forceAction = true)
+    }
+
     var receivedActivityResultJustNow = false
 
     fun setNotificationSound(sound: Uri?) {
         persistRingtone(sound)
     }
 
-    override fun onPreferenceClick(fragment: PreferenceFragmentCompat, preference: Preference) {
+    fun onPreferenceClick(fragment: Fragment, preference: Preference) {
         launchRingtonePicker(fragment, getPersistedRingtone())
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != REQUEST_CODE_RINGTONE || resultCode != Activity.RESULT_OK) return
 
         val uri = data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
@@ -49,7 +58,7 @@ constructor(
     }
 
     @Suppress("DEPRECATION")
-    private fun launchRingtonePicker(fragment: PreferenceFragmentCompat, selectedRingtone: Uri?) {
+    private fun launchRingtonePicker(fragment: Fragment, selectedRingtone: Uri?) {
         val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
             .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
             .putExtra(

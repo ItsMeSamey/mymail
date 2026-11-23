@@ -10,7 +10,6 @@
         <activity
             android:name=".ui.QrCodeScannerActivity"
             android:exported="false"
-            android:theme="@style/Theme.Material3.Dark.NoActionBar"
             />
 
         <provider

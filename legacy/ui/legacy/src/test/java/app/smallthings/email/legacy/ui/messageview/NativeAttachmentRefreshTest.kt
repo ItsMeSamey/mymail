@@ -1,0 +1,329 @@
+package app.smallthings.email.legacy.ui.messageview
+
+import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
+import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
+import app.smallthings.email.legacy.mail.Part
+import app.smallthings.email.legacy.mail.internet.MimeBodyPart
+import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
+import app.smallthings.email.legacy.mailstore.DefaultAttachmentViewInfoMapper
+import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.view.MessageWebView
+import com.bumptech.glide.request.target.DrawableImageViewTarget
+import java.io.ByteArrayInputStream
+import kotlinx.collections.immutable.toPersistentList
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.mockito.Mockito
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.same
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+import smallthingz.ui.components.NativeMaterialButtonView
+
+/** Real Container/native cards; unrelated HTML/text widgets are inert, with no account or network. */
+@Config(sdk = [28])
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class NativeAttachmentRefreshTest : RobolectricTest() {
+    private lateinit var controller: ActivityController<AppCompatActivity>
+    private lateinit var activity: AppCompatActivity
+    private lateinit var container: MessageContainerView
+    private lateinit var host: LinearLayout
+    private lateinit var callback: AttachmentViewCallback
+    private lateinit var model: RecordingAttachmentModel
+    private val mapper = DefaultAttachmentViewInfoMapper { "$it bytes" }
+
+    @Before
+    fun setUp() {
+        controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        activity = controller.get()
+        activity.setTheme(R.style.Theme_Legacy_Test)
+        controller.create().start().resume()
+        container = MessageContainerView(activity, null)
+        host = LinearLayout(activity)
+        container.addView(host)
+        ReflectionHelpers.setField(container, "attachmentsContainer", host)
+        ReflectionHelpers.setField(container, "messageContentView", mock<MessageWebView>())
+        ReflectionHelpers.setField(container, "unsignedTextContainer", View(activity))
+        // The adjacent native-text retirement owns this type; keep unrelated text rendering inert.
+        val textType = MessageContainerView::class.java.getDeclaredField("unsignedText").type
+        ReflectionHelpers.setField(container, "unsignedText", Mockito.mock(textType))
+        callback = mock()
+        ReflectionHelpers.setField(container, "attachmentCallback", callback)
+        model = RecordingAttachmentModel()
+        activity.setContentView(container)
+        controller.visible().windowFocusChanged(true)
+    }
+
+    @After
+    fun tearDown() {
+        reset()
+        if (!activity.isDestroyed) controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `native open and save callbacks retain the original attachment metadata`() {
+        val original = attachment()
+        bind(listOf(original))
+        val card = cardAt(0)
+        assertTrue((card as ViewGroup).getChildAt(0).performClick())
+        verify(callback).onViewAttachment(same(original))
+        val download = descendants(card).filterIsInstance<NativeMaterialButtonView>().single()
+        assertTrue(download.performClick())
+        verify(callback).onSaveAttachment(same(original))
+    }
+
+    @Test
+    fun `encrypted native download action keeps original authentication callback`() {
+        val original = attachment()
+        bind(emptyList(), listOf(original))
+        val download = descendants(cardAt(0)).filterIsInstance<NativeMaterialButtonView>().single()
+        assertTrue(download.performClick())
+        verify(callback).onViewAttachment(same(original))
+        assertFalse(original.isContentAvailable)
+    }
+
+    @Test
+    fun `only successful current completion is forwarded with original metadata and sibling untouched`() {
+        val original = attachment()
+        val sibling = attachment("content://attachment-fixture/sibling")
+        bind(listOf(original, sibling))
+        model.events.clear()
+        container.refreshAttachmentThumbnail(original)
+        assertTrue(model.events.isEmpty())
+        assertFalse(original.isContentAvailable)
+
+        original.setContentAvailable() // Same successful completion boundary used by AttachmentController.
+        container.refreshAttachmentThumbnail(original)
+        val event = model.events.single() as MessageReaderViewContract.Event.RefreshAttachment<Part>
+        assertSame(original, event.attachment)
+        assertFalse(sibling.isContentAvailable)
+        assertEquals(2, cards().childCount)
+    }
+
+    @Test
+    fun `same URI distinct Parts keep both original native callbacks and refresh identity`() {
+        val first = attachment()
+        val second = attachment()
+        assertEquals(first.internalUri, second.internalUri)
+        assertNotSame(first.part, second.part)
+        bind(listOf(first, second))
+        assertEquals(2, cards().childCount)
+        assertTrue((cardAt(0) as ViewGroup).getChildAt(0).performClick())
+        assertTrue((cardAt(1) as ViewGroup).getChildAt(0).performClick())
+        verify(callback).onViewAttachment(same(first))
+        verify(callback).onViewAttachment(same(second))
+        model.events.clear()
+        first.setContentAvailable()
+        container.refreshAttachmentThumbnail(first)
+        assertSame(first,
+            (model.events.single() as MessageReaderViewContract.Event.RefreshAttachment<Part>).attachment)
+        assertFalse(second.isContentAvailable)
+    }
+
+    @Test
+    fun `late same URI null Part completion and retired card cannot target a new message`() {
+        val old = attachment(part = null)
+        bind(listOf(old))
+        val oldCard = cardAt(0)
+        reset()
+        val current = attachment(part = null)
+        bind(listOf(current))
+        model.events.clear()
+
+        old.setContentAvailable()
+        container.refreshAttachmentThumbnail(old)
+        assertTrue(model.events.isEmpty())
+        assertFalse(current.isContentAvailable)
+        (oldCard as ViewGroup).getChildAt(0).performClick()
+        verifyNoInteractions(callback)
+
+        current.setContentAvailable()
+        container.refreshAttachmentThumbnail(current)
+        assertSame(current,
+            (model.events.single() as MessageReaderViewContract.Event.RefreshAttachment<Part>).attachment)
+    }
+
+    @Test
+    fun `refreshed image state mounts a real Glide target and reset cancels it without resurrection`() {
+        val original = attachment()
+        bind(listOf(original))
+        assertTrue(descendants(cardAt(0)).filterIsInstance<ImageView>().none {
+            it.scaleType == ImageView.ScaleType.CENTER_CROP
+        })
+        val png = android.util.Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=",
+            android.util.Base64.DEFAULT,
+        )
+        shadowOf(activity.contentResolver).registerInputStream(original.internalUri, ByteArrayInputStream(png))
+        original.setContentAvailable()
+        model.events.clear()
+        container.refreshAttachmentThumbnail(original)
+        assertSame(original,
+            (model.events.single() as MessageReaderViewContract.Event.RefreshAttachment<Part>).attachment)
+
+        // The implementation ViewModel's actual mapper transition is covered by its state tests.
+        // Here feed that same mapper result through the real StateFlow collector/native renderer.
+        val refreshed = with(mapper) { original.toUiItem(encrypted = false) }
+        assertTrue(refreshed is AttachmentUiItem.RemoteImage)
+        model.publish(listOf(refreshed))
+        advanceUntil("native image card was not mounted") {
+            descendants(host).filterIsInstance<ImageView>().any {
+                it.scaleType == ImageView.ScaleType.CENTER_CROP && it.isAttachedToWindow
+            }
+        }
+        val image = descendants(host).filterIsInstance<ImageView>().single {
+            it.scaleType == ImageView.ScaleType.CENTER_CROP
+        }
+        val target = DrawableImageViewTarget(image)
+        val request = requireNotNull(target.request)
+        assertTrue(image.isAttachedToWindow)
+        reset()
+        assertFalse(image.isAttachedToWindow)
+        assertTrue(request.isCleared)
+        assertNull(target.request)
+        model.events.clear()
+        container.refreshAttachmentThumbnail(original)
+        assertTrue(model.events.isEmpty())
+        assertEquals(0, host.childCount)
+    }
+
+    @Test
+    fun `target refresh keeps the unchanged sibling View and Glide request attached`() {
+        val original = attachment()
+        val sibling = attachment("content://attachment-fixture/sibling-image")
+        sibling.setContentAvailable()
+        val png = android.util.Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=",
+            android.util.Base64.DEFAULT,
+        )
+        shadowOf(activity.contentResolver).registerInputStream(original.internalUri, ByteArrayInputStream(png))
+        shadowOf(activity.contentResolver).registerInputStream(sibling.internalUri, ByteArrayInputStream(png))
+        bind(listOf(original, sibling))
+        val siblingCard = cardAt(1)
+        val siblingImage = descendants(siblingCard).filterIsInstance<ImageView>().single {
+            it.scaleType == ImageView.ScaleType.CENTER_CROP
+        }
+        val siblingTarget = DrawableImageViewTarget(siblingImage)
+        val siblingRequest = requireNotNull(siblingTarget.request)
+        var siblingDetaches = 0
+        siblingCard.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) { siblingDetaches++ }
+        })
+        original.setContentAvailable()
+        container.refreshAttachmentThumbnail(original)
+        model.publish(with(mapper) {
+            listOf(original.toUiItem(encrypted = false), sibling.toUiItem(encrypted = false))
+        })
+        advanceUntil("target image card was not replaced") {
+            descendants(cardAt(0)).filterIsInstance<ImageView>().any {
+                it.scaleType == ImageView.ScaleType.CENTER_CROP && it.isAttachedToWindow
+            }
+        }
+        assertSame(siblingCard, cardAt(1))
+        assertSame(siblingRequest, siblingTarget.request)
+        assertTrue(siblingImage.isAttachedToWindow)
+        assertFalse(siblingRequest.isCleared)
+        assertEquals(0, siblingDetaches)
+    }
+
+    @Test
+    fun `transient detach with a live bound owner still accepts current completion`() {
+        val original = attachment()
+        bind(listOf(original))
+        activity.setContentView(View(activity))
+        assertFalse(container.isAttachedToWindow)
+        assertNull(container.findViewTreeLifecycleOwner())
+        model.events.clear()
+        original.setContentAvailable()
+        container.refreshAttachmentThumbnail(original)
+        assertSame(original,
+            (model.events.single() as MessageReaderViewContract.Event.RefreshAttachment<Part>).attachment)
+    }
+
+    @Test
+    fun `detached destroyed view lifecycle rejects a completed attachment`() {
+        val original = attachment()
+        bind(listOf(original))
+        model.events.clear()
+        activity.setContentView(View(activity))
+        assertFalse(container.isAttachedToWindow)
+        assertNull(container.findViewTreeLifecycleOwner())
+        controller.pause().stop().destroy()
+        original.setContentAvailable()
+        container.refreshAttachmentThumbnail(original)
+        assertTrue(model.events.isEmpty())
+    }
+
+    private fun attachment(
+        uri: String = "content://attachment-fixture/image",
+        part: Part? = MimeBodyPart(),
+    ) = AttachmentViewInfo("image/png", "memory.png", 1L, Uri.parse(uri), false, part, false)
+
+    private fun bind(regular: List<AttachmentViewInfo>, encrypted: List<AttachmentViewInfo> = emptyList()) {
+        val registry = ReflectionHelpers.getField<MutableMap<Uri, AttachmentViewInfo>>(container, "attachments")
+        (regular + encrypted).forEach { registry[it.internalUri] = it }
+        ReflectionHelpers.getField<MutableList<AttachmentViewInfo>>(container, "readerAttachments")
+            .addAll(regular + encrypted)
+        model.publish(with(mapper) {
+            regular.map { it.toUiItem(encrypted = false) } + encrypted.map { it.toUiItem(encrypted = true) }
+        })
+        val viewInfo = MessageViewInfo(null, false, null, null, false, null, null, regular,
+            null, null, null, encrypted, null)
+        ReflectionHelpers.callInstanceMethod<Unit>(container, "renderAttachments",
+            ClassParameter.from(MessageReaderViewContract.ViewModel::class.java, model),
+            ClassParameter.from(MessageViewInfo::class.java, viewInfo))
+        advanceUntil("native attachment rows were not mounted") {
+            host.childCount == 1 && cards().childCount == regular.size + encrypted.size
+        }
+    }
+
+    private fun cards() = host.getChildAt(0) as ViewGroup
+    private fun cardAt(index: Int) = cards().getChildAt(index)
+    private fun reset() = ReflectionHelpers.callInstanceMethod<Unit>(container, "resetView")
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+    }
+    private fun advanceUntil(message: String, ready: () -> Boolean) {
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        repeat(48) {
+            if (ready()) return
+            main.runOneTask()
+        }
+        assertTrue(message, ready())
+    }
+}
+
+private class RecordingAttachmentModel :
+    MessageReaderViewContract.ViewModel<Part>(MessageReaderViewContract.State()) {
+    val events = mutableListOf<MessageReaderViewContract.Event<Part>>()
+    override fun event(event: MessageReaderViewContract.Event<Part>) {
+        events += event
+    }
+    fun publish(items: List<AttachmentUiItem<Part>>) {
+        updateState { it.copy(attachments = items.toPersistentList()) }
+    }
+}

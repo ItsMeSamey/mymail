@@ -1,0 +1,368 @@
+package app.smallthings.email.core.ui.nativeui
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Typeface
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.widget.TextView
+import app.smallthings.email.core.ui.theme.api.nativePalette
+import smallthingz.ui.components.NativeText
+import smallthingz.ui.components.NativeTextStyle
+import smallthingz.ui.controls.ControlPalette
+import smallthingz.ui.unit.Density
+
+/**
+ * XML construction for the library's retained TextView-based text component.
+ *
+ * Android parses the existing text/view attributes once. Layout parameters remain the
+ * inflater/parent's responsibility. Rich CharSequences, selection, links and baseline
+ * measurement continue to use TextView; this does not flatten text to a String.
+ */
+open class NativeXmlTextView private constructor(
+    context: Context,
+    private val xml: XmlText,
+) : NativeText(context, context.nativePalette(), xml.nativeStyle) {
+    @JvmOverloads
+    constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = android.R.attr.textViewStyle) :
+        this(context, XmlText(context, attrs, defStyleAttr))
+
+    private var ready = false
+    private var nativeRefresh = false
+    private var retainedSizeUnit = TypedValue.COMPLEX_UNIT_SP
+    private var retainedSize = xml.nativeStyle.sizeSp
+    private var retainedTypeface: Typeface? = xml.source.typeface
+    private var retainedLetterSpacing = xml.source.letterSpacing
+    private var retainedFontPadding = xml.source.includeFontPadding
+    private var retainedSpacingExtra = xml.source.lineSpacingExtra
+    private var retainedSpacingMultiplier = xml.source.lineSpacingMultiplier
+    private var retainedLineHeight: Int? = xml.lineHeight(context)
+    private var lineHeightOverridden = false
+    private var explicitColors: ColorStateList? = null
+
+    init {
+        val source = xml.source
+        id = source.id
+        visibility = source.visibility
+        isEnabled = source.isEnabled
+        isDuplicateParentStateEnabled = source.isDuplicateParentStateEnabled
+        importantForAccessibility = source.importantForAccessibility
+        contentDescription = source.contentDescription
+        labelFor = source.labelFor
+        tooltipText = source.tooltipText
+        layoutDirection = xml.layoutDirection
+        textDirection = xml.textDirection
+        textAlignment = xml.textAlignment
+        background = source.background
+        backgroundTintList = source.backgroundTintList
+        backgroundTintMode = source.backgroundTintMode
+        foreground = source.foreground
+        minimumWidth = source.minimumWidth
+        minimumHeight = source.minimumHeight
+        if (source.maxWidth >= 0) maxWidth = source.maxWidth
+        if (source.maxHeight >= 0) maxHeight = source.maxHeight
+        if (source.minWidth >= 0) minWidth = source.minWidth
+        if (source.minHeight >= 0) minHeight = source.minHeight
+        if (source.isPaddingRelative) {
+            setPaddingRelative(source.paddingStart, source.paddingTop, source.paddingEnd, source.paddingBottom)
+        } else {
+            setPadding(source.paddingLeft, source.paddingTop, source.paddingRight, source.paddingBottom)
+        }
+        gravity = source.gravity
+        setSingleLine(xml.singleLine)
+        if (source.maxLines >= 0) maxLines = source.maxLines
+        if (source.minLines >= 0) minLines = source.minLines
+        ellipsize = source.ellipsize
+        includeFontPadding = source.includeFontPadding
+        textScaleX = source.textScaleX
+        letterSpacing = source.letterSpacing
+        setTypeface(source.typeface)
+        setTextColor(source.textColors)
+        setHintTextColor(source.hintTextColors)
+        setLinkTextColor(source.linkTextColors)
+        highlightColor = source.highlightColor
+        hint = source.hint
+        autoLinkMask = source.autoLinkMask
+        linksClickable = source.linksClickable
+        setTextIsSelectable(source.isTextSelectable)
+        movementMethod = source.movementMethod
+        transformationMethod = source.transformationMethod
+        setCompoundDrawablesRelative(
+            source.compoundDrawablesRelative[0], source.compoundDrawablesRelative[1],
+            source.compoundDrawablesRelative[2], source.compoundDrawablesRelative[3],
+        )
+        compoundDrawablePadding = source.compoundDrawablePadding
+        compoundDrawableTintList = source.compoundDrawableTintList
+        compoundDrawableTintMode = source.compoundDrawableTintMode
+        breakStrategy = source.breakStrategy
+        hyphenationFrequency = source.hyphenationFrequency
+        justificationMode = source.justificationMode
+        if (xml.hasExplicitTextLocale) textLocales = source.textLocales
+        setFontFeatureSettings(source.fontFeatureSettings)
+        setLineSpacing(source.lineSpacingExtra, source.lineSpacingMultiplier)
+        setText(source.text, xml.bufferType)
+        setFocusable(source.focusable)
+        isFocusableInTouchMode = source.isFocusableInTouchMode
+        isClickable = source.isClickable
+        isLongClickable = source.isLongClickable
+        isHorizontalScrollBarEnabled = source.isHorizontalScrollBarEnabled
+        isVerticalScrollBarEnabled = source.isVerticalScrollBarEnabled
+        isScrollbarFadingEnabled = source.isScrollbarFadingEnabled
+        ready = true
+        xml.releaseSource()
+    }
+
+    /** Palette binding for XML nodes also retains explicit XML/programmatic text colors. */
+    fun bindNativePalette(palette: ControlPalette) {
+        refreshing { applyPalette(palette) }
+        super.setTextColor(explicitColors ?: xml.resolveColors(context))
+    }
+
+    override fun setTextSize(unit: Int, size: Float) {
+        if (ready && nativeRefresh) {
+            super.setTextSize(retainedSizeUnit, retainedSize)
+        } else {
+            super.setTextSize(unit, size)
+            if (ready) {
+                retainedSizeUnit = unit
+                retainedSize = size
+            }
+        }
+    }
+
+    override fun setTypeface(tf: Typeface?) {
+        if (ready && nativeRefresh) {
+            super.setTypeface(retainedTypeface)
+        } else {
+            super.setTypeface(tf)
+            if (ready) retainedTypeface = typeface
+        }
+    }
+
+    override fun setTypeface(tf: Typeface?, style: Int) {
+        if (!ready || nativeRefresh) {
+            super.setTypeface(tf, style)
+        } else {
+            // TextView resolves a null/default family and synthetic bold/italic itself.
+            super.setTypeface(tf, style)
+            retainedTypeface = typeface
+        }
+    }
+
+    override fun setIncludeFontPadding(includePad: Boolean) {
+        if (ready && nativeRefresh) {
+            super.setIncludeFontPadding(retainedFontPadding)
+        } else {
+            super.setIncludeFontPadding(includePad)
+            if (ready) retainedFontPadding = includePad
+        }
+    }
+
+    override fun setLetterSpacing(letterSpacing: Float) {
+        if (ready && nativeRefresh) {
+            super.setLetterSpacing(retainedLetterSpacing)
+        } else {
+            super.setLetterSpacing(letterSpacing)
+            if (ready) retainedLetterSpacing = letterSpacing
+        }
+    }
+
+    override fun setLineSpacing(add: Float, mult: Float) {
+        if (ready && nativeRefresh) {
+            val fixed = retainedLineHeight
+            if (fixed == null) {
+                super.setLineSpacing(retainedSpacingExtra, retainedSpacingMultiplier)
+            } else {
+                super.setLineSpacing((fixed - paint.getFontMetricsInt(null)).toFloat(), 1f)
+            }
+        } else {
+            super.setLineSpacing(add, mult)
+            if (ready) {
+                retainedLineHeight = null
+                lineHeightOverridden = true
+                retainedSpacingExtra = add
+                retainedSpacingMultiplier = mult
+            }
+        }
+    }
+
+    override fun setLineHeight(lineHeight: Int) {
+        if (ready && !nativeRefresh) {
+            retainedLineHeight = lineHeight
+            lineHeightOverridden = true
+        }
+        super.setLineHeight(lineHeight)
+        if (ready) retainedLineHeight = lineHeight
+    }
+
+    override fun setTextColor(color: Int) {
+        super.setTextColor(color)
+        if (ready && !nativeRefresh) explicitColors = ColorStateList.valueOf(color)
+    }
+
+    override fun setTextColor(colors: ColorStateList?) {
+        super.setTextColor(colors)
+        if (ready && !nativeRefresh) explicitColors = colors
+    }
+
+    override fun setTextAppearance(context: Context, resId: Int) {
+        super.setTextAppearance(context, resId)
+        if (ready && !nativeRefresh) retainCurrentTypography()
+    }
+
+    override fun setTextAppearance(resId: Int) {
+        super.setTextAppearance(resId)
+        if (ready && !nativeRefresh) retainCurrentTypography()
+    }
+
+    private fun retainCurrentTypography() {
+        retainedSizeUnit = TypedValue.COMPLEX_UNIT_SP
+        retainedSize = with(Density(context)) { textSize.toSp().value }
+        retainedTypeface = typeface
+        retainedLetterSpacing = letterSpacing
+        retainedFontPadding = includeFontPadding
+        retainedLineHeight = null
+        retainedSpacingExtra = lineSpacingExtra
+        retainedSpacingMultiplier = lineSpacingMultiplier
+        explicitColors = textColors
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // NativeText refreshes typography before TextView measurement. Redirect those
+        // setters to the retained caller values, rather than restoring after layout.
+        refreshing { super.onMeasure(widthMeasureSpec, heightMeasureSpec) }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        if (!lineHeightOverridden) retainedLineHeight = xml.lineHeight(context)
+        refreshing { super.onConfigurationChanged(newConfig) }
+        bindNativePalette(context.nativePalette())
+    }
+
+    private inline fun refreshing(block: () -> Unit) {
+        val previous = nativeRefresh
+        nativeRefresh = true
+        try { block() } finally { nativeRefresh = previous }
+    }
+}
+
+private class XmlText(context: Context, attrs: AttributeSet?, private val defStyleAttr: Int) {
+    private var parsed: TextView? = TextView(context, attrs, defStyleAttr)
+    val source: TextView get() = checkNotNull(parsed)
+    private val appearance: Int
+    private val styleResource = attrs?.styleAttribute ?: 0
+    private val colorAttribute: Int
+    private val colorResource: Int
+    private val literalColors: ColorStateList?
+    val hasExplicitTextLocale: Boolean
+    val layoutDirection: Int
+    val textDirection: Int
+    val textAlignment: Int
+    val singleLine: Boolean
+    val bufferType: TextView.BufferType
+    val nativeStyle: NativeTextStyle
+    private val lineHeightValue: TypedValue?
+
+    init {
+        val values = context.obtainStyledAttributes(
+            attrs,
+            intArrayOf(android.R.attr.textAppearance, android.R.attr.singleLine, android.R.attr.bufferType, android.R.attr.textColor, android.R.attr.lineHeight, android.R.attr.textLocale, android.R.attr.layoutDirection, android.R.attr.textDirection, android.R.attr.textAlignment),
+            defStyleAttr, 0,
+        )
+        var resolvedLineHeight: TypedValue? = null
+        try {
+            appearance = values.getResourceId(0, 0)
+            hasExplicitTextLocale = values.hasValue(5) ||
+                (appearance != 0 && styleDefines(context, appearance, android.R.attr.textLocale))
+            layoutDirection = values.getInt(6, android.view.View.LAYOUT_DIRECTION_INHERIT)
+            textDirection = values.getInt(7, android.view.View.TEXT_DIRECTION_INHERIT)
+            textAlignment = values.getInt(8, android.view.View.TEXT_ALIGNMENT_INHERIT)
+            resolvedLineHeight = values.peekValue(4)?.let { TypedValue().apply { setTo(it) } }
+            singleLine = values.getBoolean(1, false)
+            bufferType = when (values.getInt(2, 0)) {
+                1 -> TextView.BufferType.SPANNABLE
+                2 -> TextView.BufferType.EDITABLE
+                else -> TextView.BufferType.NORMAL
+            }
+            val raw = attrs?.getAttributeValue("http://schemas.android.com/apk/res/android", "textColor")
+            val resource = attrs?.getAttributeResourceValue("http://schemas.android.com/apk/res/android", "textColor", 0) ?: 0
+            colorAttribute = if (raw?.startsWith("?") == true) resource else 0
+            colorResource = if (raw?.startsWith("@") == true) resource else 0
+            literalColors = if (raw != null && colorAttribute == 0 && colorResource == 0) values.getColorStateList(3) else null
+        } finally {
+            values.recycle()
+        }
+        if (resolvedLineHeight == null && appearance != 0) {
+            val typography = context.obtainStyledAttributes(appearance, intArrayOf(android.R.attr.lineHeight))
+            try { resolvedLineHeight = typography.peekValue(0)?.let { TypedValue().apply { setTo(it) } } }
+            finally { typography.recycle() }
+        }
+        lineHeightValue = resolvedLineHeight
+        lineHeight(context)?.let { source.setLineHeight(it) }
+        // The two remaining app:fontFamily XML uses are literal platform families.
+        attrs?.getAttributeValue("http://schemas.android.com/apk/res-auto", "fontFamily")
+            ?.takeIf { !it.startsWith("@") && !it.startsWith("?") }
+            ?.let { source.typeface = Typeface.create(it, source.typeface?.style ?: Typeface.NORMAL) }
+        // All active XML text families are platform families; retain the actual resolved
+        // Typeface separately so native metric refresh cannot replace weighted/mono text.
+        nativeStyle = NativeTextStyle(
+            sizeSp = with(Density(context)) { source.textSize.toSp().value },
+            lineHeightSp = null,
+            weight = source.typeface?.weight ?: 400,
+            italic = source.typeface?.isItalic == true,
+            letterSpacing = source.letterSpacing,
+            includeFontPadding = source.includeFontPadding,
+        )
+    }
+
+    fun releaseSource() { parsed = null }
+
+    fun lineHeight(context: Context): Int? = lineHeightValue?.let { value ->
+        if (value.resourceId != 0) context.resources.getDimensionPixelSize(value.resourceId)
+        else if (value.type == TypedValue.TYPE_DIMENSION)
+            TypedValue.complexToDimensionPixelSize(value.data, context.resources.displayMetrics)
+        else null
+    }
+
+    private fun resolveStyle(context: Context, resource: Int): Int {
+        if (resource == 0) return 0
+        if (context.resources.getResourceTypeName(resource) != "attr") return resource
+        val value = TypedValue()
+        return if (context.theme.resolveAttribute(resource, value, true)) value.resourceId else 0
+    }
+
+    private fun styleDefines(context: Context, style: Int, attribute: Int): Boolean {
+        val values = context.resources.newTheme().obtainStyledAttributes(style, intArrayOf(attribute))
+        return try { values.hasValue(0) } finally { values.recycle() }
+    }
+
+    private fun colorFromStyle(context: Context, style: Int): ColorStateList? {
+        val values = context.obtainStyledAttributes(style, intArrayOf(android.R.attr.textColor))
+        return try { values.getColorStateList(0) } finally { values.recycle() }
+    }
+
+    fun resolveColors(context: Context): ColorStateList {
+        if (colorAttribute != 0) {
+            val values = context.obtainStyledAttributes(intArrayOf(colorAttribute))
+            try { values.getColorStateList(0)?.let { return it } } finally { values.recycle() }
+        }
+        if (colorResource != 0) return context.getColorStateList(colorResource)
+        literalColors?.let { return it }
+        // An explicit XML style outranks the theme's default textViewStyle.
+        // Inspect an empty theme so its own attributes cannot masquerade as
+        // attributes supplied by the style. Resolve values against the live theme.
+        val defaultStyle = TypedValue().let {
+            if (context.theme.resolveAttribute(defStyleAttr, it, true)) it.resourceId else 0
+        }
+        for (style in intArrayOf(resolveStyle(context, styleResource), defaultStyle)) {
+            if (style != 0 && styleDefines(context, style, android.R.attr.textColor)) {
+                colorFromStyle(context, style)?.let { return it }
+            }
+        }
+        val themeColors = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColor))
+        try { themeColors.getColorStateList(0)?.let { return it } } finally { themeColors.recycle() }
+        if (appearance != 0) colorFromStyle(context, appearance)?.let { return it }
+        return ColorStateList.valueOf(android.graphics.Color.BLACK)
+    }
+}

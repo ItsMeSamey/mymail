@@ -8,6 +8,7 @@ import android.text.style.StyleSpan
 import android.util.AttributeSet
 import androidx.core.content.res.TypedArrayUtils
 import androidx.preference.ListPreference
+import app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
@@ -30,7 +31,7 @@ constructor(
         android.R.attr.dialogPreferenceStyle,
     ),
     defStyleRes: Int = 0,
-) : ListPreference(context, attrs, defStyleAttr, defStyleRes), KoinComponent {
+) : ReverbListPreference(context, attrs, defStyleAttr, defStyleRes), KoinComponent {
     private val folderNameFormatter: FolderNameFormatter by inject { parametersOf(context) }
     private val noFolderSelectedName = context.getString(R.string.account_settings_no_folder_selected).italicize()
     private lateinit var automaticFolderOption: CharSequence

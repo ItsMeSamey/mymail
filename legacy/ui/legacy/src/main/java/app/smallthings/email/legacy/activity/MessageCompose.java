@@ -141,7 +141,7 @@ import app.smallthings.email.legacy.ui.compose.WrapUriTextWatcher;
 import app.smallthings.email.legacy.ui.helper.SizeFormatter;
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider;
 import app.smallthings.email.legacy.ui.compose.NativeManagedComposerDialogBuilder;
-import com.google.android.material.textview.MaterialTextView;
+import android.widget.TextView;
 import app.smallthings.email.core.android.account.MessageFormat;
 import app.smallthings.email.core.android.contact.ContactIntentHelper;
 import app.smallthings.email.core.featureflag.FeatureFlagProvider;
@@ -301,7 +301,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
 
     private boolean requestReadReceipt = false;
 
-    private MaterialTextView chooseIdentityView;
+    private TextView chooseIdentityView;
     private EditText subjectView;
     private EditText signatureView;
     private MessageWebView signatureHtmlPreview;
@@ -2328,7 +2328,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
                 throw new IllegalArgumentException();
             }
 
-            MaterialTextView nameView = view.findViewById(R.id.attachment_name);
+            TextView nameView = view.findViewById(R.id.attachment_name);
             boolean hasMetadata = (attachment.getState() != Attachment.LoadingState.URI_ONLY);
             if (hasMetadata) {
                 nameView.setText(attachment.getName());
@@ -2337,7 +2337,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
             }
 
             if (attachment.getSize() != null && attachment.getSize() >= 0) {
-                MaterialTextView sizeView = view.findViewById(R.id.attachment_size);
+                TextView sizeView = view.findViewById(R.id.attachment_size);
                 sizeView.setText(sizeFormatter.formatSize(attachment.getSize()));
             }
 

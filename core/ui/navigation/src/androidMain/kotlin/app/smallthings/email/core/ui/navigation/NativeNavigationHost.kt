@@ -106,10 +106,12 @@ public class NativeNavigationHost(
     private var hostKey = restoredState?.getString("hostKey") ?: UUID.randomUUID().toString()
     private val entries = mutableListOf<Entry>()
     private var closed = false
+    private val routeMotion = NativeRouteMotion()
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { if (!popBackStack()) onFinish() }
     }
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) routeMotion.finish()
         if (event == Lifecycle.Event.ON_DESTROY) close() else updateLifecycles()
     }
 
@@ -129,6 +131,8 @@ public class NativeNavigationHost(
     public fun navigate(route: String, popUpTo: String? = null, inclusive: Boolean = false) {
         check(!closed) { "Navigation host is closed." }
         val entry = createEntry(route, null)
+        val animate = entries.isNotEmpty() && canAnimateRoute()
+        routeMotion.finish()
         entries.lastOrNull()?.owner?.moveTo(Lifecycle.State.CREATED)
         removeAllViews()
         if (popUpTo != null) {
@@ -140,16 +144,20 @@ public class NativeNavigationHost(
         }
         entries += entry
         addView(entry.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (animate) routeMotion.enter(entry.view, forward = true, layoutDirection = layoutDirection)
         updateLifecycles()
     }
 
     public fun popBackStack(): Boolean {
         if (closed || entries.size <= 1) return false
+        val animate = canAnimateRoute()
+        routeMotion.finish()
         val removed = entries.removeAt(entries.lastIndex)
         removed.owner.moveTo(Lifecycle.State.CREATED)
         removeAllViews()
         releaseEntry(removed)
         addView(entries.last().view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (animate) routeMotion.enter(entries.last().view, forward = false, layoutDirection = layoutDirection)
         updateLifecycles()
         return true
     }
@@ -164,6 +172,7 @@ public class NativeNavigationHost(
     }
 
     public fun saveState(): Bundle = Bundle().apply {
+        routeMotion.finish()
         putString("hostKey", hostKey)
         putParcelableArrayList("entries", ArrayList(entries.map { entry ->
             Bundle().apply {
@@ -181,6 +190,7 @@ public class NativeNavigationHost(
     @Suppress("DEPRECATION")
     public fun restoreState(state: Bundle) {
         check(!closed) { "Navigation host is closed." }
+        routeMotion.finish()
         val restoredHostKey = state.getString("hostKey") ?: hostKey
         if (restoredHostKey != hostKey) {
             removeAllViews()
@@ -245,11 +255,15 @@ public class NativeNavigationHost(
     }
 
     override fun onDetachedFromWindow() {
+        routeMotion.finish()
         entries.forEach { it.owner.moveTo(Lifecycle.State.CREATED) }
         backCallback.isEnabled = false
         backCallback.remove()
         super.onDetachedFromWindow()
     }
+
+    private fun canAnimateRoute(): Boolean =
+        isAttachedToWindow && parentLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
     private fun updateLifecycles() {
         if (closed) return
@@ -268,6 +282,7 @@ public class NativeNavigationHost(
     override fun close() {
         if (closed) return
         closed = true
+        routeMotion.finish()
         backCallback.remove()
         parentLifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
         removeAllViews()

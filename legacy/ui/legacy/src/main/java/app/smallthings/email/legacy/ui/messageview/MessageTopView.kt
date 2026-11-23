@@ -26,8 +26,7 @@ import app.smallthings.email.legacy.ui.messageview.MessageContainerView.OnRender
 import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.textview.MaterialTextView
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.EmailAddress
@@ -52,16 +51,16 @@ class MessageTopView(
 
     private lateinit var viewAnimator: ToolableViewAnimator
     private lateinit var progressBar: ProgressBar
-    private lateinit var progressText: MaterialTextView
+    private lateinit var progressText: NativeXmlTextView
 
     lateinit var messageHeaderView: MessageHeader
 
     private lateinit var containerView: ViewGroup
-    private lateinit var downloadRemainderButton: MaterialButton
+    private lateinit var downloadRemainderButton: View
     private lateinit var attachmentCallback: AttachmentViewCallback
     private lateinit var messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>
     private lateinit var extraHeaderContainer: View
-    private lateinit var showPicturesButton: MaterialButton
+    private lateinit var showPicturesButton: View
 
     private var isShowingProgress = false
     private var showPicturesButtonClicked = false
@@ -215,7 +214,7 @@ class MessageTopView(
         resetAndPrepareMessageView(messageViewInfo)
         val view = layoutInflater.inflate(R.layout.message_content_crypto_error, containerView, false)
         setCryptoProviderIcon(providerIcon, view)
-        val cryptoErrorText = view.findViewById<MaterialTextView>(R.id.crypto_error_text)
+        val cryptoErrorText = view.findViewById<NativeXmlTextView>(R.id.crypto_error_text)
         val openPgpError = messageViewInfo.cryptoResultAnnotation.openPgpError
         if (openPgpError != null) {
             val errorText = openPgpError.message

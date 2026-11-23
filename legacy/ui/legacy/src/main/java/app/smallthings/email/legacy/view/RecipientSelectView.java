@@ -46,7 +46,7 @@ import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.ui.R;
 import app.smallthings.email.legacy.ui.compose.RecipientCircleImageView;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
-import com.google.android.material.textview.MaterialTextView;
+import android.widget.TextView;
 import com.tokenautocomplete.TokenCompleteTextView;
 import de.hdodenhof.circleimageview.CircleImageView;
 import app.smallthings.email.legacy.logging.Log;
@@ -627,7 +627,7 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
     }
 
     private static class RecipientTokenViewHolder {
-        final MaterialTextView vName;
+        final TextView vName;
         final CircleImageView vContactPhoto;
         final View cryptoStatus;
         final View cryptoStatusEnabled;

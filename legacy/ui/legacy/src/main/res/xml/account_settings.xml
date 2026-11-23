@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--suppress AndroidElementNotAllowed -->
 <PreferenceScreen
+    android:layout="@layout/preference_reverb"
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -8,32 +9,32 @@
     android:title="@string/account_settings_title_fmt"
     >
 
-    <Preference
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
         android:icon="@drawable/ic_settings"
         android:key="general"
         android:title="@string/account_settings_general_title"
         />
 
-    <Preference
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
         android:icon="@drawable/ic_mark_email_read"
         android:key="reading_mail"
         android:title="@string/account_settings_reading_mail"
         />
 
-    <Preference
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
         android:icon="@drawable/ic_sync"
         android:key="sync_and_notifications"
         android:title="@string/account_settings_sync_and_notifications"
         />
 
-    <Preference
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
         android:icon="@drawable/ic_edit"
         android:key="composing"
         android:title="@string/account_settings_composition"/>
 
 
-    <!-- TODO: Replace with Jetpack Compose settings in #11723 and #11724 -->
     <PreferenceScreen
+    android:layout="@layout/preference_reverb"
         android:icon="@drawable/ic_folder"
         android:key="folders"
         android:title="@string/account_settings_folders"
@@ -46,7 +47,7 @@
             android:title="@string/account_setup_auto_select_folder"
             />
 
-        <CheckBoxPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
             android:key="subscribed_folders_only"
             android:title="@string/account_setup_incoming_subscribed_folders_only_label"
             />
@@ -83,22 +84,22 @@
 
     </PreferenceScreen>
 
-    <!-- TODO: Replace with Jetpack Compose settings in #11722 -->
     <PreferenceScreen
+    android:layout="@layout/preference_reverb"
         android:icon="@drawable/ic_notifications"
         android:key="notifications"
         android:title="@string/notifications_title"
         app:isPreferenceVisible="false"
         >
 
-        <CheckBoxPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
             android:defaultValue="true"
             android:key="account_notify"
             android:summary="@string/account_settings_notify_summary"
             android:title="@string/account_settings_notify_label"
             />
 
-        <CheckBoxPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
             android:defaultValue="true"
             android:dependency="account_notify"
             android:key="account_notify_self"
@@ -106,7 +107,7 @@
             android:title="@string/account_settings_notify_self_label"
             />
 
-        <CheckBoxPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
             android:defaultValue="false"
             android:dependency="account_notify"
             android:key="account_notify_contacts_mail_only"
@@ -114,7 +115,7 @@
             android:title="@string/account_notify_contacts_mail_only_label"
             />
 
-        <CheckBoxPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
             android:defaultValue="false"
             android:dependency="account_notify"
             android:key="ignore_chat_messages"
@@ -137,7 +138,7 @@
             android:entryValues="@array/vibrate_pattern_values"
             />
 
-        <ListPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
             android:dependency="account_notify"
             android:key="notification_light"
             android:title="@string/account_settings_notification_light_label"
@@ -146,14 +147,14 @@
             app:useSimpleSummaryProvider="true"
             />
 
-        <CheckBoxPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
             android:defaultValue="true"
             android:key="account_notify_sync"
             android:summary="@string/account_settings_notify_sync_summary"
             android:title="@string/account_settings_notify_sync_label"
             />
 
-        <PreferenceCategory
+        <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
             android:key="notification_channels"
             android:title="@string/account_settings_notification_channels_label"
             >
@@ -172,27 +173,28 @@
                 tools:targetApi="o"
                 />
 
-        </PreferenceCategory>
+        </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
     </PreferenceScreen>
 
-    <Preference
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
         android:icon="@drawable/ic_search"
         android:key="search"
         android:title="@string/account_settings_search"
         />
 
     <PreferenceScreen
+    android:layout="@layout/preference_reverb"
         android:icon="@drawable/ic_lock"
         android:key="openpgp"
         android:title="@string/account_settings_crypto"
         >
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:key="openpgp_provider"
             android:title="@string/account_settings_crypto_app"
             />
 
-        <org.openintents.openpgp.util.OpenPgpKeyPreference
+        <app.smallthings.email.legacy.ui.settings.account.AccountOpenPgpKeyPreference
             android:dependency="openpgp_provider"
             android:key="openpgp_key"
             android:title="@string/account_settings_crypto_key"
@@ -206,7 +208,7 @@
             app:summaryOn="@string/switch_on"
             />
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:dependency="openpgp_key"
             android:key="openpgp_hide_sign_only"
             android:summaryOff="@string/account_settings_crypto_hide_sign_only_off"
@@ -214,14 +216,14 @@
             android:title="@string/account_settings_crypto_hide_sign_only"
             />
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:dependency="openpgp_key"
             android:key="openpgp_encrypt_subject"
             android:summary="@string/account_settings_crypto_encrypt_subject_subtitle"
             android:title="@string/account_settings_crypto_encrypt_subject"
             />
 
-        <SwitchPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
             android:dependency="openpgp_key"
             android:key="openpgp_encrypt_all_drafts"
             android:title="@string/account_settings_crypto_encrypt_all_drafts"
@@ -229,7 +231,7 @@
             android:summaryOff="@string/account_settings_crypto_encrypt_all_drafts_off"
             />
 
-        <Preference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
             android:dependency="openpgp_key"
             android:key="autocrypt_transfer"
             android:summary="@string/ac_transfer_setting_summary"

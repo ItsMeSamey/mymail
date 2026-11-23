@@ -15,6 +15,12 @@ android {
 
 dependencies {
     api(projects.core.ui.contract)
+    api(project(":native-ui"))
+
+    implementation(projects.core.ui.theme.api)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.coordinatorlayout)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
 
     implementation(projects.core.common)
 

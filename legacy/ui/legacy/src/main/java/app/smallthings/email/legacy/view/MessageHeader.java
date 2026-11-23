@@ -4,7 +4,6 @@ package app.smallthings.email.legacy.view;
 
 import android.content.Context;
 import android.content.res.Configuration;
-import android.content.res.ColorStateList;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.View.OnClickListener;
@@ -35,8 +34,7 @@ import app.smallthings.email.legacy.ui.messageview.MessageHeaderClickListener;
 import app.smallthings.email.legacy.ui.messageview.MessageViewRecipientFormatter;
 import app.smallthings.email.legacy.ui.messageview.RecipientNamesView;
 import app.smallthings.email.legacy.ui.messageview.NativeReaderMenu;
-import com.google.android.material.chip.Chip;
-import com.google.android.material.textview.MaterialTextView;
+import android.widget.TextView;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.common.mail.Flag;
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat;
@@ -56,18 +54,18 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private final MessageHelper messageHelper = DI.get(MessageHelper.class);
     private final FontSizes fontSizes = LegacyMail.getFontSizes();
 
-    private Chip accountNameView;
+    private NativeReaderAccountBadge accountNameView;
     private BottomBaselineTextView subjectView;
     private ImageView starView;
     private ImageView contactPictureView;
-    private MaterialTextView fromView;
+    private TextView fromView;
     private ImageView cryptoStatusIcon;
     private RecipientNamesView recipientNamesView;
-    private MaterialTextView dateView;
+    private TextView dateView;
     private ImageView menuPrimaryActionView;
     private View attachmentSummaryContainer;
-    private MaterialTextView attachmentSummaryText;
-    private MaterialTextView viewAllAttachmentsButton;
+    private TextView attachmentSummaryText;
+    private TextView viewAllAttachmentsButton;
 
     private RelativeDateTimeFormatter relativeDateTimeFormatter;
 
@@ -239,7 +237,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         if (showAccountIndicator) {
             accountNameView.setVisibility(View.VISIBLE);
             accountNameView.setText(account.getProfile().getName());
-            accountNameView.setChipBackgroundColor(ColorStateList.valueOf(account.getProfile().getColor()));
+            accountNameView.setAccountColor(account.getProfile().getColor());
         } else {
             accountNameView.setVisibility(View.GONE);
         }

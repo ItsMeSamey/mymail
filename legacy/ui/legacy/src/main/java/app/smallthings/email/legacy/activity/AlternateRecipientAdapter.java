@@ -18,7 +18,7 @@ import app.smallthings.email.legacy.activity.compose.RecipientAdapter;
 import app.smallthings.email.legacy.ui.ContactBadge;
 import app.smallthings.email.legacy.ui.R;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
-import com.google.android.material.textview.MaterialTextView;
+import android.widget.TextView;
 
 
 public class AlternateRecipientAdapter extends BaseAdapter {
@@ -180,13 +180,13 @@ public class AlternateRecipientAdapter extends BaseAdapter {
 
     private static class RecipientTokenHolder {
         public final View layoutHeader, layoutItem;
-        public final MaterialTextView headerName;
-        public final MaterialTextView headerLabel;
+        public final TextView headerName;
+        public final TextView headerLabel;
         public final ContactBadge headerPhoto;
         public final View headerRemove;
         public final View copyEmailAddress;
-        public final MaterialTextView itemAddress;
-        public final MaterialTextView itemAddressLabel;
+        public final TextView itemAddress;
+        public final TextView itemAddressLabel;
         public final ImageView itemCryptoStatus;
 
 

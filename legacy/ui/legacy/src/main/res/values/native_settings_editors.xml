@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="ReverbTimePreference">
+        <attr name="reverbHourFormat">
+            <enum name="auto" value="0" />
+            <enum name="h12" value="1" />
+            <enum name="h24" value="2" />
+        </attr>
+    </declare-styleable>
+    <item name="settings_time_hour_input" type="id" />
+    <item name="settings_time_minute_input" type="id" />
+    <item name="settings_time_editor_state" type="id" />
+    <string name="settings_time_hour">Hour</string>
+    <string name="settings_time_minute">Minute</string>
+    <string name="settings_time_range">Enter %1$d–%2$d</string>
+    <string name="settings_color_current">Current color</string>
+    <string-array name="settings_color_names">
+        <item>Red</item><item>Pink</item><item>Purple</item><item>Deep purple</item>
+        <item>Indigo</item><item>Blue</item><item>Light blue</item><item>Cyan</item>
+        <item>Teal</item><item>Green</item><item>Light green</item><item>Lime</item>
+        <item>Yellow</item><item>Amber</item><item>Orange</item><item>Deep orange</item>
+        <item>Brown</item><item>Grey</item><item>Blue grey</item><item>Black</item>
+    </string-array>
+</resources>

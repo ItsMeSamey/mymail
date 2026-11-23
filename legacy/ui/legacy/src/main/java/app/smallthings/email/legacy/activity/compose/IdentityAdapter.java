@@ -17,7 +17,7 @@ import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.core.android.account.Identity;
 import app.smallthings.email.legacy.ui.R;
 import app.smallthings.email.legacy.ui.identity.IdentityFormatter;
-import com.google.android.material.textview.MaterialTextView;
+import android.widget.TextView;
 
 
 /**
@@ -142,12 +142,12 @@ public class IdentityAdapter extends BaseAdapter {
     }
 
     static class AccountHolder {
-        public MaterialTextView name;
+        public TextView name;
         public View chip;
     }
 
     static class IdentityHolder {
-        public MaterialTextView name;
-        public MaterialTextView description;
+        public TextView name;
+        public TextView description;
     }
 }
