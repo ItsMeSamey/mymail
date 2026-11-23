@@ -15,6 +15,7 @@ import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
+import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -115,6 +116,23 @@ class WindowCaptureTest {
                     }
                 }
             }
+            if (VisualFixtureAdapter.sourceKind == "fork" && fixture in setOf("settings-display", "settings-interaction")) {
+                capture.onMain {
+                    val fragment = fragments(activity).filterIsInstance<PreferenceFragmentCompat>()
+                        .single { it.isVisible && it.preferenceScreen.key == spec.preferenceRoot }
+                    val expected = if (fixture == "settings-display") {
+                        listOf("theme")
+                    } else {
+                        listOf("swipe_action_right", "swipe_action_left", "privacy_incognito_keyboard", "notification_actions_settings")
+                    }
+                    for (key in expected) check(fragment.findPreference<Preference>(key) != null) {
+                        "Missing current settings control: $key"
+                    }
+                    for (key in retiredGlobalKeys) check(fragment.findPreference<Preference>(key) == null) {
+                        "Retired global settings control remains: $key"
+                    }
+                }
+            }
             // Reapply the local-only keyboard policy after navigation. Do not alter persistent preferences.
             capture.onMain {
                 activity.getSystemService(InputMethodManager::class.java)
@@ -156,17 +174,33 @@ class WindowCaptureTest {
             general("display_preferences", "display_preferences")
         }
         "settings-interaction" -> general("interaction_preferences", "interaction_preferences")
-        "settings-notifications" -> general("notification_preferences", "notifications_title")
+        "settings-notifications" -> {
+            check(VisualFixtureAdapter.sourceKind == "reference") {
+                "Notification customization is now in Interaction settings."
+            }
+            general("notification_preferences", "notifications_title")
+        }
         "settings-network" -> {
             check(VisualFixtureAdapter.sourceKind == "reference") { "Network settings were removed from the fork." }
             general("network_preferences", "network_preferences")
         }
-        "settings-privacy" -> general("privacy_preferences", "privacy_preferences")
+        "settings-privacy" -> {
+            check(VisualFixtureAdapter.sourceKind == "reference") {
+                "Use the owned mailbox privacy fixture; Incognito keyboard is global in Interaction settings."
+            }
+            general("privacy_preferences", "privacy_preferences")
+        }
         "settings-debug" -> general("debug_preferences", "debug_preferences")
         else -> error(
             "Fixture '$id' is not implemented. Server/OAuth/mail/notification fixtures require explicit synthetic adapters.",
         )
     }
+
+    private val retiredGlobalKeys = listOf(
+        "privacy_hide_useragent", "privacy_hide_timezone", "client_id_preset_key",
+        "quiet_time_enabled", "disable_notifications_during_quiet_time", "quiet_time_starts", "quiet_time_ends",
+        "lock_screen_notification_visibility", "notification_summary_delete", "notification_show_contact_picture",
+    )
 
     private fun general(key: String, label: String) =
         FixtureSpec(VisualFixtureAdapter.generalSettingsActivity, preferenceRoot = key, preferenceLabel = label)

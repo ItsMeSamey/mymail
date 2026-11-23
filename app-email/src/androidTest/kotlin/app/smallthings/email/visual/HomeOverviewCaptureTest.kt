@@ -2,6 +2,7 @@ package app.smallthings.email.visual
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -9,6 +10,7 @@ import android.widget.TextView
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.FragmentManager
+import androidx.preference.Preference
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,10 +20,13 @@ import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.legacy.ui.settings.SettingsListFragment
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import smallthingz.ui.text.view.ParagraphView
 
 /** Explicit opt-in: true production home in the dedicated offline visual application only. */
 @RunWith(AndroidJUnit4::class)
@@ -38,6 +43,12 @@ class HomeOverviewCaptureTest {
     fun captureActualSettings() = captureOwnedAccountFixture(
         allowedFixtures = setOf("settings-main"),
         requiredScope = "isolated-demo-settings",
+    )
+
+    @Test
+    fun captureActualMailboxPrivacy() = captureOwnedAccountFixture(
+        allowedFixtures = setOf("settings-mailbox-privacy"),
+        requiredScope = "isolated-demo-mailbox-settings",
     )
 
     @Test
@@ -65,7 +76,13 @@ class HomeOverviewCaptureTest {
                 instrumentation,
                 ownedSyntheticAccountIds = { listOf(session.accountId.toString()) },
             ) { session.assertOwnedAccountsOnly() }
-            val home = if (fixture == "settings-main") {
+            val home = if (fixture == "settings-mailbox-privacy") {
+                instrumentation.startActivitySync(
+                    Intent(instrumentation.targetContext, AccountSettingsActivity::class.java)
+                        .putExtra("accountUuid", session.accountId.toString())
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } else if (fixture == "settings-main") {
                 instrumentation.startActivitySync(
                     Intent(instrumentation.targetContext, SettingsActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -74,7 +91,36 @@ class HomeOverviewCaptureTest {
                 instrumentation.startActivitySync(session.homeIntent())
             }
             activity = home
-            if (fixture == "settings-main") {
+            if (fixture == "settings-mailbox-privacy") {
+                check(home is AccountSettingsActivity)
+                await("Real mailbox privacy controls did not bind.") {
+                    session.assertOwnedAccountsOnly()
+                    capture.onMain {
+                        accountSettingsFragment(home)?.let { fragment ->
+                            check(fragment.findPreference<Preference>("privacy_incognito_keyboard") == null) {
+                                "Incognito keyboard belongs only in global Interaction settings."
+                            }
+                            mailboxPrivacyKeys.all { fragment.findPreference<Preference>(it) != null }
+                        } == true
+                    }
+                }
+                capture.onMain {
+                    checkNotNull(accountSettingsFragment(home)).scrollToPreference("account_client_identity")
+                }
+                await("Mailbox privacy rows did not become visible together.") {
+                    session.assertOwnedAccountsOnly()
+                    capture.onMain {
+                        val fragment = accountSettingsFragment(home) ?: return@onMain false
+                        val list = fragment.listView
+                        val visible = fullyVisibleMailboxText(list, home.window.decorView)
+                        list.isShown && list.isAttachedToWindow && !list.isComputingLayout &&
+                            list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
+                            mailboxPrivacyKeys.all { key ->
+                                fragment.findPreference<Preference>(key)?.title?.toString() in visible
+                            }
+                    }
+                }
+            } else if (fixture == "settings-main") {
                 check(home is SettingsActivity)
                 await("Real settings fragment did not bind its populated settings list.") {
                     session.assertOwnedAccountsOnly()
@@ -135,6 +181,40 @@ class HomeOverviewCaptureTest {
         }
     }
 
+    /** Read only the current owned list; native toggles use ParagraphView, actions use NativeText. */
+    private fun fullyVisibleMailboxText(list: RecyclerView, decor: View): List<String> {
+        val viewport = Rect()
+        val windowBounds = Rect()
+        if (!list.getGlobalVisibleRect(viewport) || !decor.getGlobalVisibleRect(windowBounds) ||
+            !viewport.intersect(windowBounds) || viewport.isEmpty
+        ) return emptyList()
+        fun collect(view: View): List<String> {
+            if (!view.isShown || !view.isAttachedToWindow) return emptyList()
+            val label = when (view) {
+                is TextView -> view.text.toString()
+                is ParagraphView -> view.getText()
+                else -> null
+            }
+            val bounds = Rect()
+            val own = if (!label.isNullOrEmpty() && view.width > 0 && view.height > 0 &&
+                view.getGlobalVisibleRect(bounds) && bounds.width() == view.width && bounds.height() == view.height &&
+                viewport.contains(bounds)
+            ) listOf(label) else emptyList()
+            return if (view is ViewGroup) {
+                own + (0 until view.childCount).flatMap { collect(view.getChildAt(it)) }
+            } else own
+        }
+        return collect(list)
+    }
+
+    private val mailboxPrivacyKeys = listOf(
+        "account_client_identity", "account_hide_mail_client", "account_hide_timezone",
+    )
+
+    private fun accountSettingsFragment(activity: AccountSettingsActivity): AccountSettingsFragment? =
+        activity.supportFragmentManager.fragments.filterIsInstance<AccountSettingsFragment>()
+            .singleOrNull { it.isAdded && it.isVisible }
+
     private fun settingsListReady(activity: SettingsActivity): Boolean {
         fun find(manager: FragmentManager): SettingsListFragment? {
             for (fragment in manager.fragments.filter { it.isAdded }) {
@@ -147,7 +227,7 @@ class HomeOverviewCaptureTest {
         val list = fragment.view?.findViewById<RecyclerView>(R.id.settings_list) ?: return false
         if (!list.isShown || !list.isAttachedToWindow || list.isComputingLayout ||
             list.scrollState != RecyclerView.SCROLL_STATE_IDLE || list.childCount == 0 ||
-            (list.adapter?.itemCount ?: 0) < 11
+            (list.adapter?.itemCount ?: 0) == 0
         ) return false
         // These are real bound top-level controls. The owned account check remains independent.
         val texts = visibleText(list)
