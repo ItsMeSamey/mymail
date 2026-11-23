@@ -9,8 +9,6 @@
     <string name="app_license">Apache licencija, versija 2.0</string>
     <string name="about_project_title">Atvirojo kodo projektas</string>
     <string name="about_website_title">Svetainė</string>
-    <string name="get_help_title">Gauti pagalbos</string>
-    <string name="user_forum_title">Naudotojų forumas</string>
     <string name="about_libraries">Bibliotekos</string>
     <string name="license">Licencija</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Perkelti</string>
     <string name="move_to_drafts_action">Perkelti į Juodraščius</string>
     <string name="refile_action">Pertvarkyti…</string>
-    <string name="done_action">Atlikta</string>
     <string name="discard_action">Atmesti</string>
     <string name="save_draft_action">Išsaugoti kaip juodraštį</string>
-    <string name="check_mail_action">Tikrinti paštą</string>
     <string name="send_messages_action">Siųsti laiškus</string>
     <string name="refresh_folders_action">Atnaujinti aplankų sąrašus</string>
     <string name="filter_folders_action">Rasti aplanko</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Ieškoti visur</string>
     <string name="search_results">Paieškos rezultatai</string>
     <string name="new_messages_title">Naujas laiškas</string>
-    <string name="folders_action">Tvarkyti aplankus</string>
     <string name="account_settings_action">Paskyros nustatymai</string>
     <string name="remove_account_action">Pašalinti paskyrą</string>
     <string name="mark_as_read_action">Žymėti kaip skaitytą</string>
@@ -65,15 +60,7 @@
     <string name="copy_action">Kopijuoti</string>
     <string name="unsubscribe_action">Atsisakyti prenumeratos</string>
     <string name="show_headers_action">Rodyti antraštes</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Adresas nukopijuotas į iškarpinę</item>
-        <item quantity="few">Adresai nukopijuoti į iškarpinę</item>
-        <item quantity="many">Adresų nukopijuota į iškarpinę</item>
-        <item quantity="other">Adresų nukopijuota į iškarpinę</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Nukopijuotas temos tekstas į iškarpinę</string>
-    <string name="message_view_theme_action_dark">Perjungti į tamsią temą</string>
-    <string name="message_view_theme_action_light">Perjungti į šviesią temą</string>
     <string name="mark_as_unread_action">Žymėti kaip neskaitytą</string>
     <string name="read_receipt">Pranešimas apie perskaitymą</string>
     <string name="read_receipt_enabled">Prašys pranešti apie perskaitymą</string>
@@ -161,8 +148,6 @@
     <string name="message_compose_description_edit_quoted_text">Redaguoti cituojamą tekstą</string>
     <string name="remove_attachment_action">Pašalinti priedą</string>
     <string name="message_to_label">Kam:</string>
-    <string name="message_view_cc_label">Cc:</string>
-    <string name="message_view_bcc_label">Bcc:</string>
     <string name="message_view_status_attachment_not_saved">Nepavyko išsaugoti priedo.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">kam <xliff:g id="recipients">%s</xliff:g></string>
@@ -174,8 +159,6 @@
     <string name="message_view_show_remote_images_action">Rodyti nuotolinius paveikslėlius</string>
     <string name="message_view_no_viewer">Nepavyko rasto <xliff:g id="mimetype">%s</xliff:g> peržiūros programos.</string>
     <string name="message_view_download_remainder">Parsiųsti visą laišką</string>
-    <string name="message_view_sender_label">per %1$s</string>
-    <string name="from_same_sender">Daugiau iš šio siuntėjo</string>
     <string name="message_discarded_toast">Laiškas pašalintas</string>
     <string name="message_saved_toast">Laiškas išsaugotas kaip juodraštis</string>
     <string name="global_settings_flag_label">Rodyti žvaigždutes</string>
@@ -225,7 +208,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Pašalinti „User-Agent“ antraštę iš siunčiamų laiškų</string>
     <string name="global_settings_privacy_hide_timezone">Slėpti laiko juostą</string>
     <string name="global_settings_privacy_hide_timezone_detail">Naudoti UTC laiko juostą laiško antraštėse ir atsakymo antraštėje vietoj vietinės laiko juostos</string>
-    <string name="global_settings_notification_quick_delete_title">Rodyti mygtuką „Šalinti“</string>
     <string name="global_settings_notification_quick_delete_never">Niekada</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Vieno laiško pranešimui</string>
     <string name="global_settings_notification_quick_delete_always">Visada</string>
@@ -242,11 +224,9 @@
     <string name="quiet_time_starts">Tylos laikas prasideda</string>
     <string name="quiet_time_ends">Tylos laikas baigiasi</string>
     <string name="account_setup_basics_title">Nustatyti naują paskyrą</string>
-    <string name="account_setup_incoming_delete_policy_label">Kai pašalinu laišką</string>
     <string name="account_setup_incoming_delete_policy_never_label">Nešalinti serveryje</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Pašalinti iš serverio</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Pažymėti kaip skaitytą serveryje</string>
-    <string name="account_setup_expunge_policy_label">Pašalinti ištrintus laiškus serveryje</string>
     <string name="account_setup_expunge_policy_immediately">Tuojau pat</string>
     <string name="account_setup_expunge_policy_on_poll">Kai užklausiama</string>
     <string name="account_setup_expunge_policy_manual">Rankiniu būdu</string>
@@ -265,7 +245,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Kas 6 valandas</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Kas 12 valandų</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Kas 24 valandas</string>
-    <string name="idle_refresh_period_label">Atnaujinti IDLE prisijungimą</string>
     <string name="idle_refresh_period_2min">Kas 2 minutes</string>
     <string name="idle_refresh_period_3min">Kas 3 minutes</string>
     <string name="idle_refresh_period_6min">Kas 6 minutes</string>
@@ -331,7 +310,6 @@
     <string name="account_settings_upload_sent_messages_summary">Įkelti laiškus į išsiųstų laiškų aplanką po išsiuntimo</string>
     <string name="account_settings_general_title">Bendri nustatymai</string>
     <string name="account_settings_reading_mail">Skaitomas paštas</string>
-    <string name="account_settings_sync">Gaunamas paštas</string>
     <string name="account_settings_folders">Aplankai</string>
     <string name="account_settings_quote_prefix_label">Redaguojamo teksto priedėlis</string>
     <string name="account_settings_crypto">Visapusiškas šifravimas</string>
@@ -434,7 +412,6 @@
     <string name="edit_identity_email_hint">(Būtina)</string>
     <string name="edit_identity_reply_to_label">Atsakymo adresas</string>
     <string name="edit_identity_reply_to_hint">(Nebūtina)</string>
-    <string name="edit_identity_signature_label">Parašas</string>
     <string name="edit_identity_signature_hint">(Nebūtina)</string>
     <string name="account_settings_signature_use_label">Naudoti parašą</string>
     <string name="account_settings_signature_label">Parašas</string>
@@ -482,20 +459,13 @@
     <string name="messagelist_preferences">Laiškų sąrašai</string>
     <string name="messageview_preferences">Laiškai</string>
     <string name="settings_theme_label">Tema</string>
-    <string name="settings_message_theme_label">Laiško peržiūros tema</string>
-    <string name="settings_compose_theme_label">Kūrimo tema</string>
     <string name="settings_language_label">Kalba</string>
     <string name="preference_search_no_results">Nerasta jokių nustatymų</string>
-    <string name="settings_message_theme_selection_label">Numatyta laiško tema</string>
-    <string name="settings_message_theme_selection_summary_off">Peržiūrint laišką, pasirinkti laiško peržiūros temą</string>
-    <string name="settings_message_theme_selection_summary_on">Naudoti numatytą laiškų peržiūros temą</string>
     <string name="setting_language_system">Sistemos numatyta</string>
-    <string name="background_ops_label">Sinchronizuoti fone</string>
     <string name="background_ops_never">Niekada</string>
     <string name="background_ops_always">Visada</string>
     <string name="background_ops_auto_sync_only">Kai pažymėtas „automatinis sinchronizavimas“</string>
     <string name="batch_select_all">Pasirinkti viską</string>
-    <string name="account_setup_push_limit_label">Kiek daugiausia aplankų tikrinti siunčiant</string>
     <string name="account_setup_push_limit_5">5 aplankai</string>
     <string name="account_setup_push_limit_10">10 aplankų</string>
     <string name="account_setup_push_limit_25">25 aplankai</string>
@@ -504,7 +474,6 @@
     <string name="account_setup_push_limit_250">250 aplankų</string>
     <string name="account_setup_push_limit_500">500 aplankų</string>
     <string name="account_setup_push_limit_1000">1000 aplankų</string>
-    <string name="animations_title">Animacija</string>
     <string name="show_unified_inbox_title">Rodyti suvestinius gautuosius</string>
     <string name="show_starred_count_title">Rodyti žvaigždučių skaičių</string>
     <string name="integrated_inbox_title">Suvestiniai gautieji</string>
@@ -572,7 +541,6 @@
     <string name="dialog_confirm_spam_cancel_button">Ne</string>
     <string name="dialog_attachment_progress_title">Priedas atsiunčiamas</string>
     <string name="settings_list_backup_category">Atsarginė kopija</string>
-    <string name="settings_list_miscellaneous_category">Įvairūs</string>
     <string name="settings_export_title">Eksportuoti nustatymus</string>
     <string name="settings_export_button">Eksportuoti</string>
     <string name="settings_export_share_button">Bendrinti</string>
@@ -783,7 +751,6 @@
     <string name="push_notification_info">Bakstelėkite, jei norite sužinoti daugiau.</string>
     <string name="push_info_title">Push Info</string>
     <string name="push_info_configure_notification_text">Tačiau Android taip pat leidžia paslėpti pranešimą.</string>
-    <string name="push_info_learn_more_text">Sužinoti daugiau</string>
     <string name="push_info_configure_notification_action">Konfiguruoti pranešimą</string>
     <string name="push_info_disable_push_text">Jei jums nereikia momentinių pranešimų apie naujus laiškus, turėtumėte išjungti Push ir naudoti Polling. Polling reguliariai tikrina, ar yra naujų laiškų, ir pranešimo nereikia.</string>
     <string name="push_info_disable_push_action">Išjungti Push</string>
@@ -841,9 +808,7 @@
     <string name="general_settings_post_remove_action_title">Pašalinus ar perkėlus laišką</string>
     <string name="general_settings_right_swipe_title">Braukimas dešinėn</string>
     <string name="general_settings_left_swipe_title">Braukimas kairėn</string>
-    <string name="general_settings_swipe_actions_title">Braukimo veiksmai</string>
     <string name="general_settings_ui_density_compact">Didesnis</string>
-    <string name="general_settings_message_list_density_title">Tankis</string>
     <string name="message_details_missing_date">Trūksta „Date“ antraštės</string>
     <string name="general_settings_post_mark_as_unread_action_title">Pažymėjus laišką kaip neskaitytą</string>
     <string name="general_settings_post_mark_as_unread_action_stay">Likti šiame laiške</string>
@@ -860,8 +825,6 @@
     <string name="empty_spam_action">Valyti brukalo aplanką</string>
     <string name="save_attachment_action">Įrašyti priedą</string>
     <string name="folder_settings_notifications_label">Pranešimai</string>
-    <string name="volume_navigation_summary">Laiško rodinyje leisti pereiti tarp laiškų naudojantis garsumo mygtukais</string>
-    <string name="volume_navigation_title_short">Perėjimas garsumo mygtukais</string>
     <string name="dialog_confirm_empty_spam_title">Patvirtinkite brukalo aplanko išvalymą</string>
     <string name="dialog_confirm_empty_spam_message">Ar tikrai norite išvalyti brukalo aplanką?</string>
     <string name="folder_settings_visible_label">Rodyti aplanką</string>
@@ -874,7 +837,6 @@
     <string name="push_notification_state_alarm_permission_missing">Trūksta leidimo nustatyti pranešimus</string>
     <string name="push_notification_grant_alarm_permission">Paspauskite norėdami suteikti leidimą.</string>
     <string name="folder_settings_push_label">Įjungti \"Push\"</string>
-    <string name="settings_list_action_support">Palaikyti <xliff:g id="app_name">%s</xliff:g></string>
     <string name="expand_content_description">Išplėsti</string>
     <string name="debug_enable_sync_debug_logging_title">Įjungti klaidų rašymo sinchronizavimą</string>
     <string name="archiving_not_available_for_this_account">Šiai paskyrai archyvavimas neprieinamas.</string>

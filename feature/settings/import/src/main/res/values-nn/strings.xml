@@ -30,9 +30,5 @@
     <string name="settings_import_status_not_imported">Ikkje importert</string>
     <string name="settings_import_status_error">Feil under import</string>
     <string name="settings_import_incoming_server_password_hint">Passord for innkomande tenar</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">For å vere i stand til å bruke kontoen \"<xliff:g id="account">%s</xliff:g>\" må du angje tenar-passordet.</item>
-        <item quantity="other">For å vere i stand til å bruke kontoen \"<xliff:g id="account">%s</xliff:g>\" må du angje tenar-passorda.</item>
-    </plurals>
     <string name="settings_import_oauth_description">For å bruke denne e-postkontoen, må du logge inn, og gje tilgjenge til e-postane dine.</string>
 </resources>

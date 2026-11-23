@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">شکست درون‌برد</string>
     <string name="settings_import_later_button">بعداً</string>
     <string name="settings_importing">در حال درون‌برد تنظیمات…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">برای اینکه بتوانید از حساب «<xliff:g id="account">%s</xliff:g>» استفاده کنید، باید گذرواژهٔ سرور را ارائه نمایید.</item>
-        <item quantity="other">برای اینکه بتوانید از حساب «<xliff:g id="account">%s</xliff:g>» استفاده کنید، باید گذرواژه‌های سرور را ارائه نمایید.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">گذرواژهٔ سرور ورودی</string>
     <string name="settings_import_outgoing_server_password_hint">گذرواژهٔ سرور خروجی</string>
     <string name="settings_import_use_same_password_for_outgoing_server">برای سرور خروجی از همان گذرواژه استفاده کن</string>

@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_image_description">Wybierz obraz reprezentujący konto.</string>
     <string name="account_settings_general_avatar_image_select">Wybierz obraz</string>
     <string name="account_settings_general_avatar_image_title">Obraz awatara</string>
-    <string name="account_settings_avatar_error_unsupported_format">Obsługiwane są tylko obrazy JPEG.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Tylko JPEG</string>
     <string name="account_settings_reading_mail">Czytanie poczty</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Oznacz jako przeczytane po otwarciu</string>
     <string name="account_settings_mark_message_as_read_on_view_summary">Oznacz wiadomość jako przeczytaną przy otwieraniu</string>

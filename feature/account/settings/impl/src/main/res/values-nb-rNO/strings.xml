@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_image_title">Avatarbilde</string>
     <string name="account_settings_general_avatar_image_description">Velg et bilde som representerer kontoen din.</string>
     <string name="account_settings_general_avatar_image_select">Velg bilde</string>
-    <string name="account_settings_avatar_error_unsupported_format">Bare JPEG-bilde støttes.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Bare JPEG</string>
     <string name="account_settings_show_pictures_label">Alltid vis bilder</string>
     <string name="account_settings_reading_mail">Leser e-post</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Merk som lest etter åpning</string>

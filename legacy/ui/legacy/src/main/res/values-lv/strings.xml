@@ -9,8 +9,6 @@
     <string name="app_license">Apache licence, Versija 2.0</string>
     <string name="about_project_title">Atklātā koda projekts</string>
     <string name="about_website_title">Tīmekļvietne</string>
-    <string name="get_help_title">Saņemt palīdzību</string>
-    <string name="user_forum_title">Lietotāju forums</string>
     <string name="about_libraries">Vārdnīcas</string>
     <string name="license">Licence</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Pārvietot</string>
     <string name="move_to_drafts_action">Pārvietot uz melnrakstiem</string>
     <string name="refile_action">Atkārtoti iearhivēt…</string>
-    <string name="done_action">Darīts</string>
     <string name="discard_action">Izmest</string>
     <string name="save_draft_action">Saglabāt kā melnrakstu</string>
-    <string name="check_mail_action">Pārbaudīt pastu</string>
     <string name="send_messages_action">Sūtīt ziņas</string>
     <string name="refresh_folders_action">Aktualizēt mapju sarakstu</string>
     <string name="filter_folders_action">Meklēt mapi</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Meklēt visur</string>
     <string name="search_results">Meklēšanas rezultāti</string>
     <string name="new_messages_title">Jaunās ziņas</string>
-    <string name="folders_action">Pārvaldīt mapes</string>
     <string name="account_settings_action">Konta iestatījumi</string>
     <string name="remove_account_action">Dzēst kontu</string>
     <string name="mark_as_read_action">Atzīmēt kā lasītu</string>
@@ -65,14 +60,7 @@
     <string name="copy_action">Kopēt</string>
     <string name="unsubscribe_action">Atrakstīties</string>
     <string name="show_headers_action">Rādīt ziņas galvu</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="zero">Adrese iekopēta starpenē</item>
-        <item quantity="one">Adrese iekopēta starpenē</item>
-        <item quantity="other">Adreses iekopētas starpenē</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Temata teksts iekopēts starpenē</string>
-    <string name="message_view_theme_action_dark">Pārslēgt uz tumšo motīvu</string>
-    <string name="message_view_theme_action_light">Pārslēgt uz gaišo motīvu</string>
     <string name="mark_as_unread_action">Atzīmēt kā nelasītu</string>
     <string name="read_receipt">Izlasīšanas apstiprinājums</string>
     <string name="read_receipt_enabled">Pieprasīt izlasīšanas apstiprinājumu</string>
@@ -160,8 +148,6 @@
     <string name="message_compose_description_edit_quoted_text">Redigēt citēto tekstu</string>
     <string name="remove_attachment_action">Noņemt pielikumu</string>
     <string name="message_to_label">Kam:</string>
-    <string name="message_view_cc_label">Cc (redzama kopija):</string>
-    <string name="message_view_bcc_label">Bcc (neredzama kopija):</string>
     <string name="message_view_status_attachment_not_saved">Nevar saglabāt pielikumu.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">kam <xliff:g id="recipients">%s</xliff:g></string>
@@ -173,8 +159,6 @@
     <string name="message_view_show_remote_images_action">Rādīt lejupielādējamos attēlus</string>
     <string name="message_view_no_viewer">Nevar atrast programmu, lai atvērtu <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">lejupielādēt pilnu vēstuli</string>
-    <string name="message_view_sender_label">caur %1$s</string>
-    <string name="from_same_sender">Vairāk no šī nosūtītāja</string>
     <string name="message_discarded_toast">Ziņas rakstīšana atcelta</string>
     <string name="message_saved_toast">Ziņa saglabāta kā melnraksts</string>
     <string name="global_settings_flag_label">Rādīt zvaigznītes</string>
@@ -202,7 +186,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Apzīmēt visas ziņas kā lasītas</string>
     <string name="global_settings_confirm_action_delete_notif">Dzēst (no paziņojuma)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Vilkšanas/glaudīšanas darbības</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Vilkt pa labi</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -224,7 +207,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Pārvietot</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Blīvums</string>
     <string name="general_settings_ui_density_compact">Kompakts</string>
     <string name="general_settings_ui_density_default">Noklusējuma</string>
     <string name="general_settings_ui_density_relaxed">Brīvāks</string>
@@ -232,7 +214,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Email lietotāj-aģentu ziņas galvenē nenorādīt</string>
     <string name="global_settings_privacy_hide_timezone">Laika zonu nerādīt</string>
     <string name="global_settings_privacy_hide_timezone_detail">Izmantot UTC laika zonu ziņas galvenē un atbildes galvenē</string>
-    <string name="global_settings_notification_quick_delete_title">Rādīt pogu \'Dzēst\'</string>
     <string name="global_settings_notification_quick_delete_never">Nekad</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Vienas ziņas paziņojumam</string>
     <string name="global_settings_notification_quick_delete_always">Vienmēr</string>
@@ -249,11 +230,9 @@
     <string name="quiet_time_starts">Netraucēšanas laika sākums</string>
     <string name="quiet_time_ends">Netraucēšanas laika beigas</string>
     <string name="account_setup_basics_title">Iestatīt jaunu kontu</string>
-    <string name="account_setup_incoming_delete_policy_label">Kad es izdzēšu ziņu</string>
     <string name="account_setup_incoming_delete_policy_never_label">to no servera nedzēst</string>
     <string name="account_setup_incoming_delete_policy_delete_label">to no servera dzēst</string>
     <string name="account_setup_incoming_delete_policy_markread_label">uz servera apzīmēt kā lasītu</string>
-    <string name="account_setup_expunge_policy_label">Izdzēst ziņas arī no servera</string>
     <string name="account_setup_expunge_policy_immediately">Uzreiz</string>
     <string name="account_setup_expunge_policy_on_poll">Sazināšanās ar serveri laikā</string>
     <string name="account_setup_expunge_policy_manual">Pašrocīgi</string>
@@ -272,7 +251,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Katras 6 stundas</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Katras 12 stundas</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Katras 24 stundas</string>
-    <string name="idle_refresh_period_label">Atsvaidzināt IDLE savienojumu</string>
     <string name="idle_refresh_period_2min">Katras 2 minūtes</string>
     <string name="idle_refresh_period_3min">Katras 3 minūtes</string>
     <string name="idle_refresh_period_6min">Katras 6 minūtes</string>
@@ -338,7 +316,6 @@
     <string name="account_settings_upload_sent_messages_summary">Pēc nosūtīšanas augšuplādēt ziņas mapē Nosūtne</string>
     <string name="account_settings_general_title">Vispārīgi iestatījumi</string>
     <string name="account_settings_reading_mail">Ielasa pastu</string>
-    <string name="account_settings_sync">Pārbauda/saņem pastu</string>
     <string name="account_settings_folders">Mapes</string>
     <string name="account_settings_quote_prefix_label">Citētā teksta prefikss</string>
     <string name="account_settings_crypto">End-to-end šifrēšana</string>
@@ -441,7 +418,6 @@
     <string name="edit_identity_email_hint">(obligāts)</string>
     <string name="edit_identity_reply_to_label">Atbildēt uz adresi</string>
     <string name="edit_identity_reply_to_hint">(neobligāts)</string>
-    <string name="edit_identity_signature_label">Paraksts</string>
     <string name="edit_identity_signature_hint">(neobligāts)</string>
     <string name="account_settings_signature_use_label">Izmantot parakstu</string>
     <string name="account_settings_signature_label">Paraksts</string>
@@ -489,20 +465,13 @@
     <string name="messagelist_preferences">Ziņu saraksts</string>
     <string name="messageview_preferences">Ziņas</string>
     <string name="settings_theme_label">Motīvs</string>
-    <string name="settings_message_theme_label">Ziņas skata motīvs</string>
-    <string name="settings_compose_theme_label">Ziņas rakstīšanas motīvs</string>
     <string name="settings_language_label">Valoda</string>
     <string name="preference_search_no_results">Iestatījumi nav atrasti</string>
-    <string name="settings_message_theme_selection_label">Fiksēts ziņas motīvs</string>
-    <string name="settings_message_theme_selection_summary_off">Izvēlieties ziņas skata motīvu, kad skatāt ziņu</string>
-    <string name="settings_message_theme_selection_summary_on">Izmantot fiksētu ziņas skata motīvu</string>
     <string name="setting_language_system">Sistēmas noklusējums</string>
-    <string name="background_ops_label">Sinhronizēšana fonā</string>
     <string name="background_ops_never">Nekad</string>
     <string name="background_ops_always">Vienmēr</string>
     <string name="background_ops_auto_sync_only">Kad izvēlēta \'Automātiska sinhronizācija\'</string>
     <string name="batch_select_all">Atzīmēt visus</string>
-    <string name="account_setup_push_limit_label">Maksimālais mapju skaits, kas pārbaudāms ar grūdeni/stūmekli (push)</string>
     <string name="account_setup_push_limit_5">5 mapes</string>
     <string name="account_setup_push_limit_10">10 mapes</string>
     <string name="account_setup_push_limit_25">25 mapes</string>
@@ -511,7 +480,6 @@
     <string name="account_setup_push_limit_250">250 mapes</string>
     <string name="account_setup_push_limit_500">500 mapes</string>
     <string name="account_setup_push_limit_1000">1000 mapes</string>
-    <string name="animations_title">Animācija</string>
     <string name="show_unified_inbox_title">Rādīt Apvienoto pastkasti (Iesūtni)</string>
     <string name="show_starred_count_title">Parādīt zvaigžņoto ziņu skaitu</string>
     <string name="integrated_inbox_title">Apvienotā Iesūtne</string>
@@ -577,7 +545,6 @@
     <string name="dialog_confirm_spam_cancel_button">Nē</string>
     <string name="dialog_attachment_progress_title">Lejupielādē pielikumu</string>
     <string name="settings_list_backup_category">Rezerves kopēšana</string>
-    <string name="settings_list_miscellaneous_category">Dažādi</string>
     <string name="settings_export_title">Eksportēt iestatījumus</string>
     <string name="settings_export_button">Eksportēt</string>
     <string name="settings_export_share_button">Kopīgot</string>
@@ -786,7 +753,6 @@
     <string name="push_notification_info">Pieskarieties, lai uzzinātu vairāk.</string>
     <string name="push_info_title">Grūdeņa/stūmekļa (push) informācija</string>
     <string name="push_info_configure_notification_text">Taču Android Jums ļauj arī paslēpt paziņojumu.</string>
-    <string name="push_info_learn_more_text">Uzzināt vairāk</string>
     <string name="push_info_configure_notification_action">Konfigurēt paziņojumu</string>
     <string name="push_info_disable_push_text">Ja nevēlaties saņemt invazīvus paziņojumus par jaunām ziņām, atslēdziet \"grūdeli/stūmekli\" (push) un izmantojiet aptaujāšanu (pooling). Aptauja pārbauda pastu ik pēc noteikta laika un tai nav vajadzīgs grūdenis/stūmeklis (push).</string>
     <string name="push_info_disable_push_action">Atspējot grūdeni/stūmekli (push)</string>
@@ -859,5 +825,4 @@
     <string name="account_delete_dlg_instructions_fmt">Konts <xliff:g id="account">%1$s</xliff:g> tiks noņemts no <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="about_title">Par <xliff:g id="app_name">%s</xliff:g></string>
     <string name="folder_settings_visible_label">Rādīt mapi</string>
-    <string name="settings_list_action_support">Atbalstiet <xliff:g id="app_name">%s</xliff:g></string>
 </resources>

@@ -9,8 +9,6 @@
     <string name="app_license">Licencia Apache, versión 2.0</string>
     <string name="about_project_title">Proyecto de código abierto</string>
     <string name="about_website_title">Sitio web</string>
-    <string name="get_help_title">Ayuda</string>
-    <string name="user_forum_title">Foro de usuarios</string>
     <string name="about_libraries">Bibliotecas de código</string>
     <string name="license">Licencia</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Mover</string>
     <string name="move_to_drafts_action">Mover a Borradores</string>
     <string name="refile_action">Archivar…</string>
-    <string name="done_action">Terminado</string>
     <string name="discard_action">Descartar</string>
     <string name="save_draft_action">Guardar como borrador</string>
-    <string name="check_mail_action">Comprobar correo</string>
     <string name="send_messages_action">Enviar correo</string>
     <string name="refresh_folders_action">Recargar lista de carpetas</string>
     <string name="filter_folders_action">Buscar carpeta</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Buscar en todas partes</string>
     <string name="search_results">Resultados de búsqueda</string>
     <string name="new_messages_title">Correos nuevos</string>
-    <string name="folders_action">Administrar carpetas</string>
     <string name="account_settings_action">Configuración de la cuenta</string>
     <string name="remove_account_action">Eliminar cuenta</string>
     <string name="mark_as_read_action">Marcar como leído</string>
@@ -65,14 +60,7 @@
     <string name="copy_action">Copiar</string>
     <string name="unsubscribe_action">Cancelar suscripción</string>
     <string name="show_headers_action">Mostrar cabeceras</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Se ha copiado la dirección al portapapeles</item>
-        <item quantity="many">Se han copiado las direcciones al portapapeles</item>
-        <item quantity="other">Se han copiado las direcciones al portapapeles</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Texto copiado en el portapapeles</string>
-    <string name="message_view_theme_action_dark">Cambiar al modo oscuro</string>
-    <string name="message_view_theme_action_light">Cambiar al modo claro</string>
     <string name="mark_as_unread_action">Marcar como no leído</string>
     <string name="read_receipt">Confirmación de lectura</string>
     <string name="read_receipt_enabled">Se solicitará una confirmación de lectura</string>
@@ -160,8 +148,6 @@
     <string name="message_compose_description_edit_quoted_text">Editar texto del correo original</string>
     <string name="remove_attachment_action">Eliminar adjunto</string>
     <string name="message_to_label">Para:</string>
-    <string name="message_view_cc_label">Cc:</string>
-    <string name="message_view_bcc_label">Cco:</string>
     <string name="message_view_status_attachment_not_saved">No se puede guardar el adjunto.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">para <xliff:g id="recipients">%s</xliff:g></string>
@@ -173,8 +159,6 @@
     <string name="message_view_show_remote_images_action">Mostrar imágenes remotas</string>
     <string name="message_view_no_viewer">Imposible encontrar visor de <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Descargar correo completo</string>
-    <string name="message_view_sender_label">vía %1$s</string>
-    <string name="from_same_sender">Más de este remitente</string>
     <string name="message_discarded_toast">Se ha descartado el correo</string>
     <string name="message_saved_toast">Correo guardado como borrador</string>
     <string name="global_settings_flag_label">Ver correos destacados</string>
@@ -202,7 +186,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Marcar todos los correos como leídos</string>
     <string name="global_settings_confirm_action_delete_notif">Borrar (de notificaciones)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Acciones al deslizar el dedo</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Al deslizar a la derecha</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -224,7 +207,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Mover</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Espacio entre elementos</string>
     <string name="general_settings_ui_density_compact">Compacto</string>
     <string name="general_settings_ui_density_default">Normal</string>
     <string name="general_settings_ui_density_relaxed">Espacioso</string>
@@ -232,7 +214,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Eliminar la marca «Agente Usuario» de las cabeceras del correo</string>
     <string name="global_settings_privacy_hide_timezone">Ocultar zona horaria</string>
     <string name="global_settings_privacy_hide_timezone_detail">Usar UTC («tiempo universal coordinado») en lugar de la zona horaria local en las cabeceras del correo y cabeceras de respuesta</string>
-    <string name="global_settings_notification_quick_delete_title">Mostrar el botón «Borrar»</string>
     <string name="global_settings_notification_quick_delete_never">Nunca</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Para notificaciones con un solo correo</string>
     <string name="global_settings_notification_quick_delete_always">Siempre</string>
@@ -249,11 +230,9 @@
     <string name="quiet_time_starts">El horario de descanso comienza</string>
     <string name="quiet_time_ends">El horario de descanso termina</string>
     <string name="account_setup_basics_title">Configurar nueva cuenta</string>
-    <string name="account_setup_incoming_delete_policy_label">Cuando borre un correo</string>
     <string name="account_setup_incoming_delete_policy_never_label">No borrar del servidor</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Borrar del servidor</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Marcar como leído en servidor</string>
-    <string name="account_setup_expunge_policy_label">También eliminar del servidor los correos borrados en el dispositivo</string>
     <string name="account_setup_expunge_policy_immediately">Inmediatamente</string>
     <string name="account_setup_expunge_policy_on_poll">Durante comprobación</string>
     <string name="account_setup_expunge_policy_manual">Sólo manualmente</string>
@@ -272,7 +251,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Cada 6 horas</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Cada 12 horas</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Cada 24 horas</string>
-    <string name="idle_refresh_period_label">Renovar o retomar conexión de red IDLE</string>
     <string name="idle_refresh_period_2min">Cada 2 minutos</string>
     <string name="idle_refresh_period_3min">Cada 3 minutos</string>
     <string name="idle_refresh_period_6min">Cada 6 minutos</string>
@@ -338,7 +316,6 @@
     <string name="account_settings_upload_sent_messages_summary">Mover los mensajes a la carpeta Enviados tras su envío</string>
     <string name="account_settings_general_title">Ajustes generales</string>
     <string name="account_settings_reading_mail">Al leer el correo</string>
-    <string name="account_settings_sync">Comprobación de correo</string>
     <string name="account_settings_folders">Carpetas</string>
     <string name="account_settings_quote_prefix_label">Prefijo del texto citado</string>
     <string name="account_settings_crypto">Cifrado de extremo a extremo</string>
@@ -441,7 +418,6 @@
     <string name="edit_identity_email_hint">(Necesario)</string>
     <string name="edit_identity_reply_to_label">Responder a</string>
     <string name="edit_identity_reply_to_hint">(Opcional)</string>
-    <string name="edit_identity_signature_label">Firma</string>
     <string name="edit_identity_signature_hint">(Opcional)</string>
     <string name="account_settings_signature_use_label">Utilizar firma</string>
     <string name="account_settings_signature_label">Firma</string>
@@ -489,20 +465,13 @@
     <string name="messagelist_preferences">Lista de correos</string>
     <string name="messageview_preferences">Correos</string>
     <string name="settings_theme_label">Esquema de colores</string>
-    <string name="settings_message_theme_label">Colores al leer correos</string>
-    <string name="settings_compose_theme_label">Colores al redactar</string>
     <string name="settings_language_label">Idioma</string>
     <string name="preference_search_no_results">No se han encontrado ajustes</string>
-    <string name="settings_message_theme_selection_label">Esquema de colores fijo en listado de correos</string>
-    <string name="settings_message_theme_selection_summary_off">Elegir manualmente si se utilizan colores claros u oscuros al leer correos</string>
-    <string name="settings_message_theme_selection_summary_on">Mantener siempre el mismo esquema de colores en el listado de correos</string>
     <string name="setting_language_system">Configurado por el sistema</string>
-    <string name="background_ops_label">Sincronizar en segundo plano</string>
     <string name="background_ops_never">Nunca</string>
     <string name="background_ops_always">Siempre</string>
     <string name="background_ops_auto_sync_only">Cuando «sincronización automática» esté activo</string>
     <string name="batch_select_all">Seleccionar todos</string>
-    <string name="account_setup_push_limit_label">Número máximo de carpetas al hacer una comprobación rápida («push»)</string>
     <string name="account_setup_push_limit_5">5 carpetas</string>
     <string name="account_setup_push_limit_10">10 carpetas</string>
     <string name="account_setup_push_limit_25">25 carpetas</string>
@@ -511,7 +480,6 @@
     <string name="account_setup_push_limit_250">250 carpetas</string>
     <string name="account_setup_push_limit_500">500 carpetas</string>
     <string name="account_setup_push_limit_1000">1000 carpetas</string>
-    <string name="animations_title">Animaciones</string>
     <string name="show_unified_inbox_title">Ver bandeja de entrada unificada</string>
     <string name="show_starred_count_title">Ver número de correos destacados</string>
     <string name="integrated_inbox_title">Entrada unificada</string>
@@ -577,7 +545,6 @@
     <string name="dialog_confirm_spam_cancel_button">No</string>
     <string name="dialog_attachment_progress_title">Descargando adjunto</string>
     <string name="settings_list_backup_category">Respaldo</string>
-    <string name="settings_list_miscellaneous_category">Varios</string>
     <string name="settings_export_title">Exportar ajustes</string>
     <string name="settings_export_button">Exportar</string>
     <string name="settings_export_share_button">Compartir</string>
@@ -786,7 +753,6 @@
     <string name="push_notification_info">Toca aquí para leer más sobre el tema.</string>
     <string name="push_info_title">Información sobre comprobaciones rápidas («push»)</string>
     <string name="push_info_configure_notification_text">Sin embargo, Android también te permite ocultar la notificación.</string>
-    <string name="push_info_learn_more_text">Leer más sobre el tema</string>
     <string name="push_info_configure_notification_action">Configurar la apariencia de la notificación</string>
     <string name="push_info_disable_push_text">Si no necesitas notificaciones inmediatas sobre los mensajes nuevos, deberías desactivar la función Push y utilizar la función Polling. La función Polling comprueba si hay correo nuevo a intervalos regulares y no requiere notificación.</string>
     <string name="push_info_disable_push_action">Desactivar sincronización rápida («push»)</string>
@@ -859,10 +825,7 @@
     <string name="folder_settings_sync_label">Activar sincronización</string>
     <string name="folder_settings_visible_label">Mostrar carpeta</string>
     <string name="folder_list_show_hidden_folders">Ver las carpetas ocultas</string>
-    <string name="settings_list_action_support">Apoya a <xliff:g id="app_name">%s</xliff:g></string>
-    <string name="volume_navigation_title_short">Navegar con botones de volumen</string>
     <string name="save_attachment_action">Guardar adjunto</string>
-    <string name="volume_navigation_summary">Sube y baja por el listado de correos con los botones físicos de volumen</string>
     <string name="expand_content_description">Expandir</string>
     <string name="empty_spam_action">Vaciar Spam</string>
     <string name="dialog_confirm_empty_spam_title">Confirmar vaciado de Spam</string>
@@ -917,21 +880,15 @@
     <string name="message_view_attachments_save_all">Guardar todo</string>
     <string name="general_settings_message_list_date_time_format_iso">ISO</string>
     <string name="no_network_message_will_be_sent_later_toast">Sin conexión, se enviará el correo cuando tengas Internet</string>
-    <string name="accessibility_move_up">Subir</string>
-    <string name="accessibility_move_down">Bajar</string>
     <string name="notification_actions_hidden_state">No aparece en la notificación</string>
     <string name="notification_actions_shown_state">Aparece en la notificación</string>
-    <string name="notification_actions_cutoff_state">Las acciones por encima de este punto aparecen en la notificación</string>
     <string name="notification_actions_settings_title">Acciones en la notificación</string>
     <string name="notification_actions_settings_summary">Elige los botones que aparecen en tus notificaciones de correos</string>
     <string name="notification_summary_delete_title">Mostrar «Borrar» en notificaciones con varios correos</string>
     <string name="notification_summary_delete_summary">Añade un botón de «Borrar» en notificaciones en las que se reciban varios correos a la vez</string>
     <string name="notification_actions_settings_description">Reordena el orden de los botones de acciones.</string>
-    <string name="notification_actions_cutoff_description">Fin de los botones disponibles</string>
     <string name="accessibility_move_item_up">Subir <xliff:g id="item">%1$s</xliff:g></string>
     <string name="accessibility_move_item_down">Bajar <xliff:g id="item">%1$s</xliff:g></string>
-    <string name="accessibility_move_cutoff_up">Sube el tope de botones disponible</string>
-    <string name="accessibility_move_cutoff_down">Baja el tope de botones disponible</string>
     <string name="notification_action_star">Destacar</string>
     <string name="notification_show_contact_picture_title">Mostrar imágenes de contactos en notificaciones</string>
     <string name="notification_show_contact_picture_summary">Mostrar avatares de remitentes en notificaciones de nuevos mensajes</string>

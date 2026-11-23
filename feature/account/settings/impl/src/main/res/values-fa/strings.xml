@@ -2,7 +2,6 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="account_settings_general_title">تنظیمات عمومی</string>
     <string name="account_settings_general_avatar_title">چهرک</string>
-    <string name="account_settings_avatar_hint_jpeg_only">فقط JPEG</string>
     <string name="account_settings_general_avatar_description">گزارش چگونگی نمایش چهرکتان.</string>
     <string name="account_settings_general_avatar_option_image">تصویر</string>
     <string name="account_settings_general_avatar_option_icon">نقشک</string>
@@ -17,7 +16,6 @@
     <string name="account_settings_general_color_description">رنگ تأکیدی این حساب در لیست‌ حساب‌ها و پوشه‌ها استفاده می‌شود.</string>
     <string name="account_settings_general_avatar_icon_title">نقشک چهرک</string>
     <string name="account_settings_general_avatar_icon_description">گزینش یکی از این نقشک‌ها به عنوان چهرکتان.</string>
-    <string name="account_settings_avatar_error_unsupported_format">فقط تصویرهای JPEG پشتیبانی می‌شوند.</string>
     <string name="account_settings_general_avatar_option_monogram">مونوگرام</string>
     <string name="account_settings_general_avatar_monogram_title">تصویر کاربری مونوگرام</string>
     <string name="account_settings_general_avatar_monogram_description">مونوگرام به عنوان تصویر کاربری شما استفاده شده است.</string>

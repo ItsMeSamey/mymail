@@ -18,9 +18,6 @@
     <string name="settings_import_status_error">Pengimporan gagal</string>
     <string name="settings_import_later_button">Nanti</string>
     <string name="settings_importing">Mengimpor pengaturan…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="other">Agar dapat menggunakan akun \"<xliff:g id="account">%s</xliff:g>\", Anda perlu memberikan kata sandi peladen.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Kata sandi peladen yang masuk</string>
     <string name="settings_import_outgoing_server_password_hint">Kata sandi peladen yang keluar</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Gunakan kata sandi yang sama untuk peladen yang keluar</string>

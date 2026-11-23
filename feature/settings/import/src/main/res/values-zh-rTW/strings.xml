@@ -21,9 +21,6 @@
     <string name="settings_import_status_error">匯入失敗</string>
     <string name="settings_import_later_button">之後</string>
     <string name="settings_importing">正在匯入設定…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="other">您需要提供伺服器密碼才能夠使用帳號「<xliff:g id="account">%s</xliff:g>」</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">內送伺服器密碼</string>
     <string name="settings_import_outgoing_server_password_hint">外寄伺服器密碼</string>
     <string name="settings_import_use_same_password_for_outgoing_server">外寄伺服器使用相同的密碼</string>

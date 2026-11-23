@@ -9,7 +9,6 @@
     <string name="app_license">Apache лиценца, верзија 2.0</string>
     <string name="about_project_title">Пројекат отвореног кода</string>
     <string name="about_website_title">Веб-сајт</string>
-    <string name="user_forum_title">Кориснички форум</string>
     <string name="about_libraries">Библиотеке</string>
     <string name="license">Лиценца</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -38,10 +37,8 @@
     <string name="move_action">Премести</string>
     <string name="move_to_drafts_action">Премести у недовршено</string>
     <string name="refile_action">Поново заведи…</string>
-    <string name="done_action">Заврши</string>
     <string name="discard_action">Одбаци</string>
     <string name="save_draft_action">Сачувај као недовршено</string>
-    <string name="check_mail_action">Провери мејл</string>
     <string name="send_messages_action">Пошаљи поруке</string>
     <string name="refresh_folders_action">Освежи листу фолдера</string>
     <string name="filter_folders_action">Пронађи фолдер</string>
@@ -49,7 +46,6 @@
     <string name="compose_action">Састави</string>
     <string name="search_action">Претрага</string>
     <string name="search_results">Резултати претраге</string>
-    <string name="folders_action">Управљај фолдерима</string>
     <string name="account_settings_action">Подешавања налога</string>
     <string name="remove_account_action">Уклони налог</string>
     <string name="mark_as_read_action">Означи као прочитано</string>
@@ -59,13 +55,6 @@
     <string name="unflag_action">Уклони звездицу</string>
     <string name="copy_action">Копирај</string>
     <string name="show_headers_action">Прикажи заглавља</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Адреса је копирана у привремену меморију</item>
-        <item quantity="few">Адресе су копиране у привремену меморију</item>
-        <item quantity="other">Адреса је копирано у привремену меморију</item>
-    </plurals>
-    <string name="message_view_theme_action_dark">Пребаци на тамну тему</string>
-    <string name="message_view_theme_action_light">Пребаци на светлу тему</string>
     <string name="mark_as_unread_action">Означи као непрочитано</string>
     <string name="read_receipt">Потврда о читању</string>
     <string name="read_receipt_enabled">Захтеваће се потврда о читању</string>
@@ -145,8 +134,6 @@
     <string name="message_compose_description_edit_quoted_text">Измени цитирани текст</string>
     <string name="remove_attachment_action">Уклони прилог</string>
     <string name="message_to_label">За:</string>
-    <string name="message_view_cc_label">Копија:</string>
-    <string name="message_view_bcc_label">Скривена копија:</string>
     <string name="message_view_status_attachment_not_saved">Није могуће сачувати прилог.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
@@ -154,8 +141,6 @@
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_no_viewer">Није могуће пронаћи прегледач за <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Преузми читаву поруку</string>
-    <string name="message_view_sender_label">путем %1$s</string>
-    <string name="from_same_sender">Више од овог пошиљаоца</string>
     <string name="message_discarded_toast">Порука одбачена</string>
     <string name="message_saved_toast">Порука сачувана у недовршеном</string>
     <string name="global_settings_flag_label">Прикажи звездице</string>
@@ -203,7 +188,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Уклоните User-Agent из заглавља мејла</string>
     <string name="global_settings_privacy_hide_timezone">Сакриј временску зону</string>
     <string name="global_settings_privacy_hide_timezone_detail">Коришћење UTC уместо локалне зоне у заглављима</string>
-    <string name="global_settings_notification_quick_delete_title">Прикажи дугме „Избриши“</string>
     <string name="global_settings_notification_quick_delete_never">Никада</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">У обавештењу једне поруке</string>
     <string name="global_settings_notification_quick_delete_always">Увек</string>
@@ -219,11 +203,9 @@
     <string name="quiet_time_starts">Почетак тихог времена</string>
     <string name="quiet_time_ends">Крај тихог времена</string>
     <string name="account_setup_basics_title">Подесите нови налог</string>
-    <string name="account_setup_incoming_delete_policy_label">Када избришем поруку</string>
     <string name="account_setup_incoming_delete_policy_never_label">Не бриши са сервера</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Избриши са сервера</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Означи као прочитано на серверу</string>
-    <string name="account_setup_expunge_policy_label">Уклањање избрисаних порука са сервера</string>
     <string name="account_setup_expunge_policy_immediately">Одмах</string>
     <string name="account_setup_expunge_policy_on_poll">Приликом анкетирања</string>
     <string name="account_setup_expunge_policy_manual">Ручно</string>
@@ -242,7 +224,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Сваких 6 сати</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Сваких 12 сати</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Свака 24 сата</string>
-    <string name="idle_refresh_period_label">Освежавање неактивне везе</string>
     <string name="idle_refresh_period_2min">Свака 2 минута</string>
     <string name="idle_refresh_period_3min">Свака 3 минута</string>
     <string name="idle_refresh_period_6min">Сваких 6 минута</string>
@@ -303,7 +284,6 @@
     <string name="account_settings_upload_sent_messages_summary">Отпремање порука у фолдер послатог након слања</string>
     <string name="account_settings_general_title">Општа подешавања</string>
     <string name="account_settings_reading_mail">Читање мејла</string>
-    <string name="account_settings_sync">Прикупљање мејла</string>
     <string name="account_settings_folders">Фолдери</string>
     <string name="account_settings_quote_prefix_label">Префикс цитираног текста</string>
     <string name="account_settings_crypto">Шифровање с краја на крај</string>
@@ -388,7 +368,6 @@
     <string name="edit_identity_email_hint">(обавезно)</string>
     <string name="edit_identity_reply_to_label">Адреса за одговоре</string>
     <string name="edit_identity_reply_to_hint">(опционално)</string>
-    <string name="edit_identity_signature_label">Потпис</string>
     <string name="edit_identity_signature_hint">(опционално)</string>
     <string name="account_settings_signature_use_label">Користи потпис</string>
     <string name="account_settings_signature_label">Потпис</string>
@@ -436,20 +415,13 @@
     <string name="messagelist_preferences">Листа порука</string>
     <string name="messageview_preferences">Поруке</string>
     <string name="settings_theme_label">Тема</string>
-    <string name="settings_message_theme_label">Тема приказа порука</string>
-    <string name="settings_compose_theme_label">Тема састављача</string>
     <string name="settings_language_label">Језик</string>
     <string name="preference_search_no_results">Нема пронађених подешавања</string>
-    <string name="settings_message_theme_selection_label">Тема фиксне поруке</string>
-    <string name="settings_message_theme_selection_summary_off">Изаберите тему приказа поруке док гледате поруку</string>
-    <string name="settings_message_theme_selection_summary_on">Користите фиксну тему приказа поруке</string>
     <string name="setting_language_system">Системски подразумеван</string>
-    <string name="background_ops_label">Синхронизација у позадини</string>
     <string name="background_ops_never">Никад</string>
     <string name="background_ops_always">Увек</string>
     <string name="background_ops_auto_sync_only">Када је омогућена опција „Аутоматска синхронизација“</string>
     <string name="batch_select_all">Изабери све</string>
-    <string name="account_setup_push_limit_label">Максималан број фолдера за проверу помоћу push-а</string>
     <string name="account_setup_push_limit_5">5 фолдера</string>
     <string name="account_setup_push_limit_10">10 фолдера</string>
     <string name="account_setup_push_limit_25">25 фолдера</string>
@@ -458,7 +430,6 @@
     <string name="account_setup_push_limit_250">250 фолдера</string>
     <string name="account_setup_push_limit_500">500 фолдера</string>
     <string name="account_setup_push_limit_1000">1000 фолдера</string>
-    <string name="animations_title">Анимација</string>
     <string name="show_unified_inbox_title">Прикажи обједињено сандуче</string>
     <string name="integrated_inbox_title">Обједињено сандуче</string>
     <string name="account_settings_no_folder_selected">Ниједан</string>
@@ -521,7 +492,6 @@
     <string name="dialog_confirm_spam_cancel_button">Не</string>
     <string name="dialog_attachment_progress_title">Преузимање прилога</string>
     <string name="settings_list_backup_category">Резервна копија</string>
-    <string name="settings_list_miscellaneous_category">Разно</string>
     <string name="settings_export_title">Извези подешавања</string>
     <string name="settings_export_button">Извоз</string>
     <string name="settings_export_share_button">Дели</string>
@@ -758,7 +728,6 @@
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
     <string name="about_app_authors_email">Тим Email Mobile-а</string>
-    <string name="get_help_title">Потражи помоћ</string>
     <string name="unsubscribe_action">Откажи претплату</string>
     <string name="notification_channel_push_title">Синхронизуј (Push)</string>
     <string name="message_view_show_remote_images_action">Прикажи удаљене слике</string>
@@ -796,7 +765,6 @@
     <string name="general_settings_post_remove_action_return_to_list">Врати се на листу порука</string>
     <string name="general_settings_post_remove_action_show_previous_message">Прикажи претходну поруку</string>
     <string name="general_settings_post_remove_action_show_next_message">Прикажи следећу поруку</string>
-    <string name="general_settings_swipe_actions_title">Радње превлачења</string>
     <string name="account_settings_ignore_chat_messages_label">Занемари поруке из ћаскања</string>
     <string name="account_settings_vibrate_pattern_3">Шаблон 3</string>
     <string name="account_settings_notification_light_default_color">Системски подразумевана боја</string>
@@ -826,7 +794,6 @@
     <string name="dialog_openkeychain_info_text">Апликација OpenKeychain је неопходна за омогућавање подршке за шифровање с краја на крај.</string>
     <string name="push_notification_state_listening">Чекање нових имејлова</string>
     <string name="push_info_configure_notification_text">Међутим, Android вам такође омогућава да сакријете обавештење.</string>
-    <string name="push_info_learn_more_text">Сазнај више</string>
     <string name="message_list_error_title">Грешка</string>
     <string name="action_copy_email_address">Копирај имејл адресу</string>
     <string name="push_info_notification_explanation_text">Када користите push, <xliff:g id="app_name">%1$s</xliff:g> одржава везу са имејл сервером. Android захтева приказивање сталног обавештења док је апликација активна у позадини. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
@@ -842,7 +809,6 @@
     <string name="message_details_toolbar_title">Детаљи поруке</string>
     <string name="choose_folder_move_title">Премести у…</string>
     <string name="choose_folder_copy_title">Копирај у…</string>
-    <string name="general_settings_message_list_density_title">Густина</string>
     <string name="account_settings_notification_light_label">Светло обавештења</string>
     <string name="account_settings_notification_light_disabled">Онемогућено</string>
     <string name="push_notification_state_wait_network">Спавање док мрежа не буде доступна</string>
@@ -855,9 +821,6 @@
     <string name="message_details_replyto_section_title">Одговори на</string>
     <string name="action_compose_message_to">Састави поруку за</string>
     <string name="folder_settings_notifications_label">Обавештења</string>
-    <string name="volume_navigation_title_short">Навигација тастером за јачину звука</string>
-    <string name="volume_navigation_summary">Крећите се између порука користећи тастере за јачину звука у приказу порука</string>
-    <string name="settings_list_action_support">Подржи <xliff:g id="app_name">%s</xliff:g></string>
     <string name="folder_list_show_hidden_folders">Прикажи скривене фолдере</string>
     <string name="folder_settings_sync_label">Омогући синхронизацију</string>
     <string name="folder_settings_visible_label">Прикажи фолдер</string>

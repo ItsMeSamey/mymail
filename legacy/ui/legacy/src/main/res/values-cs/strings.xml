@@ -9,8 +9,6 @@
     <string name="app_license">Apache License, verze 2.0</string>
     <string name="about_project_title">Projekt s otevřeným zdrojovým kódem</string>
     <string name="about_website_title">Webová stránka</string>
-    <string name="get_help_title">Získat pomoc</string>
-    <string name="user_forum_title">Uživatelské fórum</string>
     <string name="about_libraries">Softwarové knihovny</string>
     <string name="license">Licence</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Přesunout</string>
     <string name="move_to_drafts_action">Přesunout do konceptů</string>
     <string name="refile_action">Přesměrovat…</string>
-    <string name="done_action">Hotovo</string>
     <string name="discard_action">Zahodit</string>
     <string name="save_draft_action">Uložit jako koncept</string>
-    <string name="check_mail_action">Zkontrolovat poštu</string>
     <string name="send_messages_action">Odeslat zprávy</string>
     <string name="refresh_folders_action">Obnovit složky</string>
     <string name="filter_folders_action">Najít složku</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Hledat všude</string>
     <string name="search_results">Výsledky hledání</string>
     <string name="new_messages_title">Nové zprávy</string>
-    <string name="folders_action">Správa složek</string>
     <string name="account_settings_action">Nastavení účtu</string>
     <string name="remove_account_action">Odstranit účet</string>
     <string name="mark_as_read_action">Označit jako přečtené</string>
@@ -65,15 +60,7 @@
     <string name="copy_action">Kopírovat</string>
     <string name="unsubscribe_action">Odhlásit odběr</string>
     <string name="show_headers_action">Zobrazit hlavičku</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Adresa zkopírována do schránky</item>
-        <item quantity="few">Adresy zkopírovány do schránky</item>
-        <item quantity="many">Adresy zkopírovány do schránky</item>
-        <item quantity="other">Adresy zkopírovány do schránky</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Text předmětu zkopírován do schránky</string>
-    <string name="message_view_theme_action_dark">Přepnout na tmavý motiv</string>
-    <string name="message_view_theme_action_light">Přepnout na světlý motiv</string>
     <string name="mark_as_unread_action">Označit jako nepřečtené</string>
     <string name="read_receipt">Potvrzení o přečtení</string>
     <string name="read_receipt_enabled">Potvrzení o přečtení bude vyžadováno</string>
@@ -162,8 +149,6 @@
     <string name="message_compose_description_edit_quoted_text">Upravit citovaný text</string>
     <string name="remove_attachment_action">Odebrat přílohu</string>
     <string name="message_to_label">Komu:</string>
-    <string name="message_view_cc_label">Kopie:</string>
-    <string name="message_view_bcc_label">Skrytá kopie (Bcc):</string>
     <string name="message_view_status_attachment_not_saved">Přílohu se nedaří uložit.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">komu: <xliff:g id="recipients">%s</xliff:g></string>
@@ -175,8 +160,6 @@
     <string name="message_view_show_remote_images_action">Zobrazit vzdálené obrázky</string>
     <string name="message_view_no_viewer">Nelze nalézt prohlížeč pro <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Stáhnout úplnou zprávu</string>
-    <string name="message_view_sender_label">přes %1$s</string>
-    <string name="from_same_sender">Více od tohoto odesílatele</string>
     <string name="message_discarded_toast">Zpráva byla zrušena</string>
     <string name="message_saved_toast">Zpráva byla uložena jako koncept</string>
     <string name="global_settings_flag_label">Zprávy s ★</string>
@@ -204,7 +187,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Označit všechny zprávy jako přečtené</string>
     <string name="global_settings_confirm_action_delete_notif">Smazat (z oznámení)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Nastavení gest</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Swipe doprava</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -226,7 +208,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Přesunout</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Hustota zpráv</string>
     <string name="general_settings_ui_density_compact">Kompaktní</string>
     <string name="general_settings_ui_density_default">Standardní</string>
     <string name="general_settings_ui_density_relaxed">Volné</string>
@@ -234,7 +215,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Odstraňovat z hlaviček e-mailů informaci o user agent</string>
     <string name="global_settings_privacy_hide_timezone">Skrýt časovou zónu</string>
     <string name="global_settings_privacy_hide_timezone_detail">Používat v hlavičkách e-mailů a odpovědí univerzální čas (UTC) namísto toho místního</string>
-    <string name="global_settings_notification_quick_delete_title">Zobrazit tlačítko \'Smazat\'</string>
     <string name="global_settings_notification_quick_delete_never">Nikdy</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Pro mazaní jedné zprávy</string>
     <string name="global_settings_notification_quick_delete_always">Vždy</string>
@@ -251,11 +231,9 @@
     <string name="quiet_time_starts">Doba klidu začíná</string>
     <string name="quiet_time_ends">Doba klidu končí</string>
     <string name="account_setup_basics_title">Založit nový účet</string>
-    <string name="account_setup_incoming_delete_policy_label">Když smažu zprávu</string>
     <string name="account_setup_incoming_delete_policy_never_label">Nemazat ji na serveru</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Smazat na serveru</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Označit jako přečtenou na serveru</string>
-    <string name="account_setup_expunge_policy_label">Odstranit smazané zprávy</string>
     <string name="account_setup_expunge_policy_immediately">Ihned</string>
     <string name="account_setup_expunge_policy_on_poll">Při dotazování</string>
     <string name="account_setup_expunge_policy_manual">Pouze ručně</string>
@@ -274,7 +252,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Každých 6 hodin</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Každých 12 hodin</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Každých 24 hodin</string>
-    <string name="idle_refresh_period_label">Obnovit připojení IDLE</string>
     <string name="idle_refresh_period_2min">Každé 2 minuty</string>
     <string name="idle_refresh_period_3min">Každé 3 minuty</string>
     <string name="idle_refresh_period_6min">Každých 6 minut</string>
@@ -340,7 +317,6 @@
     <string name="account_settings_upload_sent_messages_summary">Po odeslání nahrát zprávy do složky Odeslané</string>
     <string name="account_settings_general_title">Obecná nastavení</string>
     <string name="account_settings_reading_mail">Čtení pošty</string>
-    <string name="account_settings_sync">Stahování pošty</string>
     <string name="account_settings_folders">Složky</string>
     <string name="account_settings_quote_prefix_label">Předpona citovaného textu</string>
     <string name="account_settings_crypto">Koncové šifrování</string>
@@ -443,7 +419,6 @@
     <string name="edit_identity_email_hint">(Vyžadováno)</string>
     <string name="edit_identity_reply_to_label">Adresa pro odpověď</string>
     <string name="edit_identity_reply_to_hint">(Volitelné)</string>
-    <string name="edit_identity_signature_label">Podpis</string>
     <string name="edit_identity_signature_hint">(Volitelné)</string>
     <string name="account_settings_signature_use_label">Používat podpis</string>
     <string name="account_settings_signature_label">Podpis</string>
@@ -491,20 +466,13 @@
     <string name="messagelist_preferences">Seznam zpráv</string>
     <string name="messageview_preferences">Zprávy</string>
     <string name="settings_theme_label">Vzhled</string>
-    <string name="settings_message_theme_label">Vzhled náhledu zprávy</string>
-    <string name="settings_compose_theme_label">Vzhled psaní zprávy</string>
     <string name="settings_language_label">Jazyk</string>
     <string name="preference_search_no_results">Nenalezena žádná nastavení</string>
-    <string name="settings_message_theme_selection_label">Neměnný vzhled zpráv</string>
-    <string name="settings_message_theme_selection_summary_off">Lze vybrat vzhled při prohlížení zprávy</string>
-    <string name="settings_message_theme_selection_summary_on">Použít neměnný vzhled při prohlížení zprávy</string>
     <string name="setting_language_system">Výchozí nastavení systému</string>
-    <string name="background_ops_label">Synchronizace na pozadí</string>
     <string name="background_ops_never">Nikdy</string>
     <string name="background_ops_always">Vždy</string>
     <string name="background_ops_auto_sync_only">Když je zaškrtnutá „Aut. synchronizace“</string>
     <string name="batch_select_all">Vybrat vše</string>
-    <string name="account_setup_push_limit_label">Max. počet složek řízených Push</string>
     <string name="account_setup_push_limit_5">5 složek</string>
     <string name="account_setup_push_limit_10">10 složek</string>
     <string name="account_setup_push_limit_25">25 složek</string>
@@ -513,7 +481,6 @@
     <string name="account_setup_push_limit_250">250 složek</string>
     <string name="account_setup_push_limit_500">500 složek</string>
     <string name="account_setup_push_limit_1000">1000 složek</string>
-    <string name="animations_title">Animace</string>
     <string name="show_unified_inbox_title">Zobrazit jednotnou schránku</string>
     <string name="show_starred_count_title">Zobrazit počet označených hvězdičkou</string>
     <string name="integrated_inbox_title">Jednotná schránka</string>
@@ -581,7 +548,6 @@
     <string name="dialog_confirm_spam_cancel_button">Ne</string>
     <string name="dialog_attachment_progress_title">Stahuji přílohy</string>
     <string name="settings_list_backup_category">Záloha</string>
-    <string name="settings_list_miscellaneous_category">Různé</string>
     <string name="settings_export_title">Exportovat nastavení</string>
     <string name="settings_export_button">Export</string>
     <string name="settings_export_share_button">Sdílet</string>
@@ -792,7 +758,6 @@
     <string name="push_notification_info">Klepněte, pokud se chcete dozvědět víc.</string>
     <string name="push_info_title">Push informace</string>
     <string name="push_info_configure_notification_text">Nicméně Android vám také umožní toto oznámení skrýt.</string>
-    <string name="push_info_learn_more_text">Zjistit více</string>
     <string name="push_info_configure_notification_action">Nastavit oznámení</string>
     <string name="push_info_disable_push_text">Pokud nepotřebujete okamžitá oznámení na nové zprávy, měli byste Push vypnout a použít pravidelné dotazování. To kontroluje nové e-maily v pravidelném intervalu a nepotřebuje oznámení.</string>
     <string name="push_info_disable_push_action">Vypnout Push</string>
@@ -865,9 +830,6 @@
     <string name="folder_settings_sync_label">Zapnout synchronizaci</string>
     <string name="folder_list_show_hidden_folders">Zobrazit skryté složky</string>
     <string name="folder_settings_visible_label">Zobrazit složku</string>
-    <string name="settings_list_action_support">Podpořte <xliff:g id="app_name">%s</xliff:g></string>
-    <string name="volume_navigation_title_short">Navigace pomocí tlačítek hlasitosti</string>
-    <string name="volume_navigation_summary">Navigovat se mezi zprávami pomocí tlačítek hlasitosti v režimu zobrazení zpráv</string>
     <string name="save_attachment_action">Uložit přílohu</string>
     <string name="expand_content_description">Rozbalit</string>
     <string name="empty_spam_action">Vysypat nevyžádané</string>
@@ -929,16 +891,10 @@
     <string name="notification_summary_delete_title">Zobrazit tlačítko Odstranit u oznámeních s vícero zprávami</string>
     <string name="notification_summary_delete_summary">Přidá akci Odstranit k oznámením, které shrnují několik nových zpráv</string>
     <string name="notification_actions_settings_description">Změnit pořadí akcí oznámení.</string>
-    <string name="notification_actions_cutoff_description">Hranice zobrazených akcí</string>
-    <string name="notification_actions_cutoff_state">Akce nad touto linkou budou zobrazeny v oznámení</string>
     <string name="notification_actions_shown_state">Zobrazeno v oznámení</string>
     <string name="notification_actions_hidden_state">Nezobrazeno v oznámení</string>
-    <string name="accessibility_move_up">Přesunout nahoru</string>
-    <string name="accessibility_move_down">Přesunout dolů</string>
     <string name="accessibility_move_item_up">Přesunout <xliff:g id="item">%1$s</xliff:g> nahoru</string>
     <string name="accessibility_move_item_down">Přesunout <xliff:g id="item">%1$s</xliff:g> dolů</string>
-    <string name="accessibility_move_cutoff_up">Přesunout hranici zobrazených akcí nahoru</string>
-    <string name="accessibility_move_cutoff_down">Přesunout hranici zobrazených akcí dolů</string>
     <string name="notification_action_star">Hvězdička</string>
     <string name="notification_show_contact_picture_title">Zobrazit obrázky kontaktů v oznámeních</string>
     <string name="notification_show_contact_picture_summary">Zobrazit avatary odesílatelů v oznámeních o nových zprávách</string>
@@ -963,5 +919,4 @@
     <string name="account_settings_folder_sync_and_push">Synchronizace složek a služba push</string>
     <string name="account_settings_fetching_and_data_limits">Načítání a omezení dat</string>
     <string name="account_settings_sync_and_notifications">Synchronizace a oznámení</string>
-    <string name="account_settings_folder_visibility">Viditelnost složek</string>
 </resources>

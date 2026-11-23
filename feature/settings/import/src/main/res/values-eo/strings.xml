@@ -18,10 +18,6 @@
     <string name="settings_import_status_error">Fiaskis enporti</string>
     <string name="settings_import_later_button">Poste</string>
     <string name="settings_importing">Enportado de agordoj…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Por uzi la konton “<xliff:g id="account">%s</xliff:g>” vi devas enigi pasvorton.</item>
-        <item quantity="other">Por uzi la konton “<xliff:g id="account">%s</xliff:g>” vi devas enigi pasvortojn.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Pasvorto de enira servo</string>
     <string name="settings_import_outgoing_server_password_hint">Pasvorto de elira servo</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Uzi la saman pasvorton por elira servilo</string>

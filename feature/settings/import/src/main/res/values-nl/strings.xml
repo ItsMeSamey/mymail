@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Importeren mislukt</string>
     <string name="settings_import_later_button">Later</string>
     <string name="settings_importing">Instellingen importeren…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Om de account ‘<xliff:g id="account">%s</xliff:g>’ te gebruiken moet u het wachtwoord van de server opgeven.</item>
-        <item quantity="other">Om de account ‘<xliff:g id="account">%s</xliff:g>’ te gebruiken moet u de wachtwoorden van de server opgeven.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Wachtwoord inkomende server</string>
     <string name="settings_import_outgoing_server_password_hint">Wachtwoord uitgaande server</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Gebruik hetzelfde wachtwoord voor de uitgaande server</string>

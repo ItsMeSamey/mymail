@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_image_title">Imagen de avatar</string>
     <string name="account_settings_general_avatar_image_description">Represente la cuenta con su propia imagen.</string>
     <string name="account_settings_general_avatar_image_select">Seleccionar imagen</string>
-    <string name="account_settings_avatar_error_unsupported_format">Solo se admiten imágenes JPEG.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Solo JPEG</string>
     <string name="account_settings_show_pictures_label">Siempre mostrar imágenes</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Marcar como leído tras abrir</string>
     <string name="account_settings_show_pictures_never">No</string>

@@ -21,11 +21,6 @@
     <string name="settings_import_status_error">Ha fallat la importació</string>
     <string name="settings_import_later_button">Més tard</string>
     <string name="settings_importing">S\'està important la configuració…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Per poder fer servir el compte <xliff:g id="account">%s</xliff:g> heu de proporcionar la contrasenya del servidor.</item>
-        <item quantity="many">Per poder fer servir el compte <xliff:g id="account">%s</xliff:g> heu de proporcionar les contrasenyes del servidor.</item>
-        <item quantity="other">Per poder fer servir el compte <xliff:g id="account">%s</xliff:g> heu de proporcionar les contrasenyes del servidor.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Contrasenya del servidor d\'entrada</string>
     <string name="settings_import_outgoing_server_password_hint">Contrasenya del servidor de sortida</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Feu servir la mateixa contrasenya per al servidor de sortida</string>

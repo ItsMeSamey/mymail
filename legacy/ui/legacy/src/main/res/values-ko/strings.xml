@@ -9,8 +9,6 @@
     <string name="app_license">아파치 라이선스, 버전 2.0</string>
     <string name="about_project_title">오픈 소스 프로젝트</string>
     <string name="about_website_title">웹사이트</string>
-    <string name="get_help_title">지원</string>
-    <string name="user_forum_title">사용자 포럼</string>
     <string name="about_libraries">라이브러리</string>
     <string name="license">라이선스</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">이동</string>
     <string name="move_to_drafts_action">초안으로 이동</string>
     <string name="refile_action">관리…</string>
-    <string name="done_action">완료</string>
     <string name="discard_action">취소</string>
     <string name="save_draft_action">임시 보관함에 저장</string>
-    <string name="check_mail_action">새로고침</string>
     <string name="send_messages_action">메시지 보내기</string>
     <string name="refresh_folders_action">폴더 다시 읽기</string>
     <string name="filter_folders_action">폴더 찾기</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">모든 곳에서 검색</string>
     <string name="search_results">검색 결과</string>
     <string name="new_messages_title">새 메시지</string>
-    <string name="folders_action">폴더 관리</string>
     <string name="account_settings_action">계정 설정</string>
     <string name="remove_account_action">계정 삭제</string>
     <string name="mark_as_read_action">읽음으로 표시</string>
@@ -64,12 +59,7 @@
     <string name="unflag_action">별표 삭제</string>
     <string name="copy_action">복사</string>
     <string name="show_headers_action">헤더 보기</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="other">클립보드에 이메일 주소 복사</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">제목을 클립보드로 복사함</string>
-    <string name="message_view_theme_action_dark">어두운 테마로 바꾸기</string>
-    <string name="message_view_theme_action_light">밝은 테마로 바꾸기</string>
     <string name="mark_as_unread_action">읽지 않음으로 표시</string>
     <string name="read_receipt">읽음 확인</string>
     <string name="read_receipt_enabled">읽음 확인을 요청함</string>
@@ -144,8 +134,6 @@
     <string name="message_compose_description_delete_quoted_text">인용 메시지 제거</string>
     <string name="message_compose_description_edit_quoted_text">인용 메시지 편집</string>
     <string name="message_to_label">받는 사람:</string>
-    <string name="message_view_cc_label">참조:</string>
-    <string name="message_view_bcc_label">숨은 참조:</string>
     <string name="message_view_status_attachment_not_saved">첨부 파일을 저장할 수 없습니다.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
@@ -153,8 +141,6 @@
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_no_viewer"><xliff:g id="mimetype">%s</xliff:g>에 대한 뷰어를 찾을 수 없습니다.</string>
     <string name="message_view_download_remainder">메시지의 남은 부분 다운로드</string>
-    <string name="message_view_sender_label">%1$s을 통하여</string>
-    <string name="from_same_sender">이 보낸 사람에 대한 추가 작업</string>
     <string name="message_discarded_toast">삭제됨</string>
     <string name="message_saved_toast">임시 보관함에 저장되었습니다</string>
     <string name="global_settings_flag_label">별표 보기</string>
@@ -182,7 +168,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">모든 메시지를 읽음으로 표시</string>
     <string name="global_settings_confirm_action_delete_notif">삭제 (알림에서)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">스와이프 동작</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">오른쪽으로 스와이프</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -207,7 +192,6 @@
     <string name="global_settings_privacy_hide_useragent">메일 클라이언트 숨기기</string>
     <string name="global_settings_privacy_hide_useragent_detail">메일 헤더에서 사용자 에이전트를 제거합니다</string>
     <string name="global_settings_privacy_hide_timezone">시간대 숨기기</string>
-    <string name="global_settings_notification_quick_delete_title">\'삭제\' 버튼 보이기</string>
     <string name="global_settings_notification_quick_delete_never">하지 않음</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">알림에 메시지가 하나 뿐일 때만</string>
     <string name="global_settings_notification_quick_delete_always">항상</string>
@@ -222,11 +206,9 @@
     <string name="quiet_time_starts">방해 금지 시작 시간</string>
     <string name="quiet_time_ends">방해 금지 종료 시간</string>
     <string name="account_setup_basics_title">계정 추가</string>
-    <string name="account_setup_incoming_delete_policy_label">메시지 삭제 시</string>
     <string name="account_setup_incoming_delete_policy_never_label">서버에는 메일을 삭제하지 않음</string>
     <string name="account_setup_incoming_delete_policy_delete_label">서버에도 메일 삭제</string>
     <string name="account_setup_incoming_delete_policy_markread_label">서버에 읽은 메일로 표시</string>
-    <string name="account_setup_expunge_policy_label">서버에서 삭제된 메시지 지우기</string>
     <string name="account_setup_expunge_policy_immediately">즉시</string>
     <string name="account_setup_expunge_policy_on_poll">수신 시</string>
     <string name="account_setup_expunge_policy_manual">항상 수동으로</string>
@@ -245,7 +227,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">6시간마다</string>
     <string name="account_setup_options_mail_check_frequency_12hour">12시간마다</string>
     <string name="account_setup_options_mail_check_frequency_24hour">24시간마다</string>
-    <string name="idle_refresh_period_label">IDLE 연결 새로고침</string>
     <string name="idle_refresh_period_2min">2분마다</string>
     <string name="idle_refresh_period_3min">3분마다</string>
     <string name="idle_refresh_period_6min">6분마다</string>
@@ -300,7 +281,6 @@
     <string name="account_settings_quote_style_header">헤더 (Outlook과 유사)</string>
     <string name="account_settings_general_title">일반 설정</string>
     <string name="account_settings_reading_mail">메일 읽는 중</string>
-    <string name="account_settings_sync">메일 가져오기</string>
     <string name="account_settings_folders">폴더</string>
     <string name="account_settings_quote_prefix_label">인용 접두어</string>
     <string name="account_settings_crypto">종단간 암호화</string>
@@ -363,7 +343,6 @@
     <string name="edit_identity_email_hint">(필수)</string>
     <string name="edit_identity_reply_to_label">답장 주소</string>
     <string name="edit_identity_reply_to_hint">(선택 사항)</string>
-    <string name="edit_identity_signature_label">서명</string>
     <string name="edit_identity_signature_hint">(선택 사항)</string>
     <string name="account_settings_signature_use_label">서명 사용</string>
     <string name="account_settings_signature_label">서명</string>
@@ -409,19 +388,12 @@
     <string name="messagelist_preferences">메시지 목록</string>
     <string name="messageview_preferences">메시지</string>
     <string name="settings_theme_label">테마</string>
-    <string name="settings_message_theme_label">메시지 보기 테마</string>
-    <string name="settings_compose_theme_label">메시지 쓰기 테마</string>
     <string name="settings_language_label">언어</string>
-    <string name="settings_message_theme_selection_label">별도의 메시지 보기 테마</string>
-    <string name="settings_message_theme_selection_summary_off">메시지 보기에 별도의 테마를 사용</string>
-    <string name="settings_message_theme_selection_summary_on">고정 테마 사용</string>
     <string name="setting_language_system">시스템 기본값</string>
-    <string name="background_ops_label">백그라운드 동기화</string>
     <string name="background_ops_never">하지 않음</string>
     <string name="background_ops_always">항상</string>
     <string name="background_ops_auto_sync_only">\'자동 동기화\' 가 선택된 경우</string>
     <string name="batch_select_all">모두 선택</string>
-    <string name="account_setup_push_limit_label">푸시할 때 점검할 최대 폴더 수</string>
     <string name="account_setup_push_limit_10">10개 폴더</string>
     <string name="account_setup_push_limit_25">25개 폴더</string>
     <string name="account_setup_push_limit_50">50개 폴더</string>
@@ -429,7 +401,6 @@
     <string name="account_setup_push_limit_250">250개 폴더</string>
     <string name="account_setup_push_limit_500">500개 폴더</string>
     <string name="account_setup_push_limit_1000">1000개 폴더</string>
-    <string name="animations_title">애니메이션</string>
     <string name="integrated_inbox_title">통합 편지함</string>
     <string name="account_settings_no_folder_selected">없음</string>
     <string name="font_size_settings_title">글꼴 크기</string>
@@ -480,7 +451,6 @@
     <string name="dialog_confirm_spam_confirm_button">예</string>
     <string name="dialog_confirm_spam_cancel_button">아니오</string>
     <string name="dialog_attachment_progress_title">첨부 파일 다운로드 중</string>
-    <string name="settings_list_miscellaneous_category">기타 설정</string>
     <string name="settings_export_button">내보내기</string>
     <string name="settings_export_share_button">공유</string>
     <string name="settings_export_progress_text">설정을 내보내는 중…</string>
@@ -739,12 +709,10 @@
     <string name="account_delete_dlg_instructions_fmt">\"<xliff:g id="account">%1$s</xliff:g>\" 계정이 <xliff:g id="app_name">%2$s</xliff:g>에서 제거됩니다.</string>
     <string name="notification_channel_messages_description">메시지와 관련된 알림</string>
     <string name="global_settings_lock_screen_notification_visibility_message_count">새 메시지 수</string>
-    <string name="volume_navigation_title_short">볼륨 버튼으로 탐색</string>
     <string name="openpgp_dialog_sign_only_minus_break">서명이 메일링 리스트로 전송될 때 손상될 수 있습니다.</string>
     <string name="openpgp_dialog_sign_only_minus_attach">일부 클라이언트에서는 서명이 \'signature.asc\' 첨부 파일로 표시될 수 있습니다.</string>
     <string name="account_settings_crypto_key">종단간 키 구성</string>
     <string name="save_attachment_action">첨부 파일 저장</string>
-    <string name="volume_navigation_summary">메시지 보기에서 볼륨 키를 사용하여 메시지 간 탐색</string>
     <string name="unknown_recipient">&lt;알 수 없는 수신자&gt;</string>
     <string name="dialog_confirm_clear_local_folder_action">메시지 지우기</string>
     <string name="global_settings_background_as_unread_indicator_label">읽을 때 색상 변경</string>
@@ -780,7 +748,6 @@
     <string name="folder_list_filter_hint">폴더 이름 포함</string>
     <string name="dialog_confirm_clear_local_folder_title">로컬 메시지를 지우시겠습니까?</string>
     <string name="crypto_msg_unencrypted_sign_revoked">종단 간 키가 취소되었습니다</string>
-    <string name="general_settings_message_list_density_title">밀도</string>
     <string name="dialog_confirm_empty_trash_message">휴지통 폴더를 비우시겠습니까?</string>
     <string name="folder_settings_sync_label">동기화 활성화</string>
     <string name="folder_list_show_hidden_folders">숨겨진 폴더 표시</string>
@@ -805,7 +772,6 @@
     <string name="folder_settings_visible_label">폴더 표시</string>
     <string name="openpgp_inline_text">이메일은 PGP/INLINE 형식으로 전송됩니다.\n호환성을 위해서만 사용해야 합니다:</string>
     <string name="show_unified_inbox_title">통합 편지함 표시</string>
-    <string name="settings_list_action_support">지원 <xliff:g id="app_name">%s</xliff:g></string>
     <string name="openpgp_description_text3">모든 수신자가 호환되고 이전에 이메일을 보낸 적이 있는 경우에만 암호화가 표시됩니다.</string>
     <string name="dialog_autocrypt_mutual_description_1">보통 메시지는 지정한 경우, 혹은 암호화된 메시지에 답장할 때 암호화됩니다.</string>
     <string name="dialog_autocrypt_mutual_description_2">보낸 사람과 받는 사람이 모두 상호 모드를 활성화하면 암호화가 기본적으로 활성화됩니다.</string>
@@ -868,7 +834,6 @@
     <string name="clipboard_label_name_and_email_address">이름과 이메일 주소</string>
     <string name="background_work_notification_remove_account">계정 제거 중…</string>
     <string name="push_info_title">푸시 정보</string>
-    <string name="push_info_learn_more_text">더 알아보기</string>
     <string name="push_info_configure_notification_action">알림 설정</string>
     <string name="debug_invalidate_access_token">테스트: 접근 토큰 무효화</string>
     <string name="debug_invalidate_access_token_local">테스트: 접근 토큰 무효화 (로컬)</string>
@@ -910,17 +875,11 @@
     <string name="notification_summary_delete_title">여러 메시지 알림에서 삭제 표시</string>
     <string name="notification_summary_delete_summary">여러 개의 새 메시지를 요약하는 알림에 삭제 동작을 추가합니다</string>
     <string name="notification_actions_settings_description">알림 동작의 순서를 변경합니다.</string>
-    <string name="notification_actions_cutoff_state">이 선 위의 동작이 알림에서 표시됩니다</string>
     <string name="notification_actions_shown_state">알림에서 표시됨</string>
     <string name="notification_actions_hidden_state">알림에서 표시되지 않음</string>
-    <string name="accessibility_move_up">위로 이동</string>
-    <string name="accessibility_move_down">아래로 이동</string>
     <string name="accessibility_move_item_up"><xliff:g id="item">%1$s</xliff:g> 위로 이동</string>
     <string name="accessibility_move_item_down"><xliff:g id="item">%1$s</xliff:g> 아래로 이동</string>
     <string name="notification_action_star">별표</string>
-    <string name="notification_actions_cutoff_description">표시 동작 경계선</string>
-    <string name="accessibility_move_cutoff_up">표시 동작 경계선 위로 이동</string>
-    <string name="accessibility_move_cutoff_down">표시 동작 경계선 아래로 이동</string>
     <string name="notification_show_contact_picture_title">알림에서 연락처 사진 표시</string>
     <string name="notification_show_contact_picture_summary">새 메시지 알림에 발신인 아바타를 표시합니다</string>
     <string name="account_settings_mark_message_as_read_on_view_label">열 때 읽음으로 표시</string>
@@ -945,6 +904,5 @@
     <string name="account_settings_sync_and_notifications">동기화 및 알림</string>
     <string name="account_settings_folder_sync_and_push">폴더 동기화 및 푸시</string>
     <string name="account_settings_fetching_and_data_limits">가져오기 및 데이터 한도</string>
-    <string name="account_settings_folder_visibility">폴더 표시 여부</string>
     <string name="account_settings_reply_after_quote_summary">원본 메시지가 답장 위에 나타납니다.</string>
 </resources>

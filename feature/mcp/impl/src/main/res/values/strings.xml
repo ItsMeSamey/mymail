@@ -39,7 +39,6 @@
     <string name="mcp_enter_name">Enter a name</string>
     <string name="mcp_select_account">Select an account</string>
     <string name="mcp_disconnected">Disconnected</string>
-    <string name="mcp_waiting">Waiting for approval</string>
     <string name="mcp_connect_broker">Connect %1$s?</string>
     <string name="mcp_broker_scope">Allow this app to request email connections.</string>
     <string name="mcp_create_draft">Create draft</string>

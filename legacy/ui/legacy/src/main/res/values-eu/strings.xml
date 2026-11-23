@@ -9,8 +9,6 @@
     <string name="app_license">Apache lizentzia, 2.0 bertsioa</string>
     <string name="about_project_title">Kode Irekiko Proiektua</string>
     <string name="about_website_title">Webgunea</string>
-    <string name="get_help_title">Lortu laguntza</string>
-    <string name="user_forum_title">Erabiltzaileen foroa</string>
     <string name="about_libraries">Liburutegiak</string>
     <string name="license">Lizentziak</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Mugitu</string>
     <string name="move_to_drafts_action">Mugitu Zirriboroetara</string>
     <string name="refile_action">Artxibatu…</string>
-    <string name="done_action">Eginda</string>
     <string name="discard_action">Baztertu</string>
     <string name="save_draft_action">Gorde zirriborro gisa</string>
-    <string name="check_mail_action">Egiaztatu posta</string>
     <string name="send_messages_action">Bidali mezuak</string>
     <string name="refresh_folders_action">Freskatu karpeten zerrenda</string>
     <string name="filter_folders_action">Bilatu karpeta</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Bilatu leku guztietan</string>
     <string name="search_results">Bilaketaren emaitzak</string>
     <string name="new_messages_title">Mezu berriak</string>
-    <string name="folders_action">Kudeatu karpetak</string>
     <string name="account_settings_action">Kontu ezarpenak</string>
     <string name="remove_account_action">Kendu kontua</string>
     <string name="mark_as_read_action">Markatu irakurritako gisa</string>
@@ -65,13 +60,7 @@
     <string name="copy_action">Kopiatu</string>
     <string name="unsubscribe_action">Harpidetza kendu</string>
     <string name="show_headers_action">Erakutsi goiburuak</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Helbidea arbelera kopiatuta</item>
-        <item quantity="other">Helbideak arbelera kopiatuta</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Gaiaren testua arbelean kopiatu da</string>
-    <string name="message_view_theme_action_dark">Aldatu itxura ilunera</string>
-    <string name="message_view_theme_action_light">Aldatu itxura argira</string>
     <string name="mark_as_unread_action">Markatu irakurri gabeko gisa</string>
     <string name="read_receipt">Irakurragiria</string>
     <string name="read_receipt_enabled">Irakurragiria eskatuko da</string>
@@ -158,8 +147,6 @@
     <string name="message_compose_description_edit_quoted_text">Editatu aipua</string>
     <string name="remove_attachment_action">Kendu eranskina</string>
     <string name="message_to_label">Nori:</string>
-    <string name="message_view_cc_label">Cc:</string>
-    <string name="message_view_bcc_label">Bcc:</string>
     <string name="message_view_status_attachment_not_saved">Ezin izan da eranskina gorde.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">honi: <xliff:g id="recipients">%s</xliff:g></string>
@@ -171,8 +158,6 @@
     <string name="message_view_show_remote_images_action">Erakutsi urruneko irudiak</string>
     <string name="message_view_no_viewer">Ezin da <xliff:g id="mimetype">%s</xliff:g>-(r)entzako ikustailerik aurkitu.</string>
     <string name="message_view_download_remainder">Deskargatu mezu osoa</string>
-    <string name="message_view_sender_label">%1$s-(r)en bidez</string>
-    <string name="from_same_sender">Bidaltzaile honengandik gehiago</string>
     <string name="message_discarded_toast">Mezua baztertuta</string>
     <string name="message_saved_toast">Mezua zirriborro gisa gordeta</string>
     <string name="global_settings_flag_label">Erakutsi izarrak</string>
@@ -200,7 +185,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Markatu mezu guztiak irakurritako gisa</string>
     <string name="global_settings_confirm_action_delete_notif">Ezabatu (jakinarazpenetatik)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Hatza pasatzearen ekintzak</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Pasatu hatza eskubirantz</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -222,7 +206,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Mugitu</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Dentsitatea</string>
     <string name="general_settings_ui_density_compact">Trinkoa</string>
     <string name="general_settings_ui_density_default">Lehenetsia</string>
     <string name="general_settings_ui_density_relaxed">Erlaxatua</string>
@@ -230,7 +213,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Kendu erabiltzaile-agentea posta goiburuetatik</string>
     <string name="global_settings_privacy_hide_timezone">Ezkutatu ordu-zona</string>
     <string name="global_settings_privacy_hide_timezone_detail">Erabili UTC tokiko ordu-zonaren ordez posta goiburuetan eta erantzunen goiburuan</string>
-    <string name="global_settings_notification_quick_delete_title">Erakutsi \'Ezabatu\' botoia</string>
     <string name="global_settings_notification_quick_delete_never">Inoiz ez</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Mezu bakarreko jakinarazpenetarako</string>
     <string name="global_settings_notification_quick_delete_always">Beti</string>
@@ -247,11 +229,9 @@
     <string name="quiet_time_starts">Alertarik gabeko aldiaren hasiera</string>
     <string name="quiet_time_ends">Alertarik gabeko aldiaren amaiera</string>
     <string name="account_setup_basics_title">Konfiguratu kontu berria</string>
-    <string name="account_setup_incoming_delete_policy_label">Mezu bat ezabatzen dudanean</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ez ezabatu zerbitzarian</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Zerbitzarian ezabatu</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Zerbitzarian irakurritako gisa markatu</string>
-    <string name="account_setup_expunge_policy_label">Ezabatu hemen ere zerbitzaritik ezabatutako mezuak</string>
     <string name="account_setup_expunge_policy_immediately">Berehala</string>
     <string name="account_setup_expunge_policy_on_poll">Atzitzean</string>
     <string name="account_setup_expunge_policy_manual">Eskuz</string>
@@ -270,7 +250,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">6 orduero</string>
     <string name="account_setup_options_mail_check_frequency_12hour">12 orduero</string>
     <string name="account_setup_options_mail_check_frequency_24hour">24 orduero</string>
-    <string name="idle_refresh_period_label">Freskatu IDLE konexioa</string>
     <string name="idle_refresh_period_2min">2 minutuero</string>
     <string name="idle_refresh_period_3min">3 minutuero</string>
     <string name="idle_refresh_period_6min">6 minutuero</string>
@@ -336,7 +315,6 @@
     <string name="account_settings_upload_sent_messages_summary">Igo mezuak bidalitakoak karpetara bidali eta gero</string>
     <string name="account_settings_general_title">Ezarpen orokorrak</string>
     <string name="account_settings_reading_mail">Posta irakurtzea</string>
-    <string name="account_settings_sync">Posta eskuratzen</string>
     <string name="account_settings_folders">Karpetak</string>
     <string name="account_settings_quote_prefix_label">Aipuaren aurrizkia</string>
     <string name="account_settings_crypto">Muturretik muturrerako zifratzea</string>
@@ -439,7 +417,6 @@
     <string name="edit_identity_email_hint">(Beharrezkoa)</string>
     <string name="edit_identity_reply_to_label">Erantzuteko helbidea</string>
     <string name="edit_identity_reply_to_hint">(Aukerakoa)</string>
-    <string name="edit_identity_signature_label">Sinadura</string>
     <string name="edit_identity_signature_hint">(Aukerakoa)</string>
     <string name="account_settings_signature_use_label">Erabili sinadura</string>
     <string name="account_settings_signature_label">Sinadura</string>
@@ -487,20 +464,13 @@
     <string name="messagelist_preferences">Mezu-zerrendak</string>
     <string name="messageview_preferences">Mezuak</string>
     <string name="settings_theme_label">Itxura</string>
-    <string name="settings_message_theme_label">Mezua ikusteko itxura</string>
-    <string name="settings_compose_theme_label">Mezua idazteko itxura</string>
     <string name="settings_language_label">Hizkuntza</string>
     <string name="preference_search_no_results">Ez dago ezarpenik</string>
-    <string name="settings_message_theme_selection_label">Mezuentzako itxura finkoa</string>
-    <string name="settings_message_theme_selection_summary_off">Hautatu mezua ikusteko itxura mezua ikusi bitartean</string>
-    <string name="settings_message_theme_selection_summary_on">Erabili mezua ikusteko itxura finkoa</string>
     <string name="setting_language_system">Sisteman lehenetsitakoa</string>
-    <string name="background_ops_label">Atzeko planoko sinkronizazioa</string>
     <string name="background_ops_never">Inoiz ez</string>
     <string name="background_ops_always">Beti</string>
     <string name="background_ops_auto_sync_only">\'Auto-sinkronizazioa\' hautatuta dagoenean</string>
     <string name="batch_select_all">Hautatu guztia</string>
-    <string name="account_setup_push_limit_label">\"Push\"ekin egiaztatuko diren karpeta kopuru maximoa</string>
     <string name="account_setup_push_limit_5">5 karpeta</string>
     <string name="account_setup_push_limit_10">10 karpeta</string>
     <string name="account_setup_push_limit_25">25 karpeta</string>
@@ -509,7 +479,6 @@
     <string name="account_setup_push_limit_250">250 karpeta</string>
     <string name="account_setup_push_limit_500">500 karpeta</string>
     <string name="account_setup_push_limit_1000">1000 karpeta</string>
-    <string name="animations_title">Animazioak</string>
     <string name="show_unified_inbox_title">Erakutsi Sarrera Ontzi Bateratua</string>
     <string name="show_starred_count_title">Erakutsi kontu izardunak</string>
     <string name="integrated_inbox_title">Sarrerako ontzi bateratua</string>
@@ -573,7 +542,6 @@
     <string name="dialog_confirm_spam_cancel_button">Ez</string>
     <string name="dialog_attachment_progress_title">Eranskina deskargatzen</string>
     <string name="settings_list_backup_category">Babes-kopia</string>
-    <string name="settings_list_miscellaneous_category">Denetarik</string>
     <string name="settings_export_title">Esportatu ezarpenak</string>
     <string name="settings_export_button">Esportatu</string>
     <string name="settings_export_share_button">Partekatu</string>
@@ -780,7 +748,6 @@
     <string name="push_notification_info">Sakatu informazio gehiago lortzeko.</string>
     <string name="push_info_title">Push Informazioa</string>
     <string name="push_info_configure_notification_text">Androidek ere jakinarazpena ezkutatzen uzten dizu.</string>
-    <string name="push_info_learn_more_text">Informazio gehiago</string>
     <string name="push_info_configure_notification_action">Konfiguratu jakinarazpena</string>
     <string name="push_info_disable_push_text">Mezu berriei buruzko berehalako jakinarazpenik behar ez baduzu, Push desgaitu eta Bozketa erabili. Inkestak posta berriak egiaztatzen ditu aldizka eta ez du jakinarazpenik behar.</string>
     <string name="push_info_disable_push_action">Desgaitu \"Push\"a</string>
@@ -853,10 +820,7 @@
     <string name="folder_list_show_hidden_folders">Erakutsi ezkutuko karpetak</string>
     <string name="folder_settings_sync_label">Gaitu sinkronizazioa</string>
     <string name="folder_settings_visible_label">Erakutsi karpeta</string>
-    <string name="volume_navigation_title_short">Bolumen teklaz nabigazioa</string>
-    <string name="volume_navigation_summary">Nabigatu mezuen artean bolumen-teklak erabiliz mezuen ikuspegian</string>
     <string name="folder_settings_push_label">Gaitu Push</string>
-    <string name="settings_list_action_support"><xliff:g id="app_name">%s</xliff:g> laguntza</string>
     <string name="open_camera">Kamera ireki</string>
     <string name="attach_file">Erantsi fitxategia</string>
     <string name="camera_permission_denied">Kameraren baimena ukatuta! Ezin da argazkirik atera</string>

@@ -9,8 +9,6 @@
     <string name="app_license">Licencja Apache, wersja 2.0</string>
     <string name="about_project_title">Projekt otwartoźródłowy</string>
     <string name="about_website_title">Strona internetowa</string>
-    <string name="get_help_title">Uzyskaj pomoc</string>
-    <string name="user_forum_title">Forum użytkowników</string>
     <string name="about_libraries">Biblioteki</string>
     <string name="license">Licencja</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -42,10 +40,8 @@
     <string name="move_action">Przenieś</string>
     <string name="move_to_drafts_action">Przenieś do wersji roboczych</string>
     <string name="refile_action">Operacje…</string>
-    <string name="done_action">Gotowe</string>
     <string name="discard_action">Odrzuć</string>
     <string name="save_draft_action">Zapisz jako wersję roboczą</string>
-    <string name="check_mail_action">Sprawdź pocztę</string>
     <string name="send_messages_action">Wyślij wiadomości</string>
     <string name="refresh_folders_action">Odśwież listę</string>
     <string name="filter_folders_action">Wyszukaj folder</string>
@@ -55,7 +51,6 @@
     <string name="search_everywhere_action">Szukaj wszędzie</string>
     <string name="search_results">Wyniki wyszukiwania</string>
     <string name="new_messages_title">Nowe wiadomości</string>
-    <string name="folders_action">Zarządzaj folderami</string>
     <string name="account_settings_action">Ustawienia konta</string>
     <string name="remove_account_action">Usuń konto</string>
     <string name="mark_as_read_action">Oznacz jako przeczytane</string>
@@ -66,15 +61,7 @@
     <string name="copy_action">Skopiuj</string>
     <string name="unsubscribe_action">Anuluj subskrypcję</string>
     <string name="show_headers_action">Pokaż nagłówki</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Adres skopiowany do schowka</item>
-        <item quantity="few">Adresy skopiowane do schowka</item>
-        <item quantity="many">Adresy skopiowane do schowka</item>
-        <item quantity="other">Adresy skopiowane do schowka</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Skopiowano do schowka</string>
-    <string name="message_view_theme_action_dark">Przełącz na motyw ciemny</string>
-    <string name="message_view_theme_action_light">Przełącz na motyw jasny</string>
     <string name="mark_as_unread_action">Oznacz jako nieprzeczytane</string>
     <string name="read_receipt">Potwierdzenie przeczytania</string>
     <string name="read_receipt_enabled">Żadaj powiadomienia o przeczytaniu</string>
@@ -163,8 +150,6 @@
     <string name="message_compose_description_edit_quoted_text">Edytuj cytowany tekst</string>
     <string name="remove_attachment_action">Usuń załącznik</string>
     <string name="message_to_label">Do:</string>
-    <string name="message_view_cc_label">DW:</string>
-    <string name="message_view_bcc_label">UDW:</string>
     <string name="message_view_status_attachment_not_saved">Nie można zapisać załącznika.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">do <xliff:g id="recipients">%s</xliff:g></string>
@@ -176,8 +161,6 @@
     <string name="message_view_show_remote_images_action">Wyświetl zdalne obrazy</string>
     <string name="message_view_no_viewer">Nie moge znaleźć aplikacji do wyświetlenia pliku <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Pobierz całą wiadomość</string>
-    <string name="message_view_sender_label">przez %1$s</string>
-    <string name="from_same_sender">Więcej od tego nadawcy</string>
     <string name="message_discarded_toast">Wiadomość odrzucona</string>
     <string name="message_saved_toast">Wiadomość zapisana jako wersja robocza</string>
     <string name="global_settings_flag_label">Oznaczaj gwiazdkami</string>
@@ -205,7 +188,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Oznacz wszystkie wiadomości jako przeczytane</string>
     <string name="global_settings_confirm_action_delete_notif">Usuń (powiadomienie)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Czynności przesunięcia</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Przesuń w prawo</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -227,7 +209,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Przenieś</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Zwartość</string>
     <string name="general_settings_ui_density_compact">Kompaktowa</string>
     <string name="general_settings_ui_density_default">Standardowa</string>
     <string name="general_settings_ui_density_relaxed">Rozluźniona</string>
@@ -235,7 +216,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Usuń identyfikator programu z nagłówka wiadomości</string>
     <string name="global_settings_privacy_hide_timezone">Ukryj strefę czasową</string>
     <string name="global_settings_privacy_hide_timezone_detail">Używaj czasu UTC zamiast czasu lokalnego w nagłówkach wiadomości i odpowiedzi</string>
-    <string name="global_settings_notification_quick_delete_title">Pokaż przycisk „Usuń”</string>
     <string name="global_settings_notification_quick_delete_never">Nigdy</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Dla powiadomień o pojedynczych wiadomościach</string>
     <string name="global_settings_notification_quick_delete_always">Zawsze</string>
@@ -252,11 +232,9 @@
     <string name="quiet_time_starts">Początek okresu ciszy</string>
     <string name="quiet_time_ends">Koniec okresu ciszy</string>
     <string name="account_setup_basics_title">Dodaj konto</string>
-    <string name="account_setup_incoming_delete_policy_label">Kiedy usuwam wiadomość</string>
     <string name="account_setup_incoming_delete_policy_never_label">Nie usuwaj z serwera</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Usuń z serwera</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Oznacz jako przeczytane na serwerze</string>
-    <string name="account_setup_expunge_policy_label">Kasowanie usuniętych wiadomości na serwerze</string>
     <string name="account_setup_expunge_policy_immediately">Od razu</string>
     <string name="account_setup_expunge_policy_on_poll">Podczas sprawdzania</string>
     <string name="account_setup_expunge_policy_manual">Tylko ręcznie</string>
@@ -275,7 +253,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Co 6 godzin</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Co 12 godzin</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Co 24 godziny</string>
-    <string name="idle_refresh_period_label">Odśwież połączenie IDLE</string>
     <string name="idle_refresh_period_2min">Co 2 minuty</string>
     <string name="idle_refresh_period_3min">Co 3 minuty</string>
     <string name="idle_refresh_period_6min">Co 6 minut</string>
@@ -341,7 +318,6 @@
     <string name="account_settings_upload_sent_messages_summary">Dodaj wiadomości do folderu wysłanych po wysłaniu</string>
     <string name="account_settings_general_title">Ustawienia ogólne</string>
     <string name="account_settings_reading_mail">Czytanie poczty</string>
-    <string name="account_settings_sync">Pobieranie poczty</string>
     <string name="account_settings_folders">Foldery</string>
     <string name="account_settings_quote_prefix_label">Prefiks cytowania</string>
     <string name="account_settings_crypto">Szyfrowanie typu „end-to-end”</string>
@@ -444,7 +420,6 @@
     <string name="edit_identity_email_hint">(Wymagany)</string>
     <string name="edit_identity_reply_to_label">Adres zwrotny</string>
     <string name="edit_identity_reply_to_hint">(Opcjonalny)</string>
-    <string name="edit_identity_signature_label">Podpis</string>
     <string name="edit_identity_signature_hint">(Opcjonalna)</string>
     <string name="account_settings_signature_use_label">Używaj podpisu</string>
     <string name="account_settings_signature_label">Podpis</string>
@@ -492,20 +467,13 @@
     <string name="messagelist_preferences">Listy wiadomości</string>
     <string name="messageview_preferences">Wiadomości</string>
     <string name="settings_theme_label">Motyw</string>
-    <string name="settings_message_theme_label">Motyw widoku wiadomości</string>
-    <string name="settings_compose_theme_label">Motyw widoku tworzenia wiadomości</string>
     <string name="settings_language_label">Język</string>
     <string name="preference_search_no_results">Nie znaleziono ustawień</string>
-    <string name="settings_message_theme_selection_label">Stały motyw wiadomości</string>
-    <string name="settings_message_theme_selection_summary_off">Wybierz motyw z poziomu widoku wiadomości</string>
-    <string name="settings_message_theme_selection_summary_on">Użyj stałego motywu widoku wiadomości</string>
     <string name="setting_language_system">Domyślny systemowy</string>
-    <string name="background_ops_label">Synchronizacja w tle</string>
     <string name="background_ops_never">Nigdy</string>
     <string name="background_ops_always">Zawsze</string>
     <string name="background_ops_auto_sync_only">Gdy „Autosynchronizacja” jest włączona</string>
     <string name="batch_select_all">Wybierz wszystkie</string>
-    <string name="account_setup_push_limit_label">Sprawdzanie przez push</string>
     <string name="account_setup_push_limit_5">Do 5 folderów</string>
     <string name="account_setup_push_limit_10">Do 10 folderów</string>
     <string name="account_setup_push_limit_25">Do 25 folderów</string>
@@ -514,7 +482,6 @@
     <string name="account_setup_push_limit_250">Do 250 folderów</string>
     <string name="account_setup_push_limit_500">Do 500 folderów</string>
     <string name="account_setup_push_limit_1000">Do 1000 folderów</string>
-    <string name="animations_title">Animacje</string>
     <string name="show_unified_inbox_title">Pokaż zintegrowaną skrzynkę odbiorczą</string>
     <string name="show_starred_count_title">Pokaż liczbę oznaczonych gwiazdką</string>
     <string name="integrated_inbox_title">Zintegrowana odbiorcza</string>
@@ -582,7 +549,6 @@
     <string name="dialog_confirm_spam_cancel_button">Nie</string>
     <string name="dialog_attachment_progress_title">Pobieranie załącznika</string>
     <string name="settings_list_backup_category">Kopia zapasowa</string>
-    <string name="settings_list_miscellaneous_category">Różne</string>
     <string name="settings_export_title">Eksportuj ustawienia</string>
     <string name="settings_export_button">Eksportuj</string>
     <string name="settings_export_share_button">Udostępnij</string>
@@ -795,7 +761,6 @@
     <string name="push_info_title">Informacje push</string>
     <string name="push_info_notification_explanation_text">Podczas korzystania z funkcji push <xliff:g id="app_name">%1$s</xliff:g> utrzymuje połączenie z serwerem pocztowym. Android wymaga wyświetlania ciągłego, gdy aplikacja jest aktywna w tle. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="push_info_configure_notification_text">Jednak Android pozwala również ukryć powiadomienie.</string>
-    <string name="push_info_learn_more_text">Dowiedz się więcej</string>
     <string name="push_info_configure_notification_action">Skonfiguruj powiadomienie</string>
     <string name="push_info_disable_push_text">Jeśli nie potrzebujesz natychmiastowych powiadomień o nowych wiadomościach, wyłącz funkcję push i użyj regularnego sprawdzania. Sprawdzanie w regularnych odstępach czasu sprawdza nową pocztę i nie wymaga powiadomienia.</string>
     <string name="push_info_disable_push_action">Wyłącz funkcję push</string>
@@ -864,9 +829,6 @@
     <string name="folder_settings_sync_label">Włącz synchronizację</string>
     <string name="folder_list_show_hidden_folders">Pokaż ukryte foldery</string>
     <string name="folder_settings_visible_label">Pokaż folder</string>
-    <string name="settings_list_action_support">Wesprzyj aplikację <xliff:g id="app_name">%s</xliff:g></string>
-    <string name="volume_navigation_title_short">Nawigacja przyciskami głośności</string>
-    <string name="volume_navigation_summary">Poruszaj się między wiadomościami za pomocą przycisków głośności w widoku wiadomości</string>
     <string name="save_attachment_action">Zapisz załącznik</string>
     <string name="expand_content_description">Rozwiń</string>
     <string name="empty_spam_action">Opróżnij spam</string>
@@ -928,17 +890,11 @@
     <string name="notification_summary_delete_title">Wyświetl „Usuń” w powiadomieniach o wielu wiadomościach</string>
     <string name="notification_summary_delete_summary">Dodaje czynność „Usuń” do powiadomień podsumowujących wiele nowych wiadomości</string>
     <string name="notification_actions_settings_description">Zmień kolejność czyności powiadomień.</string>
-    <string name="notification_actions_cutoff_description">Odcięcie wyświetlanych czynności</string>
-    <string name="notification_actions_cutoff_state">Czynności powyżej tego wiersza są wyświetlane w powiadomieniu</string>
     <string name="notification_actions_shown_state">Wyświetlone w powiadomieniu</string>
     <string name="notification_actions_hidden_state">Niewyświetlone w powiadomieniu</string>
-    <string name="accessibility_move_up">Przesuń w górę</string>
-    <string name="accessibility_move_down">Przesuń w dół</string>
     <string name="accessibility_move_item_up">Przesuń <xliff:g id="item">%1$s</xliff:g> w górę</string>
     <string name="accessibility_move_item_down">Przesuń <xliff:g id="item">%1$s</xliff:g> w dół</string>
     <string name="notification_action_star">Gwiazdka</string>
-    <string name="accessibility_move_cutoff_up">Przesuń odcięcie wyświetlanych czynności w górę</string>
-    <string name="accessibility_move_cutoff_down">Przesuń odcięcie wyświetlanych czynności w dół</string>
     <string name="notification_show_contact_picture_title">Pokazuj zdjęcia kontaktów w powiadomieniach</string>
     <string name="notification_show_contact_picture_summary">Wyświetlaj awatary nadawców w powiadomieniach o nowych wiadomościach</string>
     <string name="animation_setting_on">Włącz</string>
@@ -961,6 +917,5 @@
     <string name="account_setup_visibility_and_syncing">Synchronizacja folderów i przesyłanie</string>
     <string name="account_settings_folder_sync_and_push">Synchronizacja folderów i przesyłanie</string>
     <string name="account_settings_fetching_and_data_limits">Limity pobierania i danych</string>
-    <string name="account_settings_folder_visibility">Widoczność folderów</string>
     <string name="account_settings_sync_and_notifications">Synchronizacja i powiadomienia</string>
 </resources>

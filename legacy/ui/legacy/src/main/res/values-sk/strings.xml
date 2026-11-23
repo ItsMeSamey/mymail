@@ -9,7 +9,6 @@
     <string name="app_license">Licencované pod licenciou Apache 2.0</string>
     <string name="about_project_title">Projekt s otvoreným zdrojovým kódom</string>
     <string name="about_website_title">Webová stránka</string>
-    <string name="user_forum_title">Užívateľské fórum</string>
     <string name="about_libraries">Softwarové knižnice</string>
     <string name="license">Licencia</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -38,10 +37,8 @@
     <string name="move_action">Presunúť</string>
     <string name="move_to_drafts_action">Presunúť do konceptov</string>
     <string name="refile_action">Presunúť…</string>
-    <string name="done_action">Hotovo</string>
     <string name="discard_action">Zahodiť</string>
     <string name="save_draft_action">Uložiť ako koncept</string>
-    <string name="check_mail_action">Skontrolovať poštu</string>
     <string name="send_messages_action">Odoslať správy</string>
     <string name="refresh_folders_action">Obnoviť zoznam priečinkov</string>
     <string name="filter_folders_action">Nájsť priečinok</string>
@@ -49,7 +46,6 @@
     <string name="compose_action">Napísať</string>
     <string name="search_action">Vyhľadať</string>
     <string name="search_results">Výsledky vyhľadávania</string>
-    <string name="folders_action">Spravovať priečinky</string>
     <string name="account_settings_action">Nastavenia účtu</string>
     <string name="remove_account_action">Odstrániť účet</string>
     <string name="mark_as_read_action">Označiť ako prečítané</string>
@@ -59,14 +55,6 @@
     <string name="unflag_action">Odstrániť hviezdičku</string>
     <string name="copy_action">Kopírovať</string>
     <string name="show_headers_action">Zobraziť hlavičky</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Adresa bola skopírovaná do schránky</item>
-        <item quantity="few">Adresy boli skopírované do schránky</item>
-        <item quantity="many">Adries bolo skopírovaných do schránky</item>
-        <item quantity="other">Adries bolo skopírovaných do schránky</item>
-    </plurals>
-    <string name="message_view_theme_action_dark">Prepnúť na tmavú tému</string>
-    <string name="message_view_theme_action_light">Prepnúť na svetlú tému</string>
     <string name="mark_as_unread_action">Označiť ako neprečítané</string>
     <string name="read_receipt">Potvrdenie o prečítaní</string>
     <string name="read_receipt_enabled">Potvrdenie o prečítaní bude vyžadované</string>
@@ -147,8 +135,6 @@
     <string name="message_compose_description_edit_quoted_text">Upraviť citovaný text</string>
     <string name="remove_attachment_action">Odstrániť prílohu</string>
     <string name="message_to_label">Komu:</string>
-    <string name="message_view_cc_label">Kópia:</string>
-    <string name="message_view_bcc_label">Skrytá kópia (Bcc):</string>
     <string name="message_view_status_attachment_not_saved">Prílohu sa nepodarilo uložiť.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
@@ -156,8 +142,6 @@
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_no_viewer">Nemožno nájsť prehliadač pre <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Stiahnuť kompletnú správu</string>
-    <string name="message_view_sender_label">cez %1$s</string>
-    <string name="from_same_sender">Viac od tohto odosielateľa</string>
     <string name="message_discarded_toast">Správa bola zahodená</string>
     <string name="message_saved_toast">Správa bola uložená ako koncept</string>
     <string name="global_settings_flag_label">Zobraziť hviezdičky</string>
@@ -205,7 +189,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Odstrániť používateľského agenta Email z hlavičiek správ</string>
     <string name="global_settings_privacy_hide_timezone">Skryť časové pásmo</string>
     <string name="global_settings_privacy_hide_timezone_detail">Použiť UTC ako časové pásmo v hlavičkách správ</string>
-    <string name="global_settings_notification_quick_delete_title">Zobraziť tlačidlo \'Vymazať\'</string>
     <string name="global_settings_notification_quick_delete_never">Nikdy</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Oznámenie pre jednu správu</string>
     <string name="global_settings_notification_quick_delete_always">Vždy</string>
@@ -221,11 +204,9 @@
     <string name="quiet_time_starts">Čas ticha začína o</string>
     <string name="quiet_time_ends">Čas ticha končí o</string>
     <string name="account_setup_basics_title">Nastaviť nový účet</string>
-    <string name="account_setup_incoming_delete_policy_label">Akcia po vymazaní správy</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ponechať na serveri</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Vymazať na serveri</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Označiť ako prečítanú na serveri</string>
-    <string name="account_setup_expunge_policy_label">Odstrániť vymazané správy zo servera</string>
     <string name="account_setup_expunge_policy_immediately">Ihneď</string>
     <string name="account_setup_expunge_policy_on_poll">Pri synchronizovaní</string>
     <string name="account_setup_expunge_policy_manual">Ručne</string>
@@ -244,7 +225,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Každých 6 hodín</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Každých 12 hodín</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Každých 24 hodín</string>
-    <string name="idle_refresh_period_label">Obnovovať IDLE spojenie</string>
     <string name="idle_refresh_period_2min">Každé 2 minúty</string>
     <string name="idle_refresh_period_3min">Každé 3 minúty</string>
     <string name="idle_refresh_period_6min">Každých 6 minút</string>
@@ -305,7 +285,6 @@
     <string name="account_settings_upload_sent_messages_summary">Po odoslaní uložiť do priečinka Odoslané</string>
     <string name="account_settings_general_title">Všeobecné nastavenia</string>
     <string name="account_settings_reading_mail">Čítanie e-mailov</string>
-    <string name="account_settings_sync">Sťahovanie pošty</string>
     <string name="account_settings_folders">Priečinky</string>
     <string name="account_settings_quote_prefix_label">Predpona citovaného textu</string>
     <string name="account_settings_crypto">Koncové šifrovanie</string>
@@ -390,7 +369,6 @@
     <string name="edit_identity_email_hint">(Povinné)</string>
     <string name="edit_identity_reply_to_label">Adresa pre odpoveď</string>
     <string name="edit_identity_reply_to_hint">(Voliteľné)</string>
-    <string name="edit_identity_signature_label">Podpis</string>
     <string name="edit_identity_signature_hint">(Voliteľné)</string>
     <string name="account_settings_signature_use_label">Používať podpis</string>
     <string name="account_settings_signature_label">Podpis</string>
@@ -438,20 +416,13 @@
     <string name="messagelist_preferences">Zoznamy správ</string>
     <string name="messageview_preferences">Správy</string>
     <string name="settings_theme_label">Téma</string>
-    <string name="settings_message_theme_label">Téma zobrazenia správy</string>
-    <string name="settings_compose_theme_label">Téma pri písaní správy</string>
     <string name="settings_language_label">Jazyk</string>
     <string name="preference_search_no_results">Nastavenia nenájdené</string>
-    <string name="settings_message_theme_selection_label">Pevná téma správ</string>
-    <string name="settings_message_theme_selection_summary_off">Vybrať tému pri prehliadaní správ</string>
-    <string name="settings_message_theme_selection_summary_on">Použiť pevnú tému pri prehliadaní správ</string>
     <string name="setting_language_system">Predvolený systémom</string>
-    <string name="background_ops_label">Synchronizácia na pozadí</string>
     <string name="background_ops_never">Nikdy</string>
     <string name="background_ops_always">Vždy</string>
     <string name="background_ops_auto_sync_only">Keď je povolená možnosť \"Automatická synchronizácia\"</string>
     <string name="batch_select_all">Vybrať všetko</string>
-    <string name="account_setup_push_limit_label">Maximálny počet priečinkov na kontrolu pomocou push</string>
     <string name="account_setup_push_limit_5">5 priečinkov</string>
     <string name="account_setup_push_limit_10">10 priečinkov</string>
     <string name="account_setup_push_limit_25">25 priečinkov</string>
@@ -460,7 +431,6 @@
     <string name="account_setup_push_limit_250">250 priečinkov</string>
     <string name="account_setup_push_limit_500">500 priečinkov</string>
     <string name="account_setup_push_limit_1000">1000 priečinkov</string>
-    <string name="animations_title">Animácie</string>
     <string name="show_unified_inbox_title">Ukázať jednotnú schránku</string>
     <string name="integrated_inbox_title">Jednotná schránka</string>
     <string name="account_settings_no_folder_selected">Žiadna</string>
@@ -525,7 +495,6 @@
     <string name="dialog_confirm_spam_cancel_button">Nie</string>
     <string name="dialog_attachment_progress_title">Sťahovanie prílohy</string>
     <string name="settings_list_backup_category">Záloha</string>
-    <string name="settings_list_miscellaneous_category">Rôzne</string>
     <string name="settings_export_title">Exportovať nastavenia</string>
     <string name="settings_export_button">Exportovať</string>
     <string name="settings_export_share_button">Zdieľať</string>
@@ -674,7 +643,6 @@
     <!--Name of the action to copy a name and email address to the clipboard. Usually displayed in a menu or in a tooltip when long-pressing the associated icon.-->
     <!--A user visible label for the email address copied to the clipboard-->
     <string name="clipboard_label_email_address">E-mailová adresa</string>
-    <string name="get_help_title">Získať pomoc</string>
     <string name="search_everywhere_action">Hľadať všade</string>
     <string name="new_messages_title">Nové správy</string>
     <string name="notification_certificate_error_public">Chyba certifikátu</string>
@@ -701,7 +669,6 @@
     <string name="general_settings_post_remove_action_show_next_message">Zobraziť nasledujúcu správu</string>
     <string name="general_settings_right_swipe_title">Potiahnuť doprava</string>
     <string name="general_settings_swipe_action_toggle_star">Pridať/odobrať hviezdičku</string>
-    <string name="general_settings_message_list_density_title">Hustota</string>
     <string name="global_settings_lock_screen_notification_visibility_message_count">Počet nových správ</string>
     <string name="account_settings_ignore_chat_messages_label">Ignorovať správy konverzácie</string>
     <string name="account_settings_ignore_chat_messages_summary">Nezobrazovať upozornenia na správy patriace do e-mailovej konverzácie</string>
@@ -725,9 +692,7 @@
     <string name="general_settings_left_swipe_title">Potiahnuť doľava</string>
     <string name="account_settings_notification_light_default_color">Základná systémová farba</string>
     <string name="account_settings_notification_light_white">Biela</string>
-    <string name="volume_navigation_summary">Prepínať správy v zobrazení pomocou tlačidiel hlasitosti</string>
     <string name="account_settings_notification_light_magenta">Purpurová</string>
-    <string name="volume_navigation_title_short">Navigácia pomocou tlačidiel hlasitosti</string>
     <string name="crypto_msg_incomplete_signed">na spracovanie podpisu je potrebné stiahnuť celú správu</string>
     <string name="crypto_msg_title_encrypted_unknown">Šifrované</string>
     <string name="crypto_msg_unencrypted_sign_revoked">ale end-to-end kľúč je zrušený</string>
@@ -758,7 +723,6 @@
     <string name="webview_contextmenu_link_text_copy_action">Skopírovať odkaz do schránky</string>
     <string name="general_settings_post_remove_action_return_to_list">Vrátiť sa do zoznamu správ</string>
     <string name="general_settings_post_remove_action_show_previous_message">Zobraziť predchádzajúcu správu</string>
-    <string name="general_settings_swipe_actions_title">Ťahové gestá</string>
     <string name="account_settings_notification_light_label">Notifikačné svetlo</string>
     <string name="crypto_msg_unencrypted_sign_verified">od overeného podpisovateľa</string>
     <string name="crypto_msg_title_unencrypted_signed">Podpísaný čistý text</string>
@@ -845,7 +809,6 @@
     <string name="ac_transfer_finish">Na dokončenie nastavenia, otvorte správu na inom zariadení a zadajte nastavovací kód.</string>
     <string name="push_info_title">Push informácie</string>
     <string name="message_details_missing_date">Chýbajúca hlavička \'Date\'</string>
-    <string name="settings_list_action_support">Podporiť <xliff:g id="app_name">%s</xliff:g></string>
     <string name="action_copy_name_and_email_address">Skopírovať meno a e-mailovú adresu</string>
     <string name="folder_settings_visible_label">Zobraziť zložku</string>
     <string name="ac_transfer_title">Správa nastavenia režimu vzájomného automatického šifrovania</string>
@@ -855,7 +818,6 @@
     <string name="generic_loading_error">Nastala chyba počas načítania dát</string>
     <string name="ac_transfer_msg_body">Táto správa obsahuje všetky informácie na prenos vašich nastavení režimu vzájomného automatického šifrovania spolu s privátnym kľúčom bezpečne zo zdrojového zariadenia. Na nastavenie režimu vzájomného automatického šifrovania postupujte prosím podľa inštrukcií, ktoré by mali byť prítomné na vašom novom zariadení. Môžete si ponechať túto správu ako zálohu privátneho kľúča. Ak to chcete spraviť, mali by ste si zapísať heslo a bezpečne ho uložiť.</string>
     <string name="push_notification_state_listening">Čakám na nové e-maily</string>
-    <string name="push_info_learn_more_text">Naučiť sa viac</string>
     <string name="push_info_configure_notification_action">Nastavenie notifikácií</string>
     <string name="push_notification_grant_alarm_permission">Kliknite na udelenie oprávnení.</string>
     <string name="push_info_configure_notification_text">Taktiež vám Android umožňuje skryť notifikácie.</string>

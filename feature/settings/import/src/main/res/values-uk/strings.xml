@@ -21,12 +21,6 @@
     <string name="settings_import_status_error">Збій імпорту</string>
     <string name="settings_import_later_button">Пізніше</string>
     <string name="settings_importing">Налаштування імпортуються…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Щоб користуватися обліковим записом <xliff:g id="account">%s</xliff:g>, потрібно вказати пароль сервера.</item>
-        <item quantity="few">Щоб користуватися обліковим записом <xliff:g id="account">%s</xliff:g>, потрібно вказати паролі сервера.</item>
-        <item quantity="many">Щоб користуватися обліковим записом <xliff:g id="account">%s</xliff:g>, потрібно вказати паролі сервера.</item>
-        <item quantity="other">Щоб користуватися обліковим записом <xliff:g id="account">%s</xliff:g>, потрібно вказати паролі сервера.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Пароль сервера вхідної пошти</string>
     <string name="settings_import_outgoing_server_password_hint">Пароль сервера вихідної пошти</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Використовувати той самий пароль для сервера вихідної пошти</string>

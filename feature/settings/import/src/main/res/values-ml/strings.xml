@@ -18,10 +18,6 @@
     <string name="settings_import_status_error">ഇംപോർട്ട് തകരാർ</string>
     <string name="settings_import_later_button">പിന്നീട്</string>
     <string name="settings_importing">ക്രമീകരണങ്ങൾ ഇംപോർട്ട് ചെയ്യുന്നു…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">\"<xliff:g id="account">%s</xliff:g>\" അക്കൗണ്ട് ഉപയോഗിക്കാൻ നിങ്ങൾ സെർവർ രഹസ്യവാചകം നൽകേണ്ടതുണ്ട്.</item>
-        <item quantity="other">\"<xliff:g id="account">%s</xliff:g>\" അക്കൗണ്ട് ഉപയോഗിക്കാൻ നിങ്ങൾ സെർവർ രഹസ്യവാചകങ്ങൾ നൽകേണ്ടതുണ്ട്.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">ഇൻകമിംഗ് സെർവർ രഹസ്യവാചകം</string>
     <string name="settings_import_outgoing_server_password_hint">ഔട്ട്‌ഗോയിംഗ് സെർവർ രഹസ്യവാചകം</string>
     <string name="settings_import_use_same_password_for_outgoing_server">ഔട്ട്‌ഗോയിംഗ് സെർവറിനായി സമാന രഹസ്യവാചകം ഉപയോഗിക്കുക</string>

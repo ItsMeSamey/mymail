@@ -31,7 +31,4 @@
     <string name="settings_import_authorization_required">로그인하세요</string>
     <string name="settings_import_scan_qr_code_button">QR 코드 스캔</string>
     <string name="settings_import_status_not_imported">가져오지 않음</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="other">\"<xliff:g id="account">%s</xliff:g>\" 계정을 이용하려면 서버 비밀번호를 입력해야 합니다.</item>
-    </plurals>
 </resources>

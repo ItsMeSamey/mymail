@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Innflutningur mistókst</string>
     <string name="settings_import_later_button">Síðar</string>
     <string name="settings_importing">Flytja inn stillingar…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Til að geta notað aðganginn \"<xliff:g id="account">%s</xliff:g>\" verður þú að gefa upp lykilorðið á þjóninum.</item>
-        <item quantity="other">Til að geta notað aðganginn \"<xliff:g id="account">%s</xliff:g>\" verður þú að gefa upp lykilorðin á þjóninum.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Lykilorð móttöku-póstþjóns</string>
     <string name="settings_import_outgoing_server_password_hint">Lykilorð sendinga-póstþjóns</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Nota sama lykilorð fyrir sendinga-póstþjóninn</string>

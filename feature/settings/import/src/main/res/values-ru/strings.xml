@@ -21,12 +21,6 @@
     <string name="settings_import_status_error">Импорт не удался</string>
     <string name="settings_import_later_button">Позже</string>
     <string name="settings_importing">Импорт настроек…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Чтобы использовать ящик \"<xliff:g id="account">%s</xliff:g>\", необходимо ввести пароль.</item>
-        <item quantity="few">Чтобы использовать ящик \"<xliff:g id="account">%s</xliff:g>\", необходимо ввести пароли.</item>
-        <item quantity="many">Чтобы использовать ящик \"<xliff:g id="account">%s</xliff:g>\", необходимо ввести пароли.</item>
-        <item quantity="other">Чтобы использовать ящик \"<xliff:g id="account">%s</xliff:g>\", необходимо ввести пароли.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Пароль входящего сервера</string>
     <string name="settings_import_outgoing_server_password_hint">Пароль исходящего сервера</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Использовать тот же пароль для исходящего сервера</string>

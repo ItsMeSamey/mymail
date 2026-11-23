@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Importfehler</string>
     <string name="settings_import_later_button">Später</string>
     <string name="settings_importing">Einstellungen werden importiert…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Um das Konto \"<xliff:g id="account">%s</xliff:g>\" nutzen zu können, musst du das Serverpasswort eingeben.</item>
-        <item quantity="other">Um das Konto \"<xliff:g id="account">%s</xliff:g>\" nutzen zu können, musst du die Serverpasswörter eingeben.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Passwort des Posteingangsservers</string>
     <string name="settings_import_outgoing_server_password_hint">Passwort des Postausgangsservers</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Gleiches Passwort für den Postausgangsserver verwenden</string>

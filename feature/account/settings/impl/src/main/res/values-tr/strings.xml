@@ -20,8 +20,6 @@
     <string name="account_settings_general_avatar_image_description">Hesabınızı yansıtacak bir resim seçin.</string>
     <string name="account_settings_general_avatar_image_select">Resim seçin</string>
     <string name="account_settings_general_avatar_icon_description">Bu simgelerden birini avatarınız olarak seçin.</string>
-    <string name="account_settings_avatar_error_unsupported_format">Yalnızca JPEG biçimindeki resimler desteklenmektedir.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Yalnızca JPEG</string>
     <string name="account_settings_general_avatar_icon_title">Avatar simgesi</string>
     <string name="account_settings_account_delete_dlg_title">Hesabı sil</string>
     <string name="account_settings_account_delete_dlg_instructions_fmt">\"<xliff:g id="account">%1$s</xliff:g>\" hesabı <xliff:g id="app_name">%2$s</xliff:g> uygulamasından kaldırılacaktır.</string>

@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_image_title">Íomhá Avatáir</string>
     <string name="account_settings_general_avatar_image_description">Roghnaigh íomhá chun do chuntas a léiriú.</string>
     <string name="account_settings_general_avatar_image_select">Roghnaigh Íomhá</string>
-    <string name="account_settings_avatar_error_unsupported_format">Ní thacaítear ach le híomhánna JPEG.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">JPEG amháin</string>
     <string name="account_settings_show_pictures_label">Taispeáin íomhánna i gcónaí</string>
     <string name="account_settings_reading_mail">Ag léamh ríomhphoist</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Marcáil mar léite nuair a osclaítear é</string>

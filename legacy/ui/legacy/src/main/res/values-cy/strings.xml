@@ -9,8 +9,6 @@
     <string name="app_license">Trwydded Apache, Fersiwn 2.0</string>
     <string name="about_project_title">Project Cod Agored</string>
     <string name="about_website_title">Gwefan</string>
-    <string name="get_help_title">Cael cymorth</string>
-    <string name="user_forum_title">Fforwm defnyddiwyr</string>
     <string name="about_libraries">Llyfrgelloedd</string>
     <string name="license">Trwydded</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Symud</string>
     <string name="move_to_drafts_action">Symud i\'r Drafftiau</string>
     <string name="refile_action">Ail ffeilio…</string>
-    <string name="done_action">Gorffen</string>
     <string name="discard_action">Dileu</string>
     <string name="save_draft_action">Cadw fel drafft</string>
-    <string name="check_mail_action">Gwirio am negeseuon</string>
     <string name="send_messages_action">Anfon negeseuon</string>
     <string name="refresh_folders_action">Adnewyddu\'r rhestr ffolderi</string>
     <string name="filter_folders_action">Chwilio am ffolder</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Chwilio ym mhobman</string>
     <string name="search_results">Canlyniadau Chwilio</string>
     <string name="new_messages_title">Negeseuon newydd</string>
-    <string name="folders_action">Rheoli ffolderi</string>
     <string name="account_settings_action">Gosodiadau cyfrif</string>
     <string name="remove_account_action">Tynnu\'r cyfrif</string>
     <string name="mark_as_read_action">Marcio wedi eu darllen</string>
@@ -65,17 +60,7 @@
     <string name="copy_action">Copïo</string>
     <string name="unsubscribe_action">Dad-tanysgrifio</string>
     <string name="show_headers_action">Dangos penynnau</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="zero">Copïwyd y cyfeiriad i\'r clipfwrdd</item>
-        <item quantity="one">Copïwyd y cyfeiriad i\'r clipfwrdd</item>
-        <item quantity="two">Copïwyd y cyfeiriadau i\'r clipfwrdd</item>
-        <item quantity="few">Copïwyd y cyfeiriadau i\'r clipfwrdd</item>
-        <item quantity="many">Copïwyd y cyfeiriadau i\'r clipfwrdd</item>
-        <item quantity="other">Copïwyd y cyfeiriadau i\'r clipfwrdd</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Copïwyd testun y pwnc i\'r clipfwrdd</string>
-    <string name="message_view_theme_action_dark">Newid i\'r thema dywyll</string>
-    <string name="message_view_theme_action_light">Newid i\'r thema olau</string>
     <string name="mark_as_unread_action">Marcio heb ei darllen</string>
     <string name="read_receipt">Derbynneb darllen</string>
     <string name="read_receipt_enabled">Bydd yn gofyn am gadarnhad o\'i darllen</string>
@@ -166,8 +151,6 @@
     <string name="message_compose_description_edit_quoted_text">Golygu\'r testun wedi ei ddyfynnu</string>
     <string name="remove_attachment_action">Tynnu atodiad</string>
     <string name="message_to_label">At:</string>
-    <string name="message_view_cc_label">Cc:</string>
-    <string name="message_view_bcc_label">Bcc:</string>
     <string name="message_view_status_attachment_not_saved">Methu cadw\'r atodiad.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
@@ -175,8 +158,6 @@
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_no_viewer">Methwyd cael hyd i ap er mwyn darllen <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Llwytho i lawr y neges gyfan</string>
-    <string name="message_view_sender_label">trwy %1$s</string>
-    <string name="from_same_sender">Rhagor gan yr anfonwr hwn</string>
     <string name="message_discarded_toast">Dilëwyd y neges</string>
     <string name="message_saved_toast">Neges wedi ei chadw fel drafft</string>
     <string name="global_settings_flag_label">Dangos sêr</string>
@@ -225,7 +206,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Cuddio enw\'r rhaglen o benynnau negeseuon</string>
     <string name="global_settings_privacy_hide_timezone">Cuddio cylchfa amser</string>
     <string name="global_settings_privacy_hide_timezone_detail">Defnyddio amser UTC yn lle cylchfa amser lleol (e.e. GMT, BST) ym mhenynnau negeseuon ac atebion</string>
-    <string name="global_settings_notification_quick_delete_title">Dangos y botwm \'Dileu\'</string>
     <string name="global_settings_notification_quick_delete_never">Byth</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Pan fydd hysbysiad un neges</string>
     <string name="global_settings_notification_quick_delete_always">Bob tro</string>
@@ -242,11 +222,9 @@
     <string name="quiet_time_starts">Dechrau\'r Amser Distaw</string>
     <string name="quiet_time_ends">Diwedd yr Amser Distaw</string>
     <string name="account_setup_basics_title">Creu cyfrif newydd</string>
-    <string name="account_setup_incoming_delete_policy_label">Pan rwy\'n dileu neges</string>
     <string name="account_setup_incoming_delete_policy_never_label">Peidio ei dileu ar y gweinydd</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Dileu oddi ar y gweinydd</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Marcio fel wedi\'i darllen ar y gweinydd</string>
-    <string name="account_setup_expunge_policy_label">Dileu negeseuon sydd wedi eu dileu o\'r gweinydd</string>
     <string name="account_setup_expunge_policy_immediately">Yn syth</string>
     <string name="account_setup_expunge_policy_on_poll">Wrth wirio am negeseuon</string>
     <string name="account_setup_expunge_policy_manual">Mi wnaf i fy hun</string>
@@ -265,7 +243,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Pob 6 awr</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Pob 12 awr</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Pob 24 awr</string>
-    <string name="idle_refresh_period_label">Ail-lwytho cysylltiad IDLE</string>
     <string name="idle_refresh_period_2min">Pob 2 funud</string>
     <string name="idle_refresh_period_3min">Pob 3 munud</string>
     <string name="idle_refresh_period_6min">Pob 6 munud</string>
@@ -331,7 +308,6 @@
     <string name="account_settings_upload_sent_messages_summary">Llwytho negeseuon i\'r ffolder Anfonwyd ar ôl eu hanfon</string>
     <string name="account_settings_general_title">Gosodiadau cyffredinol</string>
     <string name="account_settings_reading_mail">Darllen negeseuon</string>
-    <string name="account_settings_sync">Nôl negeseuon</string>
     <string name="account_settings_folders">Ffolderi</string>
     <string name="account_settings_quote_prefix_label">Rhagddodiad cyn dyfynnu testun</string>
     <string name="account_settings_crypto">Amgryptiad pen-i-ben</string>
@@ -434,7 +410,6 @@
     <string name="edit_identity_email_hint">(Angenrheidiol)</string>
     <string name="edit_identity_reply_to_label">Cyfeiriad Ateb Iddo</string>
     <string name="edit_identity_reply_to_hint">(Dewisol)</string>
-    <string name="edit_identity_signature_label">Llofnod</string>
     <string name="edit_identity_signature_hint">(Dewisol)</string>
     <string name="account_settings_signature_use_label">Defnyddio Llofnod</string>
     <string name="account_settings_signature_label">Llofnod</string>
@@ -482,20 +457,13 @@
     <string name="messagelist_preferences">Rhestrau negeseuon</string>
     <string name="messageview_preferences">Negeseuon</string>
     <string name="settings_theme_label">Thema</string>
-    <string name="settings_message_theme_label">Thema gweld negeseuon</string>
-    <string name="settings_compose_theme_label">Thema creu negeseuon</string>
     <string name="settings_language_label">Iaith</string>
     <string name="preference_search_no_results">Heb ganfod gosodiadau</string>
-    <string name="settings_message_theme_selection_label">Thema negeseuon sefydlog</string>
-    <string name="settings_message_theme_selection_summary_off">Dewis y thema gweld neges tra\'n edrych ar y neges</string>
-    <string name="settings_message_theme_selection_summary_on">Defnyddio\'r thema sefydlog i edrych ar negeseuon</string>
     <string name="setting_language_system">Rhagosodiad y system</string>
-    <string name="background_ops_label">Cydweddu yn y cefndir</string>
     <string name="background_ops_never">Byth</string>
     <string name="background_ops_always">Bob tro</string>
     <string name="background_ops_auto_sync_only">Pan mae \'Awto-cydweddu\' wedi ei ddewis</string>
     <string name="batch_select_all">Dewis y cyfan</string>
-    <string name="account_setup_push_limit_label">Nifer mwyaf o ffolderi i\'w gwirio wrth wthio</string>
     <string name="account_setup_push_limit_5">5 ffolder</string>
     <string name="account_setup_push_limit_10">10 ffolder</string>
     <string name="account_setup_push_limit_25">25 ffolder</string>
@@ -504,7 +472,6 @@
     <string name="account_setup_push_limit_250">250 ffolder</string>
     <string name="account_setup_push_limit_500">500 ffolder</string>
     <string name="account_setup_push_limit_1000">1000 ffolder</string>
-    <string name="animations_title">Animeiddiad</string>
     <string name="show_unified_inbox_title">Dangos Blwch Derbyn Cyfun</string>
     <string name="show_starred_count_title">Dangos cyfrif serennog</string>
     <string name="integrated_inbox_title">Blwch Derbyn Cyfun</string>
@@ -575,7 +542,6 @@
     <string name="dialog_confirm_spam_cancel_button">Na</string>
     <string name="dialog_attachment_progress_title">Yn lwytho i lawr yr atodiad</string>
     <string name="settings_list_backup_category">Copi wrth gefn</string>
-    <string name="settings_list_miscellaneous_category">Amrywiol</string>
     <string name="settings_export_title">Gosodiadau allforio</string>
     <string name="settings_export_button">Allforio</string>
     <string name="settings_export_share_button">Rhannu</string>
@@ -790,7 +756,6 @@
     <string name="push_notification_info">Tapiwch i ddysgu rhagor.</string>
     <string name="push_info_title">Manylion Gwthio</string>
     <string name="push_info_configure_notification_text">Fodd bynnag, mae Android hefyd yn eich galluogi i guddio\'r hysbysiad.</string>
-    <string name="push_info_learn_more_text">Dysgu rhagor</string>
     <string name="push_info_configure_notification_action">Ffurfweddu hysbysiad</string>
     <string name="push_info_disable_push_text">Os nad ydych angen hysbysiadau ar unwaith am negeseuon newydd, analluogwch Gwthio a defnyddio Gwirio. Mae Gwirio yn edrych am negeseuon newydd ar gyfnodau rheolaidd heb fod angen yr hysbysiad parhaus.</string>
     <string name="push_info_disable_push_action">Analluogi Gwthio</string>
@@ -864,13 +829,11 @@
     <string name="general_settings_post_mark_as_unread_action_title">Ar ôl marcio neges fel heb ei darllen</string>
     <string name="general_settings_post_mark_as_unread_action_stay">Aros ar y neges gyfredol</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Nôl i\'r rhestr negeseuon</string>
-    <string name="general_settings_swipe_actions_title">Gweithrediadau llusgo</string>
     <string name="general_settings_right_swipe_title">Llusgo i\'r dde</string>
     <string name="general_settings_left_swipe_title">Llusgo i\'r chwith</string>
     <string name="general_settings_swipe_action_toggle_selection">Toglo\'r dewis</string>
     <string name="general_settings_swipe_action_toggle_read">Marcio fel wedi/heb ei ddarllen</string>
     <string name="general_settings_swipe_action_toggle_star">Ychwanegu/tynnu seren</string>
-    <string name="general_settings_message_list_density_title">Dwysedd</string>
     <string name="general_settings_ui_density_compact">Cryno</string>
     <string name="general_settings_ui_density_relaxed">Rhwydd</string>
     <string name="account_setup_auto_select_folder">Awtoddewis ffolder</string>
@@ -880,13 +843,10 @@
     <string name="folder_settings_notifications_label">Hysbysiadau</string>
     <string name="folder_list_show_hidden_folders">Dangos ffolderi cudd</string>
     <string name="navigation_drawer_preferences">Dewislen Ochr</string>
-    <string name="volume_navigation_title_short">Llywio bysellau sain</string>
-    <string name="volume_navigation_summary">Llywio rhwng negeseuon gan ddefnyddio\'r bysellau sain yn y golwg negeseuon</string>
     <string name="expand_folders">Ehangu Ffolderi</string>
     <string name="font_size_message_view_recipients">Derbynwyr</string>
     <string name="dialog_confirm_empty_spam_title">Cadarnhau sbam gwag</string>
     <string name="dialog_confirm_empty_spam_message">Ydych chi eisiau gwagio\'r ffolder sbam?</string>
-    <string name="settings_list_action_support">Cymorth <xliff:g id="app_name"> %s</xliff:g></string>
     <string name="expand_content_description">Ehangu</string>
     <string name="push_notification_state_alarm_permission_missing">Caniatâd coll i amserlennu larymau</string>
     <string name="push_notification_grant_alarm_permission">Tapio i roi caniatâd.</string>
@@ -930,16 +890,10 @@
     <string name="notification_show_contact_picture_title">Dangos lluniau cysylltiadau mewn hysbysiadau</string>
     <string name="notification_show_contact_picture_summary">Dangos afatar yr anfonwr mewn hysbysiadau negeseuon newydd</string>
     <string name="notification_actions_settings_description">Ail drefnu gweithredoedd hysbysiadau.</string>
-    <string name="notification_actions_cutoff_description">Dangos terfynau gweithredoedd</string>
-    <string name="notification_actions_cutoff_state">Mae gweithredoedd uwchlaw\'r llinell hon yn cael eu dangos yn yr hysbysiadau</string>
     <string name="notification_actions_shown_state">Dangos yn yr hysbysiadau</string>
     <string name="notification_actions_hidden_state">Dim yn cael ei dangos yn yr hysbysiadau</string>
-    <string name="accessibility_move_up">Symud i fyny</string>
-    <string name="accessibility_move_down">Symud i lawr</string>
     <string name="accessibility_move_item_up">Symud <xliff:g id="item">%1$s</xliff:g> i fyny</string>
     <string name="accessibility_move_item_down">Symud <xliff:g id="item">%1$s</xliff:g> i lawr</string>
-    <string name="accessibility_move_cutoff_up">Symud terfynau gweithredoedd i fyny</string>
-    <string name="accessibility_move_cutoff_down">Symud terfynau gweithredoedd i lawr</string>
     <string name="notification_action_star">Seren</string>
     <plurals name="message_view_attachment_summary">
         <item quantity="zero"><xliff:g id="count">%1$d</xliff:g> Atodiadau(<xliff:g id="size">%2$s</xliff:g>)</item>

@@ -21,10 +21,6 @@
     <string name="settings_import_later_button">Senere</string>
     <!--Content description for the icon that is displayed next to an imported account that requires sign-in-->
     <string name="settings_importing">Importerer innstillinger …</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">For å bruke <xliff:g id="account">%s</xliff:g>-kontoen må du angi tjenerpassordet.</item>
-        <item quantity="other">For å bruke <xliff:g id="account">%s</xliff:g>-kontoen må du angi tjenerpassordene.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Passord for innkommende tjener</string>
     <string name="settings_import_outgoing_server_password_hint">Passord for utgående tjener</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Bruk samme passord for utgående tjener</string>

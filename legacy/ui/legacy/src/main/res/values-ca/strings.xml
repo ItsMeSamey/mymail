@@ -9,8 +9,6 @@
     <string name="app_license">Llicència d\'Apache, versió 2.0</string>
     <string name="about_project_title">Projecte de codi obert</string>
     <string name="about_website_title">Lloc web</string>
-    <string name="get_help_title">Obtingueu ajuda</string>
-    <string name="user_forum_title">Fòrum d\'usuaris</string>
     <string name="about_libraries">Biblioteques informàtiques</string>
     <string name="license">Llicència</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Mou</string>
     <string name="move_to_drafts_action">Mou als esborranys</string>
     <string name="refile_action">Rearxiva…</string>
-    <string name="done_action">Fet</string>
     <string name="discard_action">Descarta</string>
     <string name="save_draft_action">Desa com a esborrany</string>
-    <string name="check_mail_action">Comprova el correu</string>
     <string name="send_messages_action">Envia missatges</string>
     <string name="refresh_folders_action">Actualitza la llista de carpetes</string>
     <string name="filter_folders_action">Cerca carpeta</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Cerca-ho per tot arreu</string>
     <string name="search_results">Cerca resultats</string>
     <string name="new_messages_title">Missatges nous</string>
-    <string name="folders_action">Gestioneu les carpetes</string>
     <string name="account_settings_action">Configuració del compte</string>
     <string name="remove_account_action">Suprimeix el compte</string>
     <string name="mark_as_read_action">Marca com a llegit</string>
@@ -65,14 +60,7 @@
     <string name="copy_action">Copia</string>
     <string name="unsubscribe_action">Cancel·la subscripció</string>
     <string name="show_headers_action">Mostra les capçaleres</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Adreça copiada al porta-retalls</item>
-        <item quantity="many">Adreces copiades al porta-retalls</item>
-        <item quantity="other">Adreces copiades al porta-retalls</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Text de l\'assumpte copiat al porta-retalls</string>
-    <string name="message_view_theme_action_dark">Canvia al tema fosc</string>
-    <string name="message_view_theme_action_light">Canvia al tema clar</string>
     <string name="mark_as_unread_action">Marca com a no llegit</string>
     <string name="read_receipt">Confirmació de lectura</string>
     <string name="read_receipt_enabled">Es demanarà confirmació de lectura</string>
@@ -160,8 +148,6 @@
     <string name="message_compose_description_edit_quoted_text">Edita el text citat</string>
     <string name="remove_attachment_action">Suprimeix l\'adjunt</string>
     <string name="message_to_label">A:</string>
-    <string name="message_view_cc_label">A/c:</string>
-    <string name="message_view_bcc_label">Cco:</string>
     <string name="message_view_status_attachment_not_saved">No s\'ha pogut desar l\'adjunt.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">a <xliff:g id="recipients">%s</xliff:g></string>
@@ -173,8 +159,6 @@
     <string name="message_view_show_remote_images_action">Mostra les imatges remotes</string>
     <string name="message_view_no_viewer">No s\'ha pogut trobar un visualitzador per <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Descarrega el missatge complet</string>
-    <string name="message_view_sender_label">mitjançant %1$s</string>
-    <string name="from_same_sender">Més d\'aquest remitent</string>
     <string name="message_discarded_toast">S\'ha descartat el missatge</string>
     <string name="message_saved_toast">S\'ha desat el missatge com a esborrany</string>
     <string name="global_settings_flag_label">Mostra els estels</string>
@@ -202,7 +186,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Marca tots els missatges com a llegits</string>
     <string name="global_settings_confirm_action_delete_notif">Suprimeix (des de notificacions)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Accions lliscants</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Llisca a la dreta</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -224,7 +207,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Mou</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Densitat</string>
     <string name="general_settings_ui_density_compact">Compacta</string>
     <string name="general_settings_ui_density_default">Per defecte</string>
     <string name="general_settings_ui_density_relaxed">Relaxada</string>
@@ -232,7 +214,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Esborrar la marca de l\'agent de l\'usuari de les capçaleres del missatge (el destinatari no veurà quin programa de correu s\'ha usat)</string>
     <string name="global_settings_privacy_hide_timezone">Amaga el fus horari</string>
     <string name="global_settings_privacy_hide_timezone_detail">Fes servir UTC en comptes del fus horari local a les capçaleres dels missatges i a la capçalera de resposta</string>
-    <string name="global_settings_notification_quick_delete_title">Mostra el botó de \'Suprimir\'</string>
     <string name="global_settings_notification_quick_delete_never">Mai</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Per a notificacions d\'un sol missatge</string>
     <string name="global_settings_notification_quick_delete_always">Sempre</string>
@@ -249,11 +230,9 @@
     <string name="quiet_time_starts">El Mode Silenciós comença</string>
     <string name="quiet_time_ends">El Mode Silenciós acaba</string>
     <string name="account_setup_basics_title">Configura un compte nou</string>
-    <string name="account_setup_incoming_delete_policy_label">Quan suprimeixo un missatge</string>
     <string name="account_setup_incoming_delete_policy_never_label">No el suprimeixis del servidor</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Suprimeix-lo del servidor</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Marca\'ls com a llegits al servidor</string>
-    <string name="account_setup_expunge_policy_label">Elimina missatges suprimits al servidor</string>
     <string name="account_setup_expunge_policy_immediately">Immediatament</string>
     <string name="account_setup_expunge_policy_on_poll">Quan es comprova</string>
     <string name="account_setup_expunge_policy_manual">Només manualment</string>
@@ -272,7 +251,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Cada 6 hores</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Cada 12 hores</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Cada 24 hores</string>
-    <string name="idle_refresh_period_label">Refresca la connexió IDLE</string>
     <string name="idle_refresh_period_2min">Cada 2 minuts</string>
     <string name="idle_refresh_period_3min">Cada 3 minuts</string>
     <string name="idle_refresh_period_6min">Cada 6 minuts</string>
@@ -338,7 +316,6 @@
     <string name="account_settings_upload_sent_messages_summary">Carrega els missatges a la carpeta d\'enviats després d\'enviar-los</string>
     <string name="account_settings_general_title">Configuració general</string>
     <string name="account_settings_reading_mail">S\'està llegint el correu</string>
-    <string name="account_settings_sync">S\'està recuperant el correu</string>
     <string name="account_settings_folders">Carpetes</string>
     <string name="account_settings_quote_prefix_label">Prefix de citació del text</string>
     <string name="account_settings_crypto">Encriptació d\'extrem a extrem</string>
@@ -441,7 +418,6 @@
     <string name="edit_identity_email_hint">(Requerit)</string>
     <string name="edit_identity_reply_to_label">Respon a l\'adreça</string>
     <string name="edit_identity_reply_to_hint">(Opcional)</string>
-    <string name="edit_identity_signature_label">Signatura</string>
     <string name="edit_identity_signature_hint">(Opcional)</string>
     <string name="account_settings_signature_use_label">Utilitza la signatura</string>
     <string name="account_settings_signature_label">Signatura</string>
@@ -489,20 +465,13 @@
     <string name="messagelist_preferences">Llista de missatges</string>
     <string name="messageview_preferences">Missatges</string>
     <string name="settings_theme_label">Tema</string>
-    <string name="settings_message_theme_label">Tema de vista de missatge</string>
-    <string name="settings_compose_theme_label">Tema de vista del redactor</string>
     <string name="settings_language_label">Idioma</string>
     <string name="preference_search_no_results">No s\'ha trobat la configuració</string>
-    <string name="settings_message_theme_selection_label">Tema de missatge fix</string>
-    <string name="settings_message_theme_selection_summary_off">Selecciona el tema de la vista de missatge en mostrar-lo</string>
-    <string name="settings_message_theme_selection_summary_on">Fes servir un tema fix per a tots els missatges</string>
     <string name="setting_language_system">El predeterminat del sistema</string>
-    <string name="background_ops_label">Sincronització en segon pla</string>
     <string name="background_ops_never">Mai</string>
     <string name="background_ops_always">Sempre</string>
     <string name="background_ops_auto_sync_only">Quan la sincronització automàtica estigui activada</string>
     <string name="batch_select_all">Selecciona-ho tot</string>
-    <string name="account_setup_push_limit_label">Nombre màxim de carpetes a comprovar amb tramesa</string>
     <string name="account_setup_push_limit_5">5 carpetes</string>
     <string name="account_setup_push_limit_10">10 carpetes</string>
     <string name="account_setup_push_limit_25">25 carpetes</string>
@@ -511,7 +480,6 @@
     <string name="account_setup_push_limit_250">250 carpetes</string>
     <string name="account_setup_push_limit_500">500 carpetes</string>
     <string name="account_setup_push_limit_1000">1000 carpetes</string>
-    <string name="animations_title">Animació</string>
     <string name="show_unified_inbox_title">Mostra la safata d\'entrada unificada</string>
     <string name="show_starred_count_title">Mostra el recompte de destacats</string>
     <string name="integrated_inbox_title">Bústia d\'entrada unificada</string>
@@ -577,7 +545,6 @@
     <string name="dialog_confirm_spam_cancel_button">No</string>
     <string name="dialog_attachment_progress_title">S\'està descarregant l\'adjunt</string>
     <string name="settings_list_backup_category">Còpia de seguretat</string>
-    <string name="settings_list_miscellaneous_category">Miscel·lània</string>
     <string name="settings_export_title">Exporta la configuració</string>
     <string name="settings_export_button">Exporta</string>
     <string name="settings_export_share_button">Comparteix</string>
@@ -786,7 +753,6 @@
     <string name="push_notification_info">Toca per obtenir més informació.</string>
     <string name="push_info_title">Informació de Tramesa</string>
     <string name="push_info_configure_notification_text">Tot i això, l\'Android també us permet amagar la notificació.</string>
-    <string name="push_info_learn_more_text">Apreneu-ne més</string>
     <string name="push_info_configure_notification_action">Configureu la notificació</string>
     <string name="push_info_disable_push_text">Si no necessiteu notificacions instantànies sobre missatges nous, haureu de desactivar Tramesa i utilitzar Sondeig. El sondeig comprova si hi ha correus nous a intervals regulars i no necessita la notificació.</string>
     <string name="push_info_disable_push_action">Desactiva la Tramesa</string>
@@ -859,10 +825,7 @@
     <string name="folder_settings_push_label">Activa push</string>
     <string name="folder_list_show_hidden_folders">Mostra les carpetes ocultes</string>
     <string name="folder_settings_visible_label">Mostra la carpeta</string>
-    <string name="settings_list_action_support">Doneu suport al <xliff:g id="app_name">%s</xliff:g></string>
     <string name="save_attachment_action">Desa l\'adjunt</string>
-    <string name="volume_navigation_title_short">Navegació amb els botons de volum</string>
-    <string name="volume_navigation_summary">Navegueu entre missatges mitjançant les tecles de volum a la vista de missatges</string>
     <string name="dialog_confirm_empty_spam_title">Confirmar buidat de Spam</string>
     <string name="dialog_confirm_empty_spam_message">Desitgeu buildar la carpeta de spam?</string>
     <string name="expand_content_description">Expandir</string>

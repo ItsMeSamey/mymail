@@ -21,11 +21,6 @@
     <string name="settings_import_status_error">Falha na importação</string>
     <string name="settings_import_later_button">Mais tarde</string>
     <string name="settings_importing">Importando configurações…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Para usar a conta \"<xliff:g id="account">%s</xliff:g>\", você precisa fornecer a senha do servidor.</item>
-        <item quantity="many">Para usar a conta \"<xliff:g id="account">%s</xliff:g>\", você precisa fornecer as senhas do servidor.</item>
-        <item quantity="other">Para usar a conta \"<xliff:g id="account">%s</xliff:g>\", você precisa fornecer as senhas do servidor.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Senha do servidor de recebimento</string>
     <string name="settings_import_outgoing_server_password_hint">Senha do servidor de envio</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Usar a mesma senha para o servidor de envio</string>

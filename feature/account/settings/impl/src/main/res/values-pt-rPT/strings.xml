@@ -19,6 +19,4 @@
     <string name="account_settings_general_avatar_monogram_error_too_long">Monograma demasiado longo</string>
     <string name="account_settings_general_avatar_icon_title">Ícon de avatar</string>
     <string name="account_settings_general_avatar_icon_description">Escolha um dos ícones para ser usado como o seu avatar.</string>
-    <string name="account_settings_avatar_error_unsupported_format">Apenas imagens JPEG são suportadas.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Apenas JPEG</string>
 </resources>

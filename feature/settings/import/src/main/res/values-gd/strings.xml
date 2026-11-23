@@ -31,10 +31,4 @@
     <string name="settings_import_outgoing_server_password_hint">Facal-faire an fhrithealaiche a-mach</string>
     <string name="settings_import_oauth_sign_in">Clàraich a-steach</string>
     <string name="settings_import_oauth_error_browser_not_found">Cha d’fhuair an aplacaid lorg air brabhsair sam bith a chleachadh e airson cead-inntrigidh dhan chunntas agad a thoirt seachad.</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Feumaidh tu facal-faire an fhrithealaiche a thoirt seachad mus urrainn dhut an cunntas “<xliff:g id="account">%s</xliff:g>” a chleachdadh.</item>
-        <item quantity="two">Feumaidh tu facal-faire an fhrithealaiche a thoirt seachad mus urrainn dhut an cunntas “<xliff:g id="account">%s</xliff:g>” a chleachdadh.</item>
-        <item quantity="few">Feumaidh tu facal-faire an fhrithealaiche a thoirt seachad mus urrainn dhut an cunntas “<xliff:g id="account">%s</xliff:g>” a chleachdadh.</item>
-        <item quantity="other">Feumaidh tu facal-faire an fhrithealaiche a thoirt seachad mus urrainn dhut an cunntas “<xliff:g id="account">%s</xliff:g>” a chleachdadh.</item>
-    </plurals>
 </resources>

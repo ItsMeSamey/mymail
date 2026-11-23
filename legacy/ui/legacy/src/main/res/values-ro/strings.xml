@@ -9,8 +9,6 @@
     <string name="app_license">Licență Apache, Versiunea 2.0</string>
     <string name="about_project_title">Proiect Open Source</string>
     <string name="about_website_title">Website</string>
-    <string name="get_help_title">Obține ajutor</string>
-    <string name="user_forum_title">Forum utilizatori</string>
     <string name="about_libraries">Biblioteci</string>
     <string name="license">Licență</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Mută</string>
     <string name="move_to_drafts_action">Mutarea în proiecte</string>
     <string name="refile_action">Reîndosariază…</string>
-    <string name="done_action">Realizat</string>
     <string name="discard_action">Renunță</string>
     <string name="save_draft_action">Salvează ca ciornă</string>
-    <string name="check_mail_action">Verifică email</string>
     <string name="send_messages_action">Trimite mesaje</string>
     <string name="refresh_folders_action">Reîmprospătează lista de dosare</string>
     <string name="filter_folders_action">Găsește dosar</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Caută peste tot</string>
     <string name="search_results">Rezultate căutare</string>
     <string name="new_messages_title">Mesaje noi</string>
-    <string name="folders_action">Gestionează dosarele</string>
     <string name="account_settings_action">Opțiuni cont</string>
     <string name="remove_account_action">Șterge contul</string>
     <string name="mark_as_read_action">Marchează ca citit</string>
@@ -65,14 +60,7 @@
     <string name="copy_action">Copiază</string>
     <string name="unsubscribe_action">Dezabonare</string>
     <string name="show_headers_action">Arată antete</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Adresa a fost copiată în clipboard</item>
-        <item quantity="few">Adresele au fost copiate în clipboard</item>
-        <item quantity="other">Adresele au fost copiate în clipboard</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Textul subiectului copiat în clipboard</string>
-    <string name="message_view_theme_action_dark">Comută la tema întunecată</string>
-    <string name="message_view_theme_action_light">Comută la tema luminoasă</string>
     <string name="mark_as_unread_action">Marchează ca necitit</string>
     <string name="read_receipt">Raport de citire</string>
     <string name="read_receipt_enabled">Se va cere un raport de citire</string>
@@ -160,8 +148,6 @@
     <string name="message_compose_description_edit_quoted_text">Editează textul citat</string>
     <string name="remove_attachment_action">Elimină atașamentul</string>
     <string name="message_to_label">La:</string>
-    <string name="message_view_cc_label">Cc:</string>
-    <string name="message_view_bcc_label">Bcc:</string>
     <string name="message_view_status_attachment_not_saved">Nu se poate salva atașamentul.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">la <xliff:g id="recipients">%s</xliff:g></string>
@@ -173,8 +159,6 @@
     <string name="message_view_show_remote_images_action">Afișează imagini de la distanță</string>
     <string name="message_view_no_viewer">Nu se poate găsi vizualizator pentru <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Descarcă mesajul complet</string>
-    <string name="message_view_sender_label">prin %1$s</string>
-    <string name="from_same_sender">Mai multe de la acest expeditor</string>
     <string name="message_discarded_toast">Mesaj aruncat</string>
     <string name="message_saved_toast">Mesaj salvat ca ciornă</string>
     <string name="global_settings_flag_label">Arată stele</string>
@@ -202,7 +186,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Marchează toate mesajele ca citite</string>
     <string name="global_settings_confirm_action_delete_notif">Șterge (din notificare)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Acțiuni la glisare</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Glisarea spre dreapta</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -224,7 +207,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Mută</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Densitate</string>
     <string name="general_settings_ui_density_compact">Compactă</string>
     <string name="general_settings_ui_density_default">Implicit</string>
     <string name="general_settings_ui_density_relaxed">Relaxat</string>
@@ -232,7 +214,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Elimină agentul utilizatorului (User-Agent) din anteturile mesajelor</string>
     <string name="global_settings_privacy_hide_timezone">Ascunde fusul orar</string>
     <string name="global_settings_privacy_hide_timezone_detail">Folosește UTC în locul fusului orar local în antetul mesajelor și al răspunsurilor</string>
-    <string name="global_settings_notification_quick_delete_title">Arată butonul \'Ştergere\'</string>
     <string name="global_settings_notification_quick_delete_never">Niciodată</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Pentru notificarea unui singur mesaj</string>
     <string name="global_settings_notification_quick_delete_always">Întotdeauna</string>
@@ -249,11 +230,9 @@
     <string name="quiet_time_starts">Perioada de liniște începe</string>
     <string name="quiet_time_ends">Perioada de liniște se sfârşeşte</string>
     <string name="account_setup_basics_title">Configurarează un cont nou</string>
-    <string name="account_setup_incoming_delete_policy_label">Când şterg un mesaj</string>
     <string name="account_setup_incoming_delete_policy_never_label">Nu se șterge de pe server</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Şterge de pe server</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Marchează ca citit pe server</string>
-    <string name="account_setup_expunge_policy_label">Elimină mesajele şterse de pe server</string>
     <string name="account_setup_expunge_policy_immediately">Imediat</string>
     <string name="account_setup_expunge_policy_on_poll">La interogare</string>
     <string name="account_setup_expunge_policy_manual">Manual</string>
@@ -272,7 +251,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">La fiecare 6 ore</string>
     <string name="account_setup_options_mail_check_frequency_12hour">La fiecare 12 ore</string>
     <string name="account_setup_options_mail_check_frequency_24hour">La fiecare 24 de ore</string>
-    <string name="idle_refresh_period_label">Împrospătează conexiune IDLE</string>
     <string name="idle_refresh_period_2min">La fiecare 2 minute</string>
     <string name="idle_refresh_period_3min">La fiecare 3 minute</string>
     <string name="idle_refresh_period_6min">La fiecare 6 minute</string>
@@ -338,7 +316,6 @@
     <string name="account_settings_upload_sent_messages_summary">Încarcă mesajele în dosarul Trimise după trimitere</string>
     <string name="account_settings_general_title">Preferințe generale</string>
     <string name="account_settings_reading_mail">Se citește corespondența</string>
-    <string name="account_settings_sync">Descărcare mail</string>
     <string name="account_settings_folders">Dosare</string>
     <string name="account_settings_quote_prefix_label">Prefixul pentru textul citat</string>
     <string name="account_settings_crypto">Criptare punct-la-punct</string>
@@ -441,7 +418,6 @@
     <string name="edit_identity_email_hint">(Obligatoriu)</string>
     <string name="edit_identity_reply_to_label">Adresă de ”Răspuns-la”</string>
     <string name="edit_identity_reply_to_hint">(Opțional)</string>
-    <string name="edit_identity_signature_label">Semnătură</string>
     <string name="edit_identity_signature_hint">(Opțional)</string>
     <string name="account_settings_signature_use_label">Folosește semnătură</string>
     <string name="account_settings_signature_label">Semnătură</string>
@@ -489,20 +465,13 @@
     <string name="messagelist_preferences">Listă mesaje</string>
     <string name="messageview_preferences">Mesaje</string>
     <string name="settings_theme_label">Temă</string>
-    <string name="settings_message_theme_label">Temă vizualizare mesaje</string>
-    <string name="settings_compose_theme_label">Temă compunere</string>
     <string name="settings_language_label">Limbă</string>
     <string name="preference_search_no_results">Nici o setare găsită</string>
-    <string name="settings_message_theme_selection_label">Temă fixă pt. mesaje</string>
-    <string name="settings_message_theme_selection_summary_off">Alege tema în timpul vizualizării mesajelor</string>
-    <string name="settings_message_theme_selection_summary_on">Folosește o temă fixă pentru vizualizarea mesajelor</string>
     <string name="setting_language_system">Limba implicită a sistemului</string>
-    <string name="background_ops_label">Sincronizare în fundal</string>
     <string name="background_ops_never">Niciodată</string>
     <string name="background_ops_always">Întotdeauna</string>
     <string name="background_ops_auto_sync_only">Când \'Sincronizarea automată\' este bifată</string>
     <string name="batch_select_all">Selectează tot</string>
-    <string name="account_setup_push_limit_label">Maxim de dosare de verificat prin push</string>
     <string name="account_setup_push_limit_5">5 dosare</string>
     <string name="account_setup_push_limit_10">10 dosare</string>
     <string name="account_setup_push_limit_25">25 de dosare</string>
@@ -511,7 +480,6 @@
     <string name="account_setup_push_limit_250">250 de dosare</string>
     <string name="account_setup_push_limit_500">500 de dosare</string>
     <string name="account_setup_push_limit_1000">1000 de dosare</string>
-    <string name="animations_title">Animații</string>
     <string name="show_unified_inbox_title">Afișează căsuța poștală de intrare unificată</string>
     <string name="show_starred_count_title">Afișează numărul de steluțe</string>
     <string name="integrated_inbox_title">Căsuță poștală unificată</string>
@@ -577,7 +545,6 @@
     <string name="dialog_confirm_spam_cancel_button">Nu</string>
     <string name="dialog_attachment_progress_title">Se descarcă anexa</string>
     <string name="settings_list_backup_category">Copie de rezervă</string>
-    <string name="settings_list_miscellaneous_category">Diverse</string>
     <string name="settings_export_title">Exportă setările</string>
     <string name="settings_export_button">Exportă</string>
     <string name="settings_export_share_button">Distribuie</string>
@@ -786,7 +753,6 @@
     <string name="push_notification_info">Apasă pentru a afla mai multe.</string>
     <string name="push_info_title">Informații despre Push</string>
     <string name="push_info_configure_notification_text">Cu toate acestea, Android permite, de asemenea, ascunderea notificării.</string>
-    <string name="push_info_learn_more_text">Află mai multe</string>
     <string name="push_info_configure_notification_action">Configurează notificarea</string>
     <string name="push_info_disable_push_text">Dacă nu ai nevoie de notificări instantanee cu privire la mesajele noi, dezactivează funcția Push și utilizează funcția Sondaj. Sondaj verifică dacă există mesaje noi la intervale regulate și nu are nevoie de notificare.</string>
     <string name="push_info_disable_push_action">Dezactivare Push</string>
@@ -859,10 +825,7 @@
     <string name="folder_settings_push_label">Activează trimiterile „push”</string>
     <string name="folder_list_show_hidden_folders">Afișează dosarele ascunse</string>
     <string name="folder_settings_visible_label">Afișează dosarul</string>
-    <string name="settings_list_action_support">Suport <xliff:g id="app_name">%s</xliff:g></string>
     <string name="save_attachment_action">Salvează atașamentul</string>
-    <string name="volume_navigation_summary">Navigați între mesaje utilizând tastele de volum pentru vizualizarea mesajelor</string>
-    <string name="volume_navigation_title_short">Navigare cu ajutorul tastelor de volum</string>
     <string name="expand_content_description">Extinde</string>
     <string name="empty_spam_action">Golire Spam</string>
     <string name="dialog_confirm_empty_spam_title">Confirmă golirea spam-ului</string>
@@ -921,18 +884,12 @@
     <string name="notification_summary_delete_title">Afișează opțiunea «Șterge» în notificările cu multiple mesaje</string>
     <string name="notification_summary_delete_summary">Adaugă o acțiune de ștergere la notificările care reunesc mai multe mesaje noi</string>
     <string name="notification_actions_settings_description">Reordonează acțiunile de notificare.</string>
-    <string name="notification_actions_cutoff_state">Acțiunile de deasupra acestei linii sunt afișate în notificare</string>
     <string name="notification_actions_shown_state">Afișată în notificare</string>
     <string name="notification_actions_hidden_state">Neafișată în notificare</string>
-    <string name="accessibility_move_up">Mută sus</string>
-    <string name="accessibility_move_down">Mută jos</string>
     <string name="accessibility_move_item_up">Mută <xliff:g id="item">%1$s</xliff:g> în sus</string>
     <string name="accessibility_move_item_down">Mută <xliff:g id="item">%1$s</xliff:g> în jos</string>
     <string name="notification_action_star">Stea</string>
     <string name="notification_actions_settings_summary">Alegeți ce acțiuni să apară în notificările de poștă electronică</string>
-    <string name="notification_actions_cutoff_description">Limitarea acțiunilor afișate</string>
-    <string name="accessibility_move_cutoff_up">Mută limita acțiunilor afișate în sus</string>
-    <string name="accessibility_move_cutoff_down">Mută limita acțiunilor afișate în jos</string>
     <string name="notification_show_contact_picture_title">Afișează imaginile contactelor în notificări</string>
     <string name="notification_show_contact_picture_summary">Afișează avatarurile expeditorilor în notificările privind mesajele noi</string>
     <string name="animation_setting_on">Da</string>
@@ -956,5 +913,4 @@
     <string name="account_settings_sync_and_notifications">Sincronizare și notificări</string>
     <string name="account_settings_folder_sync_and_push">Sincronizarea dosarelor și notificarea conținutului acestora</string>
     <string name="account_settings_fetching_and_data_limits">Preluarea datelor și limitele de trafc</string>
-    <string name="account_settings_folder_visibility">Vizibilitatea dosarelor</string>
 </resources>

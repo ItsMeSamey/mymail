@@ -21,11 +21,6 @@
     <string name="settings_import_status_error">Importazione non riuscita</string>
     <string name="settings_import_later_button">Più tardi</string>
     <string name="settings_importing">Importazione impostazioni…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Per poter utilizzare l\'account \"<xliff:g id="account">%s</xliff:g>\" devi fornire la password del server.</item>
-        <item quantity="many">Per poter utilizzare l\'account \"<xliff:g id="account">%s</xliff:g>\" devi fornire le password del server.</item>
-        <item quantity="other">Per poter utilizzare l\'account \"<xliff:g id="account">%s</xliff:g>\" devi fornire le password del server.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Password server in arrivo</string>
     <string name="settings_import_outgoing_server_password_hint">Password server in uscita</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Usa stessa password per server in uscita</string>

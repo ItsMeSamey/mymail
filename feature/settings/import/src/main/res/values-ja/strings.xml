@@ -21,9 +21,6 @@
     <string name="settings_import_status_error">インポート失敗</string>
     <string name="settings_import_later_button">後で</string>
     <string name="settings_importing">設定をインポート中…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="other">アカウント \"<xliff:g id="account">%s</xliff:g>\" を使用できるようにするには、サーバーのパスワードを入力する必要があります。</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">受信サーバーのパスワード</string>
     <string name="settings_import_outgoing_server_password_hint">送信サーバーのパスワード</string>
     <string name="settings_import_use_same_password_for_outgoing_server">送信サーバーに同じパスワードを使用する</string>

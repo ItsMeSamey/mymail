@@ -8,11 +8,9 @@
     <string name="source_code">Бастапқы коды</string>
     <string name="app_license">Apache лицензиясы, 2.0 нұсқасы</string>
     <string name="about_website_title">Сайт</string>
-    <string name="get_help_title">Көмек алу</string>
     <string name="authors">Авторлар</string>
     <string name="open_camera">Камераны ашу</string>
     <string name="attach_file">Файл қосу</string>
-    <string name="user_forum_title">Қолданушылар форумы</string>
     <string name="about_libraries">Кітапханалар</string>
     <string name="license">Лицензия</string>
     <string name="about_project_title">Ашық бастапқы код жобасы</string>

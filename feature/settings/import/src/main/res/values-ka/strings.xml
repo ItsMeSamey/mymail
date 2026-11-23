@@ -5,10 +5,6 @@
     <!--Content description for the icon that is displayed next to an imported account that requires sign-in-->
     <string name="settings_importing">პარამეტრების იმპორტირება…</string>
     <!--Displayed after importing accounts when some accounts require entering a password and some to use the OAuth authorization flow-->
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">ანგარიშის „<xliff:g id="account">%s</xliff:g>“ გამოსაყენებლად, საჭიროა სერვერის პაროლის მითითება.</item>
-        <item quantity="other">ანგარიშის „<xliff:g id="account">%s</xliff:g>“ გამოსაყენებლად, საჭიროა სერვერის პაროლის მითითება.</item>
-    </plurals>
     <!--Displayed after importing accounts when one or multiple accounts require to use the OAuth authorization flow-->
     <string name="settings_import_incoming_server_password_hint">შემავალი სერვერის პაროლი</string>
     <!--Displayed after importing accounts when one or multiple accounts require entering a password-->

@@ -9,7 +9,6 @@
     <string name="app_license">Apache License, versio 2.0</string>
     <string name="about_project_title">Malfermkoda projekto</string>
     <string name="about_website_title">Retejo</string>
-    <string name="user_forum_title">Forumo por uzantoj</string>
     <string name="about_libraries">Bibliotekoj</string>
     <string name="license">Permesilo</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -40,10 +39,8 @@
     <string name="move_action">Movi</string>
     <string name="move_to_drafts_action">Movi al malnetujo</string>
     <string name="refile_action">Agoj…</string>
-    <string name="done_action">Farita</string>
     <string name="discard_action">Ignori</string>
     <string name="save_draft_action">Konservi kiel malneton</string>
-    <string name="check_mail_action">Kontroli retpoŝton</string>
     <string name="send_messages_action">Sendi mesaĝojn</string>
     <string name="refresh_folders_action">Aktualigi liston</string>
     <string name="filter_folders_action">Serĉi mesaĝujon</string>
@@ -52,7 +49,6 @@
     <string name="search_action">Serĉi</string>
     <string name="search_everywhere_action">Serĉi ĉie</string>
     <string name="search_results">Serĉ-rezultoj</string>
-    <string name="folders_action">Administri mesaĝujojn</string>
     <string name="account_settings_action">Agordoj de konto</string>
     <string name="remove_account_action">Forigi konton</string>
     <string name="mark_as_read_action">Marki kiel legitan</string>
@@ -62,13 +58,7 @@
     <string name="unflag_action">Malsteletigi</string>
     <string name="copy_action">Kopii</string>
     <string name="show_headers_action">Montri mesaĝokapojn</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Adreso kopiita al tondujo</item>
-        <item quantity="other">Adresoj kopiitaj al tondujo</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Temo kopiita al tondujo</string>
-    <string name="message_view_theme_action_dark">Baskuligi malhelan etoson</string>
-    <string name="message_view_theme_action_light">Baskuligi helan etoson</string>
     <string name="mark_as_unread_action">Marki kiel nelegitan</string>
     <string name="read_receipt">Leg-konfirmo</string>
     <string name="read_receipt_enabled">Postulos konfirmon de legado</string>
@@ -149,8 +139,6 @@
     <string name="message_compose_description_edit_quoted_text">Redakti citatan tekston</string>
     <string name="remove_attachment_action">Forigi kunsendaĵon</string>
     <string name="message_to_label">Al:</string>
-    <string name="message_view_cc_label">Kopio:</string>
-    <string name="message_view_bcc_label">Kaŝkopio:</string>
     <string name="message_view_status_attachment_not_saved">Ne povis konservi kunsendaĵon.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
@@ -158,8 +146,6 @@
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_no_viewer">Ne povas trovi vidigilon por <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Elŝuti tutan mesaĝon</string>
-    <string name="message_view_sender_label">per %1$s</string>
-    <string name="from_same_sender">Pli de tiu ĉi sendinto</string>
     <string name="message_discarded_toast">Mesaĝo nuligita</string>
     <string name="message_saved_toast">Mesaĝo konservita kiel malneto</string>
     <string name="global_settings_flag_label">Montri steletojn</string>
@@ -207,7 +193,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Kaŝi nomon de klienta programo en mesaĝokapo</string>
     <string name="global_settings_privacy_hide_timezone">Kaŝi horzonon</string>
     <string name="global_settings_privacy_hide_timezone_detail">Uzi UTC anstataŭ lokan horzonon en mesaĝokapo kaj respond-kampo</string>
-    <string name="global_settings_notification_quick_delete_title">Montri butonon \'Forigi\'</string>
     <string name="global_settings_notification_quick_delete_never">Neniam</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Por sciigoj pri unuopa mesaĝo</string>
     <string name="global_settings_notification_quick_delete_always">Ĉiam</string>
@@ -224,11 +209,9 @@
     <string name="quiet_time_starts">Silenta tempo ekas je</string>
     <string name="quiet_time_ends">Silenta tempo finiĝas je</string>
     <string name="account_setup_basics_title">Aldoni novan konton</string>
-    <string name="account_setup_incoming_delete_policy_label">Kiam mi forigas mesaĝon</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ne forigi ĝin en servilo</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Forigi ĝin en servilo</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Marki ĝin kiel legitan en servilo</string>
-    <string name="account_setup_expunge_policy_label">Forviŝi forigitajn mesaĝojn el servilo</string>
     <string name="account_setup_expunge_policy_immediately">Senprokraste</string>
     <string name="account_setup_expunge_policy_on_poll">Je ĉiu elŝutado</string>
     <string name="account_setup_expunge_policy_manual">Permane</string>
@@ -247,7 +230,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Je ĉiuj 6 horoj</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Je ĉiuj 12 horoj</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Je ĉiuj 24 horoj</string>
-    <string name="idle_refresh_period_label">Aktualigi IDLE-konekton</string>
     <string name="idle_refresh_period_2min">Je ĉiuj 2 minutoj</string>
     <string name="idle_refresh_period_3min">Je ĉiuj 3 minutoj</string>
     <string name="idle_refresh_period_6min">Je ĉiuj 6 minutoj</string>
@@ -313,7 +295,6 @@
     <string name="account_settings_upload_sent_messages_summary">Alŝuti mesaĝojn al la “senditujo” post sendi</string>
     <string name="account_settings_general_title">Ĝeneralaj agordoj</string>
     <string name="account_settings_reading_mail">Legado de retpoŝto</string>
-    <string name="account_settings_sync">Elŝutado de retpoŝto</string>
     <string name="account_settings_folders">Mesaĝujoj</string>
     <string name="account_settings_quote_prefix_label">Prefikso de citaĵo</string>
     <string name="account_settings_crypto">Ĉifrado de-fino-al-fino</string>
@@ -398,7 +379,6 @@
     <string name="edit_identity_email_hint">(nepra)</string>
     <string name="edit_identity_reply_to_label">Respondi al adreso</string>
     <string name="edit_identity_reply_to_hint">(malnepra)</string>
-    <string name="edit_identity_signature_label">Subskribo</string>
     <string name="edit_identity_signature_hint">(malnepra)</string>
     <string name="account_settings_signature_use_label">Uzi subskribon</string>
     <string name="account_settings_signature_label">Subskribo</string>
@@ -446,20 +426,13 @@
     <string name="messagelist_preferences">Listoj de mesaĝoj</string>
     <string name="messageview_preferences">Mesaĝoj</string>
     <string name="settings_theme_label">Etoso</string>
-    <string name="settings_message_theme_label">Etoso de mesaĝa vido</string>
-    <string name="settings_compose_theme_label">Etoso de mesaĝ-kreada vido</string>
     <string name="settings_language_label">Lingvo</string>
     <string name="preference_search_no_results">Ne trovis agordon</string>
-    <string name="settings_message_theme_selection_label">Fiksita mesaĝa etoso</string>
-    <string name="settings_message_theme_selection_summary_off">Elektu mesaĝan etoson videblan dum montrado de mesaĝo</string>
-    <string name="settings_message_theme_selection_summary_on">Uzi fiksitan etoson de mesaĝa vido</string>
     <string name="setting_language_system">Sistema implicita</string>
-    <string name="background_ops_label">Fona samtempigo</string>
     <string name="background_ops_never">Neniam</string>
     <string name="background_ops_always">Ĉiam</string>
     <string name="background_ops_auto_sync_only">Kiam \'Aŭtomata samtempigo\' estas aktiva</string>
     <string name="batch_select_all">Elekti ĉiujn</string>
-    <string name="account_setup_push_limit_label">Kiom da mesaĝujoj por puŝ-kontrolo</string>
     <string name="account_setup_push_limit_5">5 mesaĝujoj</string>
     <string name="account_setup_push_limit_10">Maksimume 10 mesaĝujoj</string>
     <string name="account_setup_push_limit_25">Maksimume 25 mesaĝujoj</string>
@@ -468,7 +441,6 @@
     <string name="account_setup_push_limit_250">Maksimume 250 mesaĝujoj</string>
     <string name="account_setup_push_limit_500">Maksimume 500 mesaĝujoj</string>
     <string name="account_setup_push_limit_1000">Maksimume 1000 mesaĝujoj</string>
-    <string name="animations_title">Movbildoj</string>
     <string name="show_unified_inbox_title">Montri unuigitan ricevujon</string>
     <string name="show_starred_count_title">Montri nombron da steletoj</string>
     <string name="integrated_inbox_title">Unuigita ricevujo</string>
@@ -531,7 +503,6 @@
     <string name="dialog_confirm_spam_cancel_button">Ne</string>
     <string name="dialog_attachment_progress_title">Elŝutado de kunsendaĵo</string>
     <string name="settings_list_backup_category">Sekurkopioj</string>
-    <string name="settings_list_miscellaneous_category">Diversaj</string>
     <string name="settings_export_title">Elporti agordojn</string>
     <string name="settings_export_button">Elporti</string>
     <string name="settings_export_share_button">Kunhavigi</string>
@@ -738,7 +709,6 @@
     <string name="push_notification_info">Frapetu por pli da informoj.</string>
     <string name="push_info_title">Informoj pri samtempigo</string>
     <string name="push_info_configure_notification_text">Tamen Android ebligas kaŝi tiun sciigon.</string>
-    <string name="push_info_learn_more_text">Pli da informoj</string>
     <string name="push_info_configure_notification_action">Agordi sciigon</string>
     <string name="push_info_disable_push_text">Se vi ne bezonas tujajn sciigojn pri novaj mesaĝoj, malaktivigu puŝ-sciigojn kaj uzu periodajn petojn «pooling». Periodaj petoj «pooling» kontrolas pri novaj retleteroj en ripetiĝanta tempintervalo kaj ne postulas vidigi la puŝ-sciigon.</string>
     <string name="push_info_disable_push_action">Malaktivigi puŝ-sciigojn</string>
@@ -789,7 +759,6 @@
     <string name="message_view_show_remote_images_action">Montri forajn bildojn</string>
     <string name="about_title">Pri <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">La konto \"<xliff:g id="account">%1$s</xliff:g>\" estos forigita el <xliff:g id="app_name">%2$s</xliff:g>.</string>
-    <string name="get_help_title">Ricevi helpon</string>
     <string name="message_view_recipients_format">al <xliff:g id="recipients">%s</xliff:g></string>
     <string name="message_view_additional_recipient_prefix">+</string>
     <string name="general_settings_contact_name_color_label">Koloro de la kontakojn nomoj</string>
@@ -803,7 +772,6 @@
     <string name="general_settings_post_mark_as_unread_action_stay">Resti ĉe la nuna mesaĝo</string>
     <string name="general_settings_right_swipe_title">Viŝado dekstren</string>
     <string name="general_settings_left_swipe_title">Viŝado maldekstren</string>
-    <string name="general_settings_swipe_actions_title">Viŝadagoj</string>
     <string name="general_settings_swipe_action_toggle_selection">Elekti/malelekti</string>
     <string name="general_settings_swipe_action_toggle_star">Steletigi/Malsteletigi</string>
     <string name="account_settings_notification_light_yellow">Flava</string>
@@ -823,8 +791,6 @@
     <string name="account_settings_notification_light_label">Ŝciiglumo</string>
     <string name="account_settings_notification_light_disabled">Malaktivigita</string>
     <string name="folder_settings_visible_label">Montri mesaĝujon</string>
-    <string name="volume_navigation_title_short">Navigado per laŭtecklavoj</string>
-    <string name="volume_navigation_summary">En mesaĝa vido, navigi inter mesaĝoj per laŭtecklavoj</string>
     <string name="message_list_error_folder_not_found">Mesaĝujo ne trovita</string>
     <string name="message_details_missing_date">La dato mankas en la mesaĝkapo</string>
     <string name="message_list_content_description_unread_prefix">nelegita, %s</string>
@@ -832,7 +798,6 @@
     <string name="account_settings_notification_light_magenta">Maĝenta</string>
     <string name="general_settings_show_compose_button_title">Montri ŝveban ‘ekskribi’ butonon</string>
     <string name="general_settings_ui_density_relaxed">Malkompakta</string>
-    <string name="general_settings_message_list_density_title">Denseco</string>
     <string name="action_copy_name_and_email_address">Kopii nomon kaj retpoŝtadreson</string>
     <string name="message_details_loading_error">Eraro okazis dum ŝargado de la mesaĝon detaloj.</string>
     <string name="background_work_notification_remove_account">Konton forigado…</string>
@@ -844,7 +809,6 @@
     <string name="message_list_error_title">Eraro</string>
     <string name="dialog_openkeychain_info_text">La programo OpenKeychain bezoniĝas por ĉifrado de fino al fino.</string>
     <string name="action_copy_email_address">Kopii retpoŝtadreson</string>
-    <string name="settings_list_action_support">Subteni <xliff:g id="app_name">%s</xliff:g></string>
     <string name="clipboard_label_name_and_email_address">Nomo kaj retpoŝtadreso</string>
     <string name="message_details_toolbar_title">Mesaĝon detaloj</string>
     <string name="push_info_notification_explanation_text">Dum la uzo de puŝ-sciigoj, <xliff:g id="app_name">%1$s</xliff:g> daŭrigas konekton al la retpoŝta servilo. Android postulas montri daŭran sciigon kiam la apo estas fone aktiva. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>

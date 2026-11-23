@@ -3,7 +3,6 @@
     <string name="about_app_authors_k9">Na Siúlóirí Madraí Email</string>
     <string name="about_app_authors_email">Foireann Soghluaiste Email</string>
     <string name="source_code">Cód foinseach</string>
-    <string name="get_help_title">Faigh cabhair</string>
     <string name="authors">Údair</string>
     <string name="accounts_title">Cuntais</string>
     <string name="compose_title_compose">Cumadóirí</string>
@@ -11,18 +10,10 @@
     <string name="compose_title_forward">Ar Aghaidh</string>
     <string name="forward_action">Ar Aghaidh</string>
     <string name="move_action">Bog</string>
-    <string name="check_mail_action">Seiceáil an ríomhphost</string>
     <string name="compose_action">Cumadóirí</string>
     <string name="search_action">Cuardaigh</string>
     <string name="remove_account_action">Bain cuntas</string>
     <string name="mark_as_read_action">Marcáil mar léite</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Cóipeáladh an seoladh chuig an ngearrthaisce</item>
-        <item quantity="two">Seoltaí a chóipeáiltear chuig an ngearrthaisce</item>
-        <item quantity="few">Seoltaí a chóipeáiltear chuig an ngearrthaisce</item>
-        <item quantity="many">Seoltaí a chóipeáiltear chuig an ngearrthaisce</item>
-        <item quantity="other">Seoltaí a chóipeáiltear chuig an ngearrthaisce</item>
-    </plurals>
     <string name="load_more_messages_fmt">Luchtaigh suas le <xliff:g id="messages_to_load">%d</xliff:g> sa bhreis</string>
     <plurals name="notification_new_messages_title">
         <item quantity="one"><xliff:g id="new_message_count">%d</xliff:g> teachtaireacht nua</item>
@@ -50,7 +41,6 @@
     <string name="message_view_download_remainder">Íoslódáil teachtaireacht iomlán</string>
     <string name="message_view_no_viewer">Ní féidir an t-amharcóir a aimsiú le haghaidh <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="global_settings_confirm_action_delete">Scrios</string>
-    <string name="general_settings_swipe_actions_title">Gníomhartha svaidhpeála</string>
     <string name="general_settings_right_swipe_title">Svaidhpeáil ar dheis</string>
     <string name="global_settings_lock_screen_notification_visibility_message_count">Líon nua teachtaireachtaí</string>
     <string name="quiet_time_notification">Díchumasaigh fógraí</string>
@@ -61,7 +51,6 @@
     <string name="account_setup_options_mail_check_frequency_1hour">Gach uair an chloig</string>
     <string name="account_settings_notify_self_summary">Taispeáin fógra le haghaidh teachtaireachtaí a sheol mé</string>
     <string name="account_settings_message_read_receipt_summary">Iarr admháil léite i gcónaí</string>
-    <string name="account_settings_sync">Post á fháil</string>
     <string name="account_settings_autodownload_message_size_1024">1 MiB</string>
     <string name="account_settings_autodownload_message_size_2048">2 MiB</string>
     <string name="account_settings_message_age_label">Sioncrónaigh teachtaireachtaí ó</string>
@@ -80,7 +69,6 @@
     <string name="sort_subject_alpha">Ábhar in ord aibítre</string>
     <string name="sort_sender_alpha">Seoltóir in ord aibítre</string>
     <string name="settings_theme_label">Téama</string>
-    <string name="settings_message_theme_label">Téama amharc teachtaireachta</string>
     <string name="settings_language_label">Teanga</string>
     <string name="batch_select_all">Roghnaigh gach rud</string>
     <string name="font_size_message_list_date">Dáta</string>
@@ -95,7 +83,6 @@
     <string name="dialog_confirm_empty_trash_message">An bhfuil fonn ort an fillteán bruscair a fholmhú?</string>
     <string name="dialog_confirm_mark_all_as_read_confirm_button">Tá</string>
     <string name="dialog_confirm_mark_all_as_read_cancel_button">Ní hea</string>
-    <string name="settings_list_action_support">Tacaíocht <xliff:g id="app_name">%s</xliff:g></string>
     <string name="webview_contextmenu_link_view_action">Oscail nasc</string>
     <plurals name="remote_search_downloading">
         <item quantity="one">%d toradh á fháil</item>
@@ -138,13 +125,11 @@
     <string name="push_notification_info">Tapáil chun níos mó a fhoghlaim.</string>
     <string name="push_notification_grant_alarm_permission">Tapáil chun cead a thabhairt.</string>
     <string name="push_info_configure_notification_text">Mar sin féin, ceadaíonn Android duit an fógra a cheilt freisin.</string>
-    <string name="push_info_learn_more_text">Faigh tuilleadh eolais</string>
     <string name="push_info_disable_push_action">Díchumasaigh Brú</string>
     <string name="message_list_error_folder_not_found">Níor aimsíodh fillteán</string>
     <string name="app_license">Ceadúnas Apache, Leagan 2.0</string>
     <string name="about_project_title">Tionscadal Foinse Oscailte</string>
     <string name="about_website_title">Suíomh Gréasáin</string>
-    <string name="user_forum_title">Fóram úsáideora</string>
     <string name="about_libraries">Leabharlanna</string>
     <string name="license">Ceadúnas</string>
     <string name="compose_title_reply">Freagra</string>
@@ -164,7 +149,6 @@
     <string name="edit_as_new_message_action">Cuir in eagar mar theachtaireacht nua</string>
     <string name="move_to_drafts_action">Bog go Dréachtaí</string>
     <string name="refile_action">Athchomhad…</string>
-    <string name="done_action">Déanta</string>
     <string name="discard_action">Ná Sábháil</string>
     <string name="save_draft_action">Sábháil mar dhréacht</string>
     <string name="send_messages_action">Seol teachtaireachtaí</string>
@@ -174,7 +158,6 @@
     <string name="search_everywhere_action">Cuardaigh i ngach áit</string>
     <string name="search_results">Torthaí cuardaigh</string>
     <string name="new_messages_title">Teachtaireachtaí nua</string>
-    <string name="folders_action">Bainistigh fillteáin</string>
     <string name="account_settings_action">Socruithe cuntais</string>
     <string name="send_alternate_action">Roinn</string>
     <string name="send_alternate_chooser_title">Roghnaigh seoltóir</string>
@@ -184,8 +167,6 @@
     <string name="unsubscribe_action">Díliostáil</string>
     <string name="show_headers_action">Taispeáin ceanntásca</string>
     <string name="copy_subject_to_clipboard">Cóipeáladh téacs an ábhair go dtí an ghearrthaisce</string>
-    <string name="message_view_theme_action_dark">Athraigh go téama dorcha</string>
-    <string name="message_view_theme_action_light">Athraigh go téama solais</string>
     <string name="mark_as_unread_action">Marcáil gan léamh</string>
     <string name="read_receipt">Léigh admháil</string>
     <string name="read_receipt_enabled">Iarrfaidh sé admháil léite</string>
@@ -249,13 +230,9 @@
     <string name="message_compose_description_edit_quoted_text">Cuir téacs luaite in eagar</string>
     <string name="remove_attachment_action">Bain ceangaltán</string>
     <string name="message_to_label">Chuig:</string>
-    <string name="message_view_cc_label">Cc:</string>
-    <string name="message_view_bcc_label">Bcc:</string>
     <string name="message_view_status_attachment_not_saved">Ní féidir iatán a shábháil.</string>
     <string name="message_view_additional_recipient_prefix">+</string>
     <string name="message_view_to_me_text">mise</string>
-    <string name="message_view_sender_label">trí %1$s</string>
-    <string name="from_same_sender">Tuilleadh ón seoltóir seo</string>
     <string name="message_discarded_toast">Teachtaireacht curtha i leataobh</string>
     <string name="message_saved_toast">Sábháladh an teachtaireacht mar dhréacht</string>
     <string name="global_settings_flag_label">Taispeáin réaltaí</string>
@@ -297,7 +274,6 @@
     <string name="general_settings_swipe_action_delete">Scrios</string>
     <string name="general_settings_swipe_action_spam">Turscar</string>
     <string name="general_settings_swipe_action_move">Bog</string>
-    <string name="general_settings_message_list_density_title">Dlús</string>
     <string name="general_settings_ui_density_compact">Dlúth</string>
     <string name="general_settings_ui_density_default">Réamhshocrú</string>
     <string name="general_settings_ui_density_relaxed">Suaimhneach</string>
@@ -305,7 +281,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Bain Gníomhaire Úsáideora ó cheanntásc ríomhphoist</string>
     <string name="global_settings_privacy_hide_timezone">Folaigh crios ama</string>
     <string name="global_settings_privacy_hide_timezone_detail">Bain úsáid as UTC in ionad crios ama áitiúil i gceanntásc ríomhphoist agus ceanntásc freagartha</string>
-    <string name="global_settings_notification_quick_delete_title">Taispeáin an cnaipe \'Scrios\'</string>
     <string name="global_settings_notification_quick_delete_never">Riamh</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Le haghaidh fógra teachtaireachta aonair</string>
     <string name="global_settings_notification_quick_delete_always">I gcónaí</string>
@@ -319,9 +294,7 @@
     <string name="quiet_time_starts">Tosaíonn Am Ciúin</string>
     <string name="quiet_time_ends">Críochnaíonn Am Ciúin</string>
     <string name="account_setup_basics_title">Cuntas nua a chumrú</string>
-    <string name="account_setup_incoming_delete_policy_label">Nuair a scriosaim teachtaireacht</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Marcáil mar a léitear ar an bhfreastalaí</string>
-    <string name="account_setup_expunge_policy_label">Léirscrios teachtaireachtaí scriosta ar an bhfreastalaí</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ná scrios ar an bhfreastalaí</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Scrios ón bhfreastalaí</string>
     <string name="account_setup_expunge_policy_immediately">Láithreach bonn</string>
@@ -338,7 +311,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Gach 6 uair an chloig</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Gach 12 uair an chloig</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Gach 24 uair an chloig</string>
-    <string name="idle_refresh_period_label">Athnuaigh nasc DÍOMHAOIN</string>
     <string name="idle_refresh_period_2min">Gach 2 nóiméad</string>
     <string name="idle_refresh_period_3min">Gach 3 nóiméad</string>
     <string name="idle_refresh_period_6min">Gach 6 nóiméad</string>
@@ -494,7 +466,6 @@
     <string name="edit_identity_email_label">Seoladh ríomhphoist</string>
     <string name="edit_identity_email_hint">(Riachtanach)</string>
     <string name="edit_identity_reply_to_label">Freagra ar sheoladh</string>
-    <string name="edit_identity_signature_label">Síniú</string>
     <string name="edit_identity_signature_hint">(Roghnach)</string>
     <string name="edit_identity_reply_to_hint">(Roghnach)</string>
     <string name="account_settings_signature_use_label">Úsáid Síniú</string>
@@ -539,17 +510,11 @@
     <string name="accountlist_preferences">Liosta cuntas</string>
     <string name="messagelist_preferences">Liostaí teachtaireachtaí</string>
     <string name="messageview_preferences">Teachtaireachtaí</string>
-    <string name="settings_compose_theme_label">Téama an chumadóra</string>
     <string name="preference_search_no_results">Níor aimsíodh socruithe ar bith</string>
-    <string name="settings_message_theme_selection_label">Téama teachtaireachta seasta</string>
-    <string name="settings_message_theme_selection_summary_off">Roghnaigh téama amharc na teachtaireachta agus tú ag féachaint ar an teachtaireacht</string>
-    <string name="settings_message_theme_selection_summary_on">Úsáid téama seasta d\'amharc teachtaireachta</string>
     <string name="setting_language_system">Réamhshocrú an chórais</string>
-    <string name="background_ops_label">Sioncronú cúlra</string>
     <string name="background_ops_never">Riamh</string>
     <string name="background_ops_always">I gcónaí</string>
     <string name="background_ops_auto_sync_only">Nuair a dhéantar seiceáil ar \'Uathshioncronú\'</string>
-    <string name="account_setup_push_limit_label">Uasfhillteáin le seiceáil le brú</string>
     <string name="account_setup_push_limit_5">5 fillteán</string>
     <string name="account_setup_push_limit_10">10 fillteán</string>
     <string name="account_setup_push_limit_25">25 fillteán</string>
@@ -558,7 +523,6 @@
     <string name="account_setup_push_limit_250">250 fillteán</string>
     <string name="account_setup_push_limit_500">500 fillteán</string>
     <string name="account_setup_push_limit_1000">1000 fillteán</string>
-    <string name="animations_title">Beochan</string>
     <string name="show_unified_inbox_title">Taispeáin Bosca Isteach Aontaithe</string>
     <string name="show_starred_count_title">Taispeáin líon na réalta</string>
     <string name="integrated_inbox_title">Bosca Isteach Aontaithe</string>
@@ -608,7 +572,6 @@
     <string name="dialog_confirm_empty_trash_title">Deimhnigh bruscar folamh</string>
     <string name="dialog_attachment_progress_title">Iatán á íosluchtú</string>
     <string name="settings_list_backup_category">Cúltaca</string>
-    <string name="settings_list_miscellaneous_category">Ilghnéitheach</string>
     <string name="settings_export_title">Easpórtáil socruithe</string>
     <string name="settings_export_success_generic">D\' éirigh le socruithe easpórtáil</string>
     <string name="settings_export_failure">Theip ar easpórtáil socruithe</string>
@@ -810,9 +773,7 @@
         <item quantity="other">%1$d torthaí á fháil as %2$d</item>
     </plurals>
     <string name="push_info_notification_explanation_text">Agus Brúigh in úsáid, coinníonn <xliff:g id="app_name">%1$s</xliff:g> ceangal leis an bhfreastalaí ríomhphoist. Éilíonn Android fógra leanúnach a thaispeáint agus an aip gníomhach sa chúlra. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
-    <string name="volume_navigation_title_short">Nascleanúint eochair toirte</string>
     <string name="save_attachment_action">Sábháil ceangaltán</string>
-    <string name="volume_navigation_summary">Déan nascleanúint idir teachtaireachtaí ag baint úsáide as na heochracha toirte i radharc na teachtaireachta</string>
     <string name="expand_content_description">Leathnaigh</string>
     <string name="empty_spam_action">Spam Folamh</string>
     <string name="dialog_confirm_empty_spam_title">Deimhnigh turscar folamh</string>
@@ -874,16 +835,10 @@
     <string name="notification_summary_delete_title">Taispeáin Scrios ar fhógraí ilteachtaireachtaí</string>
     <string name="notification_summary_delete_summary">Cuireann gníomh Scrios le fógraí a dhéanann achoimre ar il-theachtaireachtaí nua</string>
     <string name="notification_actions_settings_description">Athordaigh gníomhartha fógra.</string>
-    <string name="notification_actions_cutoff_description">Gearrthóg na ngníomhartha a thaispeántar</string>
-    <string name="notification_actions_cutoff_state">Taispeántar gníomhartha os cionn na líne seo san fhógra</string>
     <string name="notification_actions_shown_state">Taispeántar san fhógra</string>
     <string name="notification_actions_hidden_state">Ní thaispeántar san fhógra</string>
-    <string name="accessibility_move_up">Bog suas</string>
-    <string name="accessibility_move_down">Bog síos</string>
     <string name="accessibility_move_item_up">Bog <xliff:g id="item">%1$s</xliff:g> suas</string>
     <string name="accessibility_move_item_down">Bog <xliff:g id="item">%1$s</xliff:g> síos</string>
-    <string name="accessibility_move_cutoff_up">Bog an gearradh suas de na gníomhartha a thaispeántar</string>
-    <string name="accessibility_move_cutoff_down">Bog gearrthán na ngníomhartha a thaispeántar síos</string>
     <string name="notification_action_star">Réalta</string>
     <string name="notification_show_contact_picture_title">Taispeáin pictiúir teagmhála i bhfógraí</string>
     <string name="notification_show_contact_picture_summary">Taispeáin abhatáranna an tseoltóra i bhfógraí teachtaireachtaí nua</string>
@@ -908,5 +863,4 @@
     <string name="account_settings_sync_and_notifications">Sioncronú agus fógraí</string>
     <string name="account_settings_folder_sync_and_push">Sioncronú agus brú fillteán</string>
     <string name="account_settings_fetching_and_data_limits">A fháil &amp; teorainneacha sonraí</string>
-    <string name="account_settings_folder_visibility">Infheictheacht fillteáin</string>
 </resources>

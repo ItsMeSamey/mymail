@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Dështim importimi</string>
     <string name="settings_import_later_button">Më vonë</string>
     <string name="settings_importing">Po importohen rregullime…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Që të mund të përdorni llogarinë <xliff:g id="account">%s</xliff:g> duhet të jepni fjalëkalimin e shërbyesit.</item>
-        <item quantity="other">Që të mund të përdorni llogarinë <xliff:g id="account">%s</xliff:g> duhet të jepni fjalëkalimet e shërbyesit.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Fjalëkalim shërbyesi marrjesh</string>
     <string name="settings_import_outgoing_server_password_hint">Fjalëkalim shërbyesi dërgimesh</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Përdor po atë fjalëkalim për shërbyes dërgimesh</string>

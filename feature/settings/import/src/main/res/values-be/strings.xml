@@ -21,12 +21,6 @@
     <string name="settings_import_status_error">Не ўдалося імпартаваць</string>
     <string name="settings_import_later_button">Пазней</string>
     <string name="settings_importing">Імпарт налад…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Каб мець магчымасць выкарыстоўваць акаўнт \"<xliff:g id="account">%s</xliff:g>\", вам неабходна ўвесці пароль для сервера.</item>
-        <item quantity="few">Каб мець магчымасць выкарыстоўваць акаўнт \"<xliff:g id="account">%s</xliff:g>\", вам неабходна ўвесці паролі для сервера.</item>
-        <item quantity="many">Каб мець магчымасць выкарыстоўваць акаўнт \"<xliff:g id="account">%s</xliff:g>\", вам неабходна ўвесці паролі для сервера.</item>
-        <item quantity="other">Каб мець магчымасць выкарыстоўваць акаўнт \"<xliff:g id="account">%s</xliff:g>\", вам неабходна ўвесці паролі для сервера.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Пароль для сервера ўваходнай пошты</string>
     <string name="settings_import_outgoing_server_password_hint">Пароль для сервера выходнай пошты</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Выкарыстоўваць той жа пароль для сервера выходнай пошты</string>

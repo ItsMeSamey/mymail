@@ -21,11 +21,6 @@
     <string name="settings_import_status_error">Eșec la import</string>
     <string name="settings_import_later_button">Mai târziu</string>
     <string name="settings_importing">Se importă parametrii…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Pentru a putea folosi contul \"<xliff:g id="account">%s</xliff:g>\" trebuie să specifici parola de server.</item>
-        <item quantity="few">Pentru a putea folosi contul \"<xliff:g id="account">%s</xliff:g>\" trebuie să specifici parolele de server.</item>
-        <item quantity="other">Pentru a putea folosi contul \"<xliff:g id="account">%s</xliff:g>\" trebuie să specifici parolele de server.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Parola serverului de primire</string>
     <string name="settings_import_outgoing_server_password_hint">Parola serverului de expediere</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Folosește aceeași parolă pentru serverul de expediere</string>

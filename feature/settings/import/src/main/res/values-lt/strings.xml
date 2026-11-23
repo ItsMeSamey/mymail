@@ -21,12 +21,6 @@
     <string name="settings_import_status_error">Importo sutrikimas</string>
     <string name="settings_import_later_button">Vėliau</string>
     <string name="settings_importing">Importuojami nustatymai…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Kad galėtumėte naudotis paskyra \"<xliff:g id="account">%s</xliff:g>\", turite nurodyti serverio slaptažodį.</item>
-        <item quantity="few">Kad galėtumėte naudotis paskyra \"<xliff:g id="account">%s</xliff:g>\", turite nurodyti serverio slaptažodžius.</item>
-        <item quantity="many">Kad galėtumėte naudotis paskyra \"<xliff:g id="account">%s</xliff:g>\", turite nurodyti serverio slaptažodžius.</item>
-        <item quantity="other">Kad galėtumėte naudotis paskyra \"<xliff:g id="account">%s</xliff:g>\", turite nurodyti serverio slaptažodžius.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Gaunamo serverio slaptažodis</string>
     <string name="settings_import_outgoing_server_password_hint">Siunčiamo serverio slaptažodis</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Naudoti tą patį slaptažodį siunčiamajame serveryje</string>

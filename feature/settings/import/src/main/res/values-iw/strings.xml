@@ -32,11 +32,5 @@
     <string name="settings_import_server_name_format">שם שרת: <xliff:g id="hostname">%s</xliff:g></string>
     <string name="settings_import_oauth_sign_in_with_google">התחבר עם Google</string>
     <string name="settings_import_oauth_error_oauth_flow_canceled">תהליך האישור בוטל</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">על מנת להשתמש בחשבון \"<xliff:g id="account">%s</xliff:g>\" עליך לספק את סיסמת השרת.</item>
-        <item quantity="two">על מנת להשתמש בחשבונות \"<xliff:g id="account">%s</xliff:g>\" עליך לספק את סיסמאות השרת.</item>
-        <item quantity="many">על מנת להשתמש בחשבונות \"<xliff:g id="account">%s</xliff:g>\" עליך לספק את סיסמאות השרת.</item>
-        <item quantity="other">על מנת להשתמש בחשבונות \"<xliff:g id="account">%s</xliff:g>\" עליך לספק את סיסמאות השרת.</item>
-    </plurals>
     <string name="settings_import_scan_qr_code_button">סרוק ברקוד QR</string>
 </resources>

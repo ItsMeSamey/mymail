@@ -9,7 +9,6 @@
     <string name="app_license">Apache License, Version 2.0</string>
     <string name="about_project_title">Проект с отворен код</string>
     <string name="about_website_title">Уебстраница</string>
-    <string name="user_forum_title">Потребителски форум</string>
     <string name="about_libraries">Библиотеки</string>
     <string name="license">Лиценз</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -40,10 +39,8 @@
     <string name="move_action">Преместване</string>
     <string name="move_to_drafts_action">Преместване в Чернови</string>
     <string name="refile_action">Преместване…</string>
-    <string name="done_action">Готово</string>
     <string name="discard_action">Отхвърли</string>
     <string name="save_draft_action">Запази като чернова</string>
-    <string name="check_mail_action">Провери пощата</string>
     <string name="send_messages_action">Изпрати съобщения</string>
     <string name="refresh_folders_action">Обнови списъка с папки</string>
     <string name="filter_folders_action">Намери папка</string>
@@ -53,7 +50,6 @@
     <string name="search_everywhere_action">Търси навсякъде</string>
     <string name="search_results">Резултати от търсенето</string>
     <string name="new_messages_title">Нови съобщения</string>
-    <string name="folders_action">Управление на папки</string>
     <string name="account_settings_action">Настройки на профила</string>
     <string name="remove_account_action">Премахване на профил</string>
     <string name="mark_as_read_action">Маркирай като прочетено</string>
@@ -63,13 +59,7 @@
     <string name="unflag_action">Премахни звезда</string>
     <string name="copy_action">Копиране</string>
     <string name="show_headers_action">Показване на заглавките</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Адресът е копиран</item>
-        <item quantity="other">Адресите са копирани</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Текстът от полето Тема е копирано</string>
-    <string name="message_view_theme_action_dark">Превключи към тъмна тема</string>
-    <string name="message_view_theme_action_light">Превключи към светла тема</string>
     <string name="mark_as_unread_action">Маркирай като непрочетено</string>
     <string name="read_receipt">Доклад за прочитане</string>
     <string name="read_receipt_enabled">Ще поиска доклад за прочитане</string>
@@ -151,8 +141,6 @@
     <string name="message_compose_description_edit_quoted_text">Редактирай цитираният текст</string>
     <string name="remove_attachment_action">Премахни прикачени файлове</string>
     <string name="message_to_label">До:</string>
-    <string name="message_view_cc_label">Копие:</string>
-    <string name="message_view_bcc_label">Bcc:</string>
     <string name="message_view_status_attachment_not_saved">Не може да запази прикачения файл.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
@@ -160,8 +148,6 @@
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_no_viewer">Не може да намери програма за <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Сваляне на цялото съобщение</string>
-    <string name="message_view_sender_label">през %1$s</string>
-    <string name="from_same_sender">Още от този подател</string>
     <string name="message_discarded_toast">Съобщението е изтрито</string>
     <string name="message_saved_toast">Съобщението записано като чернова</string>
     <string name="global_settings_flag_label">Показване на звездичките</string>
@@ -209,7 +195,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Премахване на User-Agent заглавката от съобщението</string>
     <string name="global_settings_privacy_hide_timezone">Скриване на времевата зона</string>
     <string name="global_settings_privacy_hide_timezone_detail">Използване на UTC вместо локално време в header-a и reply header-a</string>
-    <string name="global_settings_notification_quick_delete_title">Показване на бутон \'Изтриване\'</string>
     <string name="global_settings_notification_quick_delete_never">Никога</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">За отделни съобщения</string>
     <string name="global_settings_notification_quick_delete_always">Винаги</string>
@@ -225,11 +210,9 @@
     <string name="quiet_time_starts">Тих режим започва</string>
     <string name="quiet_time_ends">Тих режим свършва</string>
     <string name="account_setup_basics_title">Настрой нов профил</string>
-    <string name="account_setup_incoming_delete_policy_label">Когато изтрия съобщение</string>
     <string name="account_setup_incoming_delete_policy_never_label">Не изтривай от сървъра</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Изтривай от сървъра</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Маркирай като прочетено на сървъра</string>
-    <string name="account_setup_expunge_policy_label">Премахни изтритите от сървъра съобщения</string>
     <string name="account_setup_expunge_policy_immediately">Веднага</string>
     <string name="account_setup_expunge_policy_on_poll">При проверка</string>
     <string name="account_setup_expunge_policy_manual">Ръчно</string>
@@ -248,7 +231,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">На всеки 6 часа</string>
     <string name="account_setup_options_mail_check_frequency_12hour">На всеки 12 часа</string>
     <string name="account_setup_options_mail_check_frequency_24hour">На всеки 24 часа</string>
-    <string name="idle_refresh_period_label">Обновяване на неактивни връзки</string>
     <string name="idle_refresh_period_2min">На всеки 2 минути</string>
     <string name="idle_refresh_period_3min">На всеки 3 минути</string>
     <string name="idle_refresh_period_6min">На всеки 6 минути</string>
@@ -309,7 +291,6 @@
     <string name="account_settings_upload_sent_messages_summary">Качи съобщенията в папка Изпратени след изпращане</string>
     <string name="account_settings_general_title">Общи настройки</string>
     <string name="account_settings_reading_mail">Четена на поща</string>
-    <string name="account_settings_sync">Получаване на поща</string>
     <string name="account_settings_folders">Папки</string>
     <string name="account_settings_quote_prefix_label">Префикс на цитираният текст</string>
     <string name="account_settings_crypto">Шифроване от край-до-край</string>
@@ -385,7 +366,6 @@
     <string name="edit_identity_email_hint">(Задължително)</string>
     <string name="edit_identity_reply_to_label">Отдовори до адрес</string>
     <string name="edit_identity_reply_to_hint">(По желание)</string>
-    <string name="edit_identity_signature_label">Подпис</string>
     <string name="edit_identity_signature_hint">(По желание)</string>
     <string name="account_settings_signature_use_label">Използване на подпис</string>
     <string name="account_settings_signature_label">Подпис</string>
@@ -433,20 +413,13 @@
     <string name="messagelist_preferences">Списък на съобщенията</string>
     <string name="messageview_preferences">Съобщения</string>
     <string name="settings_theme_label">Тема</string>
-    <string name="settings_message_theme_label">Тема при преглед на съобщенията</string>
-    <string name="settings_compose_theme_label">Тема на композитора</string>
     <string name="settings_language_label">Език</string>
     <string name="preference_search_no_results">На са намерени настройки</string>
-    <string name="settings_message_theme_selection_label">Тема за фиксираните</string>
-    <string name="settings_message_theme_selection_summary_off">Задава тема за изглед на съобщенията, в режим преглед</string>
-    <string name="settings_message_theme_selection_summary_on">Използване на тема с фиксиран размер на съобщението</string>
     <string name="setting_language_system">Системни настройки</string>
-    <string name="background_ops_label">Синхронизиране на заден план</string>
     <string name="background_ops_never">Никога</string>
     <string name="background_ops_always">Винаги</string>
     <string name="background_ops_auto_sync_only">Когато \'Авто-синхр\' е маркирано</string>
     <string name="batch_select_all">Маркирай всички</string>
-    <string name="account_setup_push_limit_label">Максимален брой папки да бъдат проверяване чрез Push</string>
     <string name="account_setup_push_limit_5">5 папки</string>
     <string name="account_setup_push_limit_10">10 папки</string>
     <string name="account_setup_push_limit_25">25 папки</string>
@@ -455,7 +428,6 @@
     <string name="account_setup_push_limit_250">250 папки</string>
     <string name="account_setup_push_limit_500">500 папки</string>
     <string name="account_setup_push_limit_1000">1000 папки</string>
-    <string name="animations_title">Анимация</string>
     <string name="show_unified_inbox_title">Показване на обединената входяща папка</string>
     <string name="integrated_inbox_title">Обединена входяща кутия</string>
     <string name="account_settings_no_folder_selected">Никой</string>
@@ -517,7 +489,6 @@
     <string name="dialog_confirm_spam_cancel_button">Не</string>
     <string name="dialog_attachment_progress_title">Изтегляне на прикачен файл</string>
     <string name="settings_list_backup_category">Резервно копие</string>
-    <string name="settings_list_miscellaneous_category">Разни</string>
     <string name="settings_export_title">Изнасяне на настройки</string>
     <string name="settings_export_button">Изнасяне</string>
     <string name="settings_export_share_button">Сподели</string>
@@ -723,7 +694,6 @@
     <string name="push_notification_info">Натиснете за да научите повече.</string>
     <string name="push_info_title">Push информация</string>
     <string name="push_info_configure_notification_text">Както и да е, Андроид също позволява да скривате известия.</string>
-    <string name="push_info_learn_more_text">Научете повече</string>
     <string name="push_info_configure_notification_action">Конфигурирайте известия</string>
     <string name="push_info_disable_push_text">Ако нямате нужда от мигновени известия, трябва да деактивирате Push и да използвате Polling. Polling проверява за нови писма на регулярни интервали и не се нуждае от известия.</string>
     <string name="push_info_disable_push_action">Изключи Push</string>
@@ -762,7 +732,6 @@
     <string name="clipboard_label_email_address">Имейл адрес</string>
     <string name="notification_notify_error_title">Грешка при известие</string>
     <string name="unsubscribe_action">Отписване</string>
-    <string name="get_help_title">Помощ</string>
     <string name="general_settings_post_mark_as_unread_action_stay">Остани на сегашното съобщение</string>
     <string name="general_settings_swipe_action_toggle_read">Отбележи като прочетено/непрочетено</string>
     <string name="action_copy_email_address">Копиране на имейл адрес</string>
@@ -781,7 +750,6 @@
     <string name="general_settings_post_mark_as_unread_action_title">След отбелязване на съобщение като прочетено</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Върни се към списъка със съобщения</string>
     <string name="account_settings_vibration">Вибрация</string>
-    <string name="general_settings_message_list_density_title">Плътност на списъка със съобщения</string>
     <string name="font_size_message_view_recipients">Получатели</string>
     <string name="account_settings_vibrate_pattern_5">Шаблон 5</string>
     <string name="message_details_toolbar_title">Подробности</string>
@@ -817,7 +785,6 @@
     <string name="general_settings_left_swipe_title">Жест наляво</string>
     <string name="general_settings_ui_density_compact">Компактен</string>
     <string name="message_list_error_title">Грешка</string>
-    <string name="general_settings_swipe_actions_title">Жестово управление</string>
     <string name="account_settings_autodownload_message_size_128">128 КБ</string>
     <string name="account_settings_notification_light_cyan">Светлосин</string>
     <string name="account_settings_ignore_chat_messages_label">Игнорирай чатсъобщения</string>
@@ -858,11 +825,8 @@
     <string name="debug_sync_export_logs_title">Изнасяне на регистрационни файлове на Sync</string>
     <string name="debug_open_secret_debug_screen">Отворете екрана за отстраняване на грешки</string>
     <string name="folder_settings_push_label">Включване на Push</string>
-    <string name="volume_navigation_title_short">Навигация с клавиша за силата на звука</string>
-    <string name="volume_navigation_summary">Преминаване между съобщенията с помощта на клавишите за сила на звука в изгледа на съобщенията</string>
     <string name="dialog_confirm_empty_spam_title">Потвърждаване на изчистването на нежеланите съобщения</string>
     <string name="dialog_confirm_empty_spam_message">Искате ли да изчистите нежеланите съобщения?</string>
-    <string name="settings_list_action_support">Подкрепа на <xliff:g id="app_name">%s</xliff:g></string>
     <string name="expand_content_description">Разширяване</string>
     <string name="archiving_not_available_for_this_account">Архивирането не е достъпно за този профил.</string>
     <string name="push_info_notification_explanation_text">Когато използвате Push, <xliff:g id="app_name">%1$s</xliff:g> поддържа връзка с пощенския сървър. Android изисква показване на текущо уведомление, докато приложението е активно във фонов режим. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>

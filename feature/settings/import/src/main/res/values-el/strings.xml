@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Αποτυχία εισαγωγής</string>
     <string name="settings_import_later_button">Αργότερα</string>
     <string name="settings_importing">Εισαγωγή ρυθμίσεων…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Για να μπορέσετε να χρησιμοποιήσετε τον λογαριασμό \"<xliff:g id="account">%s</xliff:g>\", θα χρειαστεί να παράσχετε τον κωδικό πρόσβασης του διακομιστή.</item>
-        <item quantity="other">Για να μπορέσετε να χρησιμοποιήσετε τον λογαριασμό \"<xliff:g id="account">%s</xliff:g>\", θα χρειαστεί να παράσχετε τους κωδικούς πρόσβασης του διακομιστή.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Κωδικός πρόσβασης διακομιστή εισερχομένων</string>
     <string name="settings_import_outgoing_server_password_hint">Κωδικός πρόσβασης διακομιστή εξερχομένων</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Χρήση του ίδιου κωδικού πρόσβασης για τον διακομιστή εξερχομένων</string>

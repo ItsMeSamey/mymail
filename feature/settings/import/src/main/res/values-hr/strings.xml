@@ -18,11 +18,6 @@
     <string name="settings_import_status_error">Uvoz nije uspio</string>
     <string name="settings_import_later_button">Kasnije</string>
     <string name="settings_importing">Uvoz postavki…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Da biste mogli koristiti račun \"<xliff:g id="account">%s</xliff:g>\" trebate unijeti lozinku za poslužitelj.</item>
-        <item quantity="few">Da biste mogli koristiti račun\"<xliff:g id="account">%s</xliff:g>\" trebate unijeti lozinke za poslužitelj.</item>
-        <item quantity="other">Da biste mogli koristiti račun \"<xliff:g id="account">%s</xliff:g>\" trebate unijeti lozinke za poslužitelj.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Lozinka dolaznog poslužitelja</string>
     <string name="settings_import_outgoing_server_password_hint">Lozinka odlaznog poslužitelja</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Koristi istu lozinku za odlazni poslužitelj</string>

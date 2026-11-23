@@ -9,8 +9,6 @@
     <string name="app_license">Ліцэнзія Apache, версія 2.0</string>
     <string name="about_project_title">Праект з адкрытым зыходным кодам</string>
     <string name="about_website_title">Сайт</string>
-    <string name="get_help_title">Атрымаць дапамогу</string>
-    <string name="user_forum_title">Форум</string>
     <string name="about_libraries">Бібліятэкі</string>
     <string name="license">Ліцэнзія</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Перамясціць</string>
     <string name="move_to_drafts_action">Перамясціць у чарнавікі</string>
     <string name="refile_action">Перамяшчэнне…</string>
-    <string name="done_action">Завершана</string>
     <string name="discard_action">Адкінуць</string>
     <string name="save_draft_action">Захаваць як чарнавік</string>
-    <string name="check_mail_action">Праверыць пошту</string>
     <string name="send_messages_action">Адправіць лісты</string>
     <string name="refresh_folders_action">Абнавіць спіс каталогаў</string>
     <string name="filter_folders_action">Пошук каталога</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Шукаць паўсюль</string>
     <string name="search_results">Вынікі пошуку</string>
     <string name="new_messages_title">Новыя лісты</string>
-    <string name="folders_action">Кіраванне каталогамі</string>
     <string name="account_settings_action">Налады акаўнта</string>
     <string name="remove_account_action">Выдаліць акаўнт</string>
     <string name="mark_as_read_action">Пазначыць як прачытанае</string>
@@ -65,15 +60,7 @@
     <string name="copy_action">Капіяваць</string>
     <string name="unsubscribe_action">Адпісацца</string>
     <string name="show_headers_action">Паказаць загалоўкі</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Адрас скапіяваны ў буфер абмену</item>
-        <item quantity="few">Адрасы скапіяваныя ў буфер абмену</item>
-        <item quantity="many">Адрасы скапіяваныя ў буфер абмену</item>
-        <item quantity="other">Адрасы скапіяваныя ў буфер абмену</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Тэкст тэмы скапіяваны ў буфер абмену</string>
-    <string name="message_view_theme_action_dark">Цёмная тэма</string>
-    <string name="message_view_theme_action_light">Светлая тэма</string>
     <string name="mark_as_unread_action">Пазначыць як нечытанае</string>
     <string name="read_receipt">Апавяшчэнне</string>
     <string name="read_receipt_enabled">Запытаць апавяшчэнне пра чытанне</string>
@@ -162,8 +149,6 @@
     <string name="message_compose_description_edit_quoted_text">Рэдагаваць цытату</string>
     <string name="remove_attachment_action">Выдаліць далучаныя файлы</string>
     <string name="message_to_label">Каму:</string>
-    <string name="message_view_cc_label">Копія:</string>
-    <string name="message_view_bcc_label">Схаваная копія:</string>
     <string name="message_view_status_attachment_not_saved">Немагчыма захаваць далучаныя файлы.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">да <xliff:g id="recipients">%s</xliff:g></string>
@@ -175,8 +160,6 @@
     <string name="message_view_show_remote_images_action">Паказваць адлеглыя выявы</string>
     <string name="message_view_no_viewer">Няма праграмы для прагляду <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Спампаваць ліст цалкам</string>
-    <string name="message_view_sender_label">ад %1$s</string>
-    <string name="from_same_sender">Усё ліставанне</string>
     <string name="message_discarded_toast">Ліст скасаваны</string>
     <string name="message_saved_toast">Ліст захаваны як чарнавік</string>
     <string name="global_settings_flag_label">Паказваць адзнакі</string>
@@ -204,7 +187,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Пазначыць усе лісты прачытанымі</string>
     <string name="global_settings_confirm_action_delete_notif">Выдаліць (у апавяшчэнні)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Дзеянні вядзення пальцам</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Вядзенне ўправа</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -226,7 +208,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Перамясціць</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Кампактнасць</string>
     <string name="general_settings_ui_density_compact">Кампактны</string>
     <string name="general_settings_ui_density_default">Прадвызначаная</string>
     <string name="general_settings_ui_density_relaxed">Павольны</string>
@@ -234,7 +215,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Прыбраць \"Email User-Agent\" з загалоўкаў лістоў</string>
     <string name="global_settings_privacy_hide_timezone">Схаваць часавы пояс</string>
     <string name="global_settings_privacy_hide_timezone_detail">Выкарыстоўваць у загалоўках лістоў UTC замест мясцовага часу</string>
-    <string name="global_settings_notification_quick_delete_title">Паказваць кнопку выдалення</string>
     <string name="global_settings_notification_quick_delete_never">Ніколі</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Для аднаго ліста</string>
     <string name="global_settings_notification_quick_delete_always">Заўсёды</string>
@@ -251,11 +231,9 @@
     <string name="quiet_time_starts">Пачатак</string>
     <string name="quiet_time_ends">Канец</string>
     <string name="account_setup_basics_title">Новы акаўнт</string>
-    <string name="account_setup_incoming_delete_policy_label">Дзеянне з лістамі на серверы</string>
     <string name="account_setup_incoming_delete_policy_never_label">Пакінуць на серверы</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Выдаліць з сервера</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Пазначыць на серверы як прачытанае</string>
-    <string name="account_setup_expunge_policy_label">Сціранне выдаленых лістоў з сервера</string>
     <string name="account_setup_expunge_policy_immediately">Неадкладна</string>
     <string name="account_setup_expunge_policy_on_poll">Падчас апытання</string>
     <string name="account_setup_expunge_policy_manual">Уласнаручна</string>
@@ -274,7 +252,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Кожныя 6 гадзін</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Кожныя 12 гадзін</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Кожныя 24 гадзіны</string>
-    <string name="idle_refresh_period_label">Інтэрвал абнаўлення IDLE</string>
     <string name="idle_refresh_period_2min">Кожныя 2 хвіліны</string>
     <string name="idle_refresh_period_3min">Кожныя 3 хвіліны</string>
     <string name="idle_refresh_period_6min">Кожныя 6 хвілін</string>
@@ -340,7 +317,6 @@
     <string name="account_settings_upload_sent_messages_summary">Запампоўваць адпраўленыя лісты ў каталог адпраўленых</string>
     <string name="account_settings_general_title">Асноўныя налады</string>
     <string name="account_settings_reading_mail">Чытанне пошты</string>
-    <string name="account_settings_sync">Атрыманне пошты</string>
     <string name="account_settings_folders">Каталогі</string>
     <string name="account_settings_quote_prefix_label">Прэфікс цытаты</string>
     <string name="account_settings_crypto">Скразное шыфраванне</string>
@@ -443,7 +419,6 @@
     <string name="edit_identity_email_hint">(Патрабуецца)</string>
     <string name="edit_identity_reply_to_label">Адрас для адказу</string>
     <string name="edit_identity_reply_to_hint">(Неабавязкова)</string>
-    <string name="edit_identity_signature_label">Подпіс</string>
     <string name="edit_identity_signature_hint">(Неабавязкова)</string>
     <string name="account_settings_signature_use_label">Выкарыстоўваць подпіс</string>
     <string name="account_settings_signature_label">Подпіс</string>
@@ -491,20 +466,13 @@
     <string name="messagelist_preferences">Спіс лістоў</string>
     <string name="messageview_preferences">Лісты</string>
     <string name="settings_theme_label">Тэма</string>
-    <string name="settings_message_theme_label">Тэма прагляду лістоў</string>
-    <string name="settings_compose_theme_label">Тэма рэдактара</string>
     <string name="settings_language_label">Мова</string>
     <string name="preference_search_no_results">Налад не знойдзена</string>
-    <string name="settings_message_theme_selection_label">Фіксаваная тэма ліста</string>
-    <string name="settings_message_theme_selection_summary_off">Дазволіць змяняць тэму падчас прагляду ліста</string>
-    <string name="settings_message_theme_selection_summary_on">Выкарыстоўваць пры чытанні лістоў фіксаваную тэму</string>
     <string name="setting_language_system">Прадвызначана</string>
-    <string name="background_ops_label">Фонавая сінхранізацыя</string>
     <string name="background_ops_never">Ніколі</string>
     <string name="background_ops_always">Заўсёды</string>
     <string name="background_ops_auto_sync_only">Калі аўтасінхранізацыя ўключаная</string>
     <string name="batch_select_all">Абраць усё</string>
-    <string name="account_setup_push_limit_label">Максімальная колькасць каталогаў для прымусовага правярання</string>
     <string name="account_setup_push_limit_5">5 каталогаў</string>
     <string name="account_setup_push_limit_10">10 каталогаў</string>
     <string name="account_setup_push_limit_25">25 каталогаў</string>
@@ -513,7 +481,6 @@
     <string name="account_setup_push_limit_250">250 каталогаў</string>
     <string name="account_setup_push_limit_500">500 каталогаў</string>
     <string name="account_setup_push_limit_1000">1000 каталогаў</string>
-    <string name="animations_title">Анімацыя</string>
     <string name="show_unified_inbox_title">Агульная скрыня ўваходных лістоў для ўсіх акаўнтаў</string>
     <string name="show_starred_count_title">Паказваць колькасць адзначаных</string>
     <string name="integrated_inbox_title">Усе атрыманыя</string>
@@ -581,7 +548,6 @@
     <string name="dialog_confirm_spam_cancel_button">Не</string>
     <string name="dialog_attachment_progress_title">Спампоўванне ўкладзеных файлаў</string>
     <string name="settings_list_backup_category">Рэзервовае капіяванне</string>
-    <string name="settings_list_miscellaneous_category">Рознае</string>
     <string name="settings_export_title">Экспартаваць налады</string>
     <string name="settings_export_button">Экспарт</string>
     <string name="settings_export_share_button">Падзяліцца</string>
@@ -792,7 +758,6 @@
     <string name="push_notification_info">Націсніце, каб даведацца больш.</string>
     <string name="push_info_title">Звесткі пра прымусовае правяранне</string>
     <string name="push_info_configure_notification_text">Аднак Android таксама дазваляе схаваць апавяшчэнне.</string>
-    <string name="push_info_learn_more_text">Даведацца больш</string>
     <string name="push_info_configure_notification_action">Наладжванне апавяшчэння</string>
     <string name="push_info_disable_push_text">Калі вам не патрэбныя імгненныя апавяшчэнні пра новыя лісты, вам варта адключыць прымусовае правяранне і выкарыстоўваць апытанне сервера. Апытанне правярае наяўнасць новай пошты праз пэўныя інтэрвалы.</string>
     <string name="push_info_disable_push_action">Адключыць прымусовае правяранне</string>
@@ -849,7 +814,6 @@
     <string name="about_app_authors_email">Каманда Email Mobile</string>
     <string name="about_title">Аб дадатке <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">Уліковый запіс \"<xliff:g id="account">%1$s</xliff:g>\" будзе выдален з дадатка <xliff:g id="app_name">%2$s</xliff:g>.</string>
-    <string name="volume_navigation_summary">Перамяшчэнне паміж лістамі з дапамогай клавіш гучнасці падчас прагляду</string>
     <string name="general_settings_post_remove_action_show_next_message">Паказаць наступны ліст</string>
     <string name="general_settings_post_mark_as_unread_action_stay">Заставацца на бягучым лісце</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Вярнуцца да спіса лістоў</string>
@@ -860,12 +824,10 @@
     <string name="folder_list_show_hidden_folders">Паказваць схаваныя каталогі</string>
     <string name="folder_settings_visible_label">Паказаць каталог</string>
     <string name="folder_settings_notifications_label">Апавяшчэнні</string>
-    <string name="volume_navigation_title_short">Навігацыя з дапамогай кнопак гучнасці</string>
     <string name="save_attachment_action">Захаваць далучаныя файлы</string>
     <string name="push_notification_grant_alarm_permission">Націсніце, каб даць дазвол.</string>
     <string name="push_info_notification_explanation_text">Пры выкарыстанні push-апавяшчэнняў <xliff:g id="app_name">%1$s</xliff:g> падтрымлівае злучэнне з паштовым серверам. Android патрабуе паказваць бягучае апавяшчэнне, калі праграма актыўная ў фонавым рэжыме. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="push_notification_state_alarm_permission_missing">Няма дазволу на прызначэнне будзільнікаў</string>
-    <string name="settings_list_action_support">Падтрымка <xliff:g id="app_name">%s</xliff:g></string>
     <string name="dialog_openkeychain_info_text">Каб выкарыстоўваць скразное шыфраванне, патрэбная праграма OpenKeychain.</string>
     <string name="message_list_content_description_unread_prefix">не прачытана, %s</string>
     <string name="background_work_notification_remove_account">Выдаленне акаўнта…</string>

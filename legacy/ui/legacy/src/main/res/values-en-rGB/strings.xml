@@ -82,7 +82,6 @@
     <string name="copy_subject_to_clipboard">Subject text copied to clipboard</string>
     <string name="edit_as_new_message_action">Edit as new message</string>
     <string name="archive_action">Archive</string>
-    <string name="check_mail_action">Check mail</string>
     <string name="send_alternate_chooser_title">Choose sender</string>
     <string name="choose_folder_move_title">Move to…</string>
     <string name="mark_as_read_action">Mark as read</string>
@@ -94,17 +93,10 @@
     <string name="move_to_drafts_action">Move to Drafts</string>
     <string name="add_account_action">Add account</string>
     <string name="spam_action">Spam</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Address copied to clipboard</item>
-        <item quantity="other">Addresses copied to clipboard</item>
-    </plurals>
-    <string name="done_action">Done</string>
     <string name="authors">Authors</string>
-    <string name="message_view_theme_action_light">Switch to light theme</string>
     <string name="send_messages_action">Send messages</string>
     <string name="account_settings_notification_light_default_color">System default colour</string>
     <string name="save_draft_action">Save as draft</string>
-    <string name="folders_action">Manage folders</string>
     <string name="mark_as_unread_action">Mark unread</string>
     <string name="choose_folder_title">Choose Folder</string>
     <string name="compose_action">Compose</string>
@@ -124,7 +116,6 @@
     <string name="license">Licence</string>
     <string name="refresh_folders_action">Refresh folder list</string>
     <string name="filter_folders_action">Find folder</string>
-    <string name="message_view_theme_action_dark">Switch to dark theme</string>
     <string name="notification_channel_push_title">Synchronise (Push)</string>
     <string name="account_settings_action">Account settings</string>
     <string name="read_receipt_enabled">Will request read receipt</string>
@@ -135,10 +126,8 @@
     <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="reply_action">Reply</string>
     <string name="show_headers_action">Show headers</string>
-    <string name="user_forum_title">User forum</string>
     <string name="app_license">Apache Licence, Version 2.0</string>
     <string name="about_website_title">Website</string>
-    <string name="get_help_title">Get help</string>
     <string name="search_results">Search results</string>
     <string name="send_action">Send</string>
     <string name="read_receipt">Read receipt</string>
@@ -159,7 +148,6 @@
     <string name="account_settings_composition_summary">Set your default From, Bcc and signature</string>
     <string name="manage_identities_move_down_action">Move down</string>
     <string name="message_to_fmt">To:<xliff:g id="counterParty">%s</xliff:g></string>
-    <string name="from_same_sender">More from this sender</string>
     <string name="notification_channel_miscellaneous_title">Miscellaneous</string>
     <string name="general_settings_swipe_action_toggle_read">Mark as read/unread</string>
     <string name="notification_bg_sync_ticker">Checking mail: <xliff:g id="account">%1$s</xliff:g>:<xliff:g id="folder">%2$s</xliff:g></string>
@@ -177,7 +165,6 @@
     <string name="account_settings_autodownload_message_size_512">512 KiB</string>
     <string name="background_ops_never">Never</string>
     <string name="global_settings_lock_screen_notification_visibility_senders">Message count and senders</string>
-    <string name="settings_message_theme_selection_summary_on">Use a fixed message view theme</string>
     <string name="account_settings_ringtone">New mail ringtone</string>
     <string name="account_settings_message_age_1_year">the last year</string>
     <string name="account_settings_signature_use_label">Use Signature</string>
@@ -209,7 +196,6 @@
     <string name="dialog_confirm_delete_confirm_button">Yes</string>
     <string name="account_settings_notify_sync_summary">Notify in status bar while mail is checked</string>
     <string name="settings_export_success_generic">Settings successfully exported</string>
-    <string name="account_setup_push_limit_label">Max folders to check with push</string>
     <string name="notification_additional_messages">+ <xliff:g id="additional_messages">%1$d</xliff:g> more on <xliff:g id="account">%2$s</xliff:g></string>
     <string name="setting_theme_light">Light</string>
     <string name="general_settings_post_mark_as_unread_action_title">After marking a message as unread</string>
@@ -222,7 +208,6 @@
     <string name="account_settings_crypto_summary_on">Connected to %s</string>
     <string name="account_settings_vibration">Vibration</string>
     <string name="sort_earliest_first">Earliest messages first</string>
-    <string name="general_settings_message_list_density_title">Density</string>
     <string name="settings_list_backup_category">Backup</string>
     <string name="account_settings_message_age_1">the last 2 days</string>
     <string name="global_settings_show_correspondent_names_summary">Show correspondent names rather than their email addresses</string>
@@ -234,7 +219,6 @@
     <string name="sort_by_subject">Subject</string>
     <string name="account_settings_message_format_text">Plain Text (remove images and formatting)</string>
     <string name="sort_unread_first">Unread messages first</string>
-    <string name="global_settings_notification_quick_delete_title">Show \'Delete\' button</string>
     <string name="font_size_message_view_recipients">Recipients</string>
     <string name="font_size_default">Default</string>
     <string name="debug_preferences">Debugging</string>
@@ -249,7 +233,6 @@
     <string name="message_compose_reply_header_fmt"><xliff:g id="sender">%s</xliff:g> wrote:</string>
     <string name="global_settings_privacy_hide_timezone">Hide timezone</string>
     <string name="dialog_confirm_delete_cancel_button">No</string>
-    <string name="settings_message_theme_selection_label">Fixed message theme</string>
     <string name="edit_identity_reply_to_label">Reply-to address</string>
     <string name="account_settings_vibrate_pattern_5">Pattern 5</string>
     <string name="account_settings_mark_message_as_read_on_delete_summary">Mark a message as read when it is deleted</string>
@@ -264,7 +247,6 @@
     <string name="account_settings_crypto_encrypt_all_drafts_off">Encrypt drafts only if encryption is enabled</string>
     <string name="account_settings_quote_style_prefix">Prefix (like Gmail)</string>
     <string name="account_settings_message_age_0">today</string>
-    <string name="edit_identity_signature_label">Signature</string>
     <string name="account_settings_notification_light_label">Notification light</string>
     <string name="message_view_no_viewer">Unable to find viewer for <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_status_attachment_not_saved">Unable to save attachment.</string>
@@ -335,7 +317,6 @@
     <string name="edit_identity_signature_hint">(Optional)</string>
     <string name="notification_bg_send_ticker">Sending mail: <xliff:g id="account">%s</xliff:g></string>
     <string name="notification_certificate_error_text">Check your server settings</string>
-    <string name="account_setup_expunge_policy_label">Erase deleted messages on server</string>
     <string name="account_settings_incoming_summary">Configure the incoming mail server</string>
     <string name="edit_identity_reply_to_hint">(Optional)</string>
     <string name="dialog_confirm_empty_trash_title">Confirm empty Deleted Items folder</string>
@@ -369,7 +350,6 @@
     <string name="message_compose_description_edit_quoted_text">Edit quoted text</string>
     <string name="font_size_small">Small</string>
     <string name="empty_trash_action">Empty Bin</string>
-    <string name="account_setup_incoming_delete_policy_label">When I delete a message</string>
     <string name="account_settings_signature__location_before_quoted_text">Before quoted message</string>
     <string name="compose_error_incomplete_recipient">Recipient field contains incomplete input!</string>
     <string name="sort_by">Sort by…</string>
@@ -407,7 +387,6 @@
     <string name="prefs_title">Settings</string>
     <string name="notification_authentication_error_text">Authentication failed for <xliff:g id="account">%s</xliff:g>. Update your server settings.</string>
     <string name="sort_by_unread">Read/unread</string>
-    <string name="account_settings_sync">Fetching mail</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Mark as read on server</string>
     <string name="quiet_time_starts">Quiet Time starts</string>
     <string name="account_setup_options_mail_display_count_10">10 messages</string>
@@ -417,7 +396,6 @@
     <string name="choose_identity_title">Choose identity</string>
     <string name="size_format_megabytes">%.1f MB</string>
     <string name="account_settings_outgoing_label">Outgoing server</string>
-    <string name="idle_refresh_period_label">Refresh IDLE connection</string>
     <string name="account_settings_quote_prefix_label">Quoted text prefix</string>
     <string name="account_settings_ignore_chat_messages_summary">Don\'t show notifications for messages belonging to an email chat</string>
     <string name="account_setup_basics_title">Set up a new account</string>
@@ -465,7 +443,6 @@
     <string name="load_more_messages_fmt">Load up to <xliff:g id="messages_to_load">%d</xliff:g> more</string>
     <string name="account_settings_notify_summary">Notify in status bar when mail arrives</string>
     <string name="dialog_confirm_mark_all_as_read_message">Do you want to mark all messages as read?</string>
-    <string name="message_view_sender_label">via %1$s</string>
     <string name="message_compose_quote_header_send_date">Sent:</string>
     <string name="size_format_kilobytes">%.1f kB</string>
     <string name="account_settings_notification_light_magenta">Magenta</string>
@@ -486,7 +463,6 @@
     <string name="account_settings_signature__location_after_quoted_text">After quoted message</string>
     <string name="edit_identity_email_label">Email address</string>
     <string name="size_format_bytes">%d B</string>
-    <string name="animations_title">Animation</string>
     <string name="account_settings_message_age_7">the last week</string>
     <string name="account_settings_show_pictures_label">Always show images</string>
     <string name="account_settings_identities_summary">Set up alternate \'From\' addresses and signatures</string>
@@ -495,10 +471,8 @@
     <string name="dialog_confirm_clear_local_folder_title">Clear local messages?</string>
     <string name="global_settings_preview_lines_label">Preview lines</string>
     <string name="confirm_discard_draft_message">Are you sure you want to discard this message?</string>
-    <string name="settings_list_miscellaneous_category">Miscellaneous</string>
     <string name="account_settings_message_age_2_months">the last 2 months</string>
     <string name="general_settings_left_swipe_title">Left swipe</string>
-    <string name="message_view_cc_label">Cc:</string>
     <string name="global_settings_show_contact_name_label">Show contact names</string>
     <string name="notification_action_mark_as_read">Mark Read</string>
     <string name="account_setup_options_mail_display_count_25">25 messages</string>
@@ -511,7 +485,6 @@
     <string name="account_settings_folders">Folders</string>
     <string name="message_saved_toast">Message saved as draft</string>
     <string name="no_removable_identity">You can\'t remove your only identity</string>
-    <string name="general_settings_swipe_actions_title">Swipe actions</string>
     <string name="drafts_folder_label">Drafts folder</string>
     <string name="account_settings_name_label">Your name</string>
     <string name="edit_identity_name_label">Your name</string>
@@ -553,12 +526,10 @@
     <string name="sort_by_date">Date</string>
     <string name="account_settings_automatic_special_folder">Automatic (%s)</string>
     <string name="message_view_additional_recipient_prefix">+</string>
-    <string name="background_ops_label">Background sync</string>
     <string name="idle_refresh_period_3min">Every 3 minutes</string>
     <string name="messageview_preferences">Messages</string>
     <string name="sent_folder_label">Sent folder</string>
     <string name="trash_folder_label">Deleted Items folder</string>
-    <string name="settings_message_theme_selection_summary_off">Select the message view theme while viewing the message</string>
     <string name="global_settings_confirm_menu_mark_all_read">Mark all messages as read</string>
     <string name="account_setup_options_mail_display_count_50">50 messages</string>
     <string name="dialog_confirm_mark_all_as_read_confirm_button">Yes</string>
@@ -605,14 +576,12 @@
     <string name="account_settings_strip_signature_summary">Signatures will be removed from quoted messages</string>
     <string name="account_settings_autodownload_message_size_64">64 KiB</string>
     <string name="account_settings_push_advanced_title">Advanced</string>
-    <string name="settings_compose_theme_label">Composer theme</string>
     <string name="account_notify_contacts_mail_only_label">Contacts only</string>
     <string name="account_settings_crypto_key">Configure end-to-end key</string>
     <string name="account_settings_vibrate_summary_disabled">Disabled</string>
     <string name="account_settings_reply_after_quote_label">Reply after quoted text</string>
     <string name="global_settings_flag_summary">Stars indicate flagged messages</string>
     <string name="account_settings_vibrate_pattern_3">Pattern 3</string>
-    <string name="message_view_bcc_label">Bcc:</string>
     <string name="general_settings_swipe_action_none">None</string>
     <string name="size_format_gigabytes">%.1f GB</string>
     <string name="debug_export_logs_failure">Export failed.</string>
@@ -623,7 +592,6 @@
     <string name="settings_export_share_button">Share</string>
     <string name="font_size_smaller">Smaller</string>
     <string name="manage_identities_title">Manage identities</string>
-    <string name="settings_message_theme_label">Message view theme</string>
     <string name="sort_sender_re_alpha">Sender reverse alphabetical</string>
     <string name="global_settings_confirm_actions_summary">Show a dialog whenever you perform selected actions</string>
     <string name="default_identity_description">Initial identity</string>
@@ -775,7 +743,6 @@
     <string name="address_type_home">Home</string>
     <string name="crypto_msg_title_plaintext">Plaintext</string>
     <string name="message_details_replyto_section_title">Reply to</string>
-    <string name="push_info_learn_more_text">Learn more</string>
     <string name="webview_contextmenu_link_share_action">Share link</string>
     <string name="openpgp_sign_only_ok">Got it!</string>
     <string name="push_notification_state_wait_background_sync">Sleeping until background sync is allowed</string>
@@ -854,11 +821,8 @@
     <string name="dialog_openkeychain_info_text">The app OpenKeychain is required to enable support for end-to-end encryption.</string>
     <string name="push_notification_state_alarm_permission_missing">Missing permission to schedule alarms</string>
     <string name="folder_list_show_hidden_folders">Show hidden folders</string>
-    <string name="volume_navigation_title_short">Volume key navigation</string>
-    <string name="volume_navigation_summary">Navigate between messages using the volume keys in message view</string>
     <string name="dialog_confirm_empty_spam_title">Confirm empty spam</string>
     <string name="dialog_confirm_empty_spam_message">Do you want to empty the spam folder?</string>
-    <string name="settings_list_action_support">Support <xliff:g id="app_name">%s</xliff:g></string>
     <string name="expand_content_description">Expand</string>
     <string name="global_settings_privacy_hide_useragent_detail">Remove User-Agent from mail headers</string>
     <string name="folder_settings_push_label">Enable Push</string>
@@ -921,15 +885,9 @@
     <string name="notification_summary_delete_title">Show Delete on multi-message notifications</string>
     <string name="notification_summary_delete_summary">Adds a Delete action to notifications that summarise multiple new messages</string>
     <string name="notification_actions_settings_description">Reorder notification actions.</string>
-    <string name="notification_actions_cutoff_description">Shown actions cutoff</string>
-    <string name="notification_actions_cutoff_state">Actions above this line are shown in the notification</string>
     <string name="notification_actions_shown_state">Shown in the notification</string>
     <string name="notification_actions_hidden_state">Not shown in the notification</string>
-    <string name="accessibility_move_up">Move up</string>
-    <string name="accessibility_move_down">Move down</string>
     <string name="accessibility_move_item_up">Move <xliff:g id="item">%1$s</xliff:g> up</string>
     <string name="accessibility_move_item_down">Move <xliff:g id="item">%1$s</xliff:g> down</string>
-    <string name="accessibility_move_cutoff_up">Move shown actions cutoff up</string>
-    <string name="accessibility_move_cutoff_down">Move shown actions cutoff down</string>
     <string name="notification_action_star">Star</string>
 </resources>

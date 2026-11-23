@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_image_title">Imagine avatar</string>
     <string name="account_settings_general_avatar_image_description">Alegeți o imagine care să reprezinte contul dvs.</string>
     <string name="account_settings_general_avatar_image_select">Selectați imaginea</string>
-    <string name="account_settings_avatar_error_unsupported_format">Sunt acceptate numai imagini JPEG.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Numai JPEG</string>
     <string name="account_settings_show_pictures_label">Afișează întotdeauna imagini</string>
     <string name="account_settings_reading_mail">Se citește corespondența</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Marchează ca citit la deschidere</string>

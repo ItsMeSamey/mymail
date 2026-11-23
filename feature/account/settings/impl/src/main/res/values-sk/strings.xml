@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_monogram_error_too_long">Monogram je príliš dlhý</string>
     <string name="account_settings_general_avatar_icon_title">Profilová ikona</string>
     <string name="account_settings_general_avatar_icon_description">Vyberte jednu z ikon pre váš profilový obrázok</string>
-    <string name="account_settings_avatar_error_unsupported_format">Povolené sú len obrázky typu JPEG.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Len JPEG</string>
     <string name="account_settings_show_pictures_label">Vždy zobrazovať obrázky</string>
     <string name="account_settings_reading_mail">Čítanie e-mailov</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Po otvorení označiť ako prečítané</string>

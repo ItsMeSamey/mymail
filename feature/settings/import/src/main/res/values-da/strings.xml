@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Import fejlede</string>
     <string name="settings_import_later_button">Senere</string>
     <string name="settings_importing">Importerer opsætning…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">For at bruge kontoen \"<xliff:g id="account">%s</xliff:g>\" er du nødt til at angive adgangskoden for serveren.</item>
-        <item quantity="other">For at bruge kontoen \"<xliff:g id="account">%s</xliff:g>\" er du nødt til at angive adgangskoderne for serveren.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Indgående server adgangskode</string>
     <string name="settings_import_outgoing_server_password_hint">Udgående server adgangskode</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Brug samme adgangskode for udgående server</string>

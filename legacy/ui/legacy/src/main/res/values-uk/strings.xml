@@ -9,8 +9,6 @@
     <string name="app_license">Ліцензія Apache, Версія 2.0</string>
     <string name="about_project_title">Проєкт з Відкритим Кодом</string>
     <string name="about_website_title">Вебсайт</string>
-    <string name="get_help_title">Отримати допомогу</string>
-    <string name="user_forum_title">Форум користувача</string>
     <string name="about_libraries">Бібліотеки</string>
     <string name="license">Ліцензія</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Перемістити</string>
     <string name="move_to_drafts_action">Перемістити в Чернетки</string>
     <string name="refile_action">Перемістити…</string>
-    <string name="done_action">Готово</string>
     <string name="discard_action">Відкинути</string>
     <string name="save_draft_action">Зберегти як чернетку</string>
-    <string name="check_mail_action">Перевірити пошту</string>
     <string name="send_messages_action">Надіслати повідомлення</string>
     <string name="refresh_folders_action">Оновити список папок</string>
     <string name="filter_folders_action">Знайти папку</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Шукати всюди</string>
     <string name="search_results">Результати пошуку</string>
     <string name="new_messages_title">Нові повідомлення</string>
-    <string name="folders_action">Керувати папками</string>
     <string name="account_settings_action">Налаштування облікового запису</string>
     <string name="remove_account_action">Вилучити обліковий запис</string>
     <string name="mark_as_read_action">Позначити як прочитане</string>
@@ -65,15 +60,7 @@
     <string name="copy_action">Копіювати</string>
     <string name="unsubscribe_action">Відписатися</string>
     <string name="show_headers_action">Показати заголовки</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Адресу скопійовано до буфера обміну</item>
-        <item quantity="few">Адреси скопійовано до буфера обміну</item>
-        <item quantity="many">Адрес скопійовано до буфера обміну</item>
-        <item quantity="other">Адрес скопійовано до буфера обміну</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Текст теми скопійовано в буфер обміну</string>
-    <string name="message_view_theme_action_dark">Перемкнути на темну тему</string>
-    <string name="message_view_theme_action_light">Перемкнути на світлу тему</string>
     <string name="mark_as_unread_action">Позначити як непрочитане</string>
     <string name="read_receipt">Звіт про прочитання</string>
     <string name="read_receipt_enabled">Запитувати звіт про прочитання</string>
@@ -162,8 +149,6 @@
     <string name="message_compose_description_edit_quoted_text">Редагувати текст з цитатою</string>
     <string name="remove_attachment_action">Вилучити вкладення</string>
     <string name="message_to_label">Кому:</string>
-    <string name="message_view_cc_label">Копія:</string>
-    <string name="message_view_bcc_label">Прихована копія:</string>
     <string name="message_view_status_attachment_not_saved">Не вдалося зберегти вкладення.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">для <xliff:g id="recipients">%s</xliff:g></string>
@@ -175,8 +160,6 @@
     <string name="message_view_show_remote_images_action">Показати віддалені зображення</string>
     <string name="message_view_no_viewer">Не знайдено відображувача для <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Завантажити повне повідомлення</string>
-    <string name="message_view_sender_label">за допомогою %1$s</string>
-    <string name="from_same_sender">Більше від цього відправника</string>
     <string name="message_discarded_toast">Повідомлення відкинуто</string>
     <string name="message_saved_toast">Повідомлення збережено як чернетка</string>
     <string name="global_settings_flag_label">Показувати зірочки</string>
@@ -204,7 +187,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Позначити всі повідомлення прочитаними</string>
     <string name="global_settings_confirm_action_delete_notif">Видалити (зі сповіщення)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Дії жестів</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Посування вправо</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -226,7 +208,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Перемістити</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Щільність</string>
     <string name="general_settings_ui_density_compact">Компактна</string>
     <string name="general_settings_ui_density_default">Типова</string>
     <string name="general_settings_ui_density_relaxed">Вільна</string>
@@ -234,7 +215,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Прибрати User-Agent з заголовків пошти</string>
     <string name="global_settings_privacy_hide_timezone">Сховати часовий пояс</string>
     <string name="global_settings_privacy_hide_timezone_detail">Використовувати UTC замість місцевої часової зони в заголовках пошти та в заголовках відповідей</string>
-    <string name="global_settings_notification_quick_delete_title">Показувати кнопку \'Видалити\'</string>
     <string name="global_settings_notification_quick_delete_never">Ніколи</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Для сповіщення одного повідомлення</string>
     <string name="global_settings_notification_quick_delete_always">Завжди</string>
@@ -251,11 +231,9 @@
     <string name="quiet_time_starts">Початок Тихої Години</string>
     <string name="quiet_time_ends">Кінець Тихої Години</string>
     <string name="account_setup_basics_title">Налаштувати новий обліковий запис</string>
-    <string name="account_setup_incoming_delete_policy_label">Коли я видаляю повідомлення</string>
     <string name="account_setup_incoming_delete_policy_never_label">Не видаляти на сервері</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Видаляти на сервері</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Позначати як прочитане на сервері</string>
-    <string name="account_setup_expunge_policy_label">Стирати видалені повідомлення на сервері</string>
     <string name="account_setup_expunge_policy_immediately">Негайно</string>
     <string name="account_setup_expunge_policy_on_poll">Під час опитування</string>
     <string name="account_setup_expunge_policy_manual">Вручну</string>
@@ -274,7 +252,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Кожні 6 годин</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Кожні 12 годин</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Кожні 24 години</string>
-    <string name="idle_refresh_period_label">Оновити IDLE з’єднання</string>
     <string name="idle_refresh_period_2min">Кожні 2 хвилини</string>
     <string name="idle_refresh_period_3min">Кожні 3 хвилини</string>
     <string name="idle_refresh_period_6min">Кожні 6 хвилин</string>
@@ -340,7 +317,6 @@
     <string name="account_settings_upload_sent_messages_summary">Відвантажити повідомлення в папку \"Надіслані\" після надсилання</string>
     <string name="account_settings_general_title">Загальні налаштування</string>
     <string name="account_settings_reading_mail">Читання листа</string>
-    <string name="account_settings_sync">Отримання пошти</string>
     <string name="account_settings_folders">Теки</string>
     <string name="account_settings_quote_prefix_label">Префікс цитованого тексту</string>
     <string name="account_settings_crypto">Наскрізне шифрування</string>
@@ -443,7 +419,6 @@
     <string name="edit_identity_email_hint">(Обов’язково)</string>
     <string name="edit_identity_reply_to_label">Відповідати на адресу</string>
     <string name="edit_identity_reply_to_hint">(Необов\'язково)</string>
-    <string name="edit_identity_signature_label">Підпис</string>
     <string name="edit_identity_signature_hint">(Необов\'язково)</string>
     <string name="account_settings_signature_use_label">Використовувати підпис</string>
     <string name="account_settings_signature_label">Підпис</string>
@@ -491,20 +466,13 @@
     <string name="messagelist_preferences">Списки повідомлень</string>
     <string name="messageview_preferences">Повідомлення</string>
     <string name="settings_theme_label">Тема</string>
-    <string name="settings_message_theme_label">Тема перегляду повідомлень</string>
-    <string name="settings_compose_theme_label">Тема створення повідомлень</string>
     <string name="settings_language_label">Мова</string>
     <string name="preference_search_no_results">Налаштування не знайдені</string>
-    <string name="settings_message_theme_selection_label">Фіксована тема повідомлення</string>
-    <string name="settings_message_theme_selection_summary_off">Виберіть тему відображення повідомлення під час перегляду повідомлення</string>
-    <string name="settings_message_theme_selection_summary_on">Використовувати тему відображення фіксованого повідомлення</string>
     <string name="setting_language_system">Стандартна системна</string>
-    <string name="background_ops_label">Фонова синхронізація</string>
     <string name="background_ops_never">Ніколи</string>
     <string name="background_ops_always">Завжди</string>
     <string name="background_ops_auto_sync_only">Коли увімкнена \"Автосинхронізація\"</string>
     <string name="batch_select_all">Вибрати все</string>
-    <string name="account_setup_push_limit_label">Максимум папок для перевірки push</string>
     <string name="account_setup_push_limit_5">5 папок</string>
     <string name="account_setup_push_limit_10">10 папок</string>
     <string name="account_setup_push_limit_25">25 папок</string>
@@ -513,7 +481,6 @@
     <string name="account_setup_push_limit_250">250 папок</string>
     <string name="account_setup_push_limit_500">500 папок</string>
     <string name="account_setup_push_limit_1000">1000 папок</string>
-    <string name="animations_title">Анімація</string>
     <string name="show_unified_inbox_title">Показувати Об\'єднану Вхідну Скриньку</string>
     <string name="show_starred_count_title">Показати кількість помічених зірочкою</string>
     <string name="integrated_inbox_title">Об\'єднана Вхідна Скринька</string>
@@ -581,7 +548,6 @@
     <string name="dialog_confirm_spam_cancel_button">Ні</string>
     <string name="dialog_attachment_progress_title">Завантаження вкладення</string>
     <string name="settings_list_backup_category">Резервне копіювання</string>
-    <string name="settings_list_miscellaneous_category">Різне</string>
     <string name="settings_export_title">Експорт налаштувань</string>
     <string name="settings_export_button">Експорт</string>
     <string name="settings_export_share_button">Поділитися</string>
@@ -792,7 +758,6 @@
     <string name="push_notification_info">Натисніть, щоб дізнатися більше.</string>
     <string name="push_info_title">Інформація про Push</string>
     <string name="push_info_configure_notification_text">Однак, Android також дозволяє сховати сповіщення.</string>
-    <string name="push_info_learn_more_text">Вивчити більше</string>
     <string name="push_info_configure_notification_action">Налаштувати сповіщення</string>
     <string name="push_info_disable_push_text">Якщо вам не потрібне миттєві сповіщення про нові повідомлення, вам варто вимкнути Push і використовувати Polling. Polling перевіряє наявність нових листів з регулярною частотою і не потребує сповіщення.</string>
     <string name="push_info_disable_push_action">Вимкнути Push</string>
@@ -850,15 +815,12 @@
     <string name="folder_settings_sync_label">Увімкнути синхронізацію</string>
     <string name="folder_list_show_hidden_folders">Показати приховані папки</string>
     <string name="folder_settings_visible_label">Показати теку</string>
-    <string name="settings_list_action_support">Підтримка <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">Обліковий запис\"<xliff:g id="account">%1$s</xliff:g>\" буде вилучено з <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="dialog_openkeychain_info_text">Застосунок OpenKeychain необхідний для увімкнення підтримки наскрізного шифрування.</string>
     <string name="push_notification_state_alarm_permission_missing">Відсутній дозвіл на планування оповіщень</string>
     <string name="push_notification_grant_alarm_permission">Натисніть, щоб надати дозвіл.</string>
     <string name="push_info_notification_explanation_text">Коли використовується Push, <xliff:g id="app_name">%1$s</xliff:g> підтримує з\'єднання з поштовим сервером. Android вимагає відображення поточного сповіщення під час фонової роботи застосунку. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="save_attachment_action">Зберегти вкладення</string>
-    <string name="volume_navigation_title_short">Навігація кнопками гучності</string>
-    <string name="volume_navigation_summary">Перехід між повідомленнями за допомогою клавіш гучності у вікні перегляду повідомлень</string>
     <string name="expand_content_description">Розгорнути</string>
     <string name="dialog_confirm_empty_spam_message">Чи ви хочете очистити папку зі спамом?</string>
     <string name="empty_spam_action">Очистити Спам</string>
@@ -919,16 +881,10 @@
     <string name="notification_summary_delete_title">Відображати Видалити на сповіщеннях багатьох-повідомлень</string>
     <string name="notification_summary_delete_summary">Додає дію Видалити до сповіщень які групують багато нових повідомлень</string>
     <string name="notification_actions_settings_description">Змінити порядок дій сповіщень.</string>
-    <string name="notification_actions_cutoff_description">Відображено границю дій</string>
-    <string name="notification_actions_cutoff_state">Дії над цією лінією є відображено в сповіщеннях</string>
     <string name="notification_actions_shown_state">Відображено в сповіщені</string>
     <string name="notification_actions_hidden_state">Не відображено в сповіщені</string>
-    <string name="accessibility_move_up">Перемістити вище</string>
-    <string name="accessibility_move_down">Перемістити нижче</string>
     <string name="accessibility_move_item_up">Перемістити <xliff:g id="item">%1$s</xliff:g> вище</string>
     <string name="accessibility_move_item_down">Перемістити <xliff:g id="item">%1$s</xliff:g> нижче</string>
-    <string name="accessibility_move_cutoff_up">Перемістити границю відображених дій вище</string>
-    <string name="accessibility_move_cutoff_down">Перемістити границю відображених дій нижче</string>
     <string name="notification_action_star">Помітити зіркою</string>
     <string name="notification_show_contact_picture_title">Відображати зображення контакту в сповіщеннях</string>
     <string name="camera_capture_lost">Захоплене зображення було загублене тому що додаток був закритий. Будь-ласка спробуйте ще раз.</string>

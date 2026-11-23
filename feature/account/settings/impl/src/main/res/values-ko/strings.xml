@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_monogram_error_too_long">모노그램이 너무 긺</string>
     <string name="account_settings_general_avatar_icon_title">아바타 아이콘</string>
     <string name="account_settings_general_avatar_icon_description">아바타로 쓸 아이콘을 고릅니다.</string>
-    <string name="account_settings_avatar_error_unsupported_format">JPEG 이미지만 지원합니다.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">JPEG 한정</string>
     <string name="account_settings_show_pictures_label">이미지 항상 표시</string>
     <string name="account_settings_okay_action">확인</string>
     <string name="account_settings_remove_account_action">계정 제거</string>

@@ -14,7 +14,6 @@
     <string name="font_size_message_list_date">Data</string>
     <string name="account_settings_signature_label">Robla</string>
     <string name="account_settings_remote_search_num_results_entries_1000">1000</string>
-    <string name="general_settings_message_list_density_title">Densidá</string>
     <string name="settings_export_button">Esportar</string>
     <string name="account_settings_autodownload_message_size_8">8 KiB</string>
     <string name="message_compose_quote_header_cc">CC:</string>
@@ -29,7 +28,6 @@
     <string name="source_code">Códigu fonte</string>
     <string name="about_action">Tocante a</string>
     <string name="message_compose_quote_header_from">De:</string>
-    <string name="message_view_cc_label">CC:</string>
     <string name="account_setup_options_mail_display_count_100">100 mensaxes</string>
     <string name="account_setup_options_mail_display_count_250">250 mensaxes</string>
     <string name="account_setup_options_mail_display_count_500">500 mensaxes</string>
@@ -60,7 +58,6 @@
     <string name="global_settings_splitview_never">Enxamás</string>
     <string name="about_libraries">Biblioteques</string>
     <string name="folder_settings_notifications_label">Notificaciones</string>
-    <string name="animations_title">Animación</string>
     <string name="dialog_confirm_spam_confirm_button">Sí</string>
     <string name="delete_action">Desaniciar</string>
     <string name="account_settings_folders">Carpetes</string>
@@ -71,7 +68,6 @@
     <string name="notification_action_delete">Desaniciar</string>
     <string name="notification_channel_messages_title">Mensaxes</string>
     <string name="message_to_label">Pa:</string>
-    <string name="edit_identity_signature_label">Robla</string>
     <string name="sort_by_date">Data</string>
     <string name="account_settings_remote_search_num_results_entries_100">100</string>
     <string name="search_action">Guetar</string>

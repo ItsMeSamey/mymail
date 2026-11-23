@@ -9,8 +9,6 @@
     <string name="app_license">Apache Lisenziyası, Versiya 2.0</string>
     <string name="about_project_title">Açıq Mənbə Layihəsi</string>
     <string name="about_website_title">Veb sayt</string>
-    <string name="get_help_title">Kömək al</string>
-    <string name="user_forum_title">İstifadəçi mərkəzi</string>
     <string name="about_libraries">Kitabxanalar</string>
     <string name="license">Lisenziya</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -102,9 +100,7 @@
     <!--A user visible label for the name and email address copied to the clipboard-->
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
-    <string name="message_view_theme_action_light">İşıqlı fona keçin</string>
     <string name="prefs_title">Tənzimləmələr</string>
-    <string name="message_view_theme_action_dark">Qaranlıq fona keç</string>
     <string name="about_action">Haqqında</string>
     <string name="status_invalid_id_error">Mesaj tapılmadı</string>
     <string name="search_everywhere_action">Hər yerdə axtar</string>
@@ -124,7 +120,6 @@
     <string name="copy_subject_to_clipboard">Mövzu mətni buferə köçürüldü</string>
     <string name="save_draft_action">Qaralama olaraq saxla</string>
     <string name="discard_action">İmtina</string>
-    <string name="folders_action">Qovluqları idarə et</string>
     <string name="account_settings_action">Hesab tənzimləmələri</string>
     <string name="copy_action">Köçür</string>
     <string name="unflag_action">Ulduzu sil</string>
@@ -136,10 +131,6 @@
     <string name="read_receipt_disabled">Oxunma bildirişi alınmayacaq</string>
     <string name="empty_trash_action">Zibil qutusunu boşalt</string>
     <string name="expunge_action">Təmizlə</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Ünvan buferə köçürüldü</item>
-        <item quantity="other">Ünvanlar buferə köçürüldü</item>
-    </plurals>
     <string name="general_no_subject">(Mövzu yoxdur)</string>
     <string name="status_loading_more">Mesajlar yüklənir…</string>
     <string name="general_no_sender">Göndərən yoxdur</string>
@@ -150,7 +141,5 @@
     <string name="about_title"><xliff:g id="app_name">%s</xliff:g> haqqında</string>
     <string name="search_action">Axtar</string>
     <string name="account_delete_dlg_instructions_fmt">\"<xliff:g id="account">%1$s</xliff:g>\" hesabı <xliff:g id="app_name">%2$s</xliff:g>-dan silinəcək.</string>
-    <string name="done_action">Bitir</string>
-    <string name="check_mail_action">Poçtu yoxla</string>
     <string name="send_messages_action">Mesajları göndər</string>
 </resources>

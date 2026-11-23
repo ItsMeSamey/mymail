@@ -21,12 +21,6 @@
     <string name="settings_import_status_error">Nezdar při importu</string>
     <string name="settings_import_later_button">Později</string>
     <string name="settings_importing">Importování nastavení…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Abyste mohli používat účet „<xliff:g id="account">%s</xliff:g>“, je třeba zadat heslo k serveru.</item>
-        <item quantity="few">Abyste mohli používat účty „<xliff:g id="account">%s</xliff:g>“, je třeba zadat heslo k serveru.</item>
-        <item quantity="many">Abyste mohli používat účty „<xliff:g id="account">%s</xliff:g>“, je třeba zadat heslo k serveru.</item>
-        <item quantity="other">Abyste mohli používat účty „<xliff:g id="account">%s</xliff:g>“, je třeba zadat heslo k serveru.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Heslo pro server pro příchozí</string>
     <string name="settings_import_outgoing_server_password_hint">Heslo pro server pro odchozí</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Použít stejné heslo jako pro server pro odchozí</string>

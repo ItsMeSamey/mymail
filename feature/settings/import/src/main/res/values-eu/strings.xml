@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Inportazio hutsegitea</string>
     <string name="settings_import_later_button">Geroago</string>
     <string name="settings_importing">Ezarpenak inportatzen…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">\"<xliff:g id="account">%s</xliff:g>\" kontua erabili ahal izateko zerbitzari-pasahitza eman behar duzu.</item>
-        <item quantity="other">\"<xliff:g id="account">%s</xliff:g>\" kontua erabili ahal izateko zerbitzari-pasahitzak eman behar dituzu.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Sarrerako zerbitzariaren pasahitza</string>
     <string name="settings_import_outgoing_server_password_hint">Irteerako zerbitzariaren pasahitza</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Erabili pasahitz bera irteera zerbitzariarentzat</string>

@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_monogram_error_too_long">Monogram terlalu panjang</string>
     <string name="account_settings_general_avatar_icon_title">Ikon Avatar</string>
     <string name="account_settings_general_avatar_icon_description">Pilih salah satu ikon untuk digunakan sebagai avatar Anda.</string>
-    <string name="account_settings_avatar_error_unsupported_format">Hanya gambar JPEG yang didukung.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Hanya JPEG</string>
     <string name="account_settings_show_pictures_label">Selalu tampilkan gambar</string>
     <string name="account_settings_reading_mail">Membaca email</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Tandai sebagai telah dibaca saat dibuka</string>

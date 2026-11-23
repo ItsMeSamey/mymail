@@ -21,12 +21,6 @@
     <string name="settings_import_status_error">Napaka pri uvozu</string>
     <string name="settings_import_later_button">Kasneje</string>
     <string name="settings_importing">Uvažanje nastavitev …</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Za uporabo računa »<xliff:g id="account">%s</xliff:g>« morate navesti geslo strežnika.</item>
-        <item quantity="two">Za uporabo računa »<xliff:g id="account">%s</xliff:g>« morate navesti gesli strežnika.</item>
-        <item quantity="few">Za uporabo računa »<xliff:g id="account">%s</xliff:g>« morate navesti gesla strežnika.</item>
-        <item quantity="other">Za uporabo računa »<xliff:g id="account">%s</xliff:g>« morate navesti gesla strežnika.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Geslo dohodnega strežnika</string>
     <string name="settings_import_outgoing_server_password_hint">Geslo odhodnega strežnika</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Uporabi isto geslo za odhodni strežnik</string>

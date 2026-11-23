@@ -21,9 +21,6 @@
     <string name="settings_import_status_error">导入失败</string>
     <string name="settings_import_later_button">稍后</string>
     <string name="settings_importing">正在导入设置…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="other">您需要提供服务器密码才能使用此账号 \"<xliff:g id="account">%s</xliff:g>\"。</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">收件服务器密码</string>
     <string name="settings_import_outgoing_server_password_hint">发件服务器密码</string>
     <string name="settings_import_use_same_password_for_outgoing_server">对发件服务器使用相同密码</string>

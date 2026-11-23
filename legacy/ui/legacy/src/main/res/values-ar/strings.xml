@@ -9,8 +9,6 @@
     <string name="app_license">Apache License, Version 2.0</string>
     <string name="about_project_title">مشروع مفتوح المصدر</string>
     <string name="about_website_title">الموقع الإلكتروني</string>
-    <string name="get_help_title">الحصول علي مساعدة</string>
-    <string name="user_forum_title">منتدى المستخدم</string>
     <string name="about_libraries">المكتبات</string>
     <string name="license">الرخصة</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">حَرِّكْ</string>
     <string name="move_to_drafts_action">نقل إلى المسودات</string>
     <string name="refile_action">إعادة الترتيب جارية …</string>
-    <string name="done_action">تم</string>
     <string name="discard_action">حذف</string>
     <string name="save_draft_action">حفظ كمسودة</string>
-    <string name="check_mail_action">تحقق من البريد</string>
     <string name="send_messages_action">أرسل الرسائل</string>
     <string name="refresh_folders_action">تحديث قائمة المجلدات</string>
     <string name="filter_folders_action">البحث عن مجلد</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">البحث في كل مكان</string>
     <string name="search_results">نتائج البحث</string>
     <string name="new_messages_title">الرسائل الجديدة</string>
-    <string name="folders_action">إدارة المجلدات</string>
     <string name="account_settings_action">إعدادات الحساب</string>
     <string name="remove_account_action">احذف الحساب</string>
     <string name="mark_as_read_action">علامة مقروء</string>
@@ -65,17 +60,7 @@
     <string name="copy_action">انسخ</string>
     <string name="unsubscribe_action">إلغاء الاشتراك</string>
     <string name="show_headers_action">أظهر الرؤوس</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="zero">ﻻ عناوين نُسخت إلى الحافظة</item>
-        <item quantity="one">عنوان واحد نُسخ إلى الحافظة</item>
-        <item quantity="two">عنوانين نُسِخا إلى الحافظة</item>
-        <item quantity="few">عناوين نُسخت إلى الحافظة</item>
-        <item quantity="many">عنوانًا نُسخوا إلى الحافظة</item>
-        <item quantity="other">عنوان نُسخوا إلى الحافظة</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">تم نسخ نص الموضوع إلى الحافظة</string>
-    <string name="message_view_theme_action_dark">تحوّل إلى النسق الداكن</string>
-    <string name="message_view_theme_action_light">تحوّل إلى النسق الفاتح</string>
     <string name="mark_as_unread_action">علامة غير مقروء</string>
     <string name="read_receipt">اشعار قراءة</string>
     <string name="read_receipt_enabled">سوف يُطلب اشعار قراءة</string>
@@ -166,8 +151,6 @@
     <string name="message_compose_description_edit_quoted_text">تعديل النص المقتبَس</string>
     <string name="remove_attachment_action">إزالة المُرفَق</string>
     <string name="message_to_label">إلى :</string>
-    <string name="message_view_cc_label">نسخة كربونية :</string>
-    <string name="message_view_bcc_label">نسخة مخفية:</string>
     <string name="message_view_status_attachment_not_saved">غير قادر على حفظ المُرفَق.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">إلي <xliff:g id="recipients">%s</xliff:g></string>
@@ -179,8 +162,6 @@
     <string name="message_view_show_remote_images_action">عرض الصور البعيدة</string>
     <string name="message_view_no_viewer">يتعذر إيجاب تطبيق لعرض <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">تنزيل الرسالة كاملةً</string>
-    <string name="message_view_sender_label">عبر %1$s</string>
-    <string name="from_same_sender">المزيد من هذا المُرسِل</string>
     <string name="message_discarded_toast">تم إلغاء الرسالة</string>
     <string name="message_saved_toast">تم الإحتفاظ بالرسالة كمسودة</string>
     <string name="global_settings_flag_label">إظهار النجوم</string>
@@ -208,7 +189,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">جعل كل الرسائل مقروءة</string>
     <string name="global_settings_confirm_action_delete_notif">احذف (من الإشعارات)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">حركات التمرير</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">التمرير إلى اليمين</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -230,7 +210,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">حَرِّكْ</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">كثافة</string>
     <string name="general_settings_ui_density_compact">المدمج</string>
     <string name="general_settings_ui_density_default">الإفتراضي</string>
     <string name="general_settings_ui_density_relaxed">استرخاء</string>
@@ -238,7 +217,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">احذف مُعرف بريد كية-9 من ترويسات الرسالة</string>
     <string name="global_settings_privacy_hide_timezone">احذف التوقيت</string>
     <string name="global_settings_privacy_hide_timezone_detail">استخدم التوقيت العالمي المنسق (UTC) بدلاً من المنطقة الزمنية المحلية في رؤوس البريد ورأس الرد</string>
-    <string name="global_settings_notification_quick_delete_title">إظهار زر ’الحذف‘</string>
     <string name="global_settings_notification_quick_delete_never">أبدًا</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">للإشعارات ذات الرسالة الواحدة</string>
     <string name="global_settings_notification_quick_delete_always">دائمًا</string>
@@ -255,11 +233,9 @@
     <string name="quiet_time_starts">وقت الهدوء يبدأ من</string>
     <string name="quiet_time_ends">وقت الهدوء ينتهي عند</string>
     <string name="account_setup_basics_title">إعداد حساب جديد</string>
-    <string name="account_setup_incoming_delete_policy_label">عندما أحذف رسالة</string>
     <string name="account_setup_incoming_delete_policy_never_label">ﻻ تحذفها على الخادم</string>
     <string name="account_setup_incoming_delete_policy_delete_label">احذفها على الخادم</string>
     <string name="account_setup_incoming_delete_policy_markread_label">إعتبارها كمقروءة على السيرفر</string>
-    <string name="account_setup_expunge_policy_label">إزالة الرسائل المحذوفة من الخادوم أيضا</string>
     <string name="account_setup_expunge_policy_immediately">فورًا</string>
     <string name="account_setup_expunge_policy_on_poll">عند الإستجواب</string>
     <string name="account_setup_expunge_policy_manual">يدوي</string>
@@ -278,7 +254,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">كل 6 ساعات</string>
     <string name="account_setup_options_mail_check_frequency_12hour">كل 12 ساعة</string>
     <string name="account_setup_options_mail_check_frequency_24hour">كل 24 ساعة</string>
-    <string name="idle_refresh_period_label">تحديث اتصال IDLE</string>
     <string name="idle_refresh_period_2min">كل دقيقتين</string>
     <string name="idle_refresh_period_3min">كل 3 دقائق</string>
     <string name="idle_refresh_period_6min">كل 6 دقائق</string>
@@ -344,7 +319,6 @@
     <string name="account_settings_upload_sent_messages_summary">تحميل الرسائل إلى مجلد المرسل بعد الإرسال</string>
     <string name="account_settings_general_title">الإعدادات العامة</string>
     <string name="account_settings_reading_mail">قراءة البريد</string>
-    <string name="account_settings_sync">جلب البريد</string>
     <string name="account_settings_folders">المجلدات</string>
     <string name="account_settings_quote_prefix_label">بادئة النص المُقتَبَس</string>
     <string name="account_settings_crypto">التعمية مِن الطرف إلى نهاية الطرف</string>
@@ -447,7 +421,6 @@
     <string name="edit_identity_email_hint">(ضروري)</string>
     <string name="edit_identity_reply_to_label">عنوان تلقّي الردود</string>
     <string name="edit_identity_reply_to_hint">(اختياري)</string>
-    <string name="edit_identity_signature_label">التوقيع</string>
     <string name="edit_identity_signature_hint">(اختياري)</string>
     <string name="account_settings_signature_use_label">إستخدم التوقيع</string>
     <string name="account_settings_signature_label">التوقيع</string>
@@ -495,20 +468,13 @@
     <string name="messagelist_preferences">قوائم الرسالة</string>
     <string name="messageview_preferences">الرسائل</string>
     <string name="settings_theme_label">السمة</string>
-    <string name="settings_message_theme_label">موضوع عرض الرسالة</string>
-    <string name="settings_compose_theme_label">سمة المحرر</string>
     <string name="settings_language_label">اللغة</string>
     <string name="preference_search_no_results">لم يتم العثور على إعدادات</string>
-    <string name="settings_message_theme_selection_label">موضوع الرسالة الثابتة</string>
-    <string name="settings_message_theme_selection_summary_off">حدد موضوع عرض الرسالة أثناء عرض الرسالة</string>
-    <string name="settings_message_theme_selection_summary_on">استخدم سمة عرض رسالة ثابتة</string>
     <string name="setting_language_system">الإفتراضي في النظام</string>
-    <string name="background_ops_label">المزامنة في الخلفية</string>
     <string name="background_ops_never">أبدًا</string>
     <string name="background_ops_always">دائمًا</string>
     <string name="background_ops_auto_sync_only">عند تحديد \"المزامنة التلقائية\"</string>
     <string name="batch_select_all">حدد الكل</string>
-    <string name="account_setup_push_limit_label">أقصى عدد من المجلدات للتحقق مع الدفع</string>
     <string name="account_setup_push_limit_5">5 مجلدات</string>
     <string name="account_setup_push_limit_10">10 مجلدات</string>
     <string name="account_setup_push_limit_25">25 مجلدا</string>
@@ -517,7 +483,6 @@
     <string name="account_setup_push_limit_250">250 مجلدا</string>
     <string name="account_setup_push_limit_500">500 مجلد</string>
     <string name="account_setup_push_limit_1000">1000 مجلد</string>
-    <string name="animations_title">الحركة</string>
     <string name="show_unified_inbox_title">إظهار علبة الوارد الموحدة</string>
     <string name="show_starred_count_title">إظهار العدد المميّز بنجمة</string>
     <string name="integrated_inbox_title">البريد الوارد الموحَّد</string>
@@ -573,7 +538,6 @@
     <string name="dialog_confirm_spam_cancel_button">لا</string>
     <string name="dialog_attachment_progress_title">يتم تنزيل المُرفَقات</string>
     <string name="settings_list_backup_category">النسخ الاحتياطي</string>
-    <string name="settings_list_miscellaneous_category">مُتنوع</string>
     <string name="settings_export_title">تصدير الإعدادات</string>
     <string name="settings_export_button">تصدير</string>
     <string name="settings_export_share_button">شارك</string>
@@ -772,7 +736,6 @@
     <string name="push_notification_info">انقر لمعرفة المزيد.</string>
     <string name="push_info_title">دفع المعلومات</string>
     <string name="push_info_configure_notification_text">ومع ذلك ، يسمح لك Android أيضًا بإخفاء الإشعار.</string>
-    <string name="push_info_learn_more_text">لمعرفة المزيد</string>
     <string name="push_info_configure_notification_action">تكوين الإشعارات</string>
     <string name="push_info_disable_push_text">إذا لم تكن بحاجة إلى إشعارات فورية حول الرسائل الجديدة ، فيجب عليك تعطيل ميزة Push and Use Polling. يتحقق الاقتراع من البريد الجديد على فترات منتظمة ولا يحتاج إلى الإشعارات.</string>
     <string name="push_info_disable_push_action">تعطيل الدفع</string>
@@ -840,8 +803,6 @@
     <string name="expand_content_description">توسيع</string>
     <string name="dialog_confirm_empty_spam_message">هل تريد إفراغ مجلد البريد المزعج؟</string>
     <string name="dialog_confirm_empty_spam_title">تأكيد إفراغ البريد المزعج</string>
-    <string name="volume_navigation_summary">التنقل بين الرسائل باستخدام مفاتيح مستوى الصوت في عرض الرسائل</string>
-    <string name="volume_navigation_title_short">التنقل بمفاتيح الصوت</string>
     <string name="folder_list_show_hidden_folders">عرض المجلدات المخفية</string>
     <string name="folder_settings_notifications_label">الإشعارات</string>
     <string name="folder_settings_sync_label">تفعيل المزامنة</string>
@@ -860,5 +821,4 @@
     <string name="debug_enable_sync_debug_logging_title">تمكين تسجيل تصحيح أخطاء المزامنة</string>
     <string name="debug_enable_sync_debug_logging_summary">تسجيل معلومات تشخيص المزامنة لمدة 24 ساعة</string>
     <string name="folder_settings_push_label">تمكين الدفع الفوري</string>
-    <string name="settings_list_action_support">ادعم <xliff:g id="app_name">%s</xliff:g></string>
 </resources>

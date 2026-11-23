@@ -4,7 +4,6 @@
     <string name="about_libraries">গ্রন্থাগার</string>
     <string name="delete_action">অপসারণ</string>
     <string name="archive_action">সংরক্ষণাগার</string>
-    <string name="done_action">সম্পন্ন</string>
     <string name="compose_title_compose">সম্পাদন</string>
     <string name="accounts_title">অ্যাকাউন্ট</string>
     <string name="discard_action">বাদ দাও</string>
@@ -17,7 +16,6 @@
     <string name="message_compose_quote_header_subject">বিষয়:</string>
     <string name="message_compose_quote_header_send_date">পাঠানো হয়েছে:</string>
     <string name="message_compose_quote_header_from">থেকে:</string>
-    <string name="message_view_bcc_label">বিসিসি:</string>
     <string name="global_settings_confirm_action_delete">অপসারণ</string>
     <string name="global_settings_confirm_action_spam">স্প্যাম</string>
     <string name="send_action">পাঠাও</string>
@@ -33,7 +31,6 @@
     <string name="message_to_label">প্রতি:</string>
     <string name="message_view_to_me_text">আমি</string>
     <string name="general_settings_swipe_action_archive">সংরক্ষণাগার</string>
-    <string name="message_view_cc_label">সিসি:</string>
     <string name="general_settings_swipe_action_delete">অপসারণ</string>
     <string name="message_view_additional_recipient_prefix">+</string>
     <string name="general_settings_swipe_action_spam">স্প্যাম</string>

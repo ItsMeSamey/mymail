@@ -26,10 +26,8 @@
     <string name="forward_action">Send vidare</string>
     <string name="forward_as_attachment_action">Vidaresend som vedlegg</string>
     <string name="move_action">Flytt</string>
-    <string name="done_action">Ferdig</string>
     <string name="discard_action">Forkast</string>
     <string name="save_draft_action">Lagra som utkast</string>
-    <string name="check_mail_action">Sjå etter e-post</string>
     <string name="send_messages_action">Send meldingar</string>
     <string name="refresh_folders_action">Last mappelista om att</string>
     <string name="filter_folders_action">Finn mappe</string>
@@ -46,12 +44,6 @@
     <string name="unflag_action">Fjern stjerne</string>
     <string name="copy_action">Kopier</string>
     <string name="show_headers_action">Vis meldingshovud</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Adressa er kopiert til utklippstavla</item>
-        <item quantity="other">Adressene er kopierte til utklippstavla</item>
-    </plurals>
-    <string name="message_view_theme_action_dark">Byt til mørk drakt</string>
-    <string name="message_view_theme_action_light">Byt til ljos drakt</string>
     <string name="mark_as_unread_action">Merk som ulesen/ulesne</string>
     <string name="read_receipt">Lesekvittering</string>
     <string name="read_receipt_enabled">Vil be om lesestadfesting</string>
@@ -108,13 +100,11 @@
     <string name="message_compose_description_delete_quoted_text">Fjern sitert tekst</string>
     <string name="message_compose_description_edit_quoted_text">Endra sitert tekst</string>
     <string name="message_to_label">Til:</string>
-    <string name="message_view_cc_label">Kopi:</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
     <!--Displayed in the message view screen if the message was addressed to the user. Make sure this works with 'message_view_recipient_prefix'. In English it's "to me".-->
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_download_remainder">Last ned heile meldinga</string>
-    <string name="from_same_sender">Meir frå denne avsendaren</string>
     <string name="message_discarded_toast">Meldinga vart forkasta</string>
     <string name="message_saved_toast">Meldinga er lagra som kladd</string>
     <string name="global_settings_flag_label">Vis stjerner</string>
@@ -136,7 +126,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Flytt</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="global_settings_notification_quick_delete_title">Vis sletteknappen</string>
     <string name="global_settings_notification_quick_delete_never">Aldri</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">For varsel med éi melding</string>
     <string name="global_settings_notification_quick_delete_always">Alltid</string>
@@ -144,7 +133,6 @@
     <string name="global_settings_lock_screen_notification_visibility_nothing">Ingen låseskjermvarsel</string>
     <string name="global_settings_lock_screen_notification_visibility_app_name">Applikasjonsnamn</string>
     <string name="account_setup_basics_title">Legg til ein ny konto</string>
-    <string name="account_setup_incoming_delete_policy_label">Når eg slettar ei melding</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ikkje slett på tenaren</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Slett på tenaren</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Merk som lesen på tenaren</string>
@@ -241,7 +229,6 @@
     <string name="edit_identity_email_hint">(Naudsynt)</string>
     <string name="edit_identity_reply_to_label">Svar-til-adresse</string>
     <string name="edit_identity_reply_to_hint">(Valfritt)</string>
-    <string name="edit_identity_signature_label">Signatur</string>
     <string name="edit_identity_signature_hint">(Valfritt)</string>
     <string name="account_settings_signature_use_label">Bruk signatur</string>
     <string name="account_settings_signature_label">Signatur</string>
@@ -281,7 +268,6 @@
     <string name="messageview_preferences">Meldingar</string>
     <string name="settings_theme_label">Drakt</string>
     <string name="settings_language_label">Språk</string>
-    <string name="background_ops_label">Synkroniser i bakgrunnen</string>
     <string name="background_ops_never">Aldri</string>
     <string name="background_ops_always">Alltid</string>
     <string name="background_ops_auto_sync_only">Når «auto-sync» er kryssa av</string>
@@ -337,7 +323,6 @@
     <string name="dialog_confirm_spam_confirm_button">Ja</string>
     <string name="dialog_confirm_spam_cancel_button">Nei</string>
     <string name="dialog_attachment_progress_title">Lastar ned vedlegg</string>
-    <string name="settings_list_miscellaneous_category">Ymse</string>
     <string name="settings_export_button">Eksporter</string>
     <string name="settings_export_share_button">Del</string>
     <string name="settings_export_progress_text">Eksporterer innstillingar …</string>
@@ -469,10 +454,8 @@
     <string name="setting_language_system">Systemstandard</string>
     <string name="account_setup_push_limit_5">5 mapper</string>
     <string name="about_title">Om <xliff:g id="app_name">%s</xliff:g></string>
-    <string name="account_setup_expunge_policy_label">Fjern sletta meldingar på tenar</string>
     <string name="general_settings_show_compose_button_title">Vis flytande «Skriv»-knapp</string>
     <string name="size_format_gigabytes">%.1f GB</string>
-    <string name="message_view_bcc_label">Blindkopi:</string>
     <string name="authors">Utviklarar</string>
     <string name="new_messages_title">Nye meldingar</string>
     <string name="general_settings_post_remove_action_return_to_list">Tilbake til meldingsliste</string>
@@ -482,8 +465,6 @@
     <string name="about_libraries">Bibliotek</string>
     <string name="license">Lisens</string>
     <string name="search_everywhere_action">Søk overalt</string>
-    <string name="get_help_title">Få hjelp</string>
-    <string name="user_forum_title">Brukarforum</string>
     <string name="source_code">Kjeldekode</string>
     <string name="app_license">Apache-lisens, versjon 2.0</string>
     <string name="about_project_title">Open kjeldekode-prosjekt</string>
@@ -499,11 +480,9 @@
     <string name="global_settings_messageview_fixedwidth_label">Fastbreiddeskrifter</string>
     <string name="global_settings_confirm_menu_mark_all_read">Merk alle meldingar som lesne</string>
     <string name="global_settings_confirm_action_delete_notif">Slett (frå varsel)</string>
-    <string name="general_settings_swipe_actions_title">Sveipehandlingar</string>
     <string name="general_settings_swipe_action_toggle_read">Marker som lesen/ulesen</string>
     <string name="move_to_drafts_action">Flyt til kladdar</string>
     <string name="refile_action">Omorganiser…</string>
-    <string name="folders_action">Handsam mapper</string>
     <string name="copy_subject_to_clipboard">Emnetekst kopiert til utklippstavla</string>
     <string name="expunge_action">Fjern</string>
     <string name="size_format_bytes">%d B</string>
@@ -540,7 +519,6 @@
     <string name="general_settings_post_remove_action_show_previous_message">Vis førre melding</string>
     <string name="account_delete_dlg_instructions_fmt">Kontoen \"<xliff:g id="account">%1$s</xliff:g>\" vil bli fjerna frå <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="global_settings_messageview_fixedwidth_summary">Bruk skifttype med fast breidd under visning av rein tekst</string>
-    <string name="message_view_sender_label">via %1$s</string>
     <string name="debug_export_logs_failure">Eksport feila.</string>
     <string name="debug_enable_debug_logging_title">Skru på feilsøkingslogg</string>
     <string name="global_settings_sender_above_subject_summary">Vis korrespondentnamn over emnelinje, i staden for under</string>
@@ -559,7 +537,6 @@
     <string name="general_settings_ui_density_default">Standard</string>
     <string name="quiet_time_notification">Skru av varslingar</string>
     <string name="general_settings_ui_density_relaxed">Avslappa</string>
-    <string name="general_settings_message_list_density_title">Tettleik</string>
     <string name="global_settings_confirm_action_delete_starred">Slett stjernemerka (i meldingsvising)</string>
     <string name="general_settings_post_mark_as_unread_action_stay">Hald deg til gjeldande melding</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Tilbake til meldingsliste</string>
@@ -631,7 +608,6 @@
     <string name="account_settings_notify_sync_summary">Varsle i statuslinja, medan mail er sjekka</string>
     <string name="account_settings_crypto_summary_off">Ingen OpenPGP app funne</string>
     <string name="account_settings_autodownload_message_size_256">256 kiB</string>
-    <string name="account_settings_sync">Henting av e-post</string>
     <string name="account_setup_incoming_subscribed_folders_only_label">Vis kun abonnerte mapper</string>
     <string name="account_settings_notify_summary">Varsle i statuslinja når e-post kjem</string>
     <string name="account_settings_notify_self_summary">Vis notifikasjonar for meldingar eg har sendt</string>
@@ -646,7 +622,6 @@
     <string name="account_settings_quote_style_prefix">Prefiks (som Gmail)</string>
     <string name="account_settings_upload_sent_messages_summary">Last opp meldingar til Sendt-mappe etter sending</string>
     <string name="account_settings_autodownload_message_size_32">32 kiB</string>
-    <string name="idle_refresh_period_label">Gjenoppfrisk IDLE-forbindelse</string>
     <string name="account_settings_crypto_app_select_title">Vel OpenGPG app</string>
     <string name="account_settings_crypto_key">Konfigurer ende-til-ende nøkkel</string>
     <string name="account_settings_outgoing_summary">Konfigurer tenar for utgåande e-post (SMTP)</string>
@@ -655,8 +630,6 @@
     <string name="account_settings_vibrate_pattern_2">Mønster 2</string>
     <string name="account_settings_vibrate_pattern_3">Mønster 3</string>
     <string name="account_settings_notification_light_default_color">Systemstandardfarge</string>
-    <string name="settings_compose_theme_label">Komposisjonsdrakt</string>
-    <string name="settings_message_theme_label">Drakt for meldinsvising</string>
     <string name="account_settings_notification_light_magenta">Magenta</string>
     <string name="account_settings_vibrate_pattern_label">Vibreringsmønster</string>
     <string name="account_settings_notification_light_blue">Blå</string>
@@ -686,15 +659,10 @@
     <string name="display_preferences">Vising</string>
     <string name="privacy_preferences">Personvern</string>
     <string name="setting_theme_follow_system">Bruk systemstandard</string>
-    <string name="settings_message_theme_selection_label">Fast meldingsdrakt</string>
     <string name="sort_flagged_last">Usternemerka meldingar fyrst</string>
     <string name="sort_unread_first">Uleste meldingar fyrst</string>
-    <string name="account_setup_push_limit_label">Maks antal mapper å sjekke med dytting</string>
-    <string name="animations_title">Animasjon</string>
     <string name="integrated_inbox_title">Samla innboks</string>
     <string name="show_starred_count_title">Vis antal stjernemerka</string>
-    <string name="settings_message_theme_selection_summary_off">Vel meldinsvisingsdrakt for vising av meldingar</string>
-    <string name="settings_message_theme_selection_summary_on">Bruk fast drakt for vising av meldingar</string>
     <string name="show_unified_inbox_title">Vis samla innboks</string>
     <string name="account_settings_automatic_special_folder">Automatisk (%s)</string>
     <string name="font_size_message_view_recipients">Mottakarar</string>
@@ -720,7 +688,6 @@
     <string name="settings_list_backup_category">Sikkerheitskopi</string>
     <string name="webview_contextmenu_phone_call_action">Ring nummer</string>
     <string name="settings_export_success_generic">Velykka eksportering av innstillingar</string>
-    <string name="settings_list_action_support">Støtt <xliff:g id="app_name">%s</xliff:g></string>
     <string name="global_settings_background_as_unread_indicator_label">Byt farge etter lese</string>
     <string name="global_settings_background_as_unread_indicator_summary">Ein annan bakgrunn vil vise at meldinga er lesen</string>
     <string name="crypto_msg_title_encrypted_unknown">Kryptert</string>
@@ -826,7 +793,6 @@
     <string name="push_notification_state_wait_network">Søv til nettverket er tilgjengeleg</string>
     <string name="push_notification_info">Trykk for å lære meir.</string>
     <string name="push_info_configure_notification_text">Men, Android tillet og at du kan skjule notifikasjonen.</string>
-    <string name="push_info_learn_more_text">Lær meir</string>
     <string name="recipient_error_non_ascii">Spesialkarakterar er ikkje støtta enno!</string>
     <string name="recipient_error_parse_failed">Feil under tolking av adressa!</string>
     <string name="ac_transfer_title">Autocrypt oppsett-melding</string>
@@ -859,8 +825,6 @@
     <string name="ac_transfer_will_be_sent">Meldinga vil bli sendt til di adresse:</string>
     <string name="push_info_disable_push_text">Om du ikkje treng umiddelbare notifikasjonar om nye meldingar, bør du skru av dytting og bruke spørjing. Spørjing sjekkar for mail med regelmessige mellomrom og treng ikkje notifikasjonen.</string>
     <string name="crypto_msg_encrypted_sign_unknown">Frå ukjend ende-til-ende nøkkel</string>
-    <string name="volume_navigation_title_short">Volumknappnavigasjon</string>
-    <string name="volume_navigation_summary">Naviger mellom meldingar med å bruke volumknappar i meldingsvising</string>
     <string name="save_attachment_action">Lagre vedlegg</string>
     <string name="empty_spam_action">Tøm søppelpost</string>
     <string name="dialog_confirm_empty_spam_message">Ønskjer du å tømme søppelpostmappa?</string>

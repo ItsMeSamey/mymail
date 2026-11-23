@@ -21,11 +21,6 @@
     <string name="settings_import_status_error">Échec d’importation</string>
     <string name="settings_import_later_button">Plus tard</string>
     <string name="settings_importing">Importation des paramètres…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Pour utiliser le compte « <xliff:g id="account">%s</xliff:g> », vous devez indiquer le mot de passe du serveur.</item>
-        <item quantity="many">Pour utiliser le compte « <xliff:g id="account">%s</xliff:g> », vous devez indiquer les mots de passe des serveurs.</item>
-        <item quantity="other">Pour utiliser le compte « <xliff:g id="account">%s</xliff:g> », vous devez indiquer les mots de passe des serveurs.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Mot de passe du serveur entrant</string>
     <string name="settings_import_outgoing_server_password_hint">Mot de passe du serveur sortant</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Utiliser le même mot de passe pour le serveur sortant</string>

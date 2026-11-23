@@ -20,13 +20,6 @@
     <string name="settings_import_failure">Theip ar iompórtáil na socruithe</string>
     <string name="settings_import_partial_failure">Theip ar iompórtáil roinnt socruithe</string>
     <string name="settings_import_status_password_required">Pasfhocal ag teastáil</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Chun gur féidir leat an cuntas \"<xliff:g id="account">%s</xliff:g>\" a úsáid, ní mór duit pasfhocal an fhreastalaí a sholáthar.</item>
-        <item quantity="two">Chun gur féidir leat an cuntas \"<xliff:g id="account">%s</xliff:g>\" a úsáid, ní mór duit pasfhocail an fhreastalaí a sholáthar.</item>
-        <item quantity="few">Chun gur féidir leat an cuntas \"<xliff:g id="account">%s</xliff:g>\" a úsáid, ní mór duit pasfhocail an fhreastalaí a sholáthar.</item>
-        <item quantity="many">Chun gur féidir leat an cuntas \"<xliff:g id="account">%s</xliff:g>\" a úsáid, ní mór duit pasfhocail an fhreastalaí a sholáthar.</item>
-        <item quantity="other">Chun gur féidir leat an cuntas \"<xliff:g id="account">%s</xliff:g>\" a úsáid, ní mór duit pasfhocail an fhreastalaí a sholáthar.</item>
-    </plurals>
     <string name="settings_import_status_success">D\'éirigh le hiompórtáil</string>
     <string name="settings_import_read_failure">Theip ar an gcomhad socruithe a léamh</string>
     <string name="settings_import_incoming_server_password_hint">Pasfhocal freastalaí isteach</string>

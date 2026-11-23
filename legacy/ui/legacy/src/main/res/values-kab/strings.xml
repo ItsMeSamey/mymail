@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="manage_identities_remove_action">Kkes</string>
-    <string name="edit_identity_signature_label">Azmul</string>
     <string name="account_settings_signature_label">Azmul</string>
     <string name="sort_by_date">Azemz</string>
     <string name="about_libraries">Timsedlisin</string>
@@ -21,7 +20,6 @@
     <string name="message_compose_quote_header_to">I:</string>
     <string name="message_compose_quote_header_cc">Anɣ. I:</string>
     <string name="global_settings_confirm_action_delete">Kkes</string>
-    <string name="message_view_cc_label">Anɣ. I:</string>
     <string name="general_settings_swipe_action_archive">Seɣber</string>
     <string name="account_settings_folders">Ikaramen</string>
     <string name="general_settings_swipe_action_delete">Kkes</string>
@@ -41,7 +39,6 @@
     <string name="delete_action">Kkes</string>
     <string name="spam_action">Aspam</string>
     <string name="move_action">Smutti</string>
-    <string name="done_action">Immed</string>
     <string name="send_alternate_action">Bḍu</string>
     <string name="copy_action">Nɣel</string>
     <string name="notification_action_spam">Aspam</string>
@@ -51,7 +48,6 @@
     <string name="message_compose_quote_header_subject">Asentel:</string>
     <string name="message_compose_quote_header_from">Sɣur:</string>
     <string name="message_to_label">I:</string>
-    <string name="message_view_bcc_label">Anɣ. Uff. I:</string>
     <string name="message_view_to_me_text">nekki</string>
     <string name="global_settings_confirm_action_spam">Aspam</string>
     <string name="general_settings_swipe_action_spam">Aspam</string>
@@ -92,7 +88,6 @@
     <string name="dialog_confirm_spam_confirm_button">Ih</string>
     <string name="dialog_confirm_spam_cancel_button">Uhu</string>
     <string name="settings_list_backup_category">Aḥraz</string>
-    <string name="settings_list_miscellaneous_category">Ayen nniḍen</string>
     <string name="settings_export_button">Sifeḍ</string>
     <string name="settings_export_share_button">Bḍu</string>
     <string name="webview_contextmenu_link_clipboard_label">aseɣwen</string>
@@ -109,7 +104,6 @@
     <string name="global_settings_splitview_always">Yal tikkelt</string>
     <string name="global_settings_splitview_never">Werǧin</string>
     <string name="new_messages_title">Iznan imaynuten</string>
-    <string name="folders_action">Sefrek ikaramen</string>
     <string name="account_settings_action">Iɣewwaren n umiḍan</string>
     <string name="remove_account_action">Kkes amiḍan-a</string>
     <string name="compose_title_reply_all">Err-asen akk</string>
@@ -122,7 +116,6 @@
     <string name="search_everywhere_action">Nadi deg yal adeg</string>
     <string name="notification_action_delete_all">Kkes-iten akk</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Kkes seg uqeddac</string>
-    <string name="account_setup_incoming_delete_policy_label">Mi ara kkseɣ izen</string>
     <string name="account_setup_incoming_delete_policy_never_label">Ur tettekkes ara seg uqeddac</string>
     <string name="account_setup_options_mail_display_count_10">10 n yiznan</string>
     <string name="account_setup_options_mail_display_count_25">25 n yiznan</string>
@@ -157,7 +150,6 @@
     <string name="webview_contextmenu_image_clipboard_label">URL n tugna</string>
     <string name="webview_contextmenu_phone_call_action">Siwel-as i wuṭṭun-a</string>
     <string name="webview_contextmenu_phone_clipboard_label">Uṭṭun n tiliɣri</string>
-    <string name="push_info_learn_more_text">Issin ugar</string>
     <string name="general_settings_title">Iɣewwaren imuta</string>
     <string name="clipboard_label_email_address">Tansa imayl</string>
     <string name="background_work_notification_remove_account">Tukksa n umiḍan…</string>

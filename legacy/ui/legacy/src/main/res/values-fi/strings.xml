@@ -9,8 +9,6 @@
     <string name="app_license">Apache-lisenssi, versio 2.0</string>
     <string name="about_project_title">Avoimen lähdekoodin projekti</string>
     <string name="about_website_title">Verkkosivusto</string>
-    <string name="get_help_title">Tuki</string>
-    <string name="user_forum_title">Käyttäjäfoorumi</string>
     <string name="about_libraries">Kirjastot</string>
     <string name="license">Lisenssi</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">Siirrä</string>
     <string name="move_to_drafts_action">Siirrä luonnoksiin</string>
     <string name="refile_action">Siirrä kansioon…</string>
-    <string name="done_action">Valmis</string>
     <string name="discard_action">Hylkää</string>
     <string name="save_draft_action">Tallenna luonnoksena</string>
-    <string name="check_mail_action">Tarkista sähköposti</string>
     <string name="send_messages_action">Lähetä viestit</string>
     <string name="refresh_folders_action">Päivitä kansiot</string>
     <string name="filter_folders_action">Etsi kansio</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">Etsi kaikkialta</string>
     <string name="search_results">Hakutulokset</string>
     <string name="new_messages_title">Uudet viestit</string>
-    <string name="folders_action">Hallitse kansioita</string>
     <string name="account_settings_action">Tilin asetukset</string>
     <string name="remove_account_action">Poista tili</string>
     <string name="mark_as_read_action">Merkitse luetuksi</string>
@@ -65,13 +60,7 @@
     <string name="copy_action">Kopioi</string>
     <string name="unsubscribe_action">Lopeta tilaus</string>
     <string name="show_headers_action">Näytä otsikot</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Osoite kopioitu leikepöydälle</item>
-        <item quantity="other">Osoitteet kopioitu leikepöydälle</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">Aiheen teksti kopioitu leikepöydälle</string>
-    <string name="message_view_theme_action_dark">Vaihda tummaan teemaan</string>
-    <string name="message_view_theme_action_light">Vaihda vaaleaan teemaan</string>
     <string name="mark_as_unread_action">Merkitse lukemattomaksi</string>
     <string name="read_receipt">Lukukuittaus</string>
     <string name="read_receipt_enabled">Lukukuittaus pyydetään</string>
@@ -158,8 +147,6 @@
     <string name="message_compose_description_edit_quoted_text">Muokkaa lainattua tekstiä</string>
     <string name="remove_attachment_action">Poista liite</string>
     <string name="message_to_label">Vast.ottaja:</string>
-    <string name="message_view_cc_label">Kopio:</string>
-    <string name="message_view_bcc_label">Piilokopio:</string>
     <string name="message_view_status_attachment_not_saved">Liitteen tallentaminen epäonnistui.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">vastaanottaja <xliff:g id="recipients">%s</xliff:g></string>
@@ -171,8 +158,6 @@
     <string name="message_view_show_remote_images_action">Näytä etäkuvat</string>
     <string name="message_view_no_viewer">Tiedostotyypille <xliff:g id="mimetype">%s</xliff:g> ei löydy katseluohjelmaa.</string>
     <string name="message_view_download_remainder">Lataa koko viesti</string>
-    <string name="message_view_sender_label">%1$s kautta</string>
-    <string name="from_same_sender">Lisää samalta lähettäjältä</string>
     <string name="message_discarded_toast">Viesti peruutettu</string>
     <string name="message_saved_toast">Viesti tallennettu luonnoksena</string>
     <string name="global_settings_flag_label">Näytä tähdet</string>
@@ -200,7 +185,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">Merkitse kaikki viestit luetuiksi</string>
     <string name="global_settings_confirm_action_delete_notif">Poista (ilmoituksessa)</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">Vetotoiminnot</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">Veto oikealle</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -222,7 +206,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">Siirrä</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">Tiheys</string>
     <string name="general_settings_ui_density_compact">Kompakti</string>
     <string name="general_settings_ui_density_default">Oletus</string>
     <string name="general_settings_ui_density_relaxed">Rento</string>
@@ -230,7 +213,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Poista User-Agent viestin otsakeista</string>
     <string name="global_settings_privacy_hide_timezone">Piilota aikavyöhyke</string>
     <string name="global_settings_privacy_hide_timezone_detail">Käytä UTC-aikaa paikallisen aikavyöhykkeen sijaan sähköpostin otsakkeissa</string>
-    <string name="global_settings_notification_quick_delete_title">Näytä Poista-painike</string>
     <string name="global_settings_notification_quick_delete_never">Ei koskaan</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Yksittäisen viestin ilmoituksessa</string>
     <string name="global_settings_notification_quick_delete_always">Aina</string>
@@ -247,11 +229,9 @@
     <string name="quiet_time_starts">Hiljainen aika alkaa</string>
     <string name="quiet_time_ends">Hiljainen aika päättyy</string>
     <string name="account_setup_basics_title">Lisää uusi tili</string>
-    <string name="account_setup_incoming_delete_policy_label">Kun viesti poistetaan</string>
     <string name="account_setup_incoming_delete_policy_never_label">Älä poista palvelimelta</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Poista palvelimelta</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Merkitse luetuksi palvelimella</string>
-    <string name="account_setup_expunge_policy_label">Poista viestit</string>
     <string name="account_setup_expunge_policy_immediately">Heti</string>
     <string name="account_setup_expunge_policy_on_poll">Tarkistettaessa</string>
     <string name="account_setup_expunge_policy_manual">Vain manuaalisesti</string>
@@ -270,7 +250,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Joka 6 tunti</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Joka 12 tunti</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Joka 24 tunti</string>
-    <string name="idle_refresh_period_label">Päivitä IDLE-yhteys</string>
     <string name="idle_refresh_period_2min">Joka 2 minuutti</string>
     <string name="idle_refresh_period_3min">Joka 3 minuutti</string>
     <string name="idle_refresh_period_6min">Joka 6 minuutti</string>
@@ -336,7 +315,6 @@
     <string name="account_settings_upload_sent_messages_summary">Lähetä viestit Lähetetyt-kansioon lähettämisen jälkeen</string>
     <string name="account_settings_general_title">Yleiset asetukset</string>
     <string name="account_settings_reading_mail">Luetaan postia</string>
-    <string name="account_settings_sync">Viestien hakeminen</string>
     <string name="account_settings_folders">Kansiot</string>
     <string name="account_settings_quote_prefix_label">Lainauksen etuliite</string>
     <string name="account_settings_crypto">Päästä päähän -salaus</string>
@@ -439,7 +417,6 @@
     <string name="edit_identity_email_hint">(Pakollinen)</string>
     <string name="edit_identity_reply_to_label">Vastausosoite</string>
     <string name="edit_identity_reply_to_hint">(Valinnainen)</string>
-    <string name="edit_identity_signature_label">Allekirjoitus</string>
     <string name="edit_identity_signature_hint">(Valinnainen)</string>
     <string name="account_settings_signature_use_label">Käytä allekirjoitusta</string>
     <string name="account_settings_signature_label">Allekirjoitus</string>
@@ -487,20 +464,13 @@
     <string name="messagelist_preferences">Viestilistat</string>
     <string name="messageview_preferences">Viestit</string>
     <string name="settings_theme_label">Teema</string>
-    <string name="settings_message_theme_label">Viestinäkymän teema</string>
-    <string name="settings_compose_theme_label">Viestimuokkaimen teema</string>
     <string name="settings_language_label">Kieli</string>
     <string name="preference_search_no_results">Asetuksia ei löytynyt</string>
-    <string name="settings_message_theme_selection_label">Kiinteä viestiteema</string>
-    <string name="settings_message_theme_selection_summary_off">Valitse viestinäkymän teema viestiä luettaessa</string>
-    <string name="settings_message_theme_selection_summary_on">Käytä kiinteää viestinäkymän teemaa</string>
     <string name="setting_language_system">Järjestelmän oletus</string>
-    <string name="background_ops_label">Synkronointi taustalla</string>
     <string name="background_ops_never">Ei koskaan</string>
     <string name="background_ops_always">Aina</string>
     <string name="background_ops_auto_sync_only">Kun Automaattinen synkronointi on valittu</string>
     <string name="batch_select_all">Valitse kaikki</string>
-    <string name="account_setup_push_limit_label">Push-tilassa tarkistettavien kansioiden enimmäismäärä</string>
     <string name="account_setup_push_limit_5">5 kansiota</string>
     <string name="account_setup_push_limit_10">10 kansiota</string>
     <string name="account_setup_push_limit_25">25 kansiota</string>
@@ -509,7 +479,6 @@
     <string name="account_setup_push_limit_250">250 kansiota</string>
     <string name="account_setup_push_limit_500">500 kansiota</string>
     <string name="account_setup_push_limit_1000">1000 kansiota</string>
-    <string name="animations_title">Animaatio</string>
     <string name="show_unified_inbox_title">Näytä \"Yhdistetty saapuneet\"</string>
     <string name="show_starred_count_title">Näytä tähdellä merkittyjen viestien määrä</string>
     <string name="integrated_inbox_title">Yhdistetty saapuneet</string>
@@ -573,7 +542,6 @@
     <string name="dialog_confirm_spam_cancel_button">Ei</string>
     <string name="dialog_attachment_progress_title">Ladataan liitettä</string>
     <string name="settings_list_backup_category">Varmuuskopio</string>
-    <string name="settings_list_miscellaneous_category">Muut</string>
     <string name="settings_export_title">Vie asetukset</string>
     <string name="settings_export_button">Vie</string>
     <string name="settings_export_share_button">Jaa</string>
@@ -780,7 +748,6 @@
     <string name="push_notification_info">Napauta saadaksesi lisätietoja.</string>
     <string name="push_info_title">Push-tietoa</string>
     <string name="push_info_configure_notification_text">Android kuitenkin mahdollistaa ilmoituksen piilottamisen.</string>
-    <string name="push_info_learn_more_text">Lisätietoja</string>
     <string name="push_info_configure_notification_action">Ilmoitusten asetukset</string>
     <string name="push_info_disable_push_text">Jos et tarvitse välitöntä ilmoitusta uudesta viestistä, pushin sijaan on suositeltavaa käyttää pollausta. Pollaus tarkistaa uudet viestit määrätyin aikavälein, eikä tämä vaadi ilmoituksen näyttämistä.</string>
     <string name="push_info_disable_push_action">Poista push käytöstä</string>
@@ -845,10 +812,7 @@
     <string name="save_attachment_action">Tallenna liite</string>
     <string name="folder_settings_notifications_label">Ilmoitukset</string>
     <string name="empty_spam_action">Tyhjennä roskaposti</string>
-    <string name="volume_navigation_title_short">Äänenvoimakkuusnäppäimen navigointi</string>
-    <string name="volume_navigation_summary">Voit siirtyä viestien välillä käyttämällä äänenvoimakkuusnäppäimiä viestinäkymässä</string>
     <string name="dialog_confirm_empty_spam_title">Vahvista roskapostin tyhjentäminen</string>
-    <string name="settings_list_action_support">Tue <xliff:g id="app_name">%s</xliff:g></string>
     <string name="about_title">Tietoja <xliff:g id="app_name">%s</xliff:g>:sta</string>
     <string name="folder_settings_push_label">Ota työntö käyttöön</string>
     <string name="account_delete_dlg_instructions_fmt">Tili \\<xliff:g id="account">%1$s</xliff:g>\" poistetaan <xliff:g id="app_name">%2$s</xliff:g>:sta.</string>

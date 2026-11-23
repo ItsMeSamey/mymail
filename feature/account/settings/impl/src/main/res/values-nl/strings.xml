@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_image_title">Avatarafbeelding</string>
     <string name="account_settings_general_avatar_image_description">Kies een afbeelding voor uw account.</string>
     <string name="account_settings_general_avatar_image_select">Afbeelding selecteren</string>
-    <string name="account_settings_avatar_error_unsupported_format">Alleen JPEG-afbeeldingen worden ondersteund.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Alleen JPEG</string>
     <string name="account_settings_show_pictures_label">Afbeeldingen altijd tonen</string>
     <string name="account_settings_reading_mail">E-mailberichten lezen</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Als gelezen markeren als geopend</string>

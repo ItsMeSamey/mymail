@@ -18,11 +18,6 @@
     <string name="settings_import_status_error">Увоз неуспешан</string>
     <string name="settings_import_later_button">Касније</string>
     <string name="settings_importing">Увоз подешавања…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Да бисте користили налог „<xliff:g id="account">%s</xliff:g>“, морате унети лозинку сервера.</item>
-        <item quantity="few">Да бисте користили налог „<xliff:g id="account">%s</xliff:g>“, морате унети лозинке сервера.</item>
-        <item quantity="other">Да бисте користили налог „<xliff:g id="account">%s</xliff:g>“, морате унети лозинке сервера.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Лозинка долазног сервера</string>
     <string name="settings_import_outgoing_server_password_hint">Лозинка одлазног сервера</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Користи исту лозинку за одлазни сервер</string>

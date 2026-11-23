@@ -21,8 +21,6 @@
     <string name="account_settings_general_avatar_image_title">Зображення Аватара</string>
     <string name="account_settings_general_avatar_image_description">Оберіть зображення для відображення вашого облікового запису.</string>
     <string name="account_settings_general_avatar_image_select">Вибрати зображення</string>
-    <string name="account_settings_avatar_error_unsupported_format">Підтримуються лише зображення у форматі JPEG.</string>
-    <string name="account_settings_avatar_hint_jpeg_only">Тільки JPEG</string>
     <string name="account_settings_show_pictures_label">Завжди відображати зображення</string>
     <string name="account_settings_reading_mail">Читання листа</string>
     <string name="account_settings_mark_message_as_read_on_view_label">Позначити як прочитане при відкриванні</string>

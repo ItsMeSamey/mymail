@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Tuontivirhe</string>
     <string name="settings_import_later_button">Myöhemmin</string>
     <string name="settings_importing">Tuodaan asetuksia…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">Jotta voit käyttää tiliä \"<xliff:g id="account">%s</xliff:g>\", sinun on annettava palvelimen salasana.</item>
-        <item quantity="other">Jotta voit käyttää tiliä \"<xliff:g id="account">%s</xliff:g>\", sinun on annettava palvelimien salasanat.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Saapuvan postin palvelimen salasana</string>
     <string name="settings_import_outgoing_server_password_hint">Lähtevän postin palvelimen salasana</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Käytä samaa salasanaa lähtevälle palvelimelle</string>

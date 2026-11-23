@@ -9,8 +9,6 @@
     <string name="app_license">Apache License, Version 2.0</string>
     <string name="about_project_title">开源项目</string>
     <string name="about_website_title">网站</string>
-    <string name="get_help_title">获取帮助</string>
-    <string name="user_forum_title">用户论坛</string>
     <string name="about_libraries">库</string>
     <string name="license">许可</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
@@ -41,10 +39,8 @@
     <string name="move_action">移动</string>
     <string name="move_to_drafts_action">移动到草稿</string>
     <string name="refile_action">重新归档…</string>
-    <string name="done_action">完成</string>
     <string name="discard_action">舍弃</string>
     <string name="save_draft_action">保存为草稿</string>
-    <string name="check_mail_action">检查邮件</string>
     <string name="send_messages_action">发送邮件</string>
     <string name="refresh_folders_action">刷新文件夹列表</string>
     <string name="filter_folders_action">查找文件夹</string>
@@ -54,7 +50,6 @@
     <string name="search_everywhere_action">进行全面搜索</string>
     <string name="search_results">搜索结果</string>
     <string name="new_messages_title">新邮件</string>
-    <string name="folders_action">管理文件夹</string>
     <string name="account_settings_action">账号设置</string>
     <string name="remove_account_action">移除账号</string>
     <string name="mark_as_read_action">标记为已读</string>
@@ -65,12 +60,7 @@
     <string name="copy_action">复制</string>
     <string name="unsubscribe_action">取消订阅</string>
     <string name="show_headers_action">显示标头</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="other">地址已复制到剪贴板</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">主题文本已复制到剪贴板</string>
-    <string name="message_view_theme_action_dark">切换到深色主题</string>
-    <string name="message_view_theme_action_light">切换到浅色主题</string>
     <string name="mark_as_unread_action">标记为未读</string>
     <string name="read_receipt">已读回执</string>
     <string name="read_receipt_enabled">将会要求已读回执</string>
@@ -156,8 +146,6 @@
     <string name="message_compose_description_edit_quoted_text">编辑引用文本</string>
     <string name="remove_attachment_action">移除附件</string>
     <string name="message_to_label">收件人：</string>
-    <string name="message_view_cc_label">抄送：</string>
-    <string name="message_view_bcc_label">密送：</string>
     <string name="message_view_status_attachment_not_saved">无法保存附件。</string>
     <!--Used to display the recipient list in the message view screen.-->
     <string name="message_view_recipients_format">到 <xliff:g id="recipients">%s</xliff:g></string>
@@ -169,8 +157,6 @@
     <string name="message_view_show_remote_images_action">显示远程图片</string>
     <string name="message_view_no_viewer">无法找到查看 <xliff:g id="mimetype">%s</xliff:g> 的应用。</string>
     <string name="message_view_download_remainder">下载完整邮件</string>
-    <string name="message_view_sender_label">通过 %1$s</string>
-    <string name="from_same_sender">来自此发件人的更多邮件</string>
     <string name="message_discarded_toast">邮件已舍弃</string>
     <string name="message_saved_toast">邮件已保存为草稿</string>
     <string name="global_settings_flag_label">显示星标</string>
@@ -198,7 +184,6 @@
     <string name="global_settings_confirm_menu_mark_all_read">标记全部邮件为已读</string>
     <string name="global_settings_confirm_action_delete_notif">删除（来自通知）</string>
     <!--Title of the screen to configure swipe actions-->
-    <string name="general_settings_swipe_actions_title">滑动操作</string>
     <!--Name of the setting to configure the right swipe action-->
     <string name="general_settings_right_swipe_title">向右滑动</string>
     <!--Name of the setting to configure the left swipe action-->
@@ -220,7 +205,6 @@
     <!--Name of the swipe action to move a message to another folder-->
     <string name="general_settings_swipe_action_move">移动</string>
     <!--Title of the setting to specify the density of the message list-->
-    <string name="general_settings_message_list_density_title">密度</string>
     <string name="general_settings_ui_density_compact">紧凑</string>
     <string name="general_settings_ui_density_default">默认</string>
     <string name="general_settings_ui_density_relaxed">宽松</string>
@@ -228,7 +212,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">从邮件标头中移除 User-Agent</string>
     <string name="global_settings_privacy_hide_timezone">隐藏时区</string>
     <string name="global_settings_privacy_hide_timezone_detail">在邮件标头和回复标头中使用 UTC 而不是本地时区</string>
-    <string name="global_settings_notification_quick_delete_title">显示“删除”按钮</string>
     <string name="global_settings_notification_quick_delete_never">从不</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">对于单封邮件通知</string>
     <string name="global_settings_notification_quick_delete_always">始终</string>
@@ -245,11 +228,9 @@
     <string name="quiet_time_starts">勿扰时段开始</string>
     <string name="quiet_time_ends">勿扰时段结束</string>
     <string name="account_setup_basics_title">设置新账号</string>
-    <string name="account_setup_incoming_delete_policy_label">当我删除邮件时</string>
     <string name="account_setup_incoming_delete_policy_never_label">不在服务器上删除</string>
     <string name="account_setup_incoming_delete_policy_delete_label">从服务器删除</string>
     <string name="account_setup_incoming_delete_policy_markread_label">在服务器上标记为已读</string>
-    <string name="account_setup_expunge_policy_label">清除服务器上已删除的邮件</string>
     <string name="account_setup_expunge_policy_immediately">立即</string>
     <string name="account_setup_expunge_policy_on_poll">轮询时</string>
     <string name="account_setup_expunge_policy_manual">手动</string>
@@ -268,7 +249,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">每 6 小时</string>
     <string name="account_setup_options_mail_check_frequency_12hour">每 12 小时</string>
     <string name="account_setup_options_mail_check_frequency_24hour">每 24 小时</string>
-    <string name="idle_refresh_period_label">刷新 IDLE 连接</string>
     <string name="idle_refresh_period_2min">每 2 分钟</string>
     <string name="idle_refresh_period_3min">每 3 分钟</string>
     <string name="idle_refresh_period_6min">每 6 分钟</string>
@@ -334,7 +314,6 @@
     <string name="account_settings_upload_sent_messages_summary">发送后将邮件上传到已发送邮件文件夹</string>
     <string name="account_settings_general_title">常规设置</string>
     <string name="account_settings_reading_mail">阅读邮件</string>
-    <string name="account_settings_sync">收取邮件</string>
     <string name="account_settings_folders">文件夹</string>
     <string name="account_settings_quote_prefix_label">引用文本前缀</string>
     <string name="account_settings_crypto">端到端加密</string>
@@ -437,7 +416,6 @@
     <string name="edit_identity_email_hint">（必填）</string>
     <string name="edit_identity_reply_to_label">回复地址</string>
     <string name="edit_identity_reply_to_hint">（选填）</string>
-    <string name="edit_identity_signature_label">签名</string>
     <string name="edit_identity_signature_hint">（选填）</string>
     <string name="account_settings_signature_use_label">使用签名</string>
     <string name="account_settings_signature_label">签名</string>
@@ -485,20 +463,13 @@
     <string name="messagelist_preferences">邮件列表</string>
     <string name="messageview_preferences">邮件</string>
     <string name="settings_theme_label">主题</string>
-    <string name="settings_message_theme_label">邮件视图主题</string>
-    <string name="settings_compose_theme_label">编辑器主题</string>
     <string name="settings_language_label">语言</string>
     <string name="preference_search_no_results">未找到设置</string>
-    <string name="settings_message_theme_selection_label">固定邮件主题</string>
-    <string name="settings_message_theme_selection_summary_off">在查看邮件时选择邮件视图主题</string>
-    <string name="settings_message_theme_selection_summary_on">使用固定的邮件视图主题</string>
     <string name="setting_language_system">系统默认</string>
-    <string name="background_ops_label">后台同步</string>
     <string name="background_ops_never">从不</string>
     <string name="background_ops_always">始终</string>
     <string name="background_ops_auto_sync_only">当选中“自动同步”时</string>
     <string name="batch_select_all">全选</string>
-    <string name="account_setup_push_limit_label">推送检查的最大文件夹数</string>
     <string name="account_setup_push_limit_5">5 个文件夹</string>
     <string name="account_setup_push_limit_10">10 个文件夹</string>
     <string name="account_setup_push_limit_25">25 个文件夹</string>
@@ -507,7 +478,6 @@
     <string name="account_setup_push_limit_250">250 个文件夹</string>
     <string name="account_setup_push_limit_500">500 个文件夹</string>
     <string name="account_setup_push_limit_1000">1000 个文件夹</string>
-    <string name="animations_title">动画</string>
     <string name="show_unified_inbox_title">显示统一收件箱</string>
     <string name="show_starred_count_title">显示星标邮件数</string>
     <string name="integrated_inbox_title">统一收件箱</string>
@@ -569,7 +539,6 @@
     <string name="dialog_confirm_spam_cancel_button">否</string>
     <string name="dialog_attachment_progress_title">正在下载附件</string>
     <string name="settings_list_backup_category">备份</string>
-    <string name="settings_list_miscellaneous_category">杂项</string>
     <string name="settings_export_title">导出设置</string>
     <string name="settings_export_button">导出</string>
     <string name="settings_export_share_button">分享</string>
@@ -774,7 +743,6 @@
     <string name="push_notification_info">点按即可了解详情。</string>
     <string name="push_info_title">推送信息</string>
     <string name="push_info_configure_notification_text">然而，Android 也允许您隐藏通知。</string>
-    <string name="push_info_learn_more_text">了解详情</string>
     <string name="push_info_configure_notification_action">配置通知</string>
     <string name="push_info_disable_push_text">如果您不需要新邮件的即时通知，则应禁用推送并使用轮询。轮询会定期检查新邮件，不需要通知。</string>
     <string name="push_info_disable_push_action">禁用推送</string>
@@ -847,10 +815,7 @@
     <string name="folder_settings_sync_label">启用同步</string>
     <string name="folder_list_show_hidden_folders">显示隐藏的文件夹</string>
     <string name="folder_settings_visible_label">显示文件夹</string>
-    <string name="settings_list_action_support">支持 <xliff:g id="app_name">%s</xliff:g></string>
     <string name="save_attachment_action">保存附件</string>
-    <string name="volume_navigation_title_short">音量键导航</string>
-    <string name="volume_navigation_summary">在邮件视图中使用音量键在邮件之间导航</string>
     <string name="expand_content_description">展开</string>
     <string name="dialog_confirm_empty_spam_title">确认清空垃圾邮件</string>
     <string name="empty_spam_action">清空垃圾邮件</string>
@@ -908,16 +873,10 @@
     <string name="notification_summary_delete_title">在多条邮件通知中显示删除</string>
     <string name="notification_summary_delete_summary">在汇总多条新邮件的通知中添加“删除”操作</string>
     <string name="notification_actions_settings_description">重新排序通知操作。</string>
-    <string name="notification_actions_cutoff_description">显示操作分界线</string>
-    <string name="notification_actions_cutoff_state">此线上方的操作将显示在通知中</string>
     <string name="notification_actions_shown_state">显示在通知中</string>
     <string name="notification_actions_hidden_state">不显示在通知中</string>
-    <string name="accessibility_move_up">向上移动</string>
-    <string name="accessibility_move_down">向下移动</string>
     <string name="accessibility_move_item_up">将 <xliff:g id="item">%1$s</xliff:g> 向上移动</string>
     <string name="accessibility_move_item_down">将 <xliff:g id="item">%1$s</xliff:g> 向下移动</string>
-    <string name="accessibility_move_cutoff_up">将显示的操作分界线向上移动</string>
-    <string name="accessibility_move_cutoff_down">将显示的操作分界线向下移动</string>
     <string name="notification_action_star">星标</string>
     <string name="notification_show_contact_picture_title">在通知中显示联系人图片</string>
     <string name="notification_show_contact_picture_summary">在新邮件通知中显示发件人头像</string>
@@ -942,5 +901,4 @@
     <string name="account_settings_sync_and_notifications">同步和通知</string>
     <string name="account_settings_folder_sync_and_push">文件同步和推送</string>
     <string name="account_settings_fetching_and_data_limits">获取和数据限制</string>
-    <string name="account_settings_folder_visibility">文件可见性</string>
 </resources>

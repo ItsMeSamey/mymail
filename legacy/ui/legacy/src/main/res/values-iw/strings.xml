@@ -35,10 +35,8 @@
     <string name="move_action">העבר</string>
     <string name="move_to_drafts_action">העבר אל \'טיוטות\'</string>
     <string name="refile_action">העבר לתקייה…</string>
-    <string name="done_action">סיום</string>
     <string name="discard_action">השלך</string>
     <string name="save_draft_action">שמור כטיוטה</string>
-    <string name="check_mail_action">בדוק דואר</string>
     <string name="send_messages_action">שלח הודעות</string>
     <string name="refresh_folders_action">רענן תיקיות</string>
     <string name="filter_folders_action">מצא תיקייה</string>
@@ -48,7 +46,6 @@
     <string name="search_everywhere_action">חפש בכל מקום</string>
     <string name="search_results">תוצאות חיפוש</string>
     <string name="new_messages_title">הודעות חדשות</string>
-    <string name="folders_action">נהל תיקיות</string>
     <string name="account_settings_action">הגדרות חשבון</string>
     <string name="remove_account_action">הסר חשבון</string>
     <string name="mark_as_read_action">סמן כנקרא</string>
@@ -58,15 +55,7 @@
     <string name="unflag_action">הסר כוכב</string>
     <string name="copy_action">העתק</string>
     <string name="show_headers_action">הצג כותרות</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">כתובת הועתקה ללוח</item>
-        <item quantity="two">כתובות הועתקו ללוח</item>
-        <item quantity="many">כתובות הועתקו ללוח</item>
-        <item quantity="other">כתובות הועתקו ללוח</item>
-    </plurals>
     <string name="copy_subject_to_clipboard">הנושא הועתק ללוח</string>
-    <string name="message_view_theme_action_dark">עבור לערכת נושא כהה</string>
-    <string name="message_view_theme_action_light">עבור לערכת נושא בהירה</string>
     <string name="mark_as_unread_action">סמן כלא נקרא</string>
     <string name="read_receipt">אישור קריאה</string>
     <string name="read_receipt_enabled">יבקש אישור קריאה</string>
@@ -147,15 +136,12 @@
     <string name="message_compose_description_edit_quoted_text">ערוך טקסט מצוטט</string>
     <string name="remove_attachment_action">מחק קבצים מצורפים</string>
     <string name="message_to_label">אל:</string>
-    <string name="message_view_cc_label">עותק:</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
     <!--Displayed in the message view screen if the message was addressed to the user. Make sure this works with 'message_view_recipient_prefix'. In English it's "to me".-->
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_no_viewer">לא ניתן למצוא את מציג ל <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">הורד את ההודעה המלאה</string>
-    <string name="message_view_sender_label">באמצעות %1$s</string>
-    <string name="from_same_sender">עוד מהשולח הזה</string>
     <string name="message_discarded_toast">ההודעה נמחקה</string>
     <string name="message_saved_toast">ההודעה נשמרה כטיוטה</string>
     <string name="global_settings_flag_label">סומנו בכוכב</string>
@@ -195,7 +181,6 @@
     <!--Title of the setting to specify the density of the message list-->
     <string name="general_settings_ui_density_default">ברירת מחדל</string>
     <string name="global_settings_privacy_hide_timezone">הסתר איזור זמן</string>
-    <string name="global_settings_notification_quick_delete_title">הצג את כפתור \'מחק\'</string>
     <string name="global_settings_notification_quick_delete_never">אף פעם</string>
     <string name="global_settings_notification_quick_delete_always">תמיד</string>
     <string name="global_settings_lock_screen_notification_visibility_title">התראות מסך נעילה</string>
@@ -205,11 +190,9 @@
     <string name="quiet_time_starts">התחלת שעות שקט</string>
     <string name="quiet_time_ends">סוף זמן שקט</string>
     <string name="account_setup_basics_title">הגדר חשבון חדש</string>
-    <string name="account_setup_incoming_delete_policy_label">כאשר אני מוחק הודעה</string>
     <string name="account_setup_incoming_delete_policy_never_label">לא ימחק בשרת</string>
     <string name="account_setup_incoming_delete_policy_delete_label">מחק מהשרת</string>
     <string name="account_setup_incoming_delete_policy_markread_label">סמן כנקרא בשרת</string>
-    <string name="account_setup_expunge_policy_label">למחוק הודעות שנמחקו</string>
     <string name="account_setup_expunge_policy_immediately">מיד</string>
     <string name="account_setup_expunge_policy_on_poll">במצב הזמנה לשידור (polling)</string>
     <string name="account_setup_expunge_policy_manual">באופן ידני</string>
@@ -228,7 +211,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">כל 6 שעות</string>
     <string name="account_setup_options_mail_check_frequency_12hour">כל 12 שעות</string>
     <string name="account_setup_options_mail_check_frequency_24hour">כל 24 שעות</string>
-    <string name="idle_refresh_period_label">רענן חיבור IDLE</string>
     <string name="idle_refresh_period_2min">כל 2 דקות</string>
     <string name="idle_refresh_period_3min">כל 3 דקות</string>
     <string name="idle_refresh_period_6min">כל 6 דקות</string>
@@ -278,7 +260,6 @@
     <string name="account_settings_quote_style_prefix">קידומת (כגון Gmail, Pine)</string>
     <string name="account_settings_quote_style_header">כותרת (כמו Yahoo! Outlook, Hotmail)</string>
     <string name="account_settings_general_title">הגדרות כלליות</string>
-    <string name="account_settings_sync">מייבא דואר</string>
     <string name="account_settings_folders">תיקיות</string>
     <string name="account_settings_quote_prefix_label">קידומת טקסט מצוטט</string>
     <string name="account_settings_crypto_summary_on">מחובר ל %s</string>
@@ -350,7 +331,6 @@
     <string name="edit_identity_email_hint">(חובה)</string>
     <string name="edit_identity_reply_to_label">כתובת דוא\"ל למענה</string>
     <string name="edit_identity_reply_to_hint">(לא חובה)</string>
-    <string name="edit_identity_signature_label">חתימה</string>
     <string name="edit_identity_signature_hint">(לא חובה)</string>
     <string name="account_settings_signature_use_label">השתמש בחתימה</string>
     <string name="account_settings_signature_label">חתימה</string>
@@ -393,11 +373,9 @@
     <string name="settings_theme_label">עיצוב</string>
     <string name="settings_language_label">שפה</string>
     <string name="setting_language_system">ברירת מחדל מערכת</string>
-    <string name="background_ops_label">סנכרון ברקע</string>
     <string name="background_ops_never">אף פעם</string>
     <string name="background_ops_always">תמיד</string>
     <string name="batch_select_all">בחר הכל</string>
-    <string name="account_setup_push_limit_label">מקסימום תיקיות כדי לבדוק עם דחיפה</string>
     <string name="account_setup_push_limit_5">5 תיקיות</string>
     <string name="account_setup_push_limit_10">10 תיקיות</string>
     <string name="account_setup_push_limit_25">25 תיקיות</string>
@@ -406,7 +384,6 @@
     <string name="account_setup_push_limit_250">250 תיקיות</string>
     <string name="account_setup_push_limit_500">500 תיקיות</string>
     <string name="account_setup_push_limit_1000">1000 תיקיות</string>
-    <string name="animations_title">אנימציה</string>
     <string name="integrated_inbox_title">תיבת דואר נכנס אחידה</string>
     <string name="account_settings_no_folder_selected">כלום</string>
     <string name="font_size_settings_title">גודל גופן</string>
@@ -452,7 +429,6 @@
     <string name="dialog_confirm_spam_confirm_button">כן</string>
     <string name="dialog_confirm_spam_cancel_button">לא</string>
     <string name="dialog_attachment_progress_title">מוריד קבצים</string>
-    <string name="settings_list_miscellaneous_category">שונות</string>
     <string name="settings_export_button">ייצא</string>
     <string name="settings_export_share_button">שתף</string>
     <string name="settings_export_progress_text">מייצא הגדרות…</string>
@@ -520,8 +496,6 @@
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
     <string name="about_app_authors_k9">Dog Walkers של Email</string>
     <string name="about_website_title">אתר אינטרנט</string>
-    <string name="get_help_title">עזרה</string>
-    <string name="user_forum_title">פורום משתמשים</string>
     <string name="edit_as_new_message_action">ערוך כהודעה חדשה</string>
     <string name="unsubscribe_action">ביטול הרשמה</string>
     <string name="status_loading_error">שגיאה בטעינת הודעה</string>
@@ -531,7 +505,6 @@
     <string name="notification_channel_messages_description">התראות הקשורות להודעות</string>
     <string name="compose_error_incomplete_recipient">שדה נמען מכיל קלט חלקי!</string>
     <string name="message_compose_show_quoted_text_action">כלול הודעה מצוטטת</string>
-    <string name="message_view_bcc_label">עותק מוסתר:</string>
     <string name="global_settings_sender_above_subject_summary">הצג את שם השולח מעל שורת הנושא ולא מתחתיה</string>
     <string name="general_settings_contact_name_color_label">צבע שם איש קשר</string>
     <string name="global_settings_messageview_autofit_width_label">התאמה אוטומטית של הודעות</string>
@@ -544,7 +517,6 @@
     <string name="general_settings_post_mark_as_unread_action_stay">הישאר בהודעה הנוכחית</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">חזרה לרשימת ההודעות</string>
     <string name="global_settings_confirm_action_delete_notif">מחיקה (מהתראה)</string>
-    <string name="general_settings_swipe_actions_title">פעולות החלקה</string>
     <string name="general_settings_right_swipe_title">החלקה ימינה</string>
     <string name="general_settings_swipe_action_toggle_read">סמן כנקרא/לא נקרא</string>
     <string name="general_settings_swipe_action_toggle_star">הוספת/הסרת כוכב</string>
@@ -620,7 +592,6 @@
     <string name="openpgp_inline_ok">הבנתי!</string>
     <string name="crypto_msg_title_plaintext">תמליל פשוט (Plaintext)</string>
     <string name="global_settings_privacy_hide_useragent">הסתר לקוח דוא\"ל</string>
-    <string name="general_settings_message_list_density_title">צפיפות</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">עבור התראת הודעה יחידה</string>
     <string name="global_settings_privacy_hide_timezone_detail">השתמש ב־UTC במקום אזור זמן מקומי בכותרות הדואר וכותרת המענה</string>
     <string name="global_settings_lock_screen_notification_visibility_nothing">ללא התראות במסך נעילה</string>
@@ -710,10 +681,6 @@
     <string name="account_settings_autodownload_message_size_128">128 ק\"ב</string>
     <string name="setting_theme_follow_system">השתמש בברירת מחדל המערכת</string>
     <string name="interaction_preferences">אינטראקציה</string>
-    <string name="settings_message_theme_label">עיצוב מראה הודעה</string>
-    <string name="settings_compose_theme_label">עיצוב יוצר</string>
-    <string name="settings_message_theme_selection_label">עיצוב הודעה קבוע</string>
-    <string name="settings_message_theme_selection_summary_on">השתמש בעיצוב תצוגת הודעה קבועה</string>
     <string name="show_unified_inbox_title">הצג תיבת דואר נכנס אחידה</string>
     <string name="crypto_msg_unencrypted_sign_error">חתימת קצה לקצה הכילה שגיאה</string>
     <string name="crypto_msg_incomplete_signed">חובה להוריד הודעה בשלמותה כדי לעבד חתימה</string>
@@ -806,7 +773,6 @@
     <string name="folder_list_filter_hint">שם התיקייה מכיל</string>
     <string name="crypto_msg_encrypted_sign_insecure">אך מפתח קצה לקצה לא נחשב מאובטח</string>
     <string name="preference_search_no_results">לא נמצאו הגדרות</string>
-    <string name="settings_message_theme_selection_summary_off">בחר את עיצוב הצגת ההודעות בזמן הצגת ההודעה</string>
     <string name="background_ops_auto_sync_only">כאשר מסומן \'סנכרון אוטומטי\'</string>
     <string name="crypto_msg_unencrypted_sign_expired">אך מפתח קצה לקצה פג תוקף</string>
     <string name="crypto_msg_unsupported_signed">מכילה חתימת קצה לקצה שאינה נתמכת</string>
@@ -835,7 +801,6 @@
     <string name="switch_on">מופעל</string>
     <string name="generic_loading_error">התרחשה שגיאה בזמן טעינת הנתונים</string>
     <string name="push_notification_info">לחץ כדי ללמוד עוד.</string>
-    <string name="push_info_learn_more_text">ללמוד עוד</string>
     <string name="ac_transfer_finish">על מנת לסיים, פתח את ההודעה במכשיר השני שלך והכנס את קוד הגדרות התצורה.</string>
     <string name="push_info_configure_notification_action">הגדר תצורת התראה</string>
     <string name="push_notification_state_listening">ממתין לדוא\"ל חדש</string>
@@ -865,14 +830,11 @@
     <string name="push_info_notification_explanation_text">כאשר משתמשים בדחיפה, <xliff:g id="app_name">%1$s</xliff:g> שומר על קשר עם שרת הדואר. אנדרואיד צורך הצגת התראה מתמשכת בזמן שהאפליקציה פועלת ברקע. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="about_title">אודות <xliff:g id="app_name">%s</xliff:g></string>
     <string name="save_attachment_action">שמור קובץ מצורף</string>
-    <string name="volume_navigation_title_short">ניווט בעזרת מקשי שמע</string>
-    <string name="volume_navigation_summary">נווט בין הודעות באמצעות מקשי השמע (בתצוגת הודעה)</string>
     <string name="folder_settings_notifications_label">התראות</string>
     <string name="folder_settings_push_label">הפעל דחיפה</string>
     <string name="folder_settings_sync_label">הפעל סנכרון</string>
     <string name="folder_settings_visible_label">הצג תיקייה</string>
     <string name="folder_list_show_hidden_folders">הצג תיקיות מוסתרות</string>
-    <string name="settings_list_action_support">תמיכה <xliff:g id="app_name">%s</xliff:g></string>
     <string name="empty_spam_action">הספאם ריק</string>
     <string name="dialog_confirm_empty_spam_title">אמת שהספאם ריק</string>
     <string name="dialog_confirm_empty_spam_message">האם ברצונך לרוקן את תיקיית הספאם?</string>
@@ -935,16 +897,10 @@
     <string name="notification_show_contact_picture_title">הצג תמונות איש קשר בהתרעות</string>
     <string name="notification_show_contact_picture_summary">הצג אווטאר של השולח בהתרעות הודעה חדשה</string>
     <string name="notification_actions_settings_description">סדר מחדש פעולות התרעה.</string>
-    <string name="notification_actions_cutoff_description">הצד חיתוך פעולות</string>
-    <string name="notification_actions_cutoff_state">פעולות מעל קו זה מוצגות בהתרעה</string>
     <string name="notification_actions_shown_state">מוצג בהתרעה</string>
     <string name="notification_actions_hidden_state">לא מוצג בהתרעה</string>
-    <string name="accessibility_move_up">העבר למעלה</string>
-    <string name="accessibility_move_down">העבר למטה</string>
     <string name="accessibility_move_item_up">העבר <xliff:g id="item">%1$s</xliff:g> למעלה</string>
     <string name="accessibility_move_item_down">העבר <xliff:g id="item">%1$s</xliff:g> למטה</string>
-    <string name="accessibility_move_cutoff_up">העבר חיתוך פעולות מוצגות למעלה</string>
-    <string name="accessibility_move_cutoff_down">העבר חיתוך פעולות מוצגות למטה</string>
     <string name="notification_action_star">כוכב</string>
     <string name="animation_setting_on">פועל</string>
     <string name="animation_setting_off">כבוי</string>

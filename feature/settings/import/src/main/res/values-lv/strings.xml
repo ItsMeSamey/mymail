@@ -21,11 +21,6 @@
     <string name="settings_import_status_error">Imports neizdevās</string>
     <string name="settings_import_later_button">Vēlāk</string>
     <string name="settings_importing">Importē iestatījumus…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="zero">Lai lietotu kontu \"<xliff:g id="account">%s</xliff:g>\", jāievada servera parole.</item>
-        <item quantity="one">Lai lietotu kontu \"<xliff:g id="account">%s</xliff:g>\", jāievada servera parole.</item>
-        <item quantity="other">Lai lietotu kontu \"<xliff:g id="account">%s</xliff:g>\", jāievada servera paroles.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Ienākošā servera parole</string>
     <string name="settings_import_outgoing_server_password_hint">Izejošā servera parole</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Izmantot to pašu paroli izejošajam serverim</string>

@@ -21,10 +21,6 @@
     <string name="settings_import_status_error">Неуспешно импортиране</string>
     <string name="settings_import_later_button">По късно</string>
     <string name="settings_importing">Настройки на внасянето…</string>
-    <plurals name="settings_import_password_prompt">
-        <item quantity="one">За да можете да използвате профила \"<xliff:g id="account">%s</xliff:g>\" трябва да предоставите паролата на сървъра.</item>
-        <item quantity="other">За да можете да използвате профила \"<xliff:g id="account">%s</xliff:g>\" трябва да предоставите паролите на сървъра.</item>
-    </plurals>
     <string name="settings_import_incoming_server_password_hint">Парола за входящ сървър</string>
     <string name="settings_import_outgoing_server_password_hint">Парола за изходящ сървър</string>
     <string name="settings_import_use_same_password_for_outgoing_server">Използвай същата парола като на изходящия сървър</string>

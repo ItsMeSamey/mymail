@@ -32,10 +32,8 @@
     <string name="forward_as_attachment_action">Treuzkas evel stagadenn</string>
     <string name="move_action">Dilec’hiañ</string>
     <string name="refile_action">Kemman ar rummad…</string>
-    <string name="done_action">Graet</string>
     <string name="discard_action">Dilezel</string>
     <string name="save_draft_action">Enrollañ evel brouilhed</string>
-    <string name="check_mail_action">Kerc’hat ar posteloù</string>
     <string name="send_messages_action">Kas kemennadennoù</string>
     <string name="refresh_folders_action">Azgrenaat roll an teuliadoù</string>
     <string name="filter_folders_action">Klask un teuliad</string>
@@ -43,7 +41,6 @@
     <string name="compose_action">Skridaozañ</string>
     <string name="search_action">Klask</string>
     <string name="search_results">Disoc’hoù ar c’hlask</string>
-    <string name="folders_action">Merañ an teuliadoù</string>
     <string name="account_settings_action">Arventennoù ar gont</string>
     <string name="remove_account_action">Dilemel ar gont</string>
     <string name="mark_as_read_action">Merkañ evel lennet</string>
@@ -53,15 +50,6 @@
     <string name="unflag_action">Dilemel ar steredenn</string>
     <string name="copy_action">Eilañ</string>
     <string name="show_headers_action">Diskouez an talbennoù</string>
-    <plurals name="copy_address_to_clipboard">
-        <item quantity="one">Eilet eo bet ar chomlec’h er golver</item>
-        <item quantity="two">Eilet eo bet ar chomlec’hioù er golver</item>
-        <item quantity="few">Eilet eo bet ar chomlec’hioù er golver</item>
-        <item quantity="many">Eilet eo bet ar chomlec’hioù er golver</item>
-        <item quantity="other">Eilet eo bet ar chomlec’hioù er golver</item>
-    </plurals>
-    <string name="message_view_theme_action_dark">Mont d’an neuz teñval</string>
-    <string name="message_view_theme_action_light">Mont d’an neuz sklaer</string>
     <string name="mark_as_unread_action">Merkañ evel anlennet</string>
     <string name="read_receipt">Testeni lenn</string>
     <string name="read_receipt_enabled">Azgoulenn a raio an testeni lenn</string>
@@ -138,8 +126,6 @@
     <string name="message_compose_description_delete_quoted_text">Dilemel an destenn meneget</string>
     <string name="message_compose_description_edit_quoted_text">Embann an destenn meneget</string>
     <string name="message_to_label">Da:</string>
-    <string name="message_view_cc_label">Cc:</string>
-    <string name="message_view_bcc_label">Bcc:</string>
     <string name="message_view_status_attachment_not_saved">N\'haller ket enrollañ ar stagadenn.</string>
     <!--Used to display the recipient list in the message view screen.-->
     <!--Displayed in the message view screen in front of the number of additional recipients (the ones that are not displayed).-->
@@ -147,8 +133,6 @@
     <!--Text of the button that is displayed below the message header when the message body references one or more remote images-->
     <string name="message_view_no_viewer">N’haller ket kavout ur gwelerez evit <xliff:g id="mimetype">%s</xliff:g>.</string>
     <string name="message_view_download_remainder">Pellgargañ ar gemennadenn glok</string>
-    <string name="message_view_sender_label">dre %1$s</string>
-    <string name="from_same_sender">Muioc’h a-berzh ar c’haser-mañ</string>
     <string name="message_discarded_toast">Kemennadenn dilezet</string>
     <string name="message_saved_toast">Kemennadenn enrollet evel brouilhed</string>
     <string name="global_settings_flag_label">Diskouez ar steredennoù</string>
@@ -196,7 +180,6 @@
     <string name="global_settings_privacy_hide_useragent_detail">Dilemel User-agent Email eus talbennoù ar postel</string>
     <string name="global_settings_privacy_hide_timezone">Kuzhat ar gwerzhid-eur</string>
     <string name="global_settings_privacy_hide_timezone_detail">Arverañ UTC e plas ar gwerzhid-eur lec’hel e talbennoù ar postel hag ar respont</string>
-    <string name="global_settings_notification_quick_delete_title">Diskouez an afell ’Dilemel’</string>
     <string name="global_settings_notification_quick_delete_never">Morse</string>
     <string name="global_settings_notification_quick_delete_when_single_msg">Evit ar rebuzadurioù gant ur gemennadenn</string>
     <string name="global_settings_notification_quick_delete_always">Atav</string>
@@ -212,11 +195,9 @@
     <string name="quiet_time_starts">Deroù ar prantad didrouz</string>
     <string name="quiet_time_ends">Dibenn ar prantad didrouz</string>
     <string name="account_setup_basics_title">Ouzhpennañ ur gont</string>
-    <string name="account_setup_incoming_delete_policy_label">P’emaon o tilemel ur gemennadenn</string>
     <string name="account_setup_incoming_delete_policy_never_label">Na zilemel war an dafariad</string>
     <string name="account_setup_incoming_delete_policy_delete_label">Dilemel war an dafariad</string>
     <string name="account_setup_incoming_delete_policy_markread_label">Merkañ evel lennet war an dafariad</string>
-    <string name="account_setup_expunge_policy_label">Dilemel ar c’hemennadennoù diverket war an dafariad</string>
     <string name="account_setup_expunge_policy_immediately">Diouzhtu</string>
     <string name="account_setup_expunge_policy_on_poll">En ur gerc’hat</string>
     <string name="account_setup_expunge_policy_manual">Dre zorn</string>
@@ -235,7 +216,6 @@
     <string name="account_setup_options_mail_check_frequency_6hour">Bep 6 eur</string>
     <string name="account_setup_options_mail_check_frequency_12hour">Bep 12 eur</string>
     <string name="account_setup_options_mail_check_frequency_24hour">Bep 24 eur</string>
-    <string name="idle_refresh_period_label">Azgrenaat ar c’hennask IDLE</string>
     <string name="idle_refresh_period_2min">Bep 2 vunutenn</string>
     <string name="idle_refresh_period_3min">Bep 3 munutenn</string>
     <string name="idle_refresh_period_6min">Bep 6 munutenn</string>
@@ -294,7 +274,6 @@
     <string name="account_settings_upload_sent_messages_summary">Pellgas ar c\'hemennadennoù en teuliad Kaset goude ar c\'has</string>
     <string name="account_settings_general_title">Arventennoù hollek</string>
     <string name="account_settings_reading_mail">Lenn ar posteloù</string>
-    <string name="account_settings_sync">O kerc’hat ar postel</string>
     <string name="account_settings_folders">Teuliadoù</string>
     <string name="account_settings_quote_prefix_label">Rakger an destenn enkorfet</string>
     <string name="account_settings_crypto">Enrinegañ penn-ouzh-penn</string>
@@ -365,7 +344,6 @@
     <string name="edit_identity_email_hint">(Ret)</string>
     <string name="edit_identity_reply_to_label">Chomlec’h Reply-to (respont da)</string>
     <string name="edit_identity_reply_to_hint">(Diret)</string>
-    <string name="edit_identity_signature_label">Sinadur</string>
     <string name="edit_identity_signature_hint">(Diret)</string>
     <string name="account_settings_signature_use_label">Arverañ ar sinadur</string>
     <string name="account_settings_signature_label">Sinadur</string>
@@ -412,19 +390,12 @@
     <string name="messagelist_preferences">Roll ar c’hemennadennoù</string>
     <string name="messageview_preferences">Kemennadennoù</string>
     <string name="settings_theme_label">Neuz</string>
-    <string name="settings_message_theme_label">Neuz ar c’hemennadennoù</string>
-    <string name="settings_compose_theme_label">Neuz ar skridaozer</string>
     <string name="settings_language_label">Yezh</string>
-    <string name="settings_message_theme_selection_label">Neuz kemennadenn digemm</string>
-    <string name="settings_message_theme_selection_summary_off">Diuzit an neuz kemennadenn en ur sellet ar gemennadenn</string>
-    <string name="settings_message_theme_selection_summary_on">Ober gant un neuz kemennadenn digemm</string>
     <string name="setting_language_system">Hini ar reizhiad</string>
-    <string name="background_ops_label">Goubredañ an drekleur</string>
     <string name="background_ops_never">Morse</string>
     <string name="background_ops_always">Atav</string>
     <string name="background_ops_auto_sync_only">P’eo gweredekaet ar goubredañ emgefreek</string>
     <string name="batch_select_all">Diuzañ an holl</string>
-    <string name="account_setup_push_limit_label">Niver a deuliadoù uhelañ da gerc’hat dre Push</string>
     <string name="account_setup_push_limit_5">5 teuliad</string>
     <string name="account_setup_push_limit_10">10 teuliad</string>
     <string name="account_setup_push_limit_25">25 teuliad</string>
@@ -433,7 +404,6 @@
     <string name="account_setup_push_limit_250">250 teuliad</string>
     <string name="account_setup_push_limit_500">500 teuliad</string>
     <string name="account_setup_push_limit_1000">1000 teuliad</string>
-    <string name="animations_title">Bliverezh</string>
     <string name="integrated_inbox_title">Boest degemer unanet</string>
     <string name="account_settings_no_folder_selected">Netra</string>
     <string name="account_settings_automatic_special_folder">Ent emgefreek (%s)</string>
@@ -495,7 +465,6 @@
     <string name="dialog_confirm_spam_confirm_button">Ya</string>
     <string name="dialog_confirm_spam_cancel_button">Ket</string>
     <string name="dialog_attachment_progress_title">O pellgargañ ar stagadenn</string>
-    <string name="settings_list_miscellaneous_category">Liesseurt</string>
     <string name="settings_export_button">Ezporzhiañ</string>
     <string name="settings_export_share_button">Rannañ</string>
     <string name="settings_export_progress_text">Oc’h ezporzhiañ an arventennoù…</string>
@@ -724,18 +693,15 @@
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
     <string name="about_app_authors_email">Skipailh Email evit ardivinkoù hezoug</string>
-    <string name="get_help_title">Bezañ skoazellet</string>
     <string name="about_website_title">Lec\'hienn Web</string>
     <string name="source_code">Kod tarzh</string>
     <string name="about_project_title">Raktres digor e god tarzh</string>
-    <string name="user_forum_title">Forom an implijerien</string>
     <string name="save_attachment_action">Enrollañ ar stagadenn</string>
     <string name="general_settings_post_remove_action_show_next_message">Diskouez ar postel a zeu</string>
     <string name="global_settings_lock_screen_notification_visibility_message_count">Niver a bosteloù nevez</string>
     <string name="account_settings_vibrate_pattern_5">Patrom 5</string>
     <string name="account_settings_vibrate_summary_disabled">Diweredekaet</string>
     <string name="account_settings_notification_light_red">Ruz</string>
-    <string name="volume_navigation_title_short">Merdeiñ gant boutonoù an ampled</string>
     <string name="dialog_confirm_clear_local_folder_title">Skarzhañ ar posteloù lec\'hel?</string>
     <string name="action_copy_email_address">Eilañ ar chomlec\'h postel</string>
     <string name="new_messages_title">Posteloù nevez</string>
@@ -760,7 +726,6 @@
     <string name="save_or_discard_draft_message_changes">Enrollañ pe dilezel ar c\'hemmoù?</string>
     <string name="notification_notify_error_text">Degouezhet ez eus bet ur fazi en ur glask krouiñ ur rebuzadur evit ur postel nevez. Moarvat e vank ur son evit ar rebuzadur.\n\nStokit da zigeriñ arventennoù ar rebuzadurioù.</string>
     <string name="message_view_recipients_format">da <xliff:g id="recipients">%s</xliff:g></string>
-    <string name="general_settings_swipe_actions_title">Gweredoù risklañ</string>
     <string name="general_settings_right_swipe_title">Riklañ etrezek an tu dehou</string>
     <string name="account_settings_autodownload_message_size_2">2 Kie</string>
     <string name="account_settings_autodownload_message_size_4">4 Kie</string>
@@ -770,7 +735,6 @@
     <string name="general_settings_swipe_action_toggle_selection">(Di)ziuzañ</string>
     <string name="general_settings_swipe_action_toggle_read">Merkañ evel lennet pe amlennet</string>
     <string name="general_settings_swipe_action_toggle_star">Ouzhpennañ/dilemel ar steredenn</string>
-    <string name="general_settings_message_list_density_title">Douester</string>
     <string name="account_settings_notification_channels_label">Rummadoù rebuzadurioù</string>
     <string name="account_settings_open_notification_settings_messages_summary">Kefluniañ ar rebuzadurioù evit ar posteloù nevez</string>
     <string name="account_settings_open_notification_settings_miscellaneous_summary">Kefluniañ ar rebuzadurioù fazi ha stad</string>
@@ -803,7 +767,6 @@
     <string name="message_details_replyto_section_title">Respont da</string>
     <string name="action_copy_name_and_email_address">Eilañ an anv hag ar chomlec\'h postel</string>
     <string name="action_add_to_contacts">Ouzhpennañ d\'an darempredoù</string>
-    <string name="push_info_learn_more_text">Gouzout hiroc\'h</string>
     <string name="push_info_configure_notification_action">Kefluniañ ar rebuzadur</string>
     <string name="clipboard_label_name_and_email_address">Anv ha chomlec\'h postel</string>
     <string name="account_settings_autodownload_message_size_1">1 Kie</string>
@@ -845,10 +808,8 @@
     <string name="account_settings_autodownload_message_size_5120">5 Mie</string>
     <string name="notification_certificate_error_public">Fazi testeni</string>
     <string name="message_view_additional_recipient_prefix">+</string>
-    <string name="volume_navigation_summary">Merdeit er posteloù gant boutonoù an ampled e gwel ar posteloù</string>
     <string name="size_format_gigabytes">%.1f Ge</string>
     <string name="account_settings_mark_message_as_read_on_delete_label">Merkañ evel lennet pa vez diverket</string>
-    <string name="settings_list_action_support">Skoazellañ <xliff:g id="app_name">%s</xliff:g></string>
     <string name="search_everywhere_action">Klask e pep lec\'h</string>
     <string name="general_settings_left_swipe_title">Riklañ etrezek an tu kleiz</string>
     <string name="account_settings_autodownload_message_size_64">64 Kie</string>
@@ -897,7 +858,5 @@
     <string name="global_settings_messageview_body_content_type_text_html">HTML (text/html)</string>
     <string name="account_setup_auto_select_folder">Choaz emgefreek an teuliad</string>
     <string name="message_compose_encrypting_message">Oc\'h enrinegañ ar gemennadenn…</string>
-    <string name="accessibility_move_down">Dilec’hiañ d’an traoñ</string>
-    <string name="accessibility_move_up">Dilec\'hiañ d\'an nec\'h</string>
     <string name="account_settings_sync_and_notifications">Goubredañ &amp; kemennoù</string>
 </resources>
