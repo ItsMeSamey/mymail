@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mcp.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,6 +28,7 @@ class McpVisualCaptureTest {
         check(instrumentation.context.packageName == McpFixtureApplication.PACKAGE)
         val app = instrumentation.targetContext.applicationContext as McpFixtureApplication
         val privacy = McpVisualPrivacy(app)
+        val applicationConfiguration = Configuration(app.resources.configuration)
         var fixture: McpVisualFixture? = null
         var png: File? = null
         lateinit var capture: McpVisualWindowCapture
@@ -57,6 +59,9 @@ class McpVisualCaptureTest {
                         check(SystemClock.uptimeMillis() < windowReadyBy) { "Owned MCP window did not become ready." }
                         SystemClock.sleep(20)
                     }
+                    check(app.resources.configuration == applicationConfiguration) {
+                        "The fixture must not change the Application configuration."
+                    }
                     val metadata = capture.onMain { current.metadata(revision) }
                     png = capture.capture(current.host, ownedWindow, fixtureId, current.renderer, metadata)
                     privacy.assertUnchanged()
@@ -68,6 +73,9 @@ class McpVisualCaptureTest {
                 }
             }
             privacy.assertUnchanged()
+            check(app.resources.configuration == applicationConfiguration) {
+                "Closing the fixture must leave the Application configuration unchanged."
+            }
         } catch (failure: Throwable) {
             png?.let { file ->
                 File(file.parentFile, file.nameWithoutExtension + ".json").delete()
