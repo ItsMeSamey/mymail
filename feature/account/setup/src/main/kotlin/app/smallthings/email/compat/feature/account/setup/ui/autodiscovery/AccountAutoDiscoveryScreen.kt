@@ -40,23 +40,39 @@ internal fun AccountAutoDiscoveryScreen(
     val retry = screen.button(context.getString(R.string.account_setup_native_retry)) {
         viewModel.event(Event.OnRetryClicked)
     }.also { screen.add(it) }
-    val importQr = screen.button(context.getString(R.string.account_setup_native_import_qr), action = onScanQrCodeClick)
-        .also { screen.add(it) }
+    lateinit var qrReveal: NativeDiscoveryReveal
+    val importQr = screen.button(context.getString(R.string.account_setup_native_import_qr)) {
+        if (qrReveal.acceptsNativeInput) onScanQrCodeClick()
+    }
+    val initialState = viewModel.state.value
+    qrReveal = NativeDiscoveryReveal(context, lifecycleOwner,
+        !initialState.isLoading && initialState.error == null && initialState.emailAddress.value.isBlank(),
+        importQr, screen.dp(screen.appearance.settingsSelectors.recordingSection.bodyGapDp))
+        .also { screen.add(it, gap = 0) }
     val configurationTitle = screen.label("", 16f)
     val configurationSubtitle = screen.label("", 14f)
     val configurationDetails = screen.label("", 14f)
+    lateinit var detailsReveal: NativeDiscoveryReveal
     val editConfiguration = screen.button(
         context.getString(R.string.account_setup_auto_discovery_result_edit_configuration_button_label),
-    ) { viewModel.event(Event.OnEditConfigurationClicked) }
+    ) {
+        if (detailsReveal.acceptsNativeInput) viewModel.event(Event.OnEditConfigurationClicked)
+    }
     val groupRecipe = screen.appearance.groupSurfaces.settingsGroup
+    val detailsContent = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(configurationDetails)
+        addView(editConfiguration)
+    }
+    detailsReveal = NativeDiscoveryReveal(context, lifecycleOwner,
+        initialState.autoDiscoverySettings?.isTrusted == false, detailsContent)
     val summaryContent = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         val inset = screen.dp(screen.appearance.detailCards.paddingDp)
         setPadding(inset, inset, inset, inset)
         addView(configurationTitle)
         addView(configurationSubtitle)
-        addView(configurationDetails)
-        addView(editConfiguration)
+        addView(detailsReveal)
     }
     val summary = groupRecipe.create(context).apply {
         addRow(summaryContent, NativeGroupLayout.LayoutParams(
@@ -71,8 +87,7 @@ internal fun AccountAutoDiscoveryScreen(
             viewModel.event(Event.OnEditConfigurationClicked)
         } else {
             expanded = !expanded
-            configurationDetails.visibility = if (expanded) View.VISIBLE else View.GONE
-            editConfiguration.visibility = if (expanded) View.VISIBLE else View.GONE
+            detailsReveal.visible(expanded)
         }
     }
     val approval = NativeToggleRow(
@@ -135,7 +150,7 @@ internal fun AccountAutoDiscoveryScreen(
             else -> null
         }, state.error != null)
         retry.visibility = if (state.error != null) View.VISIBLE else View.GONE
-        importQr.visibility = if (ready && state.emailAddress.value.isBlank()) View.VISIBLE else View.GONE
+        qrReveal.visible(ready && state.emailAddress.value.isBlank())
         email.view.visibility = if (ready) View.VISIBLE else View.GONE
         email.bind(state.emailAddress.value, state.emailAddress.error?.toAutoDiscoveryValidationErrorString(context.resources))
         password.view.visibility = if (ready && state.configStep == ConfigStep.PASSWORD) View.VISIBLE else View.GONE
@@ -168,8 +183,7 @@ internal fun AccountAutoDiscoveryScreen(
                 append("\n"); append(it.username)
             }
         }
-        configurationDetails.visibility = if (expanded && settings != null) View.VISIBLE else View.GONE
-        editConfiguration.visibility = if (expanded && settings != null) View.VISIBLE else View.GONE
+        detailsReveal.visible(expanded && settings != null)
         val needsApproval = ready && settings != null && !settings.isTrusted
         approvalGroup.visibility = if (needsApproval) View.VISIBLE else View.GONE
         val environment = screen.environment

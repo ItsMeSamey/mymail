@@ -46,9 +46,10 @@ internal class SignatureContent(
     private val useSignature = checkBox(R.string.account_settings_signature_use_label) {
         onEvent(Event.UseSignatureChange(it))
     }
-    private val settings = LinearLayout(context).apply { orientation = VERTICAL }
+    private val settings = LinearLayout(context).apply { orientation = VERTICAL; clipChildren = false; clipToPadding = false }
+    private val settingsVisibility = SignatureVisibility(context).apply { addView(settings, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
     private val html = checkBox(R.string.account_settings_signature_is_html_label) {
-        onEvent(Event.OnFormatSignatureAsHtmlCheck(it))
+        if (settingsVisibility.admitsInput) onEvent(Event.OnFormatSignatureAsHtmlCheck(it))
     }
     private val editor = NativeLabeledTextField(
         context,
@@ -70,35 +71,39 @@ internal class SignatureContent(
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setSingleLine(false)
             gravity = Gravity.TOP or Gravity.START
-            doAfterTextChanged { if (!binding) onEvent(Event.SignatureChange(it?.toString().orEmpty())) }
+            doAfterTextChanged { if (!binding && !closed && settingsVisibility.admitsInput) onEvent(Event.SignatureChange(it?.toString().orEmpty())) }
         }
     }
-    private val clear = NativeText(
+    private val clear: NativeText = NativeText(
         context, colors.pageControls, NativeTextStyle(14f, 20f, 500), NativeTextRole.ACCENT,
     ).apply {
         text = context.getString(R.string.account_settings_signature_clear_label)
         minHeight = dp(48)
         gravity = Gravity.CENTER
         isFocusable = true
-        setOnClickListener { onEvent(Event.SignatureChange("")) }
+        setOnClickListener {
+            if (!closed && settingsVisibility.admitsInput && clearVisibility.admitsInput) onEvent(Event.SignatureChange(""))
+        }
     }
+    private val clearVisibility: SignatureVisibility = SignatureVisibility(context).apply { addView(clear, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
     private val previewContainer = LinearLayout(context).apply { orientation = VERTICAL }
+    private val previewVisibility = SignatureVisibility(context, slides = true).apply { addView(previewContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
     private val locations = RadioGroup(context).apply { orientation = VERTICAL }
 
     init {
         orientation = VERTICAL
         addView(useSignature, fullWidth())
-        addView(settings, fullWidth())
+        addView(settingsVisibility, fullWidth())
         settings.addView(html, fullWidth())
         settings.addView(label(R.string.account_settings_signature_is_html_summary, 12f), inset())
         settings.addView(editor, inset())
-        settings.addView(clear, inset())
+        settings.addView(clearVisibility, inset())
         previewContainer.addView(label(R.string.account_settings_signature_preview), fullWidth())
-        settings.addView(previewContainer, inset())
+        settings.addView(previewVisibility, inset())
         settings.addView(label(R.string.account_settings_signature__location_label), inset())
         settings.addView(locations, inset())
         locations.setOnCheckedChangeListener { group, checkedId ->
-            if (!binding) {
+            if (!binding && !closed && settingsVisibility.admitsInput) {
                 val option = group.findViewById<RadioButton>(checkedId)?.tag as? Pair<*, *>
                 val id = option?.first as? Int
                 val title = option?.second as? String
@@ -112,7 +117,7 @@ internal class SignatureContent(
         binding = true
         try {
             useSignature.isChecked = state.useSignature
-            settings.visibility = if (state.useSignature) VISIBLE else GONE
+            settingsVisibility.show(state.useSignature)
             html.isChecked = state.saveSignatureAsHtml
             editor.setLabel(
                 context.getString(
@@ -125,7 +130,7 @@ internal class SignatureContent(
                 editor.editor.setText(state.signature)
                 editor.editor.setSelection(selection.coerceAtMost(state.signature.length))
             }
-            clear.visibility = if (state.signature.isNotBlank()) VISIBLE else GONE
+            clearVisibility.show(state.signature.isNotBlank())
             if (lastLocations != state.signatureLocations) {
                 lastLocations = state.signatureLocations
                 locations.removeAllViews()
@@ -154,7 +159,7 @@ internal class SignatureContent(
     private fun bindPreview(state: AccountSetupCompositionContract.State) {
         val config = state.webViewConfig
         val visible = state.useSignature && state.saveSignatureAsHtml && config != null
-        previewContainer.visibility = if (visible) VISIBLE else GONE
+        previewVisibility.show(state.saveSignatureAsHtml && config != null)
         if (!visible) {
             pendingPreview?.let(handler::removeCallbacks)
             pendingPreview = null
@@ -199,7 +204,7 @@ internal class SignatureContent(
         buttonTintList = checkColors()
         minHeight = dp(48)
         setPadding(dp(16), dp(4), dp(16), dp(4))
-        setOnCheckedChangeListener { _, checked -> if (!binding) changed(checked) }
+        setOnCheckedChangeListener { _, checked -> if (!binding && !closed) changed(checked) }
     }
 
     private fun checkColors() = ColorStateList(
@@ -210,6 +215,9 @@ internal class SignatureContent(
     override fun close() {
         if (closed) return
         closed = true
+        settingsVisibility.close()
+        clearVisibility.close()
+        previewVisibility.close()
         pendingPreview?.let(handler::removeCallbacks)
         pendingPreview = null
         preview?.let {

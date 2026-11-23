@@ -41,6 +41,7 @@ dependencies {
     testImplementation(projects.feature.notification.testing)
 
     testImplementation(libs.mockito.kotlin)
+    testImplementation(libs.robolectric)
 }
 
 codeCoverage {

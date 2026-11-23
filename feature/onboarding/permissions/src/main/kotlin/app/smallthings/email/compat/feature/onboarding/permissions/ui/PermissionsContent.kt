@@ -29,11 +29,13 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
         R.string.onboarding_permissions_notifications_description,
         R.drawable.onboarding_permissions_notifications) { onEvent(Event.AllowNotificationsPermissionClicked) }
     private val next = style.button(context.getString(R.string.onboarding_permissions_next_button), true) {
-        onEvent(Event.NextClicked)
+        if (!closed && currentState?.isNextButtonVisible == true && actions.canActivate(true)) onEvent(Event.NextClicked)
     }.apply { tag = OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_NEXT }
     private val skip = style.button(context.getString(R.string.onboarding_permissions_skip_button), false) {
-        onEvent(Event.NextClicked)
+        if (!closed && currentState?.isNextButtonVisible == false && actions.canActivate(false)) onEvent(Event.NextClicked)
     }.apply { tag = OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_SKIP }
+
+    private val actions = NativePermissionActions(context, next, skip)
 
     val view: View = object : ScrollView(context) {
         override fun onAttachedToWindow() {
@@ -76,8 +78,7 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
         }
         body.addView(content, LinearLayout.LayoutParams(-1, -2))
         body.addView(Space(context), LinearLayout.LayoutParams(1, style.dp(footerRecipe.minimumPageSpaceDp), 1f))
-        body.addView(next, LinearLayout.LayoutParams(-1, -2).apply { topMargin = style.dp(footerRecipe.actionsTopGapDp) })
-        body.addView(skip, LinearLayout.LayoutParams(-1, -2).apply { topMargin = style.dp(footerRecipe.actionsTopGapDp) })
+        body.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = style.dp(footerRecipe.actionsTopGapDp) })
         (view as ScrollView).addView(body, FrameLayout.LayoutParams(-1, -1))
         refreshAppearance()
     }
@@ -101,13 +102,13 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
         contacts.bind(state.contactsPermissionState)
         notifications.bind(state.notificationsPermissionState)
         notifications.view.visibility = if (state.isNotificationsPermissionVisible) View.VISIBLE else View.GONE
-        next.visibility = if (state.isNextButtonVisible) View.VISIBLE else View.GONE
-        skip.visibility = if (state.isNextButtonVisible) View.GONE else View.VISIBLE
+        actions.showNext(state.isNextButtonVisible)
     }
 
     override fun close() {
         if (closed) return
         closed = true
+        actions.close()
         contacts.close()
         notifications.close()
         style.close()

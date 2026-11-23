@@ -6,7 +6,6 @@ import android.graphics.PorterDuff
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -28,6 +27,10 @@ import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.input.phase.NativeClickPhaseNode
 import smallthingz.ui.scroll.NativeVerticalViewport
+import smallthingz.ui.text.view.NativeSourceAccessibilityNode
+import smallthingz.ui.text.view.NativeTextSemanticsClip
+import smallthingz.ui.geometry.Rect
+import smallthingz.ui.geometry.Size
 
 /** Certificate trust changes only after Advanced and explicit acceptance. */
 fun ServerCertificateErrorScreen(
@@ -116,40 +119,54 @@ private class CertificateScreen(
             NativeActionSheetIcon(icon, { _, _ -> AutoCloseable {} },
                 { color -> icon.setColorFilter(color, PorterDuff.Mode.SRC_IN) }))
         private val window = dialog.contentContext
+        private val inheritedClip = window.accessibility.extraClip
         private val body = CertificateContent(context, window)
-        private val actions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        private val returnButton = button(ui.appearance.buttons.filled) { viewModel.event(Event.OnBackClicked) }
-        private val advancedButton = button(ui.appearance.buttons.neutralText) { viewModel.event(Event.OnShowAdvancedClicked) }
+        private val returnButton = button(ui.appearance.buttons.filled) {
+            if (!closed) viewModel.event(Event.OnBackClicked)
+        }
+        private val advancedButton = button(ui.appearance.buttons.neutralText) {
+            if (!closed && !viewModel.state.value.isShowServerCertificate && viewModel.state.value.certificateError != null) {
+                viewModel.event(Event.OnShowAdvancedClicked)
+            }
+        }
         private val acceptButton = button(ui.appearance.buttons.destructive) {
             // Guard admission against a queued click if authoritative state has changed.
-            if (viewModel.state.value.isShowServerCertificate && viewModel.state.value.certificateError != null) {
+            if (!closed && viewModel.state.value.isShowServerCertificate && viewModel.state.value.certificateError != null) {
                 viewModel.event(Event.OnCertificateAcceptedClicked)
             }
         }
         private val returnTarget = NativeButtonTouchTarget(returnButton)
         private val advancedTarget = NativeButtonTouchTarget(advancedButton)
         private val acceptTarget = NativeButtonTouchTarget(acceptButton)
+        private val actions = CertificateActionsMotion(context, window.runtime.scope, returnTarget, advancedTarget, acceptTarget)
 
         init {
+            window.accessibility.extraClip = { view ->
+                if (view is CertificateMotionLayout) NativeTextSemanticsClip.Rectangle(
+                    Rect(0f, 0f, view.width.toFloat(), view.height.toFloat())) else inheritedClip(view)
+            }
             advancedButton.tag = ServerCertificateTestTags.TEST_TAG_BTN_ADVANCED
             acceptButton.tag = ServerCertificateTestTags.TEST_TAG_BTN_ACCEPT_RISK_AND_CONTINUE
-            listOf(returnTarget, advancedTarget, acceptTarget).forEach {
-                actions.addView(it, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            }
             val buttons = listOf(returnButton, advancedButton, acceptButton)
-            val hits = buttons.map { button ->
-                window.hit(button, listOf(NativeClickPhaseNode(button, button.nativeClickEndpoint, window.interestedParent)))
+            val buttonHits = buttons.map { button ->
+                button to window.hit(button, listOf(NativeClickPhaseNode(button, button.nativeClickEndpoint, window.interestedParent)),
+                    clip = { actionIsCurrent(button) })
             }
+            val hits = listOf(window.hit(actions, emptyList(), children = { buttonHits.filter { actionIsCurrent(it.first) }.map { it.second } },
+                minimumTouchTarget = Size.Zero,
+                clip = { it.x >= 0f && it.x < actions.width && it.y >= 0f && it.y < actions.height }))
             buttons.forEach { button ->
                 leases += button.mergedRowAccessibility.bindSourceGeometry(window.accessibility.geometry,
-                    { view -> window.accessibility.sourceNode(view,
-                        if (view === button) button.minimumTouchTargetDp * ui.textDensity.density else 0f) }) {
-                    window.accessibility.sourceNode(button).present
+                    { view -> if (actionIsCurrent(button)) window.accessibility.sourceNode(view,
+                        if (view === button) button.minimumTouchTargetDp * ui.textDensity.density else 0f)
+                        else NativeSourceAccessibilityNode.absent() }) {
+                    actionIsCurrent(button) && window.accessibility.sourceNode(button).present
                 }
                 button.mergedRowAccessibility.sourceOrderedChildren().filterIsInstance<smallthingz.ui.text.view.ParagraphView>().forEach { label ->
                     leases += label.bindPlainTextAccessibility(window.accessibility.cursor, window.accessibility.geometry,
-                        sourceNode = { window.accessibility.sourceNode(label) }) {
-                        window.accessibility.sourceNode(label).present
+                        sourceNode = { if (actionIsCurrent(button)) window.accessibility.sourceNode(label)
+                            else NativeSourceAccessibilityNode.absent() }) {
+                        actionIsCurrent(button) && window.accessibility.sourceNode(label).present
                     }
                 }
             }
@@ -157,6 +174,9 @@ private class CertificateScreen(
             // Restore the source integer before first measurement; native layout clamps the new range.
             viewport()?.state?.scrollBy(restoredScrollPosition.coerceAtLeast(0).toFloat())
         }
+
+        private fun actionIsCurrent(button: NativeMaterialButtonView): Boolean =
+            button === returnButton || if (actions.accepting) button === acceptButton else button === advancedButton
 
         private fun viewport(): NativeVerticalViewport? {
             var ancestor: View? = body
@@ -184,11 +204,13 @@ private class CertificateScreen(
             }
             returnButton.bind(context.getString(R.string.account_server_certificate_button_back), true, ui.colors.buttonPalette)
             advancedButton.bind(context.getString(R.string.account_server_certificate_button_advanced),
-                state.certificateError != null && !state.isShowServerCertificate, ui.colors.buttonPalette)
+                state.certificateError != null, ui.colors.buttonPalette)
             acceptButton.bind(context.getString(R.string.account_server_certificate_button_continue),
-                state.certificateError != null && state.isShowServerCertificate, ui.colors.buttonPalette)
-            advancedTarget.visibility = if (state.isShowServerCertificate) View.GONE else View.VISIBLE
-            acceptTarget.visibility = if (state.isShowServerCertificate) View.VISIBLE else View.GONE
+                state.certificateError != null, ui.colors.buttonPalette)
+            if (actions.bind(state.isShowServerCertificate)) {
+                advancedButton.cancelInput()
+                acceptButton.cancelInput()
+            }
         }
 
         private fun button(recipe: NativeButtonRecipe, action: () -> Unit) = NativeMaterialButtonView(
@@ -199,8 +221,10 @@ private class CertificateScreen(
         override fun close() {
             if (closed) return
             closed = true
+            actions.close()
             dialog.dismiss()
             body.close()
+            window.accessibility.extraClip = inheritedClip
             leases.forEach { it.close() }
             leases.clear()
             returnButton.close()
