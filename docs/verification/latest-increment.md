@@ -30,12 +30,23 @@ privacy, confirmation, account, backup and protocol controls remain.
 | Optimized debug and visual app assembly | Completed at `08e6098`. |
 | Selected unit tests | 48 distinct bodies across 10 classes passed; zero failures/errors/skips. Independent review checked actual XML identities and hashes. |
 | Overall phase A | Exit 1, solely from two androidTest helper compiler errors on nullable `RecentTaskInfo`; no new test APKs were produced. |
-| Compiler correction | Both helpers now require non-null preexisting task information before registering callbacks or allocating a display. Source-reviewed at `8817db8`; compilation remains pending. |
+| Compiler correction and phase B assemblies | Both helpers require non-null preexisting task information before callbacks/display allocation. At `8817db8`, release assembly and the corrected test APK assemblies succeeded. This resolves the earlier helper compilation failure, not UI validation. |
 | Packaged dependency/legal checks | Passed: expected version, callbacks, exact legal assets, and checked graph/DEX/mapping exclusions. No new runtime dependency. |
 | Actual signed-APK saved-state proof | Eight Java recipient serialization cases and the real nested Bundle/Parcel check passed once, using the old producer and current mapping. No app data, account, network or UI access. |
 | CM update | `pm install -r` succeeded; installed bytes/hash, existing UID10605 and version were reverified. No data clear, added app or screen launch. |
 | Owned-display observer | One actual read-only WMS/IME boundary passed. It qualifies the current metadata grammar only. |
-| Still pending | Corrected test APKs, isolated screen/input/rendering checks, new release assembly and explicit `lintFossRelease`. Live Google completion and complete UI parity remain unverified. |
+| Explicit full release lint, phase B | `lintFossRelease` failed at `8817db8`: 132 errors, 4,249 warnings and two hints. Successful assembly/`lintVital` must not be presented as a full lint pass. |
+| Source correction | The lint fixes are independently source-reviewed and committed at `462010de`. Their next actual build/full-lint result is pending. |
+| First isolated MCP install attempt | Stopped before starting because CM queue delay exceeded the helper's overly strict 20-second lease-freshness threshold. No QA app was installed; no screen/input/rendering check passed through this attempt. |
+| Corrected isolated MCP attempt | The `8817db8` MCP fixture installed successfully as UID10679. Its first actual instrumentation command exited 0 but returned empty output and no JUnit result, so validation failed; exit status alone is not a test pass. The cause is not established. |
+| Boundary and cleanup | Primary-display and IME boundaries remained unchanged. QA was stopped and all QA packages were uninstalled and verified absent. This is cleanup/boundary evidence, not UI qualification. |
+| Targeted Google callback lookup | A read-only package-manager resolver check found exactly one handler: the debug app's AppAuth receiver. This does not prove live Google authorization or callback completion. |
+| Still pending | The `462010de` build/full-lint rerun and actual isolated screen/input/rendering checks. Live Google completion and complete UI parity remain unverified. |
+
+The immutable phase B lint summary is RD
+`.tmp/rd-release-8817db8/lint/summary.json`, SHA-256
+`36df9cb9af7f904d24c77c13555c28d4aa843da347e92e334f3ade9a161a3113`.
+No new test or UI pass is inferred from the committed lint corrections.
 
 These 48 cases are separate execution evidence; they are not added blindly to
 the earlier 193-case qualification because selected cases overlap.

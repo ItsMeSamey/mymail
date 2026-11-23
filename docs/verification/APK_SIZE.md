@@ -1,6 +1,6 @@
 # APK size evidence
 
-## Current measured release: bf2c77b
+## Recorded release: bf2c77b
 
 The optimized unsigned release is **7,654,895 bytes** (7.65 MB decimal,
 7.30 MiB), SHA-256
@@ -47,7 +47,10 @@ fell by 16,022 bytes (resources 13,770; DEX 2,251; other 1). Standard alignment
 and signing determine the delivered size; this is not a 432 KB code saving.
 All four ABIs, locales, legal assets and the existing signer remain.
 See [the latest increment](latest-increment.md) for actual installation and
-verification limits. A new release build and explicit full release lint remain pending.
+verification limits. A release and corrected test APKs subsequently assembled
+at `8817db8`, but full `lintFossRelease` failed with 132 errors, 4,249 warnings
+and two hints. The reviewed `462010de` corrections await a new build/full-lint
+result. Keep these measured artifact sizes tied to their actual revisions.
 
 ## Historical debug and signing comparison
 
@@ -62,9 +65,9 @@ passed its old-producer Java/nested-Bundle proof.
 | Artifact | Signed bytes |
 | --- | ---: |
 | Earlier release `27633fb` | 7,664,047 |
-| Current release `bf2c77b` | 7,664,047 |
+| Recorded release `bf2c77b` | 7,664,047 |
 | Earlier debug `27633fb` | 13,168,536 |
-| Current debug `b174a3c` | 13,172,632 |
+| Earlier debug `b174a3c` | 13,172,632 |
 
 Different variants are not a controlled size comparison. Source equivalence
 through the later unit-fixture commits is recorded, but APK names remain bound
