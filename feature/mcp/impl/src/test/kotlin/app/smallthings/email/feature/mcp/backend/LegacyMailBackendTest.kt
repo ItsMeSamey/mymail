@@ -231,7 +231,7 @@ class LegacyMailBackendTest {
         whenever(codec.readDraft(any(), any())).thenReturn(DecodedDraft(
             0, "Synthetic", emptyList(), emptyList(), emptyList(), "A😀B", MailBodyFormat.PLAIN, attachments,
         ))
-        whenever(codec.snapshot(message)).thenThrow(MailBackendException("message_too_large"))
+        whenever(codec.snapshot(message)).thenAnswer { throw MailBackendException("message_too_large") }
         val executor = app.smallthings.email.feature.mcp.runtime.MailToolExecutor(subject)
         for (draft in listOf(false, true)) {
             currentFolder = if (draft) DRAFTS else INBOX
