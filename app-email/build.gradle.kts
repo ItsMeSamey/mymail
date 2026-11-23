@@ -392,6 +392,7 @@ dependencies {
     androidTestImplementation(project(":core:ui:theme:manager"))
     androidTestImplementation(project(":feature:account:api"))
     androidTestImplementation(project(":feature:account:common"))
+    androidTestImplementation(project(":feature:account:setup"))
     androidTestImplementation(project(":feature:account:server:settings"))
     androidTestImplementation(project(":feature:account:oauth"))
     androidTestImplementation(project(":feature:mail:message:list:api"))
