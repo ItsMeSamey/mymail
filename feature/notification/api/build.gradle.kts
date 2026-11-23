@@ -23,6 +23,10 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtime.ktx)
             implementation(libs.androidx.fragment)
         }
+        androidHostTest.dependencies {
+            implementation(libs.junit)
+            implementation(libs.robolectric)
+        }
         jvmTest.dependencies {
             implementation(libs.mockito.kotlin)
         }
