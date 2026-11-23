@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.account.avatar.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -221,6 +222,8 @@ private class AvatarCircle(context: Context, borderWidth: Float) : FrameLayout(c
     }
 }
 
+// Explicit native glyph tint; framework ImageView is only the drawable payload.
+@SuppressLint("AppCompatCustomView")
 private class AvatarGlyphView(context: Context) : ImageView(context) {
     private var iconName: String? = null
 
@@ -239,6 +242,8 @@ private class AvatarGlyphView(context: Context) : ImageView(context) {
     }
 }
 
+// Glide bitmap payload; the account avatar owns shape and placeholder styling.
+@SuppressLint("AppCompatCustomView")
 private class AvatarImageView(context: Context) : ImageView(context) {
     private var uri: String? = null
     private var tint: Int = Color.WHITE

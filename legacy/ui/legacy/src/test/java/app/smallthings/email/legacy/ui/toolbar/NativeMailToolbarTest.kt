@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.toolbar
 
+import android.annotation.SuppressLint
 import android.os.Looper
 import android.view.Menu
 import android.view.MenuInflater
@@ -81,6 +82,21 @@ class NativeMailToolbarTest {
         item.actionView = search
         drain()
         return item to search
+    }
+
+    // Query the intentional AppCompat bridge around a real attached native popup.
+    @SuppressLint("RestrictedApi")
+    @Test fun nativeOverflowPendingIncludesShowingAndClearsWhenClosed() {
+        toolbar.menu.add(Menu.NONE, 808, Menu.NONE, "Synthetic overflow")
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        drain()
+        assertFalse(toolbar.isOverflowMenuShowPending())
+        assertTrue(toolbar.showOverflowMenu())
+        assertTrue(toolbar.isOverflowMenuShowing())
+        assertTrue(toolbar.isOverflowMenuShowPending())
+        assertTrue(toolbar.hideOverflowMenu())
+        assertFalse(toolbar.isOverflowMenuShowing())
+        assertFalse(toolbar.isOverflowMenuShowPending())
     }
 
     @Test fun menuProviderPreparationUpdatesNativeActionAndRetainsCommandCallback() {

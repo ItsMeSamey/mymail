@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:theme="@style/Theme2.Main.DayNight"
     android:id="@+id/native_message_widget_surface"
     android:layout_width="match_parent"
@@ -27,6 +28,7 @@
             android:fontFamily="sans-serif"
             android:includeFontPadding="false"
             android:text="@string/message_list_glance_widget_inbox_title" />
+        <!-- Launcher RemoteViews inflate platform views; app:tint is not supported here. -->
         <ImageButton
             android:id="@+id/native_message_widget_compose"
             android:layout_width="36dp"
@@ -38,6 +40,7 @@
             android:background="@android:color/transparent"
             android:src="@drawable/native_message_widget_edit"
             android:tint="@color/native_message_widget_primary"
+            tools:ignore="UseAppTint"
             android:contentDescription="@string/message_list_glance_widget_compose_action" />
     </LinearLayout>
     <FrameLayout

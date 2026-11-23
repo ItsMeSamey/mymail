@@ -26,5 +26,4 @@
 <string name="message_list_state_read_message_description">Të lexuar</string>
 <string name="message_list_state_active_new_message_description">Aktive, Të rinj</string>
 <string name="message_list_state_active_unread_message_description">Aktive, Të palexuar</string>
-<string name="message_list_state_selected_unread_message_description">Të përzgjedhur, Të palexuar</string>
 </resources>

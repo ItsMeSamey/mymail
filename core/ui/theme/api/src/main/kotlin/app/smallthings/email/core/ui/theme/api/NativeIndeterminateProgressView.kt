@@ -58,22 +58,18 @@ class NativeIndeterminateProgressView @JvmOverloads constructor(
     init {
         val values = context.obtainStyledAttributes(
             attrs,
-            intArrayOf(
-                android.R.attr.minWidth, android.R.attr.maxWidth,
-                android.R.attr.minHeight, android.R.attr.maxHeight,
-                android.R.attr.indeterminateDrawable,
-            ),
+            R.styleable.NativeIndeterminateProgressView,
             defStyleAttr,
             0,
         )
         try {
             // Same min/max/intrinsic calculation as an indeterminate framework ProgressBar.
             // Do not keep or draw the framework drawable.
-            val drawable = values.getDrawable(4)
-            val minimumWidth = values.getDimensionPixelSize(0, 24)
-            val maximumWidth = values.getDimensionPixelSize(1, 48)
-            val minimumHeight = values.getDimensionPixelSize(2, 24)
-            val maximumHeight = values.getDimensionPixelSize(3, 48)
+            val drawable = values.getDrawable(R.styleable.NativeIndeterminateProgressView_android_indeterminateDrawable)
+            val minimumWidth = values.getDimensionPixelSize(R.styleable.NativeIndeterminateProgressView_android_minWidth, 24)
+            val maximumWidth = values.getDimensionPixelSize(R.styleable.NativeIndeterminateProgressView_android_maxWidth, 48)
+            val minimumHeight = values.getDimensionPixelSize(R.styleable.NativeIndeterminateProgressView_android_minHeight, 24)
+            val maximumHeight = values.getDimensionPixelSize(R.styleable.NativeIndeterminateProgressView_android_maxHeight, 48)
             preferredWidth = drawable?.let { maxOf(minimumWidth, minOf(maximumWidth, it.intrinsicWidth)) } ?: 0
             preferredHeight = drawable?.let { maxOf(minimumHeight, minOf(maximumHeight, it.intrinsicHeight)) } ?: 0
         } finally {

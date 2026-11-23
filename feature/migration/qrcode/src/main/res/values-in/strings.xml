@@ -4,6 +4,6 @@
     <string name="migration_qrcode_permission_denied_message">Buka pengaturan Android, ketuk izin, dan izinkan akses kamera.</string>
     <string name="migration_qrcode_scanning_instructions">Pindai kode Respons Cepat (QR)</string>
     <string name="migration_qrcode_go_to_settings_button_text">Buka pengaturan</string>
-    <string name="migration_qrcode_scanning_progress">Memindai %1$s dari %2$s</string>
+    <string name="migration_qrcode_scanning_progress">Memindai %1$d dari %2$d</string>
     <string name="migration_qrcode_done_button_text">Selesai</string>
 </resources>

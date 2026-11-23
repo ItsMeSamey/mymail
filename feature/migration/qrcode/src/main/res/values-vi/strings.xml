@@ -5,5 +5,5 @@
     <string name="migration_qrcode_permission_denied_message">Vào trong cài đặt của Android, bấm chọn phần Quyền truy cập, và cho phép truy cập vào máy ảnh.</string>
     <string name="migration_qrcode_go_to_settings_button_text">Đi tới cài đặt</string>
     <string name="migration_qrcode_done_button_text">Hoàn thành</string>
-    <string name="migration_qrcode_scanning_progress">Đã quét %1$s trên tổng số %2$s</string>
+    <string name="migration_qrcode_scanning_progress">Đã quét %1$d trên tổng số %2$d</string>
 </resources>

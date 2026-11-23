@@ -4,6 +4,6 @@
     <string name="migration_qrcode_permission_denied_message">Перайдзіце ў налады Android, абярыце \"Дазволы\" і дазвольце праграме доступ да камеры.</string>
     <string name="migration_qrcode_go_to_settings_button_text">Перайсці ў налады</string>
     <string name="migration_qrcode_done_button_text">Завершана</string>
-    <string name="migration_qrcode_scanning_progress">Прасканавана %1$s з %2$s</string>
+    <string name="migration_qrcode_scanning_progress">Прасканавана %1$d з %2$d</string>
     <string name="migration_qrcode_scanning_instructions">Сканаваць QR-код</string>
 </resources>

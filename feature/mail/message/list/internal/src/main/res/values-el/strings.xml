@@ -24,7 +24,4 @@
     <string name="setup_archive_folder_create_archive_folder_failed_sync_folder">Αποτυχία συγχρονισμού φακέλου \'%1$s\' απομακρυσμένα. Μήνυμα: %2$s</string>
     <string name="setup_archive_folder_create_archive_folder_error_folder_name_blank">Το όνομα του φακέλου δεν μπορεί να είναι κενό</string>
     <string name="setup_archive_folder_create_archive_folder_invalid_folder_name">Άκυρο όνομα φακέλου\'%1$s\'</string>
-<string name="message_list_state_active_read_message_description">Ενεργό, Διαβάστηκε</string>
-<string name="message_list_state_selected_new_message_description">Επιλεγμένα, Νέα</string>
-<string name="message_list_state_selected_unread_message_description">Επιλεγμένα, Μη αναγνωσμένα</string>
 </resources>
