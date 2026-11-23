@@ -61,6 +61,7 @@ internal class NativeSetupScreen(
     internal val uiScope = CoroutineScope(scopeJob + Dispatchers.Main.immediate)
     internal val frames = AndroidUiFrameClock(Choreographer.getInstance())
     private var closed = false
+    private var stateContent: NativeSetupStateContent? = null
     internal var routeOwner: LifecycleOwner? = null
         private set
     val content = LinearLayout(context).apply {
@@ -180,15 +181,23 @@ internal class NativeSetupScreen(
         add(label(value).apply { setPadding(0, dp(appearance.settingsSelectors.recordingSection.titleTopInsetDp), 0, 0) })
     }
 
-    private fun recipeButton(value: String, recipe: NativeButtonRecipe, action: () -> Unit) =
-        NativeMaterialButtonView(context, recipe, environment.textDensity, environment.fontResolver,
-            onClick = action).apply {
+    private fun recipeButton(value: String, recipe: NativeButtonRecipe, action: () -> Unit): NativeMaterialButtonView {
+        lateinit var button: NativeMaterialButtonView
+        button = NativeMaterialButtonView(context, recipe, environment.textDensity, environment.fontResolver,
+            onClick = {
+                // Native controls own their gesture jobs: admit only the current, visible route.
+                if (!closed && button.isAttachedToWindow && button.isShown && button.isEnabled &&
+                    routeOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+                ) action()
+            }).apply {
             bind(value, true, environment.colors.buttonPalette)
             onEnvironmentChanged { ui ->
                 bindTypography(ui.textDensity, ui.fontResolver)
                 bind(label.getText().toString(), isEnabled, ui.colors.buttonPalette)
             }
         }
+        return button
+    }
 
     fun button(value: String, filled: Boolean = false, action: () -> Unit): NativeMaterialButtonView =
         recipeButton(value, if (filled) appearance.buttons.filled else appearance.buttons.neutralText, action)
@@ -215,10 +224,33 @@ internal class NativeSetupScreen(
         changed: (T) -> Unit): SetupChoice<T> =
         SetupChoice(this, label, selected, options, optionLabel, changed).also { add(it.view) }
 
-    fun status(): SetupStatus = SetupStatus(this).also { add(it.view) }
+    fun status(): SetupStatus {
+        if (stateContent == null) {
+            // Reparent once during screen construction, before attachment. The same editors survive.
+            val parent = content.parent as ViewGroup
+            val index = parent.indexOfChild(content)
+            val params = content.layoutParams
+            parent.removeView(content)
+            val host = NativeSetupStateContent(context, content)
+            stateContent = host
+            parent.addView(host, index, params)
+            routeOwner?.let(host::bindOwner)
+        }
+        return SetupStatus(this).also { add(it.view) }
+    }
+
+    internal fun <S> renderState(state: S, render: (S) -> Unit) {
+        setupStatusContentKey(state)?.let { stateContent?.begin(it) }
+        try {
+            render(state)
+        } finally {
+            stateContent?.rendered()
+        }
+    }
 
     fun retireWith(owner: LifecycleOwner) {
         routeOwner = owner
+        stateContent?.bindOwner(owner)
         owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
                 fun close(view: View) {
@@ -234,6 +266,7 @@ internal class NativeSetupScreen(
         if (closed) return
         closed = true
         paletteBindings.clear()
+        stateContent?.close()
         scopeJob.cancel()
     }
 }
@@ -342,7 +375,12 @@ internal fun <S, E, F> View.observeSetup(
                 if (!isAttachedToWindow ||
                     !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                 ) return@repeatOnLifecycle
-                launch(start = CoroutineStart.UNDISPATCHED) { model.state.collect(render) }
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    model.state.collect { state ->
+                        val screen = this@observeSetup as? NativeSetupScreen
+                        if (screen == null) render(state) else screen.renderState(state, render)
+                    }
+                }
                 ensureActive()
                 // A queued navigation effect can synchronously detach this route.
                 // Do not restart work after that effect has already completed the screen.
