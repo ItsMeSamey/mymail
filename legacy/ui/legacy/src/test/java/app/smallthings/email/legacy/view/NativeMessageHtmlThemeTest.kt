@@ -1,0 +1,50 @@
+package app.smallthings.email.legacy.view
+
+import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import smallthingz.ui.components.NativeColorScheme
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE, application = android.app.Application::class)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class NativeMessageHtmlThemeTest {
+    @Test
+    fun `default roles use supplied current scheme including alpha rather than another palette`() {
+        val colors = NativeColorScheme.fallback(false).copy(
+            background = 0x11010203,
+            onBackground = 0x12010203,
+            outlineVariant = 0x34040506,
+            onSurfaceVariant = 0x56070809,
+            primary = 0x780a0b0c,
+            tertiary = 0x7a0d0e0f,
+        )
+        val css = NativeMessageHtmlTheme.css(colors, "--owned-quote-border")
+        assertTrue(css.contains("background-color: #01020311;"))
+        assertTrue(css.contains("color: #01020312;"))
+        assertTrue(css.contains("--owned-quote-border: #04050634;"))
+        assertTrue(css.contains("${MessageHtmlThemeSlot.STATUS_COLOR_VARIABLE}: #07080956;"))
+        assertTrue(css.contains("color: #0a0b0c78;"))
+        assertTrue(css.contains("color: #0d0e0f7a;"))
+    }
+
+    @Test
+    fun `default link rules preserve explicit body states and have zero specificity`() {
+        val css = NativeMessageHtmlTheme.css(NativeColorScheme.fallback(true), "--owned-quote-border")
+        val selectors = Regex("([^{}]+)\\{").findAll(css).map { it.groupValues[1].trim() }.toList()
+        assertTrue(selectors.all { it.startsWith(":where(") && it.endsWith(")") })
+        assertTrue(css.contains(":where(body:not([link]) a:link:not(:active))"))
+        assertTrue(css.contains(":where(body:not([vlink]) a:visited:not(:active))"))
+        assertTrue(css.contains(":where(body:not([alink]) a:active)"))
+        assertFalse(css.contains("!important"))
+        assertFalse(css.contains("url("))
+        assertFalse(css.contains("@import"))
+    }
+}

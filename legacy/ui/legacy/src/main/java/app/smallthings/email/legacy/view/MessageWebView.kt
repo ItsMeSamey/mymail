@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.util.AttributeSet
 import android.webkit.WebView
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
+import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.legacy.core.BuildConfig
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import kotlin.math.roundToInt
@@ -23,6 +26,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     constructor(context: Context, attrs: AttributeSet?, defStyle: Int) : super(context, attrs, defStyle)
 
     private val webViewClientFactory: WebViewClientFactory by inject()
+    private val cssVariableNameProvider: CssVariableNameProvider by inject()
 
     override var loadWithOverviewMode: Boolean
         get() = settings.loadWithOverviewMode
@@ -115,7 +119,12 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     }
 
     private fun setHtmlContent(htmlText: String) {
-        loadDataWithBaseURL("about:blank", htmlText, "text/html", "utf-8", null)
+        val colors = context.nativeColorScheme()
+        val themedHtml = MessageHtmlThemeSlot.project(
+            htmlText,
+            NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor),
+        )
+        loadDataWithBaseURL("about:blank", themedHtml, "text/html", "utf-8", null)
         resumeTimers()
     }
 
