@@ -114,8 +114,6 @@ include(
     ":feature:mail:message:export:impl-eml",
     ":feature:mail:message:reader:api",
     ":feature:mail:message:reader:impl",
-    ":feature:mail:storage:global-db-migration:api",
-    ":feature:mail:storage:global-db-migration:internal",
 )
 
 include(
@@ -196,7 +194,6 @@ include(
     ":core:ui:native:common",
     ":core:ui:legacy:designsystem",
     ":core:ui:legacy:theme2:common",
-    ":core:ui:legacy:theme2:compat",
     ":core:ui:legacy:theme2:email",
     ":core:ui:navigation",
     ":core:ui:theme:api",
@@ -236,7 +233,6 @@ include(
 include(
     ":ui-utils:item-touch-helper",
     ":ui-utils:linear-layout-manager",
-    ":ui-utils:toolbar-bottom-sheet",
 )
 
 include(":plugins:openpgp-api-lib:openpgp-api")

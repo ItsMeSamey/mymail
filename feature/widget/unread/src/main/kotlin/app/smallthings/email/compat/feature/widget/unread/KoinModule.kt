@@ -7,7 +7,6 @@ val unreadWidgetModule = module {
         UnreadWidgetRepository(
             context = get(),
             dataRetriever = get(),
-            migrations = get(),
         )
     }
     single {
@@ -32,12 +31,6 @@ val unreadWidgetModule = module {
         UnreadWidgetUpdateListener(
             unreadWidgetUpdater = get(),
             logger = get(),
-        )
-    }
-    single {
-        UnreadWidgetMigrations(
-            accountManager = get(),
-            folderQueryRepository = get(),
         )
     }
 }
