@@ -1,6 +1,64 @@
 # APK size evidence
 
-The last measured optimized fork release artifact is **8,906,111 bytes** (8.91 MB decimal,
+## Current measured release: bf2c77b
+
+The optimized unsigned release is **7,654,895 bytes** (7.65 MB decimal,
+7.30 MiB), SHA-256
+`63597e2e5331e6b58e23b7a48661adc3f01513bde86e210f31f4a307a00d0830`.
+The signed APK is **7,664,047 bytes**, SHA-256
+`aa4d1fa9431bf122c248db0a123c0b1e9846f90646a7ffec017a9a669b6eeb31`.
+Source: `bf2c77bca2e0d1b5764d167477920b64526a3c02`; version 0.1.0/code 4.
+
+| Compressed APK contributor | Bytes | APK share |
+| --- | ---: | ---: |
+| Resources | 3,711,821 | 48.49% |
+| DEX | 3,455,581 | 45.14% |
+| Native libraries | 194,836 | 2.55% |
+| Assets | 75,093 | 0.98% |
+
+Resources and DEX dominate. Resource pruning and code/dependency removal are
+the useful areas for further analysis; reductions need resource reachability,
+locale/ABI requirements and behavior checks. All four ABIs and existing locales
+remain in this artifact. Broad locale removal or functionality deletion is not
+counted as an optimization already performed.
+
+[Exact unsigned report](apk-size-fork-bf2c77b.json) is copied byte-for-byte from
+the artifact audit. Package/version, exact callback registrations, required legal
+texts and the checked Compose/Glance/Material/NavigationUI graph, DEX and original
+mapping exclusions passed. Release assembly/lint and 193 distinct targeted cases
+are qualified; this does not establish complete UI or live-provider behavior.
+The signed release passed its own old-producer Java/nested-Bundle proof.
+
+Both unsigned and signed release totals equal the earlier `27633fb` release.
+The new release has 2,224 more stored payload bytes, balanced by lower ZIP
+overhead, with no orphan gaps. Equal totals are not a new size-reduction result.
+The older unsigned report remains in its original artifact evidence directory;
+its hash and source must not be overwritten with current results.
+
+## Current debug and signing comparison
+
+The newest signed optimized **debug** is from `b174a3c`: **13,172,632 bytes**,
+SHA-256 `f142f59c9723cc814fc161957c73c2379adf3745935195d1f9311acb2db83796`.
+It is 4,096 bytes larger than the preceding signed debug. An approximately
+3.92 MB orphan ZIP gap in its unsigned intermediate disappeared during standard
+CM zipalign; every ZIP entry payload remained unchanged. That normalization is
+not a source reduction or performance improvement. The actual signed debug
+passed its old-producer Java/nested-Bundle proof.
+
+| Artifact | Signed bytes |
+| --- | ---: |
+| Earlier release `27633fb` | 7,664,047 |
+| Current release `bf2c77b` | 7,664,047 |
+| Earlier debug `27633fb` | 13,168,536 |
+| Current debug `b174a3c` | 13,172,632 |
+
+Different variants are not a controlled size comparison. Source equivalence
+through the later unit-fixture commits is recorded, but APK names remain bound
+to their actual builds. Signing receipts are preserved with each artifact.
+
+## Earlier DEX packaging measurement
+
+The historical optimized fork release artifact is **8,906,111 bytes** (8.91 MB decimal,
 8.49 MiB), unsigned, with all four ABIs retained. Its SHA-256 is
 `4259c59b2cf1ba27eea28ed8546ead07db9c83a155d828af56b81b3c5e64379e`.
 The source/configuration fingerprint is
@@ -64,15 +122,13 @@ build variant, signing, supported ABIs and languages for each artifact.
 The published 25.0 reference differs from this fork's upstream main base, so
 their delta alone cannot establish the effect of the native UI migration.
 
-## Current limitations
+## Limits of the historical comparison
 
-The compressed APK predates the subsequent changelog pruning, signature-parser
-consolidation and release feature-storage cleanup. Their source changes have
-been applied, but their additional APK savings are **not measured yet**. The
-same applies to the subsequently applied native UI, settings, privacy, motion,
-resource and obsolete-code changes. Source-tree
-deletions, method-code attribution and uncompressed dependency JAR sizes are
-not APK savings.
+The earlier compressed APK predates subsequent changelog, signature-parser,
+feature-storage, native UI, settings and resource cleanup. The current candidate
+above includes those integrated changes, but no per-change APK delta isolates
+their individual effects. Source-tree deletions, method-code attribution and
+uncompressed dependency JAR sizes are not APK savings.
 
 DEX compression reduces the distributable archive; Android may extract code
 instead of directly mapping uncompressed entries. These measurements establish
@@ -85,16 +141,20 @@ functionality have not been removed for this packaging change.
 Build the untouched upstream base `2d881297d9005af4d8035d382f078d07aaa0e079`
 from `build/reference-visual/repo` alongside the fork, using
 `:app-thunderbird:assembleFossRelease -Pminify=true` and
-`:app-email:assembleFossRelease -Pminify=true`. These tasks have not been run
-for this comparison. Preserve the reference production UI and dependency graph;
+`:app-email:assembleFossRelease -Pminify=true`. The current fork release is
+available. Only the original 27 visual fixture tasks
+`:app-thunderbird:assembleFossVisual` and
+`:app-thunderbird:assembleFossVisualAndroidTest` are currently queued. The
+optimized reference release comparison is future work; its release task is
+neither queued nor built. Preserve the reference production UI and dependency graph;
 only documented test harness and environment adaptations are allowed.
 
 Run builds on RD with the supported task-local JDK 21 and Android SDK at
 `/home/a/.android/sdk`, following `AGENTS.md`. Match and record the resolved
 Gradle, AGP, SDK and resource tools for both sides; the previous Termux/JDK 25
-workaround is not the current workflow. Keep separate writable Gradle homes and
-outputs, reuse dependency caches read-only, and serialize this comparison through
-the build owner after the active app build. Keep source edits and signing keys
+workaround is not the current workflow. Reuse the existing isolated dependency/Gradle cache serially, with separate
+reference project, runtime and output directories. Coordinate each run through
+the build owner; do not copy or delete caches or change global configuration. Keep source edits and signing keys
 on CM; do not run Gradle builds there.
 
 The reference specifies version 27.0/code 4; the fork is pinned to version
