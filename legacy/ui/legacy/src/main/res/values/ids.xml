@@ -18,4 +18,14 @@
     <item type="id" name="settings_list_intent_item" />
 
     <item type="id" name="message_list_swipe_tag" />
+
+    <item type="id" name="compose_to" />
+    <item type="id" name="copy_email_address" />
+    <item type="id" name="copy_name_and_email_address" />
+    <item type="id" name="reply" />
+    <item type="id" name="reply_all" />
+    <item type="id" name="forward" />
+    <item type="id" name="forward_as_attachment" />
+    <item type="id" name="edit_as_new_message" />
+    <item type="id" name="share" />
 </resources>
