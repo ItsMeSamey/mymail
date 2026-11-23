@@ -25,6 +25,7 @@ import app.smallthings.email.legacy.backend.BackendManager;
 import app.smallthings.email.legacy.backend.api.Backend;
 import app.smallthings.email.legacy.mail.AuthenticationFailedException;
 import app.smallthings.email.legacy.mail.AuthType;
+import app.smallthings.email.legacy.mail.ConnectionSecurity;
 import app.smallthings.email.legacy.mail.ServerSettings;
 import app.smallthings.email.legacy.mail.CertificateChainException;
 import app.smallthings.email.legacy.mail.CertificateValidationException;
@@ -454,8 +455,9 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
     public void checkAuthenticationProblem_whenAccountDisappearsDuringCleanup_shouldNotCrash() {
         inAppAuthenticationNotifications = true;
         LegacyAccount authenticatedAccount = mock(LegacyAccount.class);
-        ServerSettings settings = mock(ServerSettings.class);
-        when(settings.getAuthenticationType()).thenReturn(AuthType.XOAUTH2);
+        ServerSettings settings = new ServerSettings(
+                "imap", "imap.example.invalid", 993, ConnectionSecurity.SSL_TLS_REQUIRED,
+                AuthType.XOAUTH2, "synthetic-user", null, null);
         when(authenticatedAccount.getIncomingServerSettings()).thenReturn(settings);
         when(authenticatedAccount.getOAuthState()).thenReturn("captured-authorization");
         when(accountManager.findById(accountId)).thenReturn(authenticatedAccount, authenticatedAccount, null);
