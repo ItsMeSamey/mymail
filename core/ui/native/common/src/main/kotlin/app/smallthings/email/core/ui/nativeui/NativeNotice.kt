@@ -138,6 +138,8 @@ class NativeNotice private constructor(
         if (current[parent] != null) { finish(Callback.DISMISS_EVENT_CONSECUTIVE); return }
         current[parent] = this
         state = State.SHOWN
+        // The new child may never receive a focus-loss callback for an already unfocused window.
+        view.updateWindowFocusPause(parent.hasWindowFocus())
         val margins = when (parent) {
             is CoordinatorLayout -> CoordinatorLayout.LayoutParams(-1, -2).apply {
                 gravity = Gravity.BOTTOM
@@ -476,9 +478,13 @@ class NativeNoticeHost internal constructor(
         return super.performAccessibilityAction(action, arguments)
     }
 
+    internal fun updateWindowFocusPause(hasWindowFocus: Boolean) {
+        pause?.invoke(WINDOW, !hasWindowFocus)
+    }
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        pause?.invoke(WINDOW, !hasWindowFocus)
+        updateWindowFocusPause(hasWindowFocus)
         if (!hasWindowFocus) {
             if (exitFinished != null) finishVisualExit()
             else {

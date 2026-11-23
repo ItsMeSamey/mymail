@@ -437,6 +437,58 @@ class NativeDrawerFolderConsumerTest {
         }
     }
 
+    @Test fun `late unfocused selector update settles without replay after focus returns`() {
+        withDrawer(listOf(tree("root"))) { f ->
+            val previous = f.list.parent as View
+            f.setWindowFocus(false)
+            assertTrue(f.owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            assertFalse(f.drawer.hasWindowFocus())
+            f.drawer.render(f.state.copy(showAccountSelection = true))
+            val selected = assertSettledSelector(f.drawer, previous)
+            f.setWindowFocus(true)
+            idle(64)
+            assertSame(selected, assertSettledSelector(f.drawer, previous))
+            assertTrue(f.events.isEmpty())
+
+            // A new admitted transition still animates; resuming itself must not replay the old one.
+            f.drawer.render(f.state)
+            val incoming = f.drawer.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list).parent as View
+            assertTrue(incoming.translationY > 0f)
+            assertNotNull(selected.parent)
+            idle(400)
+            assertSame(incoming, assertSettledSelector(f.drawer, selected))
+        }
+    }
+
+    @Test fun `late hidden selector update settles without replay when drawer is shown`() {
+        withDrawer(listOf(tree("root"))) { f ->
+            val previous = f.list.parent as View
+            f.drawer.visibility = View.GONE
+            f.drawer.onVisibilityAggregated(false)
+            assertTrue(f.owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            assertFalse(f.drawer.isShown)
+            f.drawer.render(f.state.copy(showAccountSelection = true))
+            val selected = assertSettledSelector(f.drawer, previous)
+            f.drawer.visibility = View.VISIBLE
+            f.drawer.onVisibilityAggregated(true)
+            layout(f.drawer)
+            idle(64)
+            assertReady(f.drawer)
+            assertSame(selected, assertSettledSelector(f.drawer, previous))
+            assertTrue(f.events.isEmpty())
+        }
+    }
+
+    private fun assertSettledSelector(drawer: NativeDrawerView, previous: View): View {
+        val pane = drawer.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list).parent as View
+        assertNotSame(previous, pane)
+        assertNull(previous.parent)
+        assertEquals(1, (pane.parent as ViewGroup).childCount)
+        assertEquals(0f, pane.translationY, 0f)
+        assertEquals(1f, pane.alpha, 0f)
+        return pane
+    }
+
     private fun tree(key: String, children: List<DisplayTreeFolder> = emptyList()) = DisplayTreeFolder(
         displayFolder = object : DisplayFolder {
             override val accountId = account.id
@@ -458,6 +510,7 @@ class NativeDrawerFolderConsumerTest {
         val events: MutableList<DrawerContract.Event>,
         val state: DrawerContract.State,
         val owner: Owner,
+        val setWindowFocus: (Boolean) -> Unit,
     )
 
     private fun holder(list: RecyclerView, position: Int) =
@@ -547,7 +600,11 @@ class NativeDrawerFolderConsumerTest {
                 layout(active)
                 assertReady(active)
                 val list = active.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
-                block(Fixture(active, list, events, state, owner))
+                block(Fixture(active, list, events, state, owner) { focused ->
+                    controller.windowFocusChanged(focused)
+                    idle(16)
+                    assertEquals("fixture must deliver actual window focus", focused, active.hasWindowFocus())
+                })
             } finally {
                 drawer?.let { (it.parent as? ViewGroup)?.removeView(it) }
                 try {

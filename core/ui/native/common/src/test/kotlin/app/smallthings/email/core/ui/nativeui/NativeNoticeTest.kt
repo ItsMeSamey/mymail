@@ -115,6 +115,34 @@ class NativeNoticeTest {
         assertTrue(notice.view.isAttachedToWindow)
     }
 
+    @Test fun initiallyUnfocusedNoticeStartsFullTimeoutOnlyAfterFocusReturns() {
+        val reasons = mutableListOf<Int>()
+        focusWindow(false)
+        // Deliver any pending root traversal before a timed notice exists.
+        idleFor(Duration.ofMillis(16))
+        assertFalse("Window must already be unfocused before publication", content.hasWindowFocus())
+
+        val notice = notice(NativeNotice.LENGTH_SHORT).addCallback(callback(reasons))
+        notice.show()
+        layout()
+        assertFalse(notice.view.hasWindowFocus())
+        assertFalse(notice.view.acceptsNativeInput)
+        idleFor(Duration.ofSeconds(10))
+        assertSame(content, notice.view.parent)
+        assertTrue(reasons.isEmpty())
+        assertFalse(notice.view.hasWindowFocus())
+
+        focusWindow(true)
+        assertTrue("Verify real focus before measuring the resumed timeout", notice.view.hasWindowFocus())
+        idleFor(Duration.ofMillis(1499))
+        assertSame(content, notice.view.parent)
+        assertTrue(notice.view.acceptsNativeInput)
+        assertTrue(reasons.isEmpty())
+        idleFor(Duration.ofMillis(1))
+        assertNull(notice.view.parent)
+        assertEquals(listOf(NativeNotice.Callback.DISMISS_EVENT_TIMEOUT), reasons)
+    }
+
     @Test fun shortTimeoutRetiresHandleAndCannotDispatchItsOldAction() {
         var actions = 0
         val reasons = mutableListOf<Int>()
@@ -415,13 +443,14 @@ class NativeNoticeTest {
 
     private fun layout() {
         val beforeLayout = android.os.SystemClock.uptimeMillis()
+        val beforeFocus = content.hasWindowFocus()
         shadowOf(Looper.getMainLooper()).idle()
         content.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(1800, View.MeasureSpec.EXACTLY))
         content.layout(0, 0, 1080, 1800)
-        focusWindow(true)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(anchor.isAttachedToWindow)
+        assertEquals("Layout must preserve existing window focus", beforeFocus, content.hasWindowFocus())
         assertEquals("Layout must not consume the notice timeout", beforeLayout, android.os.SystemClock.uptimeMillis())
     }
 
