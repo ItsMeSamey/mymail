@@ -1,0 +1,91 @@
+{
+  "scope": "Historical source attribution only. These dependencies are absent from the cited native combined runtime graph and are not represented as current APK dependencies. Exact notice bytes retained from the previous graph.",
+  "inventory": "build/termux/evidence/native-combined-debug-check/fossDebug-runtime-artifacts.json",
+  "inventory_sha256": "feab9f1fce0a95eead133f3c45575d1b294faeefa3f9439756ce185f6a69b476",
+  "records": [
+    {
+      "original_record": {
+        "component": "org.apache.commons:commons-lang3:3.7",
+        "artifact_sha256": "6e8dc31e046508d9953c96534edf0c2e0bfe6f468966b5b842b3f87e43b6a847",
+        "archive_entry": "META-INF/LICENSE.txt",
+        "text_sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+        "asset": "legal/dependencies/org.apache.commons/commons-lang3/3.7/LICENSE.txt",
+        "evidence": [
+          "actual fossDebugRuntimeClasspath artifact inventory",
+          "exact selected binary archive legal entry",
+          "inherited root META-INF exclusion"
+        ]
+      },
+      "archived_text": "docs/verification/retired-dependency-notices/texts/org.apache.commons/commons-lang3/3.7/LICENSE.txt",
+      "text_sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+    },
+    {
+      "original_record": {
+        "component": "org.apache.commons:commons-lang3:3.7",
+        "artifact_sha256": "6e8dc31e046508d9953c96534edf0c2e0bfe6f468966b5b842b3f87e43b6a847",
+        "archive_entry": "META-INF/NOTICE.txt",
+        "text_sha256": "87957e8bf911f2c0d5531020828cb6da296d9b93c4ce6b4fc9906c3f41e486e4",
+        "asset": "legal/dependencies/org.apache.commons/commons-lang3/3.7/NOTICE.txt",
+        "evidence": [
+          "actual fossDebugRuntimeClasspath artifact inventory",
+          "exact selected binary archive legal entry",
+          "inherited root META-INF exclusion"
+        ]
+      },
+      "archived_text": "docs/verification/retired-dependency-notices/texts/org.apache.commons/commons-lang3/3.7/NOTICE.txt",
+      "text_sha256": "87957e8bf911f2c0d5531020828cb6da296d9b93c4ce6b4fc9906c3f41e486e4"
+    },
+    {
+      "original_record": {
+        "component": "org.apache.commons:commons-text:1.3",
+        "artifact_sha256": "8185b3a5311092d83ed1f184c2d093b3105d726bbd76867c32b3511542bb99a8",
+        "archive_entry": "META-INF/NOTICE.txt",
+        "text_sha256": "c0cab441e4fd16472a238bda841e058ca3bac608aec298c16f87f80a3053a2d0",
+        "asset": "legal/dependencies/org.apache.commons/commons-text/1.3/NOTICE.txt",
+        "evidence": [
+          "actual fossDebugRuntimeClasspath artifact inventory",
+          "exact selected binary archive legal entry",
+          "inherited root META-INF exclusion"
+        ]
+      },
+      "archived_text": "docs/verification/retired-dependency-notices/texts/org.apache.commons/commons-text/1.3/NOTICE.txt",
+      "text_sha256": "c0cab441e4fd16472a238bda841e058ca3bac608aec298c16f87f80a3053a2d0"
+    },
+    {
+      "original_record": {
+        "component": "com.fleeksoft.ksoup:ksoup-android:0.2.6",
+        "artifact_sha256": "5acbcde6c83e9e2d08434c8b738f1316a82f4c121d7b6a8ffabcca7b53f3f063",
+        "text_sha256": "65b41631022bc7d4bdc4f2542400a7b5c7c159c8bcb250d7f0513664452fbc60",
+        "asset": "legal/dependencies/com.fleeksoft.ksoup/ksoup-android/0.2.6/LICENSE.txt",
+        "evidence": [
+          "actual fossDebugRuntimeClasspath artifact inventory",
+          "publisher source notice absent from selected binary artifact"
+        ],
+        "source_license_url": "https://raw.githubusercontent.com/fleeksoft/ksoup/0.2.6/LICENSE"
+      },
+      "archived_text": "docs/verification/retired-dependency-notices/texts/com.fleeksoft.ksoup/ksoup-android/0.2.6/LICENSE.txt",
+      "text_sha256": "65b41631022bc7d4bdc4f2542400a7b5c7c159c8bcb250d7f0513664452fbc60"
+    },
+    {
+      "original_record": {
+        "component": "com.github.ByteHamster:SearchPreference:2.7.3",
+        "artifact_sha256": "d1391b2f42287f69d1a678e86a5a854b1cd4e8b28023c7293aedc56d1e7e9099",
+        "text_sha256": "c2795f089308fc52757dd6b9b2b6477c1a43cb9a1c4abfc30e50bf0c9fd7e2b3",
+        "asset": "legal/dependencies/com.github.ByteHamster/SearchPreference/2.7.3/LICENSE.txt",
+        "evidence": [
+          "actual fossDebugRuntimeClasspath artifact inventory",
+          "publisher source notice absent from selected binary artifact"
+        ],
+        "source_license_url": "https://raw.githubusercontent.com/ByteHamster/SearchPreference/2.7.3/LICENSE"
+      },
+      "archived_text": "docs/verification/retired-dependency-notices/texts/com.github.ByteHamster/SearchPreference/2.7.3/LICENSE.txt",
+      "text_sha256": "c2795f089308fc52757dd6b9b2b6477c1a43cb9a1c4abfc30e50bf0c9fd7e2b3"
+    }
+  ],
+  "revalidated_inventory": {
+    "path": "build/termux/evidence/native-combined-app-retry2/fossDebug-runtime-artifacts.json",
+    "sha256": "37eed29d68e74d6b9169f4a078fab11b1e858f19a3ee6d51409e0b37ba5a8d4b",
+    "external_artifacts": 159,
+    "all_five_retired_records_still_absent": true
+  }
+}

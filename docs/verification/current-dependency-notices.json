@@ -1,5 +1,5 @@
 {
-  "scope": "Exact notices for dependencies verified in the resolved fossDebug runtime graph. Includes selected archive texts and publisher-source notices absent from binaries. Final APK packaging verification remains pending.",
+  "scope": "Exact notices verified against the fresh RD f0e14a7 fossDebug runtime inventory: 160 external artifact entries, 158 selected components. Required license text bytes are preserved. Actual APK packaging verification remains pending.",
   "packaging_gap": "Inherited root META-INF LICENSE/NOTICE exclusions and binaries without bundled license text require these explicit legal assets. Existing root LICENSE, NOTICE, and native UI license bytes are unchanged.",
   "records": [
     {
@@ -95,42 +95,6 @@
       ]
     },
     {
-      "component": "org.apache.commons:commons-lang3:3.7",
-      "artifact_sha256": "6e8dc31e046508d9953c96534edf0c2e0bfe6f468966b5b842b3f87e43b6a847",
-      "archive_entry": "META-INF/LICENSE.txt",
-      "text_sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
-      "asset": "legal/dependencies/org.apache.commons/commons-lang3/3.7/LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "exact selected binary archive legal entry",
-        "inherited root META-INF exclusion"
-      ]
-    },
-    {
-      "component": "org.apache.commons:commons-lang3:3.7",
-      "artifact_sha256": "6e8dc31e046508d9953c96534edf0c2e0bfe6f468966b5b842b3f87e43b6a847",
-      "archive_entry": "META-INF/NOTICE.txt",
-      "text_sha256": "87957e8bf911f2c0d5531020828cb6da296d9b93c4ce6b4fc9906c3f41e486e4",
-      "asset": "legal/dependencies/org.apache.commons/commons-lang3/3.7/NOTICE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "exact selected binary archive legal entry",
-        "inherited root META-INF exclusion"
-      ]
-    },
-    {
-      "component": "org.apache.commons:commons-text:1.3",
-      "artifact_sha256": "8185b3a5311092d83ed1f184c2d093b3105d726bbd76867c32b3511542bb99a8",
-      "archive_entry": "META-INF/NOTICE.txt",
-      "text_sha256": "c0cab441e4fd16472a238bda841e058ca3bac608aec298c16f87f80a3053a2d0",
-      "asset": "legal/dependencies/org.apache.commons/commons-text/1.3/NOTICE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "exact selected binary archive legal entry",
-        "inherited root META-INF exclusion"
-      ]
-    },
-    {
       "component": "org.apache.httpcomponents.client5:httpclient5:5.6.5",
       "artifact_sha256": "a10b555f7c85a720d1011a086d679d854b155816cde91a40198cc98c2b0867e8",
       "archive_entry": "META-INF/NOTICE",
@@ -179,17 +143,6 @@
       ]
     },
     {
-      "component": "com.fleeksoft.ksoup:ksoup-android:0.2.6",
-      "artifact_sha256": "5acbcde6c83e9e2d08434c8b738f1316a82f4c121d7b6a8ffabcca7b53f3f063",
-      "text_sha256": "65b41631022bc7d4bdc4f2542400a7b5c7c159c8bcb250d7f0513664452fbc60",
-      "asset": "legal/dependencies/com.fleeksoft.ksoup/ksoup-android/0.2.6/LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "publisher source notice absent from selected binary artifact"
-      ],
-      "source_license_url": "https://raw.githubusercontent.com/fleeksoft/ksoup/0.2.6/LICENSE"
-    },
-    {
       "component": "io.github.vinceglb:filekit-core-android:0.17.0",
       "artifact_sha256": "c568a3a56422b7018891e6622f7a75bbf43f91bc7bd1156e6061c6b944cee49a",
       "text_sha256": "5ceb0f372844932c328a4d34bfb6b1903b157d4b3467c5de484bfec8e5aea7ca",
@@ -210,17 +163,6 @@
         "publisher source notice absent from selected binary artifact"
       ],
       "source_license_url": "https://raw.githubusercontent.com/qos-ch/slf4j/v_1.7.36/LICENSE.txt"
-    },
-    {
-      "component": "com.github.ByteHamster:SearchPreference:2.7.3",
-      "artifact_sha256": "d1391b2f42287f69d1a678e86a5a854b1cd4e8b28023c7293aedc56d1e7e9099",
-      "text_sha256": "c2795f089308fc52757dd6b9b2b6477c1a43cb9a1c4abfc30e50bf0c9fd7e2b3",
-      "asset": "legal/dependencies/com.github.ByteHamster/SearchPreference/2.7.3/LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "publisher source notice absent from selected binary artifact"
-      ],
-      "source_license_url": "https://raw.githubusercontent.com/ByteHamster/SearchPreference/2.7.3/LICENSE"
     },
     {
       "component": "com.github.bumptech.glide:glide:4.16.0",
@@ -333,12 +275,33 @@
       "extraction": "exact base64-decoded Gitiles file bytes; camera POM declares BSD-3-Clause and AAR contains image processing native libraries"
     }
   ],
-  "resolved_inventory": "app-email/build/reports/legal/fossDebug-runtime-artifacts.json",
+  "resolved_inventory": "build/rd-build-handoff/f0e14a7-fossDebug-runtime-artifacts.json",
   "supporting_assets": [
     {
       "asset": "legal/dependencies/net.thunderbird.components/0.1.0/SOURCES.txt",
       "sha256": "9005a6dc2773522629ea9b38f7e21fedea4f8ce0af9a1e8d9dfda5d1dc25d041",
       "purpose": "Versioned published Source Code Form locations for unmodified MPL-2.0 components; this availability notice is generated, and does not replace the exact license text."
+    }
+  ],
+  "runtime_inventory": {
+    "source_commit": "f0e14a7d6ddda7e8f80e8a0a47a7b9bfa9649d94",
+    "sha256": "7b76677370d25afac9bf04461a80c845bd035cbc5987e54b96283924f9c2b72b",
+    "bytes": 92316,
+    "rd_path": "/mnt/downloads/dev/ai/email/.tmp/rd-build-f0e14a7/fossDebug-runtime-artifacts.json",
+    "cm_snapshot": "build/rd-build-handoff/f0e14a7-fossDebug-runtime-artifacts.json"
+  },
+  "publisher_license_evidence": [
+    {
+      "component": "androidx.viewpager2:viewpager2:1.1.0-beta02",
+      "artifact_sha256": "bafac3ca991ed68a2c7ca6ff352966d200b12e66a342d10f497cb8168f59054a",
+      "pom_sha256": "1c2485aab537e5e9cc6fbeb289f0422c0ba89b44a78d5ebcf2cdc27c51f0f503",
+      "declared_license": "The Apache Software License, Version 2.0",
+      "license_url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "shared_license_asset": "legal/LICENSE",
+      "shared_license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "embedded_legal_texts": 0,
+      "source_archive_cached": false,
+      "limit": "No additional notice text was observed in the selected binary; publisher POM and existing exact Apache license provide the recorded evidence."
     }
   ]
 }
