@@ -7,27 +7,25 @@ Every build variant uses version `0.1.0` and internal version code `4`. Both sta
 fixed until explicitly changed by the user; builds do not append version suffixes.
 The code remains `4` so existing test installs can update without resetting data.
 
-The UI is being ported to SmallThingz Native UI and Android Views. The fork retains
+The UI uses SmallThingz Native UI and Android Views. The fork retains
 the mail engine, account storage, compatible settings import/export, and selected
 OAuth/client identity profiles. Telemetry, donation/support surfaces and About
 screens are removed.
 
 ## Build
 
-On the connected Termux environment:
+Edit and commit on CM, push to Git, then build on RD in
+`/mnt/downloads/dev/ai/email` with JDK 21 and the Android SDK.
+The application module is `app-email`.
 
 ```sh
-./scripts/build-termux.sh :app-email:assembleFossDebug
+./gradlew --max-workers=4 -PunsignedDebug=true :app-email:assembleFossDebug
 ```
 
-On an Android SDK development machine:
-
-```sh
-./gradlew :app-email:assembleFossDebug
-```
-
-The current module name remains `app-email` until the coordinated rename.
-The Termux wrapper accepts explicit Gradle tasks and uses local ARM64 resource tools.
+Add `-PoptimizeDebug=true` for code and resource shrinking in the debug APK.
+Transfer the APK back to CM, verify its hash, sign with the existing key, and
+install and test on the physical device while preserving app data. Signing keys
+stay on CM.
 
 ## Status and verification
 
