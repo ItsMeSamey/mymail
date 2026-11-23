@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.widget.TextView
+import app.smallthings.email.compat.core.ui.nativeui.common.R
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextRole
@@ -276,17 +277,23 @@ open class NativeXmlTextView private constructor(
     }
 
     private fun captureAppearanceChannelColors(appearanceContext: Context, resource: Int) {
-        val attributes = intArrayOf(android.R.attr.textColorHint, android.R.attr.textColorLink)
+        val attributes = R.styleable.core_ui_common_NativeXmlTextColors
         val raw = appearanceContext.resources.newTheme().obtainStyledAttributes(resource, attributes)
         val resolved = appearanceContext.obtainStyledAttributes(resource, attributes)
         try {
             // Match TextView: supplied non-null appearance values are applied. A typography-only
             // appearance must not freeze channels that are still owned by the native palette.
-            if (raw.hasValue(0) && resolved.getColorStateList(0) != null) {
+            if (
+                raw.hasValue(R.styleable.core_ui_common_NativeXmlTextColors_android_textColorHint) &&
+                resolved.getColorStateList(R.styleable.core_ui_common_NativeXmlTextColors_android_textColorHint) != null
+            ) {
                 explicitHintColors = hintTextColors
                 hasExplicitHintColors = true
             }
-            if (raw.hasValue(1) && resolved.getColorStateList(1) != null) {
+            if (
+                raw.hasValue(R.styleable.core_ui_common_NativeXmlTextColors_android_textColorLink) &&
+                resolved.getColorStateList(R.styleable.core_ui_common_NativeXmlTextColors_android_textColorLink) != null
+            ) {
                 explicitLinkColors = linkTextColors
                 hasExplicitLinkColors = true
             }
@@ -371,18 +378,18 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
     init {
         val values = context.obtainStyledAttributes(
             attrs,
-            intArrayOf(android.R.attr.textAppearance, android.R.attr.singleLine, android.R.attr.bufferType, android.R.attr.textColor, android.R.attr.lineHeight, android.R.attr.layoutDirection, android.R.attr.textDirection, android.R.attr.textAlignment),
+            R.styleable.core_ui_common_NativeXmlTextView,
             defStyleAttr, 0,
         )
         var resolvedLineHeight: TypedValue? = null
         try {
-            appearance = values.getResourceId(0, 0)
-            layoutDirection = values.getInt(5, android.view.View.LAYOUT_DIRECTION_INHERIT)
-            textDirection = values.getInt(6, android.view.View.TEXT_DIRECTION_INHERIT)
-            textAlignment = values.getInt(7, android.view.View.TEXT_ALIGNMENT_INHERIT)
-            resolvedLineHeight = values.peekValue(4)?.let { TypedValue().apply { setTo(it) } }
-            singleLine = values.getBoolean(1, false)
-            bufferType = when (values.getInt(2, 0)) {
+            appearance = values.getResourceId(R.styleable.core_ui_common_NativeXmlTextView_android_textAppearance, 0)
+            layoutDirection = values.getInt(R.styleable.core_ui_common_NativeXmlTextView_android_layoutDirection, android.view.View.LAYOUT_DIRECTION_INHERIT)
+            textDirection = values.getInt(R.styleable.core_ui_common_NativeXmlTextView_android_textDirection, android.view.View.TEXT_DIRECTION_INHERIT)
+            textAlignment = values.getInt(R.styleable.core_ui_common_NativeXmlTextView_android_textAlignment, android.view.View.TEXT_ALIGNMENT_INHERIT)
+            resolvedLineHeight = values.peekValue(R.styleable.core_ui_common_NativeXmlTextView_android_lineHeight)?.let { TypedValue().apply { setTo(it) } }
+            singleLine = values.getBoolean(R.styleable.core_ui_common_NativeXmlTextView_android_singleLine, false)
+            bufferType = when (values.getInt(R.styleable.core_ui_common_NativeXmlTextView_android_bufferType, 0)) {
                 1 -> TextView.BufferType.SPANNABLE
                 2 -> TextView.BufferType.EDITABLE
                 else -> TextView.BufferType.NORMAL

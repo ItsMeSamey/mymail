@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.base.toolbar
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.view.Choreographer
@@ -195,6 +196,8 @@ class NativeMailMenu @JvmOverloads constructor(
      * accessible row; attach a delegate there to supply framework MenuItem checked semantics.
      * The native row still owns click admission, focus, enabled state and input cancellation.
      */
+    // Native menu icon payload; its row owns palette, input and checked semantics.
+    @SuppressLint("AppCompatCustomView")
     private class MenuIconView(context: Context) : ImageView(context) {
         private var bound: MenuIcon? = null
         private val semantics = object : View.AccessibilityDelegate() {

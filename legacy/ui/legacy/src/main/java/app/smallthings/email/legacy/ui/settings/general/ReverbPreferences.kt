@@ -69,7 +69,7 @@ internal fun bindNative(holder: PreferenceViewHolder, preference: Preference, fo
     holder.itemView.isFocusable = false
     holder.itemView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
-    val content = (container.getChildAt(0) as? ReverbPreferenceContent) ?: ReverbPreferenceContent(container.context).also {
+    val content = (container.getChildAt(0) as? ReverbPreferenceContent) ?: ReverbPreferenceContent(container.context, holder.itemView).also {
         container.removeAllViews()
         container.addView(it, FrameLayout.LayoutParams(-1, -2))
     }
@@ -81,7 +81,10 @@ internal fun bindNativePreferenceEdges(holder: PreferenceViewHolder, first: Bool
     (container.getChildAt(0) as? ReverbPanelContent)?.bindEdges(first, last)
 }
 
-private class ReverbPreferenceContent(context: Context) : FrameLayout(context), ReverbPanelContent {
+private class ReverbPreferenceContent(
+    context: Context,
+    private val preferenceView: View,
+) : FrameLayout(context), ReverbPanelContent {
     private var preference: Preference? = null
     private var currentKind: String? = null
     private var actionOnly = false
@@ -119,6 +122,13 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
         }
     }
 
+    private fun dispatchPreferenceClick() {
+        if (preference?.isEnabled != true) return
+        // AndroidX installed this listener during onBindViewHolder; it owns the complete guarded click pipeline.
+        // The native control already emits click feedback, so do not call the parent's performClick().
+        preferenceView.callOnClick()
+    }
+
     private fun create(kind: String) {
         val ui = context.reverbUiEnvironment()
         val container = ui.appearance.groupSurfaces.settingsGroup.create(context)
@@ -134,7 +144,7 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
                 NativeToggleRow(context, label, summary, NativeMaterialSwitchView(context, ui.colors.switchPalette),
                     onChanged = {
                         // The Preference owns toggle order, change veto and specialized click listeners.
-                        preference?.takeIf { it.isEnabled }?.performClick()
+                        dispatchPreferenceClick()
                         paint()
                     }).also { toggle = it }
             }
@@ -146,7 +156,7 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
                 val arrow = ImageView(context).apply { setImageResource(android.R.drawable.arrow_down_float) }
                 NativeDropdown<String>(context, label, value,
                     NativeDropdownIcon(arrow) { arrow.setColorFilter(it) }, dropdownColors(), inputRoot = { rootView },
-                    onBinding = { _, _ -> }, open = { _, _ -> preference?.takeIf { it.isEnabled }?.performClick() },
+                    onBinding = { _, _ -> }, open = { _, _ -> dispatchPreferenceClick() },
                 ).also { dropdown = it }
             }
             else -> NativeSettingsRow(context, ui.colors.settingsControls).also { row ->
@@ -203,7 +213,7 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
             applyPalette(ui.colors.settingsControls)
             isEnabled = selected.isEnabled
             if (segments == null) bind(selected.title ?: "", detail = selected.summary, icon = selected.icon) {
-                selected.performClick()
+                dispatchPreferenceClick()
             } else bind(selected.title ?: "", icon = selected.icon)
         }
         if (selected is ListPreference && !actionOnly) {

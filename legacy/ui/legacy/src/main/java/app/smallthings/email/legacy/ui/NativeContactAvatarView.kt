@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
@@ -20,6 +21,8 @@ open class NativeContactAvatarView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
     private val surface = NativeRoundedClipLayout(context, radiusPx = null, softwareClip = true)
 
+    // Glide bitmap payload; the native surface owns clipping and host XML binding.
+    @SuppressLint("AppCompatCustomView")
     val imageView: ImageView = object : ImageView(context) {
         override fun setImageDrawable(drawable: Drawable?) {
             super.setImageDrawable(drawable)

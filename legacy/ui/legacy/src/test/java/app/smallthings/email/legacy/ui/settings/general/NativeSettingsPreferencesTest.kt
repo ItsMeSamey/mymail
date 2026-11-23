@@ -2,12 +2,15 @@ package app.smallthings.email.legacy.ui.settings.general
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceViewHolder
 import androidx.appcompat.app.AppCompatActivity
 import app.smallthings.email.legacy.ui.R
@@ -18,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
@@ -153,6 +157,104 @@ class NativeSettingsPreferencesTest {
         assertEquals(1, dialogs)
         assertEquals(0, changes)
         assertEquals("one", preference.value)
+    }
+
+    @Test
+    fun `native activation preserves the bound framework click pipeline without parent click feedback`() {
+        data class Case(
+            val enabled: Boolean = true,
+            val selectable: Boolean = true,
+            val handled: Boolean = false,
+            val treeHandled: Boolean = false,
+        )
+        val cases = listOf(
+            Case(), Case(handled = true), Case(treeHandled = true),
+            Case(enabled = false), Case(selectable = false),
+        )
+        for (case in cases) {
+            val fragment = ClickContractFragment().apply {
+                preferenceEnabled = case.enabled
+                preferenceSelectable = case.selectable
+                handleClick = case.handled
+                handleTreeClick = case.treeHandled
+            }
+            controller.get().supportFragmentManager.beginTransaction()
+                .replace(android.R.id.content, fragment).commitNow()
+            val host = ClickTrackingHost(context())
+            LayoutInflater.from(context()).inflate(R.layout.preference_reverb, host, true)
+            val holder = PreferenceViewHolder.createInstanceForTests(host)
+            fragment.action.onBindViewHolder(holder)
+            val content = controller.get().findViewById<ViewGroup>(android.R.id.content)
+            content.addView(host, ViewGroup.LayoutParams(-1, -2))
+            val row = descendants(host).filterIsInstance<NativeSettingsRow>().single()
+            assertTrue(row.isAttachedToWindow && row.isShown)
+            val activated = row.performClick()
+            if (case.enabled) assertTrue(activated)
+            if (!case.enabled || !case.selectable) {
+                // Exercise the framework gate too, even if native input admission already stopped activation.
+                assertTrue(host.callOnClick())
+            }
+            val expected = when {
+                !case.enabled || !case.selectable -> emptyList()
+                case.handled -> listOf("onClick", "listener")
+                else -> listOf("onClick", "listener", "tree")
+            }
+            assertEquals(expected, fragment.events)
+            val expectedIntent = case.enabled && case.selectable && !case.handled && !case.treeHandled
+            val launched = shadowOf(controller.get()).nextStartedActivity
+            assertEquals(if (expectedIntent) "test.preference.ACTION" else null, launched?.action)
+            assertNull(shadowOf(controller.get()).nextStartedActivity)
+            assertEquals(0, host.performClickCalls)
+            content.removeView(host)
+        }
+    }
+
+    private class ClickTrackingHost(context: Context) : FrameLayout(context) {
+        var performClickCalls = 0
+            private set
+        override fun performClick(): Boolean {
+            performClickCalls++
+            return super.performClick()
+        }
+    }
+
+    class ClickContractFragment : PreferenceFragmentCompat() {
+        var preferenceEnabled = true
+        var preferenceSelectable = true
+        var handleClick = false
+        var handleTreeClick = false
+        val events = mutableListOf<String>()
+        lateinit var action: Preference
+            private set
+
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+            action = object : Preference(requireContext()) {
+                override fun onClick() { events += "onClick" }
+                override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                    super.onBindViewHolder(holder)
+                    bindNative(holder, this)
+                }
+            }.apply {
+                key = "click_contract"
+                title = "Action"
+                layoutResource = R.layout.preference_reverb
+                isEnabled = preferenceEnabled
+                isSelectable = preferenceSelectable
+                intent = Intent("test.preference.ACTION")
+                onPreferenceClickListener = Preference.OnPreferenceClickListener {
+                    events += "listener"
+                    handleClick
+                }
+            }
+            preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
+                addPreference(action)
+            }
+        }
+
+        override fun onPreferenceTreeClick(preference: Preference): Boolean {
+            events += "tree"
+            return handleTreeClick
+        }
     }
 
     private fun bind(preference: Preference): PreferenceViewHolder {

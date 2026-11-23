@@ -9,8 +9,8 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
-import androidx.appcompat.view.SupportMenuInflater
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
@@ -22,7 +22,7 @@ import smallthingz.ui.animation.core.FastOutSlowInEasing
  * selection chrome with the same native toolbar as the rest of the window.
  */
 class NativeMailActionMode private constructor(
-    private val activity: ComponentActivity,
+    private val activity: AppCompatActivity,
     private val normalToolbar: NativeMailToolbar,
     private val callback: Callback,
     private val fade: ToolbarFade,
@@ -143,7 +143,9 @@ class NativeMailActionMode private constructor(
     }
 
     override fun getMenu(): Menu = toolbar.menu
-    override fun getMenuInflater(): MenuInflater = SupportMenuInflater(toolbar.context)
+    // The public AppCompat entry point preserves app: menu attributes and the installed
+    // support toolbar's themed context, without constructing a library-restricted inflater.
+    override fun getMenuInflater(): MenuInflater = activity.menuInflater
     override fun getTitle(): CharSequence? = titleText
     override fun getSubtitle(): CharSequence? = subtitleText
     override fun getCustomView(): View? = customHeading
@@ -173,7 +175,7 @@ class NativeMailActionMode private constructor(
 
     /** Owns replacement before invoking callbacks, including synchronous nested starts. */
     class Controller(
-        private val activity: ComponentActivity,
+        private val activity: AppCompatActivity,
         private val normalToolbar: () -> NativeMailToolbar,
     ) {
         private var current: NativeMailActionMode? = null
@@ -204,12 +206,12 @@ class NativeMailActionMode private constructor(
     }
 
     companion object {
-        private fun canStart(activity: ComponentActivity, toolbar: NativeMailToolbar): Boolean =
+        private fun canStart(activity: AppCompatActivity, toolbar: NativeMailToolbar): Boolean =
             !activity.isFinishing && activity.lifecycle.currentState != Lifecycle.State.DESTROYED &&
                 toolbar.parent is ViewGroup
 
         fun start(
-            activity: ComponentActivity,
+            activity: AppCompatActivity,
             normalToolbar: NativeMailToolbar,
             callback: Callback,
             onFinished: (NativeMailActionMode) -> Unit,

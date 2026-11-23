@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mail.message.list.ui.component.organism
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -685,6 +686,8 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
 }
 
 /** A recycled row must not keep an obsolete contact-image request alive. */
+// Glide image target; requests, cropping and recycling are explicitly controlled.
+@SuppressLint("AppCompatCustomView")
 private class MessageAvatarImage(context: Context, private var model: Any?) : ImageView(context) {
     private var requests: RequestManager? = null
     private val target = DrawableImageViewTarget(this)

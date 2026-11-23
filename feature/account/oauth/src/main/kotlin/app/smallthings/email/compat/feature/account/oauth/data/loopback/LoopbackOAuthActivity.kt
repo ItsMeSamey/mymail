@@ -153,7 +153,12 @@ class LoopbackOAuthReturnActivity : Activity() {
                 val task = runCatching {
                     getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
                         val info = it.taskInfo
-                        info != null && info.taskId == active.ownerTaskId && info.numActivities > 0
+                        info != null &&
+                            (if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                info.taskId
+                            } else {
+                                info.persistentId
+                            }) == active.ownerTaskId && info.numActivities > 0
                     }
                 }.getOrNull()
                 // OEM foreground restrictions must not lose a completed result. The original Activity can

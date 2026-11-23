@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.compose
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
@@ -216,20 +217,28 @@ class NativeComposerToolbar @JvmOverloads constructor(
         bindActions()
     }
 
-    override fun canShowOverflowMenu(): Boolean = !closed && visibility == View.VISIBLE &&
+    // AppCompat's ToolbarWidgetWrapper queries this inherited bridge. Answer from native
+    // content, not the hidden ActionMenuView; there is no public replacement override.
+    @SuppressLint("RestrictedApi")
+    override fun canShowOverflowMenu(): Boolean = canShowNativeOverflow()
+
+    private fun canShowNativeOverflow(): Boolean = !closed && visibility == View.VISIBLE &&
         currentMenu?.let { menu -> (0 until menu.size()).any { index ->
             menu.getItem(index).let { it.isVisible && it.itemId != R.id.add_attachment && it.itemId != R.id.send }
         } } == true
 
     override fun showOverflowMenu(): Boolean {
-        if (!admitted() || !canShowOverflowMenu()) return false
+        if (!admitted() || !canShowNativeOverflow()) return false
         popup?.close()
         popup = NativeComposerMenu(overflow, checkNotNull(currentMenu), setOf(R.id.add_attachment, R.id.send))
             .also { it.show() }
         return popup?.isShowing == true
     }
     override fun isOverflowMenuShowing(): Boolean = popup?.isShowing == true
-    override fun isOverflowMenuShowPending(): Boolean = false
+    // AppCompat defines this as queued OR already showing. Native opening is synchronous,
+    // so only the actual popup state applies; never consult the hidden framework presenter.
+    @SuppressLint("RestrictedApi")
+    override fun isOverflowMenuShowPending(): Boolean = isOverflowMenuShowing()
     override fun hideOverflowMenu(): Boolean {
         val showing = isOverflowMenuShowing()
         popup?.close()

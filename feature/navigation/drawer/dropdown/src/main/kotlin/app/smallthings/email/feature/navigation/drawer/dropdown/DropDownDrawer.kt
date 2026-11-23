@@ -56,7 +56,7 @@ class DropDownDrawer(
         // Forward insets to the retained native drawer content.
         ViewCompat.setOnApplyWindowInsetsListener(drawer) { _, insets ->
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            val inset = if (ViewCompat.getLayoutDirection(drawer) == android.view.View.LAYOUT_DIRECTION_RTL) cutout.right else cutout.left
+            val inset = if (ViewCompat.getLayoutDirection(drawer) == ViewCompat.LAYOUT_DIRECTION_RTL) cutout.right else cutout.left
             val width = (360 * parent.resources.displayMetrics.density).toInt() + inset
             if (drawerContent.layoutParams.width != width) {
                 drawerContent.layoutParams = drawerContent.layoutParams.apply { this.width = width }

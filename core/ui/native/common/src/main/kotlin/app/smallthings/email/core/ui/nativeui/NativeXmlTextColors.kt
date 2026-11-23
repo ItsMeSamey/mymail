@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.util.TypedValue
+import androidx.annotation.StyleableRes
+import app.smallthings.email.compat.core.ui.nativeui.common.R
 import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeColorsR
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
@@ -155,6 +157,14 @@ internal class NativeXmlColorSource(
     private val defStyleAttr: Int,
     private val attribute: Int,
 ) {
+    @StyleableRes
+    private val valueIndex = when (attribute) {
+        android.R.attr.textColor -> R.styleable.core_ui_common_NativeXmlTextColors_android_textColor
+        android.R.attr.textColorHint -> R.styleable.core_ui_common_NativeXmlTextColors_android_textColorHint
+        android.R.attr.textColorLink -> R.styleable.core_ui_common_NativeXmlTextColors_android_textColorLink
+        android.R.attr.textColorHighlight -> R.styleable.core_ui_common_NativeXmlTextColors_android_textColorHighlight
+        else -> error("Unsupported XML text color attribute")
+    }
     private val styleResource = attrs?.styleAttribute ?: 0
     private val appearance: Int
     private val directAttribute: Int
@@ -162,10 +172,10 @@ internal class NativeXmlColorSource(
     private val literal: ColorStateList?
 
     init {
-        val values = context.obtainStyledAttributes(attrs, intArrayOf(attribute, android.R.attr.textAppearance), defStyleAttr, 0)
+        val values = context.obtainStyledAttributes(attrs, R.styleable.core_ui_common_NativeXmlTextColors, defStyleAttr, 0)
         val raw = attrs?.let { context.resources.obtainAttributes(it, intArrayOf(attribute)) }
         try {
-            appearance = values.getResourceId(1, 0)
+            appearance = values.getResourceId(R.styleable.core_ui_common_NativeXmlTextColors_android_textAppearance, 0)
             // XmlBlock.getAttributeResourceValue excludes TYPE_ATTRIBUTE. Read without a theme
             // so ?attr identity survives instead of freezing its currently resolved RGB value.
             val value = raw?.peekValue(0)
@@ -177,7 +187,7 @@ internal class NativeXmlColorSource(
                 value.type == TypedValue.TYPE_REFERENCE -> value.data
                 else -> 0
             }
-            literal = if (value != null && directAttribute == 0 && directResource == 0) values.getColorStateList(0) else null
+            literal = if (value != null && directAttribute == 0 && directResource == 0) values.getColorStateList(valueIndex) else null
         } finally {
             raw?.recycle()
             values.recycle()

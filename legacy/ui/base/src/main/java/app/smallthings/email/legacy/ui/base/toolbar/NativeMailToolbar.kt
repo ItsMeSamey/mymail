@@ -407,7 +407,9 @@ class NativeMailToolbar @JvmOverloads constructor(
         return popup?.isShowing == true
     }
     override fun isOverflowMenuShowing(): Boolean = popup?.isShowing == true
-    override fun isOverflowMenuShowPending(): Boolean = false
+    // AppCompat's pending query includes an already showing popup. Native opening is
+    // synchronous, so there is no separate queued request to report.
+    override fun isOverflowMenuShowPending(): Boolean = isOverflowMenuShowing()
     override fun hideOverflowMenu(): Boolean {
         val showing = isOverflowMenuShowing()
         popup?.close()

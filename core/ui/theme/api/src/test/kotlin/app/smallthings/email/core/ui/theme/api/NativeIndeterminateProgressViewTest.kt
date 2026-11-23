@@ -80,6 +80,24 @@ class NativeIndeterminateProgressViewTest {
     }
 
     @Test
+    fun `distinct XML width and height bounds retain framework measurements`() {
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.minWidth, "29dp")
+            .addAttribute(android.R.attr.maxWidth, "37dp")
+            .addAttribute(android.R.attr.minHeight, "43dp")
+            .addAttribute(android.R.attr.maxHeight, "61dp")
+            .build()
+        val original = ProgressBar(activity, attrs)
+        val native = NativeIndeterminateProgressView(activity, attrs)
+        val limit = View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.AT_MOST)
+        original.measure(limit, limit)
+        native.measure(limit, limit)
+        assertTrue(original.measuredWidth != original.measuredHeight)
+        assertEquals(original.measuredWidth, native.measuredWidth)
+        assertEquals(original.measuredHeight, native.measuredHeight)
+    }
+
+    @Test
     fun `fixed attachment and save bounds contain one centered square native indicator`() {
         listOf(32 to 32, 40 to 40, 80 to 40).forEach { (width, height) ->
             val native = NativeIndeterminateProgressView(activity)
