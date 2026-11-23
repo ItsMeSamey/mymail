@@ -194,10 +194,12 @@ class NativeNavigationHostTest {
     }
 
     @Test
-    fun `RTL reverses route travel and pausing settles the current editor`() = withMotionScale(1f) {
+    fun `RTL reverses route travel and pausing settles the current editor`() = withRtlMotionScale(1f) {
         Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
             activity.host.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+            idleMain()
+            assertEquals(android.view.View.LAYOUT_DIRECTION_RTL, activity.host.layoutDirection)
             activity.host.navigate(NavigationHostTestActivity.DETAILS)
             val editor = activity.host.getChildAt(0)
             assertTrue(editor.translationX < 0f)
@@ -227,6 +229,20 @@ class NativeNavigationHostTest {
             assertEquals(1f, restored.alpha, 0f)
             assertEquals(0f, restored.translationX, 0f)
             assertEquals("motion draft", activity.models.getValue(NavigationHostTestActivity.DETAILS).draft)
+        }
+    }
+
+    // Config.NONE omits the production manifests' supportsRtl application flag. Supply the
+    // same platform capability before constructing Views, and restore process metadata after use.
+    private fun withRtlMotionScale(scale: Float, block: () -> Unit) {
+        val info = RuntimeEnvironment.getApplication().applicationInfo
+        val flags = info.flags
+        val targetSdk = info.targetSdkVersion
+        info.flags = flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+        info.targetSdkVersion = 28
+        try { withMotionScale(scale, block) } finally {
+            info.flags = flags
+            info.targetSdkVersion = targetSdk
         }
     }
 

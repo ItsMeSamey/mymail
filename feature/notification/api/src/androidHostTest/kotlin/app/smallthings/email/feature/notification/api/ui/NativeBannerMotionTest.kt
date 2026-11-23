@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import java.time.Duration
@@ -139,15 +140,25 @@ class NativeBannerMotionTest {
         val type = android.animation.ValueAnimator::class.java
         val original = type.getDeclaredMethod("getDurationScale").invoke(null) as Float
         val setter = type.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE)
-        setter.invoke(null, scale)
+        val framePaused = ShadowChoreographer.isPaused()
+        val frameDelay = ShadowChoreographer.getFrameDelay()
         try {
+            // PAUSED Looper alone leaves vsync auto-advancing the virtual clock during layout.
+            // Advance frames only through the explicit idleFor budgets used by each assertion.
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            setter.invoke(null, scale)
             Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
                 val host = TestHost(controller.get())
                 controller.get().setContentView(host)
-                block(host)
-                host.motion.finish()
+                try { block(host) } finally { host.motion.finish() }
             }
-        } finally { setter.invoke(null, original) }
+        } finally {
+            try { setter.invoke(null, original) } finally {
+                ShadowChoreographer.setFrameDelay(frameDelay)
+                ShadowChoreographer.setPaused(framePaused)
+            }
+        }
     }
 
     private class TestHost(activity: Activity) : LinearLayout(activity) {
@@ -175,9 +186,12 @@ class NativeBannerMotionTest {
         override fun dispatchTouchEvent(event: MotionEvent): Boolean =
             if (motion.isRetiring) true else super.dispatchTouchEvent(event)
         fun measureAndLayout() {
+            val before = android.os.SystemClock.uptimeMillis()
             measure(MeasureSpec.makeMeasureSpec(320, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(500, MeasureSpec.AT_MOST))
             layout(0, 0, measuredWidth, measuredHeight)
+            assertEquals("Measurement must not consume the test's animation budget",
+                before, android.os.SystemClock.uptimeMillis())
         }
     }
 }

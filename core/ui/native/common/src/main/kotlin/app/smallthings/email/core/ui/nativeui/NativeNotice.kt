@@ -563,7 +563,8 @@ class NativeNoticeHost internal constructor(
 
     private fun animateVisual(x: Float, y: Float, opacity: Float, duration: Long, finished: (() -> Unit)? = null) {
         stopMotion()
-        if (!ValueAnimator.areAnimatorsEnabled() || !isAttachedToWindow || !hasWindowFocus() || !isLaidOut) {
+        // The first onLayout callback has valid dimensions before View marks isLaidOut true.
+        if (!ValueAnimator.areAnimatorsEnabled() || !isAttachedToWindow || !hasWindowFocus() || width <= 0 || height <= 0) {
             translationX = x; translationY = y; alpha = opacity
             finished?.invoke()
             return
