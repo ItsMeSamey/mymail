@@ -1,15 +1,14 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general.components
 
 import android.content.Context
-import android.graphics.Color
 import android.view.View
 import android.widget.FrameLayout
-import androidx.core.graphics.ColorUtils
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
+import app.smallthings.email.feature.account.avatar.ui.accountAvatarIconTint
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeSettingsRow
 
@@ -70,15 +69,6 @@ private class NativeAccountProfileView(context: Context) : FrameLayout(context) 
     }
 }
 
-/** The icon sits on the account color, which can differ substantially from the settings surface. */
-internal fun accountProfileIconTint(accountColor: Int, surfaceColor: Int, preferredColor: Int): Int {
-    val background = ColorUtils.compositeColors(accountColor, surfaceColor)
-    if (ColorUtils.calculateContrast(preferredColor, background) >= 4.5) return preferredColor
-    return if (ColorUtils.calculateContrast(Color.BLACK, background) >=
-        ColorUtils.calculateContrast(Color.WHITE, background)
-    ) {
-        Color.BLACK
-    } else {
-        Color.WHITE
-    }
-}
+/** Preserve the profile helper contract while sharing its contrast policy with other account avatars. */
+internal fun accountProfileIconTint(accountColor: Int, surfaceColor: Int, preferredColor: Int): Int =
+    accountAvatarIconTint(accountColor, surfaceColor, preferredColor)

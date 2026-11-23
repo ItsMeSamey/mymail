@@ -100,15 +100,20 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
     ) {
         val large = size == AvatarSize.LARGE
         val diameter = dp(if (large) 64f else 48f)
+        val surfaceColor = colors?.monogramSurface ?: context.nativePalette().raised
         val backgroundColor = if (avatar is Avatar.Monogram) {
             ColorUtils.compositeColors(
                 ColorUtils.setAlphaComponent(color, 51),
-                colors?.monogramSurface ?: context.nativePalette().raised,
+                surfaceColor,
             )
         } else {
             color
         }
-        val iconTint = colors?.iconTint ?: context.nativeOnSecondaryColor()
+        val iconTint = colors?.iconTint ?: accountAvatarIconTint(
+            accountColor = backgroundColor,
+            surfaceColor = surfaceColor,
+            preferredColor = context.nativeOnSecondaryColor(),
+        )
         val ownLayout = layoutParams
         if (ownLayout == null) {
             layoutParams = LayoutParams(diameter, diameter)
@@ -270,5 +275,18 @@ private class AvatarImageView(context: Context) : ImageView(context) {
         requestManager?.clear(this)
         requestManager = null
         super.onDetachedFromWindow()
+    }
+}
+
+/** The icon sits on the account color, which can differ substantially from the settings surface. */
+fun accountAvatarIconTint(accountColor: Int, surfaceColor: Int, preferredColor: Int): Int {
+    val background = ColorUtils.compositeColors(accountColor, surfaceColor)
+    if (ColorUtils.calculateContrast(preferredColor, background) >= 4.5) return preferredColor
+    return if (ColorUtils.calculateContrast(Color.BLACK, background) >=
+        ColorUtils.calculateContrast(Color.WHITE, background)
+    ) {
+        Color.BLACK
+    } else {
+        Color.WHITE
     }
 }

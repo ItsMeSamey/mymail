@@ -50,7 +50,7 @@ private class NativeSaveServerSettingsScreen(
     private val viewModel: ViewModel,
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
-    private val content = SaveServerSettingsContent(context)
+    private val content = SaveServerSettingsContent(context, lifecycleOwner)
     private val backLabel = context.getString(app.smallthings.email.compat.feature.account.common.R.string.account_common_button_back)
     private val ink = themeColor(android.R.attr.textColorPrimary, Color.BLACK)
     private val accent = themeColor(android.R.attr.colorAccent, ink)

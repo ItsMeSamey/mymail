@@ -10,7 +10,7 @@ import android.util.TypedValue
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.ProgressBar
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -83,7 +83,7 @@ class NativeComposerAttachmentGroup @JvmOverloads constructor(
         text(R.id.attachment_size, NativeTypographyRole.BODY_SMALL, ui.colors.muted)
         findViewById<ImageView>(R.id.attachment_type).imageTintList = ColorStateList.valueOf(ui.colors.muted)
         findViewById<ImageView>(R.id.attachment_preview).setBackgroundColor(ui.colors.surface)
-        findViewById<ProgressBar>(R.id.progressBar).indeterminateTintList = ColorStateList.valueOf(ui.colors.primary)
+        findViewById<NativeIndeterminateProgressView>(R.id.progressBar).setProgressColor(ui.colors.primary)
         // Images, filenames, attachment IDs, progress visibility and delete listener stay source-owned.
     }
 }

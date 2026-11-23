@@ -7,7 +7,7 @@
     android:layout_height="wrap_content"
     >
 
-    <ProgressBar
+    <app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
         android:id="@+id/message_details_progress"
         style="?android:attr/progressBarStyle"
         android:layout_width="wrap_content"

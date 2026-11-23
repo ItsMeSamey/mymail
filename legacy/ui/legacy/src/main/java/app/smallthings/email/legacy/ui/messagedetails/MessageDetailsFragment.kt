@@ -7,7 +7,6 @@ import android.content.IntentSender.SendIntentException
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
-import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.core.view.isVisible
@@ -69,7 +68,7 @@ class MessageDetailsFragment : DialogFragment() {
         val owner = MessageDetailsSheet(requireActivity().window.decorView, ::dismissAllowingStateLoss)
         sheet = owner
         val view = owner.content
-        val progressBar = view.findViewById<ProgressBar>(R.id.message_details_progress)
+        val progressBar = view.findViewById<View>(R.id.message_details_progress)
         val errorView = view.findViewById<View>(R.id.message_details_error)
         val recyclerView = owner.recyclerView
         initializeRecyclerView(recyclerView)
