@@ -1,0 +1,37 @@
+{
+  "scope": "Tracked .kt and .java files in src/main, commonMain, androidMain, jvmMain, foss and release. Excludes dependencies, test-only source sets, documentation and binary/resources. Counts source text, not packaged or reachable code, APK size or runtime speed.",
+  "upstream": {
+    "revision": "2d881297d9005af4d8035d382f078d07aaa0e079",
+    "files": 2803,
+    "bytes": 8341101,
+    "physical_lines": 222920,
+    "nonblank_lines": 195081
+  },
+  "fork": {
+    "revision": "4268637ef7d393faaec39db6086408667bb7b2f6",
+    "files": 2229,
+    "bytes": 7689542,
+    "physical_lines": 192219,
+    "nonblank_lines": 167577
+  },
+  "reduction": {
+    "files": {
+      "absolute": 574,
+      "percent": 20.478
+    },
+    "bytes": {
+      "absolute": 651559,
+      "percent": 7.811
+    },
+    "physical_lines": {
+      "absolute": 30701,
+      "percent": 13.772
+    },
+    "nonblank_lines": {
+      "absolute": 27504,
+      "percent": 14.099
+    }
+  },
+  "external_native_library_excluded": true,
+  "not_an_apk_or_speed_measurement": true
+}
