@@ -203,4 +203,105 @@ class DefaultHtmlSignatureSanitizerTest {
         assertThat(result).doesNotContain("javascript")
         assertThat(result).doesNotContain("alert")
     }
+
+
+    @Test
+    fun `sanitize preserves valid tables`() {
+        val input = "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td colspan=\"2\">C</td></tr></tbody></table>"
+        val expected = "<table>\n <thead>\n  <tr>\n   <th>A</th>\n   <th>B</th>\n  </tr>\n </thead>\n <tbody>\n  <tr>\n   <td colspan=\"2\">C</td>\n  </tr>\n </tbody>\n</table>"
+
+        assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+    }
+
+    @Test
+    fun `sanitize preserves Unicode and signature styling`() {
+        val cases = listOf(
+            "Regards — résumé 你好 مرحبا 👩🏽‍💻" to "Regards — résumé 你好 مرحبا 👩🏽‍💻",
+            "<div class=\"signature\" dir=\"rtl\" style=\"color: red; font-size: 12px\">שלום</div>" to "<div class=\"signature\" dir=\"rtl\" style=\"color: red; font-size: 12px\">שלום</div>",
+        )
+
+        for ((input, expected) in cases) {
+            assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `sanitize preserves inline cid and data image sources`() {
+        val cases = listOf(
+            "<img src=\"cid:photo@example.invalid\">x" to "<img src=\"cid:photo@example.invalid\">x",
+            "<img src=\"data:image/png;base64,AAAA\">x" to "<img src=\"data:image/png;base64,AAAA\">x",
+        )
+
+        for ((input, expected) in cases) {
+            assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `sanitize retains the existing relaxed ftp link protocol`() {
+        val input = "<a href=\"ftp://example.invalid/x\">x</a>"
+        val expected = "<a href=\"ftp://example.invalid/x\">x</a>"
+
+        assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+    }
+
+    @Test
+    fun `sanitize removes obfuscated script URL protocols`() {
+        val cases = listOf(
+            "<a href=\"JaVaScRiPt:alert(1)\">x</a>" to "<a>x</a>",
+            "<a href=\"java\nscript:alert(1)\">x</a>" to "<a>x</a>",
+            "<a href=\"java\tscript:alert(1)\">x</a>" to "<a>x</a>",
+            "<a href=\"java\rscript:alert(1)\">x</a>" to "<a>x</a>",
+            "<a href=\"&#106;avascript:alert(1)\">x</a>" to "<a>x</a>",
+            "<a href=\"jav&#x61;script:alert(1)\">x</a>" to "<a>x</a>",
+            "<a href=\"javascript&#58;alert(1)\">x</a>" to "<a>x</a>",
+        )
+
+        for ((input, expected) in cases) {
+            assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `sanitize removes event attributes while retaining allowed content`() {
+        val input = "<div onclick=\"alert(1)\"><img src=\"cid:photo\" onerror=\"x()\"><a href=\"https://example.invalid\" onmouseover=\"x()\">link</a></div>"
+        val expected = "<div>\n <img src=\"cid:photo\"><a href=\"https://example.invalid\">link</a>\n</div>"
+
+        assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+    }
+
+    @Test
+    fun `sanitize rejects malformed scheme-only network URLs`() {
+        val cases = listOf(
+            "<a href=\"https:example.invalid\">x</a>" to "<a>x</a>",
+            "<img src=\"https:example.invalid\">x" to "<img>x",
+        )
+
+        for ((input, expected) in cases) {
+            assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `sanitize normalizes malformed table text using the mail parser`() {
+        // Text directly inside table elements is invalid HTML and is foster-parented before the table.
+        val cases = listOf(
+            "x<table>word<tr><td>cell</td></tr>end</table>y" to "xwordend\n<table>\n <tbody>\n  <tr>\n   <td>cell</td>\n  </tr>\n </tbody>\n</table>\ny",
+            "<table style=\"color: red\" class=\"s\" dir=\"rtl\" id=\"x\" lang=\"en\" onclick=\"evil()\" onload=\"evil()\" tabindex=\"1\" data-x=\"z\" title=\"title\">text</table>" to "text\n<table style=\"color: red\" class=\"s\" dir=\"rtl\"></table>",
+            "<table>&lt;script&gt;</table>" to "&lt;script&gt;\n<table></table>",
+        )
+
+        for ((input, expected) in cases) {
+            assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `sanitize treats invalid HTML CDATA using the mail parser`() {
+        // CDATA is invalid in an HTML body; this explicitly records the parser normalization.
+        val input = "<![CDATA[<img src=x onerror=x>]]><p>x</p>"
+        val expected = "]]&gt;\n<p>x</p>"
+
+        assertThat(testSubject.sanitize(input)).isEqualTo(expected)
+    }
 }

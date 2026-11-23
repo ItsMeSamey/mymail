@@ -90,8 +90,7 @@ class RuntimeDebugOverrideFeatureFlagProvider(
     /** Removes all overrides and persists the change. */
     suspend fun clearAllOverrides() {
         logger.verbose(TAG) { "$logPrefix clearing all flag overrides" }
-        // Only the overrides are dropped; clearing the whole store would also discard the
-        // per-install targeting key used for rollout bucketing.
+        // Preserve the rest of the stored configuration when clearing only the overrides.
         configStore.safeUpdate { current: FeatureFlagConfigData ->
             current.copy(overrides = emptyMap())
         }

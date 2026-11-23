@@ -1,7 +1,6 @@
 package app.smallthings.email.core.featureflag.data.configstore
 
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import app.smallthings.email.core.configstore.ConfigKey
 import app.smallthings.email.core.configstore.ConfigStore
@@ -10,8 +9,8 @@ import app.smallthings.email.core.featureflag.model.FlagOverrides
 /**
  * Data class representing the configuration for feature flags.
  *
- * @property targetingKey A random UUID used only for rollout/experiment bucketing — never PII.
- *  A `null` value means no key has been generated yet.
+ * @property targetingKey An existing stored key retained when debug overrides are edited.
+ *  Flag evaluation no longer generates or consumes a per-install targeting key.
  */
 @Serializable
 @ConsistentCopyVisibility
@@ -42,17 +41,4 @@ internal suspend fun ConfigStore<FeatureFlagConfigData>.safeUpdate(
 ) = update { nullableConfig ->
     val config = nullableConfig ?: FeatureFlagConfigData.DEFAULT
     transform(config)
-}
-
-/** Returns the persisted per-install targeting key, generating and persisting one on first use. */
-internal suspend fun ConfigStore<FeatureFlagConfigData>.resolveTargetingKey(): Uuid {
-    val current = config.first().targetingKey ?: Uuid.random().also { generated ->
-        update {
-            val config = requireNotNull(it) {
-                "Feature flag configuration data was not properly initialized."
-            }
-            config.copy(targetingKey = generated)
-        }
-    }
-    return current
 }

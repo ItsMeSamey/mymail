@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import app.smallthings.email.core.featureflag.data.configstore.FeatureFlagConfigStore
 import app.smallthings.email.core.featureflag.provider.context.FeatureFlagContext.Value
 import app.smallthings.email.core.featureflag.provider.evaluator.MultiFeatureFlagProviderEvaluator
 import app.smallthings.email.core.featureflag.provider.initializeFeatureFlags
@@ -26,7 +25,6 @@ abstract class FeatureFlagApplication : BaseApplication() {
      */
     protected abstract val buildType: String
     private val evaluator: MultiFeatureFlagProviderEvaluator by inject()
-    private val targetingKeyStore: FeatureFlagConfigStore by inject()
 
     private val featureFlagScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main +
@@ -40,7 +38,6 @@ abstract class FeatureFlagApplication : BaseApplication() {
         featureFlagScope.launch {
             initializeFeatureFlags(
                 evaluator = evaluator,
-                featureFlagConfigStore = targetingKeyStore,
                 app = appName,
                 buildType = featureFlagBuildType(buildType),
                 appVersion = appVersion,

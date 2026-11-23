@@ -1,13 +1,13 @@
 package app.smallthings.email.feature.mail.message.composer.internal.signature
 
-import com.fleeksoft.ksoup.Ksoup
-import com.fleeksoft.ksoup.safety.Safelist
+import org.jsoup.Jsoup
+import org.jsoup.safety.Safelist
 import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer
 
 /**
  * Sanitizes user-supplied HTML signatures before they are inserted into outgoing mail.
  *
- * Uses a Ksoup [Safelist.relaxed] baseline (common formatting tags, images, links, tables)
+ * Uses a Jsoup [Safelist.relaxed] baseline (common formatting tags, images, links, tables)
  * and tightens it so scripting constructs cannot survive a round-trip through the signature
  * field. Specifically, all `on*` event-handler attributes and `javascript:` URLs are removed,
  * and `<script>`, `<style>`, `<iframe>`, `<object>`, and `<embed>` elements are not in the
@@ -20,5 +20,5 @@ internal class DefaultHtmlSignatureSanitizer : HtmlSignatureSanitizer {
         .addProtocols("img", "src", "http", "https", "data", "cid")
 
     override fun sanitize(html: String): String =
-        if (html.isEmpty()) html else Ksoup.clean(bodyHtml = html, safelist = safelist)
+        if (html.isEmpty()) html else Jsoup.clean(html, safelist)
 }

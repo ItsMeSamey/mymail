@@ -2,9 +2,6 @@ package app.smallthings.email.core.featureflag.inject
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
-import app.smallthings.email.core.configstore.ConfigId
-import app.smallthings.email.core.featureflag.data.configstore.DefaultFeatureFlagConfigStore
-import app.smallthings.email.core.featureflag.data.configstore.FeatureFlagConfigStore
 import app.smallthings.email.core.featureflag.inject.qualifier.FEATURE_FLAG_JSON_QUALIFIER
 import app.smallthings.email.core.featureflag.inject.qualifier.InjectQualifier
 import app.smallthings.email.core.featureflag.model.FlagRegistryOverride
@@ -33,12 +30,6 @@ val featureFlagModule = module {
     factory<FeatureFlagCatalogJsonParser> {
         DefaultFeatureFlagCatalogJsonParser(
             json = get(named(FEATURE_FLAG_JSON_QUALIFIER)),
-        )
-    }
-    single<FeatureFlagConfigStore> {
-        DefaultFeatureFlagConfigStore(
-            id = ConfigId(backend = "feature_flag", feature = "storage"),
-            provider = get(),
         )
     }
     single {
