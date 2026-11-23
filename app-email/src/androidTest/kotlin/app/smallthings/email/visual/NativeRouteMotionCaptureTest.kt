@@ -404,8 +404,16 @@ class NativeRouteMotionCaptureTest {
     }
 
     private fun assertSyntheticEditors(owner: Activity) {
+        val noCertificate = owner.getString(
+            app.smallthings.email.compat.feature.account.server.settings.R.string.account_server_settings_client_certificate_none_selected,
+        )
         check(views(owner.window.decorView).filterIsInstance<EditText>().all {
-            it.text.isNullOrEmpty() || it.text.toString() in ServerVisualFixtures.permittedEditableValues
+            // Both inert server fixtures have a null certificate alias. Their read-only native
+            // certificate field renders this localized placeholder, not an account/editor value.
+            val certificatePlaceholder = it.javaClass == smallthingz.ui.components.NativeTextField::class.java &&
+                it.keyListener == null && it.text.toString() == noCertificate
+            it.text.isNullOrEmpty() || it.text.toString() in ServerVisualFixtures.permittedEditableValues ||
+                certificatePlaceholder
         }) { "Unexpected own-window editor content; no artifact may be retained." }
     }
 

@@ -295,7 +295,11 @@ class WindowCaptureTest {
 
     /** Never inspect node text until the selected root matches the retained fixture Window/display. */
     private fun inspectWindowPrivacy(capture: WindowCapture, owner: Activity, window: Window): PrivacyState {
-        check(Looper.myLooper() != Looper.getMainLooper()) { "Accessibility checks must run off main." }
+        check(Looper.myLooper() != Looper.getMainLooper()) { "Privacy checks must run off main." }
+        if (RetainedWindowPrivacy.appliesToSettings()) {
+            val state = RetainedWindowPrivacy.inspect(capture, owner, window)
+            return PrivacyState(state.reason, state.editableCount)
+        }
         val expected = VisualFixtureAdapter.expectedPackage
         val windowId = capture.onMain {
             check(owner.packageName == expected && owner.applicationInfo.uid == android.os.Process.myUid()) {
