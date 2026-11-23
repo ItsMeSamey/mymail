@@ -30,7 +30,6 @@ import com.mikepenz.fastadapter.GenericItem
 import com.mikepenz.fastadapter.adapters.ItemAdapter
 import com.mikepenz.fastadapter.drag.ItemTouchCallback
 import com.mikepenz.fastadapter.drag.SimpleDragCallback
-import com.mikepenz.fastadapter.utils.DragDropUtil
 import app.smallthings.email.core.android.account.LegacyAccount
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -231,7 +230,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         val lastDropPosition = itemAdapter.adapterItems.indexOfLast { it is AccountItem }
 
         return if (newPosition in firstDropPosition..lastDropPosition) {
-            DragDropUtil.onMove(itemAdapter, oldPosition, newPosition)
+            moveSettingsListItem(itemAdapter, oldPosition, newPosition)
             updateNativeSettingsPanelEdges(itemAdapter.adapterItems)
             view?.findViewById<RecyclerView>(R.id.settings_list)?.adapter?.notifyItemRangeChanged(
                 firstDropPosition, lastDropPosition - firstDropPosition + 1,

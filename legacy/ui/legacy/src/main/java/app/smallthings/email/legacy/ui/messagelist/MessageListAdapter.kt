@@ -227,6 +227,11 @@ class MessageListAdapter internal constructor(
         }
     }
 
+    override fun onViewRecycled(holder: MessageListViewHolder) {
+        if (holder is NativeMessageViewHolder) holder.recycle()
+        super.onViewRecycled(holder)
+    }
+
     private fun isActiveMessage(item: MessageListItem): Boolean {
         val activeMessage = this.activeMessage ?: return false
 

@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.ui.messagelist.item
 import android.content.Context
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
@@ -20,25 +21,44 @@ class NativeMessageViewHolder(
     private val contactsPictureLoader: ContactPictureLoader,
 ) : MessageListViewHolder(container) {
     var uniqueId: Long = -1L
+        private set
+    private var boundItem: MessageListItem? = null
+    private var row: NativeMessageItemView? = null
+    private val click = { boundItem?.let(onClick); Unit }
+    private val longClick = { boundItem?.let(onLongClick); Unit }
+    private val avatarClick = { boundItem?.let(onAvatarClick); Unit }
+    private val favouriteClick: (Boolean) -> Unit = { boundItem?.let(onFavouriteClick); Unit }
 
     fun bind(item: MessageListItem, isActive: Boolean, isSelected: Boolean) {
+        val previous = boundItem
+        val identityChanged = previous == null || previous.uniqueId != item.uniqueId ||
+            previous.account.id != item.account.id || previous.folderId != item.folderId ||
+            previous.messageUid != item.messageUid
+        if (identityChanged) {
+            boundItem = null
+            row?.cancelBindingInput()
+        }
+        boundItem = item
         uniqueId = item.uniqueId
-        container.removeAllViews()
-        container.addView(
-            MessageItemContent(
-                context = container.context,
-                item = item,
-                isActive = isActive,
-                isSelected = isSelected,
-                contactsPictureLoader = contactsPictureLoader,
-                onClick = { onClick(item) },
-                onLongClick = { onLongClick(item) },
-                onAvatarClick = { onAvatarClick(item) },
-                onFavouriteClick = { onFavouriteClick(item) },
-                appearance = appearance(),
-            ),
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        val retained = row
+        val updated = MessageItemContent(
+            context = container.context, item = item, isActive = isActive, isSelected = isSelected,
+            contactsPictureLoader = contactsPictureLoader,
+            onClick = click, onLongClick = longClick, onAvatarClick = avatarClick,
+            onFavouriteClick = favouriteClick, appearance = appearance(), recycledView = retained,
         )
+        row = updated
+        if (retained == null) {
+            container.addView(updated, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+    }
+
+    fun recycle() {
+        boundItem = null
+        uniqueId = -1L
+        row?.unbind()
     }
 
     companion object {

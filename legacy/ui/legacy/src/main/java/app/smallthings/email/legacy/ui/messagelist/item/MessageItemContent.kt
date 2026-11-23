@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.ui.messagelist.item
 import android.content.Context
 import android.text.Spanned
 import android.text.SpannedString
-import android.view.View
 import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.legacy.helper.Utility
 import app.smallthings.email.legacy.ui.R
@@ -17,8 +16,7 @@ import app.smallthings.email.feature.mail.message.list.preferences.MessageListPr
 import app.smallthings.email.feature.mail.message.list.R as MessageListR
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListTypography
 import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
-import app.smallthings.email.feature.mail.message.list.ui.component.organism.ReadMessageItem
-import app.smallthings.email.feature.mail.message.list.ui.component.organism.UnreadMessageItem
+import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Account
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressStyle
@@ -39,7 +37,8 @@ internal fun MessageItemContent(
     onAvatarClick: () -> Unit,
     onFavouriteClick: (Boolean) -> Unit,
     appearance: MessageListAppearance,
-): View {
+    recycledView: NativeMessageItemView? = null,
+): NativeMessageItemView {
     val avatar = when {
         !appearance.showContactPicture -> null
         item.displayAddress == null -> Avatar.Icon(MessageListR.drawable.message_list_check)
@@ -70,21 +69,13 @@ internal fun MessageItemContent(
     val firstLineContentDescription = if (item.isRead) null else {
         context.getString(R.string.message_list_content_description_unread_prefix, firstLine)
     }
-    return if (item.isRead) {
-        ReadMessageItem(
-            context = context, state = state, preferences = preferences, accountIndicator = accountIndicator,
-            onClick = onClick, onLongClick = onLongClick, onAvatarClick = onAvatarClick,
-            onFavouriteChange = onFavouriteClick,
-            firstLineContentDescription = firstLineContentDescription,
-        )
-    } else {
-        UnreadMessageItem(
-            context = context, state = state, preferences = preferences, accountIndicator = accountIndicator,
-            onClick = onClick, onLongClick = onLongClick, onAvatarClick = onAvatarClick,
-            onFavouriteChange = onFavouriteClick,
-            firstLineContentDescription = firstLineContentDescription,
-        )
-    }
+    return recycledView?.apply {
+        bind(state, preferences, accountIndicator, firstLineContentDescription)
+    } ?: NativeMessageItemView(
+        context = context, state = state, preferences = preferences, accountIndicator = accountIndicator,
+        onClick = onClick, onLongClick = onLongClick, onAvatarClick = onAvatarClick,
+        onFavouriteChange = onFavouriteClick, firstLineContentDescription = firstLineContentDescription,
+    )
 }
 
 internal fun MessageListItem.toMessageItemUi(

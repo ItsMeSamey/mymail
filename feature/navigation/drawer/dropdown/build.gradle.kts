@@ -19,6 +19,7 @@ disableReleaseUnitTests()
 dependencies {
     testImplementation(projects.core.android.testing)
     api(projects.feature.navigation.drawer.api)
+    api(libs.androidx.drawerlayout)
     implementation(project(":native-ui"))
     implementation(projects.core.ui.legacy.designsystem)
     implementation(libs.androidx.appcompat)
