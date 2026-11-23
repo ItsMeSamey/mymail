@@ -51,7 +51,7 @@ internal class SingleMessageNotificationCreator(
             .setDeviceActions(singleNotificationData)
             .setWearActions(singleNotificationData)
             .setAppearance(singleNotificationData.isSilent, baseNotificationData.appearance)
-            .setLockScreenNotification(baseNotificationData, singleNotificationData.addLockScreenNotification)
+            .setLockScreenNotification(baseNotificationData)
             .build()
 
         if (isGroupSummary) {
@@ -66,8 +66,6 @@ internal class SingleMessageNotificationCreator(
     }
 
     private fun NotificationBuilder.setAvatar(content: NotificationContent) = apply {
-        if (!notificationPreferenceManager.getConfig().isShowContactPictureInNotification) return@apply
-
         resourceProvider.avatar(content.sender)?.let {
             setLargeIcon(IconCompat.createWithAdaptiveBitmap(it).toIcon(application))
         }
@@ -216,10 +214,7 @@ internal class SingleMessageNotificationCreator(
 
     private fun NotificationBuilder.setLockScreenNotification(
         notificationData: BaseNotificationData,
-        addLockScreenNotification: Boolean,
     ) = apply {
-        if (addLockScreenNotification) {
-            lockScreenNotificationCreator.configureLockScreenNotification(this, notificationData)
-        }
+        lockScreenNotificationCreator.configureLockScreenNotification(this, notificationData.copy(newMessagesCount = 1))
     }
 }

@@ -13,11 +13,10 @@ internal class SummaryNotificationDataCreator(
 
     fun createSummaryNotificationData(data: NotificationData, silent: Boolean): SummaryNotificationData {
         val timestamp = data.latestTimestamp
-        val shouldBeSilent = silent || generalSettingsManager.getConfig().notification.isQuietTime
         return if (data.isSingleMessageNotification) {
-            createSummarySingleNotificationData(data, timestamp, shouldBeSilent)
+            createSummarySingleNotificationData(data, timestamp, silent)
         } else {
-            createSummaryInboxNotificationData(data, timestamp, shouldBeSilent)
+            createSummaryInboxNotificationData(data, timestamp, silent)
         }
     }
 
@@ -50,9 +49,7 @@ internal class SummaryNotificationDataCreator(
         return buildList {
             add(SummaryNotificationAction.MarkAsRead)
 
-            if (isSummaryDeleteActionEnabled()) {
-                add(SummaryNotificationAction.Delete)
-            }
+            add(SummaryNotificationAction.Delete)
         }
     }
 
@@ -70,13 +67,9 @@ internal class SummaryNotificationDataCreator(
         }
     }
 
-    private fun isSummaryDeleteActionEnabled(): Boolean {
-        return generalSettingsManager.getConfig().notification.isSummaryDeleteActionEnabled
-    }
-
     // We don't support confirming actions on Wear devices. So don't show the action when confirmation is enabled.
     private fun isDeleteActionAvailableForWear(): Boolean {
-        return isSummaryDeleteActionEnabled() && !interactionSettings.isConfirmDeleteFromNotification
+        return !interactionSettings.isConfirmDeleteFromNotification
     }
 
     private val NotificationData.latestTimestamp: Long

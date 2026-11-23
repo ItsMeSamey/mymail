@@ -17,16 +17,22 @@ class TextQuoteCreator(
         messageBody: String?,
         quoteStyle: QuoteStyle,
         prefix: String,
+        hideTimeZone: Boolean,
     ): String {
         val body = messageBody ?: ""
         return when (quoteStyle) {
-            QuoteStyle.PREFIX -> prefixQuoteText(body, originalMessage, prefix)
-            QuoteStyle.HEADER -> headerQuoteText(body, originalMessage)
+            QuoteStyle.PREFIX -> prefixQuoteText(body, originalMessage, prefix, hideTimeZone)
+            QuoteStyle.HEADER -> headerQuoteText(body, originalMessage, hideTimeZone)
         }
     }
 
-    private fun prefixQuoteText(body: String, originalMessage: Message, prefix: String): String {
-        val sentDate = quoteDateFormatter.format(originalMessage.sentDate)
+    private fun prefixQuoteText(
+        body: String,
+        originalMessage: Message,
+        prefix: String,
+        hideTimeZone: Boolean,
+    ): String {
+        val sentDate = quoteDateFormatter.format(originalMessage.sentDate, hideTimeZone)
         val sender = Address.toString(originalMessage.from)
 
         return buildString {
@@ -45,8 +51,8 @@ class TextQuoteCreator(
         }
     }
 
-    private fun headerQuoteText(body: String, originalMessage: Message): String {
-        val sentDate = quoteDateFormatter.format(originalMessage.sentDate)
+    private fun headerQuoteText(body: String, originalMessage: Message, hideTimeZone: Boolean): String {
+        val sentDate = quoteDateFormatter.format(originalMessage.sentDate, hideTimeZone)
 
         return buildString {
             append(CRLF)

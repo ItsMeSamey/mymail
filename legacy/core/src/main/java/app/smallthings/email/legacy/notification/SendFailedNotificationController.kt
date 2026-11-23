@@ -51,7 +51,7 @@ internal class SendFailedNotificationController(
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPublicVersion(createLockScreenNotification(account))
             .setCategory(NotificationCompat.CATEGORY_ERROR)
-            .setErrorAppearance(generalSettingsManager = generalSettingsManager)
+            .setErrorAppearance()
 
         notificationHelper.notify(notificationId, notificationBuilder.build())
     }

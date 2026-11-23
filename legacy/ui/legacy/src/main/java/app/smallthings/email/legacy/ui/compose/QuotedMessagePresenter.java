@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.compose;
 
 
 import java.util.Map;
+import java.util.Objects;
 
 import android.os.Bundle;
 
@@ -30,7 +31,6 @@ import app.smallthings.email.legacy.message.signature.HtmlSignatureRemover;
 import app.smallthings.email.legacy.message.signature.TextSignatureRemover;
 import app.smallthings.email.core.android.account.QuoteStyle;
 import app.smallthings.email.legacy.logging.Log;
-import app.smallthings.email.core.preference.GeneralSettingsManager;
 
 
 public class QuotedMessagePresenter {
@@ -44,7 +44,6 @@ public class QuotedMessagePresenter {
     private static final int UNKNOWN_LENGTH = 0;
 
     private final TextQuoteCreator textQuoteCreator = DI.get(TextQuoteCreator.class);
-    private final GeneralSettingsManager generalSettingsManager = DI.get(GeneralSettingsManager.class);
     private final QuotedMessageMvpView view;
     private final MessageCompose messageCompose;
 
@@ -56,6 +55,10 @@ public class QuotedMessagePresenter {
     private SimpleMessageFormat quotedTextFormat;
     private InsertableHtmlContent quotedHtmlContent;
     private LegacyAccount account;
+    private MessageViewInfo generatedQuoteSource;
+    private Action generatedQuoteAction;
+    private String generatedQuoteText;
+    private boolean generatedQuoteHidesTimeZone;
 
 
     public QuotedMessagePresenter(
@@ -72,6 +75,7 @@ public class QuotedMessagePresenter {
 
     public void onSwitchAccount(LegacyAccount account) {
         this.account = account;
+        refreshGeneratedQuote();
     }
 
     public void showOrHideQuotedText(QuotedTextMode mode) {
@@ -114,7 +118,7 @@ public class QuotedMessagePresenter {
             }
 
             // Add the HTML reply header to the top of the content.
-            quotedHtmlContent = HtmlQuoteCreator.quoteOriginalHtmlMessage(messageViewInfo.message, content, quoteStyle, generalSettingsManager);
+            quotedHtmlContent = HtmlQuoteCreator.quoteOriginalHtmlMessage(messageViewInfo.message, content, quoteStyle, account.isHideTimeZone());
 
             // Load the message with the reply header.
             view.setQuotedHtml(quotedHtmlContent.getQuotedContent(), messageViewInfo.attachmentResolver);
@@ -122,7 +126,7 @@ public class QuotedMessagePresenter {
             // TODO: Also strip the signature from the text/plain part
             view.setQuotedText(textQuoteCreator.quoteOriginalTextMessage(messageViewInfo.message,
                     BodyTextExtractor.getBodyTextFromMessage(messageViewInfo.rootPart, SimpleMessageFormat.TEXT),
-                    quoteStyle, account.getQuotePrefix()));
+                    quoteStyle, account.getQuotePrefix(), account.isHideTimeZone()));
 
         } else if (quotedTextFormat == SimpleMessageFormat.TEXT) {
             if (account.isStripSignature() && (action == Action.REPLY || action == Action.REPLY_ALL)) {
@@ -130,8 +134,13 @@ public class QuotedMessagePresenter {
             }
 
             view.setQuotedText(textQuoteCreator.quoteOriginalTextMessage(
-                    messageViewInfo.message, content, quoteStyle, account.getQuotePrefix()));
+                    messageViewInfo.message, content, quoteStyle, account.getQuotePrefix(), account.isHideTimeZone()));
         }
+
+        generatedQuoteSource = messageViewInfo;
+        generatedQuoteAction = action;
+        generatedQuoteText = view.getQuotedText();
+        generatedQuoteHidesTimeZone = account.isHideTimeZone();
 
         if (showQuotedText) {
             showOrHideQuotedText(QuotedTextMode.SHOW);
@@ -140,13 +149,36 @@ public class QuotedMessagePresenter {
         }
     }
 
-    public void builderSetProperties(MessageBuilder builder) {
+    private boolean refreshGeneratedQuote() {
+        if (generatedQuoteSource == null || generatedQuoteHidesTimeZone == account.isHideTimeZone()) {
+            return true;
+        }
+        // Edited or restored quote text belongs to the user and must not be regenerated.
+        if (!Objects.equals(generatedQuoteText, view.getQuotedText())) {
+            generatedQuoteSource = null;
+            return true;
+        }
+        try {
+            populateUIWithQuotedMessage(generatedQuoteSource, quotedTextMode == QuotedTextMode.SHOW,
+                    generatedQuoteAction);
+            return true;
+        } catch (MessagingException exception) {
+            Log.e(TAG, "Unable to refresh the quoted date for the selected account");
+            return false;
+        }
+    }
+
+    public boolean builderSetProperties(MessageBuilder builder) {
+        if (!refreshGeneratedQuote()) {
+            return false;
+        }
         builder.setQuoteStyle(quoteStyle)
                 // TODO avoid using a getter from the view!
                 .setQuotedText(view.getQuotedText())
                 .setQuotedTextMode(quotedTextMode)
                 .setQuotedHtmlContent(quotedHtmlContent)
                 .setReplyAfterQuote(account.isReplyAfterQuote());
+        return true;
     }
 
     public void onSaveInstanceState(Bundle outState) {
@@ -157,6 +189,7 @@ public class QuotedMessagePresenter {
     }
 
     public void onRestoreInstanceState(@NonNull Bundle savedInstanceState) {
+        generatedQuoteSource = null;
         quotedHtmlContent = BundleCompat.INSTANCE.getSerializable(
             savedInstanceState,
             STATE_KEY_HTML_QUOTE,
@@ -195,6 +228,7 @@ public class QuotedMessagePresenter {
     }
 
     public void processDraftMessage(MessageViewInfo messageViewInfo, Map<IdentityField, String> k9identity) {
+        generatedQuoteSource = null;
         quoteStyle = k9identity.get(IdentityField.QUOTE_STYLE) != null
                 ? QuoteStyle.valueOf(k9identity.get(IdentityField.QUOTE_STYLE))
                 : account.getQuoteStyle();

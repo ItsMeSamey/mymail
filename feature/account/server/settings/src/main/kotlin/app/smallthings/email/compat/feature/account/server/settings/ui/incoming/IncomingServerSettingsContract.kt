@@ -7,6 +7,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.toDefau
 import app.smallthings.email.compat.feature.account.common.ui.WithInteractionMode
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 import app.smallthings.email.core.validation.ValidationOutcome
+import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
 import app.smallthings.email.core.validation.input.NumberInputField
 import app.smallthings.email.core.validation.input.StringInputField
 
@@ -29,7 +30,7 @@ interface IncomingServerSettingsContract {
         val imapPrefix: StringInputField = StringInputField(),
         val imapUseCompression: Boolean = true,
         val imapSendClientInfo: Boolean = true,
-        val imapClientIdPresetKey: String = "",
+        val imapClientIdPresetKey: String = ClientIdPresets.EMAIL_MOBILE.key,
         val imapClientIdCustomName: StringInputField = StringInputField(),
         val imapClientIdCustomVersion: StringInputField = StringInputField(),
         val imapClientIdOauthClientId: StringInputField = StringInputField(),

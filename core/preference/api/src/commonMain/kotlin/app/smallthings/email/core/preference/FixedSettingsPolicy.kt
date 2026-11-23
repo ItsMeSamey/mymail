@@ -7,6 +7,7 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.network.NetworkSettings
+import app.smallthings.email.core.preference.notification.NotificationPreference
 
 /**
  * Product choices enforced below the UI, including imported and previously stored preferences.
@@ -31,6 +32,14 @@ object FixedSettingsPolicy {
 
     fun normalize(settings: InteractionSettings): InteractionSettings = settings.copy(useVolumeKeysForNavigation = false)
 
+    fun normalize(settings: NotificationPreference): NotificationPreference = settings.copy(
+        isQuietTimeEnabled = false,
+        isNotificationDuringQuietTimeEnabled = true,
+        isSummaryDeleteActionEnabled = true,
+        isShowContactPictureInNotification = true,
+        lockScreenNotificationVisibility = LockScreenNotificationVisibility.MESSAGE_COUNT,
+    )
+
     fun normalize(settings: DebuggingSettings, isDebugBuild: Boolean): DebuggingSettings =
         if (isDebugBuild) settings else DebuggingSettings(
             isDebugLoggingEnabled = false,
@@ -47,6 +56,11 @@ object FixedSettingsPolicy {
         put("messageListDensity", UiDensity.Compact.name)
         put("backgroundOperations", BackgroundOps.ALWAYS.name)
         put("useVolumeKeysForNavigation", "false")
+        put("quietTimeEnabled", "false")
+        put("notificationDuringQuietTimeEnabled", "true")
+        put("isSummaryDeleteActionEnabled", "true")
+        put("showContactPictureInNotification", "true")
+        put("lockScreenNotificationVisibility", LockScreenNotificationVisibility.MESSAGE_COUNT.name)
         if (!isDebugBuild) {
             put("enableDebugLogging", "false")
             put("enableSyncDebugLogging", "false")

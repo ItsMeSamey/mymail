@@ -45,6 +45,7 @@ class AccountStateLoader(
             incomingServerSettings = account.incomingServerSettingsExtra,
             outgoingServerSettings = account.outgoingServerSettings,
             authorizationState = AuthorizationState(account.oAuthState),
+            isHideUserAgent = account.isHideUserAgent,
         )
     }
 }

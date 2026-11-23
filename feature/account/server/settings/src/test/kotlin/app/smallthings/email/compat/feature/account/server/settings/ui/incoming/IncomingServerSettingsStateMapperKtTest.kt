@@ -12,6 +12,7 @@ import assertk.assertions.isEqualTo
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
+import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
 import app.smallthings.email.core.validation.input.NumberInputField
 import app.smallthings.email.core.validation.input.StringInputField
 import org.junit.Test
@@ -104,6 +105,72 @@ class IncomingServerSettingsStateMapperKtTest {
         assertThat(result).isEqualTo(POP3_SERVER_SETTINGS)
     }
 
+
+    @Test
+    fun `new accounts select Mobile explicitly`() {
+        assertThat(State().imapClientIdPresetKey).isEqualTo(ClientIdPresets.EMAIL_MOBILE.key)
+        assertThat(AccountState().toIncomingServerSettingsState().imapClientIdPresetKey)
+            .isEqualTo(ClientIdPresets.EMAIL_MOBILE.key)
+        assertThat(State().toServerSettings().extra[ImapStoreSettings.CLIENT_ID_PRESET_KEY])
+            .isEqualTo(ClientIdPresets.EMAIL_MOBILE.key)
+    }
+
+    @Test
+    fun `legacy inherited identities normalize to Mobile for both protocols`() {
+        for (settings in listOf(IMAP_SERVER_SETTINGS, POP3_SERVER_SETTINGS)) {
+            for (key in listOf(null, "", ClientIdPresets.DEFAULT_KEY)) {
+                val extras = settings.extra - ImapStoreSettings.CLIENT_ID_PRESET_KEY
+                val input = settings.copy(extra = extras + if (key == null) emptyMap()
+                    else mapOf(ImapStoreSettings.CLIENT_ID_PRESET_KEY to key))
+                val state = AccountState(incomingServerSettings = input).toIncomingServerSettingsState()
+                assertThat(state.imapClientIdPresetKey).isEqualTo(ClientIdPresets.EMAIL_MOBILE.key)
+                assertThat(state.toServerSettings().extra[ImapStoreSettings.CLIENT_ID_PRESET_KEY])
+                    .isEqualTo(ClientIdPresets.EMAIL_MOBILE.key)
+            }
+        }
+    }
+
+    @Test
+    fun `explicit identities remain unchanged for both protocols`() {
+        val keys = listOf(ClientIdPresets.EMAIL_MOBILE.key, ClientIdPresets.EMAIL_DESKTOP.key,
+            ClientIdPresets.CUSTOM_KEY, "future_profile")
+        for (settings in listOf(IMAP_SERVER_SETTINGS, POP3_SERVER_SETTINGS)) {
+            for (key in keys) {
+                val input = settings.copy(extra = settings.extra + (ImapStoreSettings.CLIENT_ID_PRESET_KEY to key))
+                val state = AccountState(incomingServerSettings = input).toIncomingServerSettingsState()
+                assertThat(state.imapClientIdPresetKey).isEqualTo(key)
+                assertThat(state.toServerSettings().extra[ImapStoreSettings.CLIENT_ID_PRESET_KEY]).isEqualTo(key)
+            }
+        }
+    }
+
+    @Test
+    fun `POP3 custom identity round trips without IMAP protocol extras`() {
+        val state = INCOMING_POP3_STATE.copy(
+            authenticationType = AuthenticationType.OAuth2,
+            imapClientIdPresetKey = ClientIdPresets.CUSTOM_KEY,
+            imapClientIdCustomName = StringInputField(value = " Custom client "),
+            imapClientIdCustomVersion = StringInputField(value = " 2.0 "),
+            imapClientIdOauthClientId = StringInputField(value = " custom-client-id "),
+            imapClientIdOauthRedirectUri = StringInputField(value = " custom-app:/callback "),
+        )
+        val settings = state.toServerSettings()
+        val expected = mapOf(
+            ImapStoreSettings.CLIENT_ID_PRESET_KEY to ClientIdPresets.CUSTOM_KEY,
+            ImapStoreSettings.CLIENT_ID_CUSTOM_NAME to "Custom client",
+            ImapStoreSettings.CLIENT_ID_CUSTOM_VERSION to "2.0",
+            ImapStoreSettings.CLIENT_ID_OAUTH_CLIENT_ID to "custom-client-id",
+            ImapStoreSettings.CLIENT_ID_OAUTH_REDIRECT_URI to "custom-app:/callback",
+        )
+        assertThat(settings.extra).isEqualTo(expected)
+        val restored = AccountState(incomingServerSettings = settings).toIncomingServerSettingsState()
+        assertThat(restored.imapClientIdPresetKey).isEqualTo(ClientIdPresets.CUSTOM_KEY)
+        assertThat(restored.imapClientIdCustomName.value).isEqualTo("Custom client")
+        assertThat(restored.imapClientIdCustomVersion.value).isEqualTo("2.0")
+        assertThat(restored.imapClientIdOauthClientId.value).isEqualTo("custom-client-id")
+        assertThat(restored.imapClientIdOauthRedirectUri.value).isEqualTo("custom-app:/callback")
+    }
+
     private companion object {
         private val INCOMING_IMAP_STATE = State(
             protocolType = IncomingProtocolType.IMAP,
@@ -134,6 +201,7 @@ class IncomingServerSettingsStateMapperKtTest {
                 pathPrefix = "prefix",
                 useCompression = true,
                 sendClientInfo = true,
+                clientIdPresetKey = ClientIdPresets.EMAIL_MOBILE.key,
             ),
         )
 
@@ -157,6 +225,7 @@ class IncomingServerSettingsStateMapperKtTest {
             username = "user",
             password = "password",
             clientCertificateAlias = null,
+            extra = mapOf(ImapStoreSettings.CLIENT_ID_PRESET_KEY to ClientIdPresets.EMAIL_MOBILE.key),
         )
 
         private val DEMO_SERVER_SETTINGS = ServerSettings(

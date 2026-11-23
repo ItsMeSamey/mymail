@@ -90,12 +90,13 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         choiceMultiChanged = savedInstanceState?.getBoolean(CHOICE_MULTI_CHANGED) ?: false
         choicePickerState = savedInstanceState?.getSparseParcelableArray(CHOICE_PICKER_STATE)
         preferenceManager.preferenceDataStore = dataStore
-        this.rootKey = rootKey
-        if (!BuildConfig.DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) {
+        val resolvedRootKey = canonicalGeneralSettingsRoot(rootKey)
+        this.rootKey = resolvedRootKey
+        if (!BuildConfig.DEBUG && resolvedRootKey == PREFERENCE_SCREEN_DEBUGGING) {
             preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
             return
         }
-        setPreferencesFromResource(R.xml.general_settings, rootKey)
+        setPreferencesFromResource(R.xml.general_settings, resolvedRootKey)
         if (!BuildConfig.DEBUG) {
             findPreference<Preference>(PREFERENCE_SCREEN_DEBUGGING)?.remove()
         }
@@ -352,7 +353,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         const val DEFAULT_SYNC_FILENAME = "email-sync-logs"
 
         fun create(rootKey: String? = null) = GeneralSettingsFragment().withArguments {
-            putString(ARG_PREFERENCE_ROOT, rootKey)
+            putString(ARG_PREFERENCE_ROOT, canonicalGeneralSettingsRoot(rootKey))
         }
     }
 }

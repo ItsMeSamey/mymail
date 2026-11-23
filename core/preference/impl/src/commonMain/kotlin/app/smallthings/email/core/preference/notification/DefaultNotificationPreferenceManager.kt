@@ -12,12 +12,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.common.notification.NotificationActionTokens
-import app.smallthings.email.core.preference.NotificationQuickDelete
+import app.smallthings.email.core.preference.FixedSettingsPolicy
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
 import app.smallthings.email.core.preference.storage.Storage
-import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.core.preference.storage.getEnumOrDefault
 import app.smallthings.email.core.preference.storage.putEnum
@@ -50,10 +49,6 @@ class DefaultNotificationPreferenceManager(
             key = NotificationSettingKey.NotificationQuickDeleteBehaviour.value,
             default = NOTIFICATION_PREFERENCE_DEFAULT_QUICK_DELETE_BEHAVIOUR,
         )
-        val isSummaryDeleteActionEnabled = resolveSummaryDeleteActionEnabled(
-            storage = storage,
-            quickDeleteBehaviour = notificationQuickDeleteBehaviour,
-        )
 
         return NotificationPreference(
             isQuietTimeEnabled = storage.getBoolean(
@@ -84,7 +79,10 @@ class DefaultNotificationPreferenceManager(
                 key = NotificationSettingKey.MessageActionsCutoff.value,
                 defValue = NOTIFICATION_PREFERENCE_DEFAULT_MESSAGE_ACTIONS_CUTOFF,
             ),
-            isSummaryDeleteActionEnabled = isSummaryDeleteActionEnabled,
+            isSummaryDeleteActionEnabled = storage.getBoolean(
+                key = NotificationSettingKey.IsSummaryDeleteActionEnabled.value,
+                defValue = NOTIFICATION_PREFERENCE_DEFAULT_IS_SUMMARY_DELETE_ACTION_ENABLED,
+            ),
             isShowContactPictureInNotification = storage.getBoolean(
                 key = NotificationSettingKey.ShowContactPictureInNotification.value,
                 defValue = NOTIFICATION_PREFERENCE_DEFAULT_IS_SHOW_CONTACT_PICTURE_IN_NOTIFICATION,
@@ -94,71 +92,54 @@ class DefaultNotificationPreferenceManager(
                 key = NotificationSettingKey.LockScreenNotificationVisibility.value,
                 default = NOTIFICATION_PREFERENCE_DEFAULT_LOCK_SCREEN_NOTIFICATION_VISIBILITY,
             ),
-        )
-    }
-
-    private fun resolveSummaryDeleteActionEnabled(
-        storage: Storage,
-        quickDeleteBehaviour: NotificationQuickDelete,
-    ): Boolean {
-        return if (storage.contains(NotificationSettingKey.IsSummaryDeleteActionEnabled.value)) {
-            storage.getBoolean(
-                key = NotificationSettingKey.IsSummaryDeleteActionEnabled.value,
-                defValue = NOTIFICATION_PREFERENCE_DEFAULT_IS_SUMMARY_DELETE_ACTION_ENABLED,
-            )
-        } else {
-            val derivedValue = quickDeleteBehaviour == NotificationQuickDelete.ALWAYS
-            val storageEditor = storageProvider.createStorageEditor()
-            storageEditor.putBoolean(NotificationSettingKey.IsSummaryDeleteActionEnabled.value, derivedValue)
-            storageEditor.commit()
-            derivedValue
-        }
+        ).let { FixedSettingsPolicy.normalize(it) }
     }
 
     override fun getConfig(): NotificationPreference = configState.value
     override fun getConfigFlow(): Flow<NotificationPreference> = configState
 
     override fun save(config: NotificationPreference) {
-        logger.debug(TAG) { "writeConfig() called with: config = $config" }
+        val effective = FixedSettingsPolicy.normalize(config)
+        logger.debug(TAG) { "writeConfig() called with: config = $effective" }
         scope.launch(ioDispatcher) {
             mutex.withLock {
                 val storageEditor = storageProvider.createStorageEditor()
-                storageEditor.putString(NotificationSettingKey.QuietTimeEnds.value, config.quietTimeEnds)
-                storageEditor.putString(NotificationSettingKey.QuietTimeStarts.value, config.quietTimeStarts)
+                storageEditor.putString(NotificationSettingKey.QuietTimeEnds.value, effective.quietTimeEnds)
+                storageEditor.putString(NotificationSettingKey.QuietTimeStarts.value, effective.quietTimeStarts)
                 storageEditor.putBoolean(
                     NotificationSettingKey.QuietTimeEnabled.value,
-                    config.isQuietTimeEnabled,
+                    effective.isQuietTimeEnabled,
                 )
                 storageEditor.putBoolean(
                     NotificationSettingKey.NotificationDuringQuietTimeEnabled.value,
-                    config.isNotificationDuringQuietTimeEnabled,
+                    effective.isNotificationDuringQuietTimeEnabled,
                 )
                 storageEditor.putString(
                     NotificationSettingKey.MessageActionsOrder.value,
-                    NotificationActionTokens.serializeOrder(config.messageActionsOrder),
+                    NotificationActionTokens.serializeOrder(effective.messageActionsOrder),
                 )
-                storageEditor.putInt(NotificationSettingKey.MessageActionsCutoff.value, config.messageActionsCutoff)
+                storageEditor.putInt(NotificationSettingKey.MessageActionsCutoff.value, effective.messageActionsCutoff)
                 storageEditor.putBoolean(
                     NotificationSettingKey.IsSummaryDeleteActionEnabled.value,
-                    config.isSummaryDeleteActionEnabled,
+                    effective.isSummaryDeleteActionEnabled,
                 )
                 storageEditor.putBoolean(
                     NotificationSettingKey.ShowContactPictureInNotification.value,
-                    config.isShowContactPictureInNotification,
+                    effective.isShowContactPictureInNotification,
                 )
                 storageEditor.putEnum(
                     NotificationSettingKey.NotificationQuickDeleteBehaviour.value,
-                    config.notificationQuickDeleteBehaviour,
+                    effective.notificationQuickDeleteBehaviour,
                 )
                 storageEditor.putEnum(
                     NotificationSettingKey.LockScreenNotificationVisibility.value,
-                    config.lockScreenNotificationVisibility,
+                    effective.lockScreenNotificationVisibility,
                 )
                 storageEditor.commit().also { commited ->
                     logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
                 }
             }
-            configState.update { config }
+            configState.update { effective }
         }
     }
 

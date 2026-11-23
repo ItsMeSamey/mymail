@@ -1,6 +1,8 @@
 package app.smallthings.email.compat.feature.account.server.validation.ui
 
 import androidx.lifecycle.Lifecycle
+import app.smallthings.email.compat.feature.account.common.AccountCommonExternalContract
+import app.smallthings.email.feature.account.AccountIdFactory
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.repeatOnLifecycle
@@ -370,6 +372,142 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
         )))
     }
 
+    @Test
+    fun `mailbox privacy suppresses only validation IMAP identification and preserves editable settings`() = runTest {
+        for (protocol in listOf("imap", "pop3", "smtp")) {
+            for (hidden in listOf(false, true)) {
+                for (rawPreference in listOf(null, "false", "true")) {
+                    val extras = buildMap<String, String?> {
+                        put("unrelated", "preserved")
+                        if (rawPreference != null) put("sendClientInfo", rawPreference)
+                    }
+                    val settings = SERVER_SETTINGS.copy(type = protocol, extra = extras)
+                    val accountState = AccountState(
+                        id = AccountIdFactory.of("00000000-0000-0000-0000-000000000001"),
+                        incomingServerSettings = settings,
+                        outgoingServerSettings = settings,
+                        isHideUserAgent = hidden,
+                    )
+                    val repository = InMemoryAccountStateRepository(state = accountState)
+                    val probes = mutableListOf<ServerSettings>()
+                    val testSubject = createTestSubject(
+                        accountStateRepository = repository,
+                        accountStateLoader = AccountCommonExternalContract.AccountStateLoader { accountState },
+                        validateServerSettings = { captured ->
+                            probes += captured
+                            ServerSettingsValidationResult.ServerError("retryable")
+                        },
+                        authorizationStateRepository = { true },
+                        certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
+                        oAuthViewModel = FakeAccountOAuthViewModel(),
+                        initialState = State(serverSettings = settings),
+                    )
+
+                    testSubject.event(Event.ValidateServerSettings)
+                    testSubject.event(Event.OnRetryClicked)
+
+                    val expected = if (hidden && protocol == "imap") {
+                        settings.copy(extra = extras + ("sendClientInfo" to "false"))
+                    } else {
+                        settings
+                    }
+                    assertThat(probes).isEqualTo(listOf(expected, expected))
+                    assertThat(testSubject.state.value.serverSettings).isEqualTo(settings)
+                    assertThat(repository.getState()).isEqualTo(accountState)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `validation refreshes persisted mailbox privacy on every retry`() = runTest {
+        val id = AccountIdFactory.of("00000000-0000-0000-0000-000000000001")
+        val stale = AccountState(id = id, isHideUserAgent = false)
+        var current = stale.copy(isHideUserAgent = true)
+        val probes = mutableListOf<ServerSettings>()
+        val loadedIds = mutableListOf<app.smallthings.email.feature.account.AccountId>()
+        val settings = SERVER_SETTINGS.copy(extra = mapOf("sendClientInfo" to "true"))
+        val subject = privacyTestSubject(stale, settings, AccountCommonExternalContract.AccountStateLoader {
+            loadedIds += it
+            current
+        }, probes)
+
+        subject.event(Event.ValidateServerSettings)
+        current = current.copy(isHideUserAgent = false)
+        subject.event(Event.OnRetryClicked)
+
+        assertThat(loadedIds).isEqualTo(listOf(id, id))
+        assertThat(probes.map { it.extra["sendClientInfo"] }).isEqualTo(listOf("false", "true"))
+        assertThat(subject.state.value.serverSettings).isEqualTo(settings)
+    }
+
+    @Test
+    fun `failed or missing privacy lookup suppresses identification and still validates`() = runTest {
+        val id = AccountIdFactory.of("00000000-0000-0000-0000-000000000001")
+        for (throws in listOf(false, true)) {
+            val probes = mutableListOf<ServerSettings>()
+            val settings = SERVER_SETTINGS.copy(extra = mapOf("sendClientInfo" to "true"))
+            val subject = privacyTestSubject(AccountState(id = id), settings, AccountCommonExternalContract.AccountStateLoader {
+                if (throws) error("storage unavailable")
+                null
+            }, probes)
+
+            subject.event(Event.ValidateServerSettings)
+
+            assertThat(probes).isEqualTo(listOf(settings.copy(extra = mapOf("sendClientInfo" to "false"))))
+            assertThat(subject.state.value.serverSettings).isEqualTo(settings)
+        }
+    }
+
+    @Test
+    fun `new mailbox validation does not look up another account privacy`() = runTest {
+        val probes = mutableListOf<ServerSettings>()
+        val subject = privacyTestSubject(AccountState(), SERVER_SETTINGS, AccountCommonExternalContract.AccountStateLoader {
+            error("New accounts have no persisted privacy to load")
+        }, probes)
+
+        subject.event(Event.ValidateServerSettings)
+
+        assertThat(probes).isEqualTo(listOf(SERVER_SETTINGS))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `leaving while privacy lookup is suspended prevents transport probe`() = runTest {
+        val id = AccountIdFactory.of("00000000-0000-0000-0000-000000000001")
+        val response = kotlinx.coroutines.CompletableDeferred<AccountState>()
+        val probes = mutableListOf<ServerSettings>()
+        val subject = privacyTestSubject(AccountState(id = id), SERVER_SETTINGS, AccountCommonExternalContract.AccountStateLoader {
+            withContext(NonCancellable) { response.await() }
+        }, probes)
+
+        subject.event(Event.ValidateServerSettings)
+        runCurrent()
+        subject.event(Event.OnBackClicked)
+        response.complete(AccountState(id = id, isHideUserAgent = false))
+        advanceUntilIdle()
+
+        assertThat(probes).isEqualTo(emptyList())
+    }
+
+    private fun privacyTestSubject(
+        accountState: AccountState,
+        settings: ServerSettings,
+        loader: AccountCommonExternalContract.AccountStateLoader,
+        probes: MutableList<ServerSettings>,
+    ): T = createTestSubject(
+        accountStateRepository = InMemoryAccountStateRepository(state = accountState),
+        accountStateLoader = loader,
+        validateServerSettings = {
+            probes += it
+            ServerSettingsValidationResult.ServerError("retryable")
+        },
+        authorizationStateRepository = { true },
+        certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
+        oAuthViewModel = FakeAccountOAuthViewModel(),
+        initialState = State(serverSettings = settings),
+    )
+
     private class NativeEffectOwner : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply {
             currentState = Lifecycle.State.CREATED
@@ -384,6 +522,7 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
 
     abstract fun createTestSubject(
         accountStateRepository: AccountDomainContract.AccountStateRepository,
+        accountStateLoader: AccountCommonExternalContract.AccountStateLoader = AccountCommonExternalContract.AccountStateLoader { null },
         validateServerSettings: ServerValidationDomainContract.UseCase.ValidateServerSettings,
         authorizationStateRepository: AccountOAuthDomainContract.AuthorizationStateRepository,
         certificateErrorRepository: ServerCertificateDomainContract.ServerCertificateErrorRepository,

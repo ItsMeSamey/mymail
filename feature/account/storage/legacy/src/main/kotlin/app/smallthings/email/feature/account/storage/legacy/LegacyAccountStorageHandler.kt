@@ -7,6 +7,8 @@ import app.smallthings.email.core.android.account.Expunge
 import app.smallthings.email.core.android.account.FolderMode
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.withConcreteClientIdentity
+import app.smallthings.email.core.preference.clientid.ClientIdPreference
 import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
@@ -30,6 +32,37 @@ class LegacyAccountStorageHandler(
     private val profileDtoStorageHandler: ProfileDtoStorageHandler,
     private val logger: Logger,
 ) : AccountStorageHandler {
+
+    override fun needsPrivacyInitialization(accountId: AccountId, storage: Storage): Boolean {
+        val keys = AccountKeyGenerator(accountId)
+        return !storage.contains(keys.create("hideUserAgent")) || !storage.contains(keys.create("hideTimeZone"))
+    }
+
+    @Synchronized
+    override fun initializePrivacySettings(accountId: AccountId, storage: Storage, editor: StorageEditor): Boolean {
+        val keyGen = AccountKeyGenerator(accountId)
+        var changed = false
+        for (name in listOf("hideUserAgent", "hideTimeZone")) {
+            val key = keyGen.create(name)
+            if (!storage.contains(key)) {
+                editor.putBoolean(key, storage.getBoolean(name, false))
+                changed = true
+            }
+        }
+        val incomingKey = keyGen.create(INCOMING_SERVER_SETTINGS_KEY)
+        val encoded = storage.getStringOrNull(incomingKey)
+        if (encoded != null) {
+            val incoming = serverSettingsDtoSerializer.deserialize(encoded)
+            val initialized = incoming.withConcreteClientIdentity(
+                storage.getStringOrDefault("client_id_preset_key", ClientIdPreference.EMAIL_MOBILE_KEY),
+            )
+            if (initialized != incoming) {
+                editor.putString(incomingKey, serverSettingsDtoSerializer.serialize(initialized))
+                changed = true
+            }
+        }
+        return changed
+    }
 
     @Suppress("LongMethod", "MagicNumber")
     @Synchronized
@@ -193,6 +226,8 @@ class LegacyAccountStorageHandler(
             ),
             useCompression = storage.getBoolean(keyGen.create("useCompression"), true),
             isSendClientInfoEnabled = storage.getBoolean(keyGen.create("sendClientInfo"), true),
+            isHideUserAgent = storage.getBoolean(keyGen.create("hideUserAgent"), storage.getBoolean("hideUserAgent", false)),
+            isHideTimeZone = storage.getBoolean(keyGen.create("hideTimeZone"), storage.getBoolean("hideTimeZone", false)),
             importedAutoExpandFolder = storage.getStringOrNull(keyGen.create("autoExpandFolderName")),
             accountNumber = storage.getInt(
                 keyGen.create("accountNumber"),
@@ -334,7 +369,7 @@ class LegacyAccountStorageHandler(
         with(data) {
             editor.putString(
                 keyGen.create(INCOMING_SERVER_SETTINGS_KEY),
-                serverSettingsDtoSerializer.serialize(incomingServerSettings),
+                serverSettingsDtoSerializer.serialize(incomingServerSettings.withConcreteClientIdentity()),
             )
             editor.putString(
                 keyGen.create(OUTGOING_SERVER_SETTINGS_KEY),
@@ -421,6 +456,8 @@ class LegacyAccountStorageHandler(
             editor.putBoolean(keyGen.create("isFinishedSetup"), isFinishedSetup)
             editor.putBoolean(keyGen.create("useCompression"), useCompression)
             editor.putBoolean(keyGen.create("sendClientInfo"), isSendClientInfoEnabled)
+            editor.putBoolean(keyGen.create("hideUserAgent"), isHideUserAgent)
+            editor.putBoolean(keyGen.create("hideTimeZone"), isHideTimeZone)
             editor.putBoolean(keyGen.create("migrateToOAuth"), shouldMigrateToOAuth)
             editor.putString(keyGen.create(FOLDER_PATH_DELIMITER_KEY), folderPathDelimiter)
         }

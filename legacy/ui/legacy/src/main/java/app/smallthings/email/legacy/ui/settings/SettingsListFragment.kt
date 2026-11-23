@@ -95,8 +95,6 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         val listItems = buildSettingsList {
             addSettingsScreen("display_preferences", R.string.display_preferences, Icons.Outlined.Monitor)
             addSettingsScreen("interaction_preferences", R.string.interaction_preferences, Icons.Outlined.TouchApp)
-            addSettingsScreen("notification_preferences", R.string.notifications_title, Icons.Outlined.Notifications)
-            addSettingsScreen("privacy_preferences", R.string.privacy_preferences, Icons.Outlined.Security)
             if (BuildConfig.DEBUG) {
                 addSettingsScreen("debug_preferences", R.string.debug_preferences, Icons.Outlined.BugReport)
             }

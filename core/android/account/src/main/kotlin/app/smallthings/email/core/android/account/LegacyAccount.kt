@@ -81,6 +81,8 @@ data class LegacyAccount(
     val idleRefreshMinutes: Int = 0,
     val useCompression: Boolean = true,
     val isSendClientInfoEnabled: Boolean = true,
+    val isHideUserAgent: Boolean = false,
+    val isHideTimeZone: Boolean = false,
     val isSubscribedFoldersOnly: Boolean = false,
     val maximumPolledMessageAge: Int = 0,
     val maximumAutoDownloadMessageSize: Int = 0,

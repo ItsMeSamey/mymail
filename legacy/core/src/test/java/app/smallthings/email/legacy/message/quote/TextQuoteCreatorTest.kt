@@ -12,6 +12,9 @@ import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.testing.RobolectricTest
 import org.junit.Test
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.any
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.times
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 
@@ -25,7 +28,7 @@ class TextQuoteCreatorTest : RobolectricTest() {
         on { subject } doReturn "Message subject"
     }
     val quoteDateFormatter = mock<QuoteDateFormatter> {
-        on { format(eq(sentDate)) } doReturn "January 18, 1970 7:53:41 PM UTC"
+        on { format(eq(sentDate), any()) } doReturn "January 18, 1970 7:53:41 PM UTC"
     }
     val textQuoteCreator = TextQuoteCreator(quoteDateFormatter, TestCoreResourceProvider())
 
@@ -108,7 +111,15 @@ class TextQuoteCreatorTest : RobolectricTest() {
         )
     }
 
+    @Test
+    fun hiddenTimezoneIsPassedForBothQuoteStyles() {
+        textQuoteCreator.quoteOriginalTextMessage(originalMessage, "Body", QuoteStyle.PREFIX, "> ", true)
+        textQuoteCreator.quoteOriginalTextMessage(originalMessage, "Body", QuoteStyle.HEADER, "", true)
+
+        verify(quoteDateFormatter, times(2)).format(sentDate, true)
+    }
+
     private fun createQuote(messageBody: String, quoteStyle: QuoteStyle, quotePrefix: String = ""): String {
-        return textQuoteCreator.quoteOriginalTextMessage(originalMessage, messageBody, quoteStyle, quotePrefix)
+        return textQuoteCreator.quoteOriginalTextMessage(originalMessage, messageBody, quoteStyle, quotePrefix, false)
     }
 }

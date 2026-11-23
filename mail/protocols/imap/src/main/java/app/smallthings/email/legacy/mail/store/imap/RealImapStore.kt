@@ -331,7 +331,10 @@ internal open class RealImapStore(
         override val useCompression: Boolean = serverSettings.isUseCompression
 
         override val clientInfo: ImapClientInfo?
-            get() = resolveClientInfo()
+            get() {
+                val provider = config.clientInfoProvider()
+                return if (provider != null) provider() else resolveClientInfo()
+            }
 
         private fun resolveClientInfo(): ImapClientInfo? {
             return resolveImapClientInfo(
@@ -362,7 +365,7 @@ internal open class RealImapStore(
     }
 }
 
-internal fun resolveImapClientInfo(
+fun resolveImapClientInfo(
     isSendClientInfo: Boolean,
     perAccountPresetKey: String?,
     perAccountCustomName: String?,
@@ -378,6 +381,7 @@ internal fun resolveImapClientInfo(
         val version = perAccountCustomVersion?.takeIf(::isSafeClientIdValue) ?: return null
         return ImapClientInfo(appName = name, appVersion = version)
     }
+    if (explicitKey != null && ClientIdPresets.fromKey(explicitKey) == null) return null
     val preset = effectiveKey?.let(ClientIdPresets::fromKey)
         ?: defaultPresetKey?.let(ClientIdPresets::fromKey)
     return preset?.let { ImapClientInfo(appName = it.appName, appVersion = it.appVersion) }

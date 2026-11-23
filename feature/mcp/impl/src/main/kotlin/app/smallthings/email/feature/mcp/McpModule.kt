@@ -13,7 +13,7 @@ import app.smallthings.email.feature.mcp.ui.McpUiController
 import org.koin.dsl.module
 
 val featureMcpModule = module {
-    single { MailMimeCodec(settings = get()) }
+    single { MailMimeCodec() }
     single<MailBackend> {
         LegacyMailBackend(
             accountManager = get(),

@@ -294,6 +294,12 @@ class AccountSettingsDescriptions {
                 new V(88, new BooleanSetting(true)),
                 new V(91, null)
         ));
+        s.put("hideUserAgent", Settings.versions(
+                new V(115, new BooleanSetting(false))
+        ));
+        s.put("hideTimeZone", Settings.versions(
+                new V(115, new BooleanSetting(false))
+        ));
         s.put("sendClientInfo", Settings.versions(
                 new V(91, new BooleanSetting(true))
         ));

@@ -1,20 +1,15 @@
 package app.smallthings.email.legacy.notification
 
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
-import app.smallthings.email.compat.legacy.di.DI
-import app.smallthings.email.legacy.QuietTimeChecker
 import app.smallthings.email.legacy.mail.LegacyMailLib
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mailstore.LocalFolder
 import app.smallthings.email.legacy.mailstore.LocalMessage
-import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.common.mail.toEmailAddressOrNull
 import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.notification.NotificationPreference
 import app.smallthings.email.feature.account.AccountId
 
 private const val TAG = "LegacyMailNotificationStrategy"
@@ -33,13 +28,6 @@ class LegacyMailNotificationStrategy(
         isOldMessage: Boolean,
     ): Boolean {
         val account = accountManager.findById(accountId) ?: return false
-
-        if (!generalSettingsManager.getConfig().notification.isNotificationDuringQuietTimeEnabled &&
-            generalSettingsManager.getConfig().notification.isQuietTime
-        ) {
-            Log.v(TAG, "No notification: Quiet time is active")
-            return false
-        }
 
         if (!account.isNotifyNewMail) {
             Log.v(TAG, "No notification: Notifications are disabled")
@@ -88,20 +76,4 @@ class LegacyMailNotificationStrategy(
 
     private val Message.isChatMessage: Boolean
         get() = getHeader(LegacyMailLib.CHAT_HEADER).isNotEmpty()
-
-    @OptIn(ExperimentalTime::class)
-    private val NotificationPreference.isQuietTime: Boolean
-        get() {
-            if (!isQuietTimeEnabled) {
-                return false
-            }
-
-            val clock = DI.get<Clock>()
-            val quietTimeChecker = QuietTimeChecker(
-                clock = clock,
-                quietTimeStart = quietTimeStarts,
-                quietTimeEnd = quietTimeEnds,
-            )
-            return quietTimeChecker.isQuietTime
-        }
 }

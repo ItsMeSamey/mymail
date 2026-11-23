@@ -2,46 +2,24 @@ package app.smallthings.email.legacy.message.quote
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import app.smallthings.email.legacy.notification.FakePlatformConfigProvider
 import java.time.ZonedDateTime
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import app.smallthings.email.core.preference.GeneralSettings
-import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.display.DisplaySettings
-import app.smallthings.email.core.preference.network.NetworkSettings
-import app.smallthings.email.core.preference.notification.NotificationPreference
-import app.smallthings.email.core.preference.privacy.PrivacySettings
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.mock
-import org.mockito.kotlin.whenever
 
 class QuoteDateFormatterTest {
     private lateinit var originalLocale: Locale
     private var originalTimeZone: TimeZone? = null
-    private val generalSettingsManager: GeneralSettingsManager = mock()
-    private val fakeGeneralSettings = GeneralSettings(
-        display = DisplaySettings(),
-        network = NetworkSettings(),
-        notification = NotificationPreference(),
-        privacy = PrivacySettings(),
-        platformConfigProvider = FakePlatformConfigProvider(),
-
-    )
-    private val quoteDateFormatter = QuoteDateFormatter(
-        generalSettingsManager = generalSettingsManager,
-    )
+    private val quoteDateFormatter = QuoteDateFormatter()
 
     @Before
     fun setUp() {
         originalLocale = Locale.getDefault()
         originalTimeZone = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"))
-        whenever(generalSettingsManager.getSettings()) doReturn fakeGeneralSettings
     }
 
     @After
@@ -52,22 +30,18 @@ class QuoteDateFormatterTest {
 
     @Test
     fun hideTimeZoneEnabled_UsLocale() {
-        whenever(generalSettingsManager.getSettings()) doReturn
-            fakeGeneralSettings.copy(privacy = fakeGeneralSettings.privacy.copy(isHideTimeZone = true))
         Locale.setDefault(Locale.US)
 
-        val formattedDate = quoteDateFormatter.format("2020-09-19T20:00:00+00:00".toDate())
+        val formattedDate = quoteDateFormatter.format("2020-09-19T20:00:00+00:00".toDate(), hideTimeZone = true)
 
         assertThat(formattedDate.normalizeDate()).isEqualTo("September 19, 2020, 8:00:00 PM UTC")
     }
 
     @Test
     fun hideTimeZoneEnabled_GermanyLocale() {
-        whenever(generalSettingsManager.getSettings()) doReturn
-            fakeGeneralSettings.copy(privacy = fakeGeneralSettings.privacy.copy(isHideTimeZone = true))
         Locale.setDefault(Locale.GERMANY)
 
-        val formattedDate = quoteDateFormatter.format("2020-09-19T20:00:00+00:00".toDate())
+        val formattedDate = quoteDateFormatter.format("2020-09-19T20:00:00+00:00".toDate(), hideTimeZone = true)
 
         assertThat(formattedDate.normalizeDate()).isEqualTo("19. September 2020, 20:00:00 UTC")
     }
@@ -76,7 +50,7 @@ class QuoteDateFormatterTest {
     fun hideTimeZoneDisabled_UsLocale() {
         Locale.setDefault(Locale.US)
 
-        val formattedDate = quoteDateFormatter.format("2020-09-19T20:00:00+00:00".toDate())
+        val formattedDate = quoteDateFormatter.format("2020-09-19T20:00:00+00:00".toDate(), hideTimeZone = false)
 
         assertThat(formattedDate.normalizeDate()).isEqualTo("September 19, 2020, 10:00:00 PM GMT+02:00")
     }
@@ -85,9 +59,22 @@ class QuoteDateFormatterTest {
     fun hideTimeZoneDisabled_GermanyLocale() {
         Locale.setDefault(Locale.GERMANY)
 
-        val formattedDate = quoteDateFormatter.format("2020-09-19T20:00:00+00:00".toDate())
+        val formattedDate = quoteDateFormatter.format("2020-09-19T20:00:00+00:00".toDate(), hideTimeZone = false)
 
         assertThat(formattedDate.normalizeDate()).isEqualTo("19. September 2020, 22:00:00 GMT+02:00")
+    }
+
+    @Test
+    fun alternatingAccountsDoNotShareTimeZoneChoice() {
+        Locale.setDefault(Locale.US)
+        val date = "2020-09-19T20:00:00+00:00".toDate()
+
+        assertThat(quoteDateFormatter.format(date, true).normalizeDate())
+            .isEqualTo("September 19, 2020, 8:00:00 PM UTC")
+        assertThat(quoteDateFormatter.format(date, false).normalizeDate())
+            .isEqualTo("September 19, 2020, 10:00:00 PM GMT+02:00")
+        assertThat(quoteDateFormatter.format(date, true).normalizeDate())
+            .isEqualTo("September 19, 2020, 8:00:00 PM UTC")
     }
 
     private fun String.toDate() = Date(ZonedDateTime.parse(this).toEpochSecond() * 1000L)

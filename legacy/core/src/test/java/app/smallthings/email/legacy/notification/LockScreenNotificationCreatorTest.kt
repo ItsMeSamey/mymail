@@ -1,117 +1,93 @@
 package app.smallthings.email.legacy.notification
 
+import android.app.Notification
+import android.content.Context
+import android.graphics.Bitmap
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
-import app.smallthings.email.core.android.testing.MockHelper.mockBuilder
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.account.AccountIdFactory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.mockito.Mockito.verify
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
-import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 
+@Config(sdk = [28])
 class LockScreenNotificationCreatorTest : RobolectricTest() {
-    private val accountId = AccountIdFactory.create()
-    private val resourceProvider = TestNotificationResourceProvider()
-    private val builder = createFakeNotificationBuilder()
-    private val publicBuilder = createFakeNotificationBuilder()
-    private var notificationCreator = LockScreenNotificationCreator(
-        notificationHelper = createFakeNotificationHelper(publicBuilder),
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val resourceProvider = object : NotificationResourceProvider by TestNotificationResourceProvider() {
+        override val iconNewMail: Int = android.R.drawable.ic_dialog_email
+    }
+    private val creator = LockScreenNotificationCreator(
+        notificationHelper = mock {
+            on { createNotificationBuilder(any(), any(), any()) } doAnswer {
+                NotificationCompat.Builder(context, "test-mail")
+            }
+        },
         resourceProvider = resourceProvider,
     )
 
     @Test
-    fun `no lock screen notification`() {
-        val baseNotificationData = createBaseNotificationData(LockScreenNotificationData.None)
-
-        notificationCreator.configureLockScreenNotification(builder, baseNotificationData)
-
-        verify(builder).setVisibility(NotificationCompat.VISIBILITY_SECRET)
-    }
-
-    @Test
-    fun `app name`() {
-        val baseNotificationData = createBaseNotificationData(LockScreenNotificationData.AppName)
-
-        notificationCreator.configureLockScreenNotification(builder, baseNotificationData)
-
-        verify(builder).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-    }
-
-    @Test
-    fun `regular notification on lock screen`() {
-        val baseNotificationData = createBaseNotificationData(LockScreenNotificationData.Public)
-
-        notificationCreator.configureLockScreenNotification(builder, baseNotificationData)
-
-        verify(builder).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-    }
-
-    @Test
-    fun `list of sender names`() {
-        val baseNotificationData = createBaseNotificationData(
-            lockScreenNotificationData = LockScreenNotificationData.SenderNames("Alice, Bob"),
-            newMessagesCount = 2,
+    fun `every legacy visibility mode produces private content and a count-only public version`() {
+        val legacyModes = listOf(
+            LockScreenNotificationData.None,
+            LockScreenNotificationData.AppName,
+            LockScreenNotificationData.Public,
+            LockScreenNotificationData.MessageCount,
+            LockScreenNotificationData.SenderNames("Secret Sender"),
         )
+        for (mode in legacyModes) {
+            val builder = NotificationCompat.Builder(context, "test-mail")
+                .setSmallIcon(android.R.drawable.ic_dialog_email)
+                .setContentTitle("Secret Sender")
+                .setContentText("Secret subject")
+                .setSubText("Secret account")
+                .setTicker("Secret ticker")
+                .setLargeIcon(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
+                .setStyle(NotificationCompat.BigTextStyle().bigText("Secret body"))
+                .addPerson("mailto:secret@example.invalid")
+                .addAction(0, "Delete Secret Sender", null)
 
-        notificationCreator.configureLockScreenNotification(builder, baseNotificationData)
+            creator.configureLockScreenNotification(builder, createBaseNotificationData(mode))
+            val full = builder.build()
+            val redacted = requireNotNull(full.publicVersion)
 
-        verify(publicBuilder).setSmallIcon(resourceProvider.iconNewMail)
-        verify(publicBuilder).setNumber(2)
-        verify(publicBuilder).setContentTitle("2 new messages")
-        verify(publicBuilder).setContentText("Alice, Bob")
-        verify(builder).setPublicVersion(publicBuilder.build())
-    }
-
-    @Test
-    fun `new message count`() {
-        val baseNotificationData = createBaseNotificationData(
-            lockScreenNotificationData = LockScreenNotificationData.MessageCount,
-            accountName = "Account name",
-            newMessagesCount = 23,
-        )
-
-        notificationCreator.configureLockScreenNotification(builder, baseNotificationData)
-
-        verify(publicBuilder).setSmallIcon(resourceProvider.iconNewMail)
-        verify(publicBuilder).setNumber(23)
-        verify(publicBuilder).setContentTitle("23 new messages")
-        verify(publicBuilder).setContentText("Account name")
-        verify(builder).setPublicVersion(publicBuilder.build())
-    }
-
-    private fun createFakeNotificationBuilder(): NotificationCompat.Builder {
-        return mockBuilder {
-            on { build() } doReturn mock()
+            assertEquals(NotificationCompat.VISIBILITY_PRIVATE, full.visibility)
+            assertEquals("Secret Sender", full.extras.getCharSequence(Notification.EXTRA_TITLE))
+            assertEquals(NotificationCompat.VISIBILITY_PUBLIC, redacted.visibility)
+            assertEquals(23, redacted.number)
+            assertEquals("23 new messages", redacted.extras.getCharSequence(Notification.EXTRA_TITLE))
+            assertNull(redacted.tickerText)
+            assertNull(redacted.largeIcon)
+            assertNull(redacted.getLargeIcon())
+            assertNull(redacted.contentIntent)
+            assertNull(redacted.deleteIntent)
+            assertNull(redacted.fullScreenIntent)
+            assertTrue(redacted.actions.isNullOrEmpty())
+            for (key in listOf(
+                Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT,
+                Notification.EXTRA_TEXT_LINES, Notification.EXTRA_PEOPLE, Notification.EXTRA_PEOPLE_LIST,
+            )) {
+                assertNull("Private notification value leaked: $key", redacted.extras.get(key))
+            }
+            assertFalse(redacted.extras.toString().contains("Secret"))
+            assertFalse(redacted.extras.toString().contains("secret@example.invalid"))
         }
     }
 
-    private fun createFakeNotificationHelper(builder: NotificationCompat.Builder): NotificationHelper {
-        return mock {
-            on { getContext() } doReturn ApplicationProvider.getApplicationContext()
-            on { createNotificationBuilder(any(), any(), any()) } doReturn builder
-        }
-    }
-
-    private fun createBaseNotificationData(
-        lockScreenNotificationData: LockScreenNotificationData,
-        accountName: String = "irrelevant",
-        newMessagesCount: Int = 0,
-    ): BaseNotificationData {
-        return BaseNotificationData(
-            accountId = accountId,
-            accountName = accountName,
-            messagesNotificationChannelVersion = 1,
-            groupKey = "irrelevant",
-            color = 0,
-            newMessagesCount = newMessagesCount,
-            lockScreenNotificationData = lockScreenNotificationData,
-            appearance = NotificationAppearance(
-                ringtone = null,
-                vibrationPattern = longArrayOf(),
-                ledColor = 0,
-            ),
-        )
-    }
+    private fun createBaseNotificationData(mode: LockScreenNotificationData) = BaseNotificationData(
+        accountId = AccountIdFactory.create(),
+        accountName = "Secret account",
+        messagesNotificationChannelVersion = 1,
+        groupKey = "private-group",
+        color = 0,
+        newMessagesCount = 23,
+        lockScreenNotificationData = mode,
+        appearance = NotificationAppearance(null, null, null),
+    )
 }

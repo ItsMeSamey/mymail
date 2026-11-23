@@ -51,9 +51,11 @@ class MailMimeCodecTest : RobolectricTest() {
     private val settings = MutableSettings()
     private val resources = Mockito.mock(CoreResourceProvider::class.java)
     private var beforeBuilder: () -> Unit = {}
-    private val codec = MailMimeCodec(settings,
+    private val codec = MailMimeCodec(
         builderFactory = { beforeBuilder(); mcpBuilderFixture(settings, resources) },
-        now = { Date(1_000_000) }, userAgent = { "Email test" })
+        now = { Date(1_000_000) }, userAgent = { candidate ->
+            candidate.incomingServerSettings.extra["clientIdCustomName"] ?: "Email test"
+        })
     private val account = account()
 
     @Before fun setup() {
@@ -120,20 +122,96 @@ class MailMimeCodecTest : RobolectricTest() {
         assertEquals(1, Regex("Signature marker").findAll(preview.body).count())
     }
 
-    @Test fun `frozen privacy survives setting change inside asynchronous builder`() {
-        settings.value = settings.value.copy(privacy = PrivacySettings(isHideUserAgent = true))
-        val expected = codec.configurationVersion()
-        beforeBuilder = { settings.value = settings.value.copy(privacy = PrivacySettings(isHideUserAgent = false)) }
-        val draft = codec.parse(build { codec.buildDraft(account, command("Body"), null, expected) })
+    @Test fun `frozen account privacy survives setting change inside asynchronous builder`() {
+        val captured = account.copy(isHideUserAgent = true, isHideTimeZone = true)
+        var current = captured
+        val expected = codec.configurationVersion(captured)
+        beforeBuilder = {
+            current = captured.copy(isHideUserAgent = false, isHideTimeZone = false)
+            settings.value = settings.value.copy(privacy = PrivacySettings(isHideUserAgent = false))
+        }
+        val draft = codec.parse(build { codec.buildDraft(captured, command("Body"), null, expected) })
         assertTrue(draft.getHeader("User-Agent").isEmpty())
-        assertNotEquals(expected, codec.configurationVersion())
+        assertNotEquals(expected, codec.configurationVersion(current))
     }
 
-    @Test fun `stale configuration refuses before building`() {
-        val expected = codec.configurationVersion()
-        settings.value = settings.value.copy(privacy = PrivacySettings(isHideTimeZone = true))
+    @Test fun `stale account configuration refuses before building`() {
+        val expected = codec.configurationVersion(account)
+        val changed = account.copy(isHideTimeZone = true)
         beforeBuilder = { fail("Builder must not run") }
-        expectCode("configuration_changed") { build { codec.buildDraft(account, command("Body"), null, expected) } }
+        expectCode("configuration_changed") { build { codec.buildDraft(changed, command("Body"), null, expected) } }
+    }
+
+    @Test fun `hidden client identity changes still invalidate account configuration`() {
+        val hidden = account.copy(isHideUserAgent = true)
+        val expected = codec.configurationVersion(hidden)
+        listOf("clientIdPresetKey", "clientIdCustomName", "clientIdCustomVersion",
+            "clientIdOauthClientId", "clientIdOauthRedirectUri").forEach { key ->
+            val changed = hidden.copy(incomingServerSettings = hidden.incomingServerSettings.copy(
+                extra = hidden.incomingServerSettings.extra + (key to "changed")))
+            assertNotEquals(expected, codec.configurationVersion(changed))
+            expectCode("configuration_changed") { build { codec.buildDraft(changed, command("Body"), null, expected) } }
+        }
+    }
+
+    @Test fun `account privacy ignores unrelated global keyboard and legacy header preferences`() {
+        val expected = codec.configurationVersion(account)
+        settings.value = settings.value.copy(privacy = PrivacySettings(
+            isHideUserAgent = true, isHideTimeZone = true, isIncognitoKeyboardEnabled = true))
+        assertEquals(expected, codec.configurationVersion(account))
+    }
+
+    @Test fun `opposite account privacy is preserved in draft and final send headers`() {
+        val previousZone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT+05:30"))
+        try {
+            val visible = account.copy(isHideUserAgent = false, isHideTimeZone = false,
+                incomingServerSettings = account.incomingServerSettings.copy(extra = mapOf("clientIdCustomName" to "Mailbox A")))
+            val hiddenBase = account()
+            val hidden = hiddenBase.copy(isHideUserAgent = true, isHideTimeZone = true,
+                incomingServerSettings = hiddenBase.incomingServerSettings.copy(extra = mapOf("clientIdCustomName" to "Mailbox B")))
+            val visibleVersion = codec.configurationVersion(visible)
+            settings.value = settings.value.copy(privacy = PrivacySettings(isHideUserAgent = true, isHideTimeZone = true))
+            val visibleDraft = full(build { codec.buildDraft(visible, command("Visible", owner = visible), null, visibleVersion) })
+            val visibleSend = codec.parse(build { codec.buildSendDraft(visible, visibleDraft, visibleVersion) })
+            listOf(visibleDraft, visibleSend).forEach { message ->
+                assertEquals("Mailbox A", message.getHeader("User-Agent").single())
+                assertTrue(message.getHeader("Date").single().trim().endsWith("+0530"))
+            }
+            settings.value = settings.value.copy(privacy = PrivacySettings(isHideUserAgent = false, isHideTimeZone = false))
+            val hiddenDraft = full(build { codec.buildDraft(hidden, command("Hidden", owner = hidden), null) })
+            val hiddenSend = codec.parse(build { codec.buildSendDraft(hidden, hiddenDraft) })
+            listOf(hiddenDraft, hiddenSend).forEach { message ->
+                assertTrue(message.getHeader("User-Agent").isEmpty())
+                assertTrue(message.getHeader("Date").single().trim().endsWith("+0000"))
+            }
+            val changedOtherAccount = hidden.copy(isHideUserAgent = false, isHideTimeZone = false,
+                incomingServerSettings = hidden.incomingServerSettings.copy(extra = mapOf("clientIdCustomName" to "Changed B")))
+            assertNotEquals(codec.configurationVersion(hidden), codec.configurationVersion(changedOtherAccount))
+            assertEquals(visibleVersion, codec.configurationVersion(visible))
+        } finally {
+            java.util.TimeZone.setDefault(previousZone)
+        }
+    }
+
+    @Test fun `resolved account identity is frozen before asynchronous builder work`() {
+        var resolved = "Original identity"
+        val localCodec = MailMimeCodec(builderFactory = {
+            resolved = "Changed identity"
+            mcpBuilderFixture(settings, resources)
+        }, now = { Date(1_000_000) }, userAgent = { resolved })
+        val expected = localCodec.configurationVersion(account)
+        val result = localCodec.parse(build { localCodec.buildDraft(account, command("Body"), null, expected) })
+        assertEquals("Original identity", result.getHeader("User-Agent").single())
+        assertNotEquals(expected, localCodec.configurationVersion(account))
+    }
+
+    @Test fun `invalid custom account identity omits header without global fallback`() {
+        listOf<String?>(null, "").forEach { resolved ->
+            val localCodec = MailMimeCodec(builderFactory = { mcpBuilderFixture(settings, resources) }, userAgent = { resolved })
+            val result = localCodec.parse(build { localCodec.buildDraft(account, command("Body"), null) })
+            assertTrue(result.getHeader("User-Agent").isEmpty())
+        }
     }
 
     @Test fun `partial encrypted and oversized drafts fail without truncation`() {
@@ -209,8 +287,8 @@ class MailMimeCodecTest : RobolectricTest() {
         result.await()
     }
     private fun full(bytes: ByteArray): MimeMessage = codec.parse(bytes).apply { setFlag(Flag.X_DOWNLOADED_FULL, true) }
-    private fun command(body: String, format: MailBodyFormat = MailBodyFormat.PLAIN, mode: MailBodyMode = MailBodyMode.REPLACE) =
-        MailMutation.SaveDraft(accountId = account.id.toString(), existing = null, expectedVersion = null, identityIndex = 0,
+    private fun command(body: String, format: MailBodyFormat = MailBodyFormat.PLAIN, mode: MailBodyMode = MailBodyMode.REPLACE, owner: LegacyAccount = account) =
+        MailMutation.SaveDraft(accountId = owner.id.toString(), existing = null, expectedVersion = null, identityIndex = 0,
             subject = "Subject", to = listOf(MailAddress("recipient@example.org")), cc = emptyList(), bcc = emptyList(),
             body = body, format = format, bodyMode = mode)
 

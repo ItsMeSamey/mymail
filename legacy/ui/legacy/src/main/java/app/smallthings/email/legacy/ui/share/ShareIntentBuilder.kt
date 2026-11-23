@@ -22,8 +22,8 @@ class ShareIntentBuilder(
 ) {
     // TODO: Pass MessageViewInfo and extract text from there
     // TODO: Use display HTML for EXTRA_HTML_TEXT and convert it to plain text for EXTRA_TEXT
-    fun createShareIntent(message: LocalMessage): Intent {
-        val shareText = createShareText(message)
+    fun createShareIntent(message: LocalMessage, hideTimeZone: Boolean): Intent {
+        val shareText = createShareText(message, hideTimeZone)
 
         return Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -31,9 +31,9 @@ class ShareIntentBuilder(
         }
     }
 
-    private fun createShareText(message: LocalMessage): String {
+    private fun createShareText(message: LocalMessage, hideTimeZone: Boolean): String {
         val bodyText = extractBodyText(message)
-        val sentDate = quoteDateFormatter.format(message.sentDate)
+        val sentDate = quoteDateFormatter.format(message.sentDate, hideTimeZone)
 
         return buildString {
             message.subject?.let { subject ->

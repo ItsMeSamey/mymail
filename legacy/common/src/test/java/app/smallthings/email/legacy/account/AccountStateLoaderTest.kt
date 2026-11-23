@@ -52,6 +52,7 @@ class AccountStateLoaderTest {
             outgoingServerSettings = OUTGOING_SERVER_SETTINGS,
             identities = listOf(Identity()),
             oAuthState = "oAuthState",
+            isHideUserAgent = true,
         )
         val accountManager = FakeLegacyAccountManager(listOf(account))
         val testSubject = AccountStateLoader(accountManager)
@@ -65,6 +66,7 @@ class AccountStateLoaderTest {
                 incomingServerSettings = INCOMING_SERVER_SETTINGS,
                 outgoingServerSettings = OUTGOING_SERVER_SETTINGS,
                 authorizationState = AuthorizationState("oAuthState"),
+                isHideUserAgent = true,
             ),
         )
     }

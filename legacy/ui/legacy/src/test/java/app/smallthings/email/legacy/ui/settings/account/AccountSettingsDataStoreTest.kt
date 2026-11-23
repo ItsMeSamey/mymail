@@ -146,6 +146,33 @@ class AccountSettingsDataStoreTest {
         assertThat(storedSubscribedFoldersOnlyOnRefresh).isNotNull().isTrue()
     }
 
+    @Test
+    fun `privacy flags survive a failed save without overwriting a newer OAuth state`() {
+        accountManager.failingSaveCount = 1
+
+        testSubject.putBoolean("account_hide_mail_client", true)
+        assertThat(testSubject.getBoolean("account_hide_mail_client", false)).isTrue()
+        assertThat(accountManager.findById(account.id)).isNotNull()
+            .prop(LegacyAccount::isHideUserAgent).isFalse()
+
+        accountManager.updateSync(account.id) { it.copy(oAuthState = "newer-oauth-state") }
+        testSubject.putBoolean("account_hide_timezone", true)
+
+        assertThat(accountManager.findById(account.id)).isNotNull().all {
+            prop(LegacyAccount::isHideUserAgent).isTrue()
+            prop(LegacyAccount::isHideTimeZone).isTrue()
+            prop(LegacyAccount::oAuthState).isEqualTo("newer-oauth-state")
+        }
+        assertThat(testSubject.getBoolean("account_hide_timezone", false)).isTrue()
+
+        testSubject.putBoolean("account_hide_mail_client", false)
+        assertThat(accountManager.findById(account.id)).isNotNull().all {
+            prop(LegacyAccount::isHideUserAgent).isFalse()
+            prop(LegacyAccount::isHideTimeZone).isTrue()
+            prop(LegacyAccount::oAuthState).isEqualTo("newer-oauth-state")
+        }
+    }
+
     private companion object {
         const val LAST_SYNC_TIME = 1_700_000_000_000L
         const val INBOX_FOLDER_ID = 42L

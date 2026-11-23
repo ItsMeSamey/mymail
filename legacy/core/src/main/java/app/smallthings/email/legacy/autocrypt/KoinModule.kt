@@ -6,7 +6,6 @@ val autocryptModule = module {
     single {
         AutocryptTransferMessageCreator(
             stringProvider = get(),
-            generalSettingsManager = get(),
         )
     }
     single { AutocryptDraftStateHeaderParser() }

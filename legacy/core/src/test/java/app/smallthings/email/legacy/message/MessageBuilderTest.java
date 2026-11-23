@@ -11,6 +11,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 
 import androidx.annotation.NonNull;
 import kotlinx.coroutines.flow.Flow;
@@ -50,6 +51,7 @@ import org.mockito.ArgumentCaptor;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -92,7 +94,7 @@ public class MessageBuilderTest extends RobolectricTest {
             "CC: cc recip <cc@example.org>\r\n" +
             "BCC: bcc recip <bcc@example.org>\r\n" +
             "Subject: test_subject\r\n" +
-            "User-Agent: K-9 Mail for Android\r\n" +
+            "User-Agent: Mail test client\r\n" +
             "Reply-to: reply 1 <reply-to1@example.org>, reply 2 <reply-to2@example.org>\r\n" +
             "In-Reply-To: inreplyto\r\n" +
             "References: references\r\n" +
@@ -436,6 +438,36 @@ public class MessageBuilderTest extends RobolectricTest {
         verifyNoMoreInteractions(anotherCallback);
     }
 
+    @Test
+    public void capturedAccountIdentitiesRemainIndependent() throws MessagingException {
+        MessageBuilder first = createSimpleMessageBuilder().setUserAgent("First client");
+        MessageBuilder second = createSimpleMessageBuilder().setUserAgent("Second client");
+
+        assertArrayEquals(new String[] {"First client"}, first.build().getHeader("User-Agent"));
+        assertArrayEquals(new String[] {"Second client"}, second.build().getHeader("User-Agent"));
+    }
+
+    @Test
+    public void hiddenOrEmptyClientIdentityDoesNotUseGlobalFallback() throws MessagingException {
+        assertEquals(0, createSimpleMessageBuilder().setUserAgent(null).build().getHeader("User-Agent").length);
+        assertEquals(0, createSimpleMessageBuilder().setUserAgent("").build().getHeader("User-Agent").length);
+    }
+
+    @Test
+    public void capturedAccountTimeZonesRemainIndependent() throws MessagingException {
+        TimeZone original = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"));
+            MessageBuilder hidden = createSimpleMessageBuilder().setHideTimeZone(true);
+            MessageBuilder visible = createSimpleMessageBuilder().setHideTimeZone(false);
+
+            assertTrue(hidden.build().getHeader("Date")[0].endsWith("+0000"));
+            assertTrue(visible.build().getHeader("Date")[0].endsWith("+0200"));
+        } finally {
+            TimeZone.setDefault(original);
+        }
+    }
+
     private MimeMessage getMessageFromCallback() {
         ArgumentCaptor<MimeMessage> mimeMessageCaptor = ArgumentCaptor.forClass(MimeMessage.class);
         verify(callback).onMessageBuildSuccess(mimeMessageCaptor.capture(), eq(false));
@@ -498,6 +530,7 @@ public class MessageBuilderTest extends RobolectricTest {
                 .setSubject(TEST_SUBJECT)
                 .setSentDate(SENT_DATE)
                 .setHideTimeZone(true)
+                .setUserAgent("Mail test client")
                 .setReplyTo(TEST_REPLY_TO)
                 .setTo(Arrays.asList(TEST_TO))
                 .setCc(Arrays.asList(TEST_CC))

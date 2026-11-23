@@ -32,9 +32,10 @@ class ClientIdentityResolutionTest {
     }
 
     @Test
-    fun `unknown identity falls back to global or actual client identity`() {
-        assertThat(resolve(accountKey = "unknown")).isEqualTo(ImapClientInfo("Thunderbird for Android", "133.0"))
-        assertThat(resolve(accountKey = "unknown", globalKey = null)).isEqualTo(fallback)
+    fun `unknown explicit identity does not silently expose a different client`() {
+        assertThat(resolve(accountKey = "unknown")).isNull()
+        assertThat(resolve(accountKey = "unknown", globalKey = null)).isNull()
+        assertThat(resolve(globalKey = null)).isEqualTo(fallback)
     }
 
     @Test

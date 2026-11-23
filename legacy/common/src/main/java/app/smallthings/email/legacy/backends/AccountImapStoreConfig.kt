@@ -6,6 +6,11 @@ import app.smallthings.email.core.android.account.Expunge
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.core.preference.clientid.ClientIdPreference
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdCustomName
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdCustomVersion
+import app.smallthings.email.legacy.mail.store.imap.resolveImapClientInfo
 
 /**
  * [ImapStoreConfig] that reads the latest account settings on every call.
@@ -17,7 +22,6 @@ internal class AccountImapStoreConfig(
     private val accountManager: LegacyAccountManager,
     private val accountId: AccountId,
     private val clientInfo: ImapClientInfo,
-    private val clientIdPresetKey: () -> String? = { null },
 ) : ImapStoreConfig {
     override val logLabel: String
         get() = accountId.toString()
@@ -28,7 +32,19 @@ internal class AccountImapStoreConfig(
 
     override fun clientInfo(): ImapClientInfo = clientInfo
 
-    override fun defaultClientIdPresetKey(): String? = clientIdPresetKey()
+    override fun clientInfoProvider(): () -> ImapClientInfo? = {
+        account?.let { current ->
+            val settings = current.incomingServerSettings
+            resolveImapClientInfo(
+                isSendClientInfo = current.isSendClientInfoEnabled && !current.isHideUserAgent,
+                perAccountPresetKey = settings.clientIdPresetKey,
+                perAccountCustomName = settings.clientIdCustomName,
+                perAccountCustomVersion = settings.clientIdCustomVersion,
+                defaultPresetKey = ClientIdPreference.EMAIL_MOBILE_KEY,
+                defaultClientInfo = clientInfo,
+            )
+        }
+    }
 
     private val account: LegacyAccount?
         get() = accountManager.findById(accountId)

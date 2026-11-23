@@ -50,6 +50,7 @@ public abstract class MessageBuilder {
     private String subject;
     private Date sentDate;
     private boolean hideTimeZone;
+    private String userAgent;
     private Address[] to;
     private Address[] cc;
     private Address[] bcc;
@@ -123,8 +124,8 @@ public abstract class MessageBuilder {
             message.setHeader("Return-Receipt-To", from.toEncodedString());
         }
 
-        if (!settingsManager.getSettings().getPrivacy().isHideUserAgent()) {
-            String encodedUserAgent = MimeHeaderEncoder.encode("User-Agent", resourceProvider.userAgent());
+        if (userAgent != null && !userAgent.isEmpty()) {
+            String encodedUserAgent = MimeHeaderEncoder.encode("User-Agent", userAgent);
             message.setHeader("User-Agent", encodedUserAgent);
         }
 
@@ -388,6 +389,12 @@ public abstract class MessageBuilder {
 
     public MessageBuilder setHideTimeZone(boolean hideTimeZone) {
         this.hideTimeZone = hideTimeZone;
+        return this;
+    }
+
+    /** Capture the selected account identity before asynchronous message construction. */
+    public MessageBuilder setUserAgent(String userAgent) {
+        this.userAgent = userAgent;
         return this;
     }
 

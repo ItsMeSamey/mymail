@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.validation.ui
 
+import app.smallthings.email.compat.feature.account.common.AccountCommonExternalContract
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
@@ -50,6 +51,7 @@ class OutgoingServerValidationViewModelTest : BaseServerValidationViewModelTest<
             accountStateRepository = InMemoryAccountStateRepository(
                 state = accountState,
             ),
+            accountStateLoader = AccountCommonExternalContract.AccountStateLoader { accountState },
             authorizationStateRepository = { true },
             certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
             oAuthViewModel = FakeAccountOAuthViewModel(),
@@ -59,6 +61,7 @@ class OutgoingServerValidationViewModelTest : BaseServerValidationViewModelTest<
 
     override fun createTestSubject(
         accountStateRepository: AccountDomainContract.AccountStateRepository,
+        accountStateLoader: AccountCommonExternalContract.AccountStateLoader,
         validateServerSettings: ServerValidationDomainContract.UseCase.ValidateServerSettings,
         authorizationStateRepository: AccountOAuthDomainContract.AuthorizationStateRepository,
         certificateErrorRepository: ServerCertificateDomainContract.ServerCertificateErrorRepository,
@@ -66,6 +69,7 @@ class OutgoingServerValidationViewModelTest : BaseServerValidationViewModelTest<
         initialState: State,
     ) = OutgoingServerValidationViewModel(
         accountStateRepository = accountStateRepository,
+        accountStateLoader = accountStateLoader,
         validateServerSettings = validateServerSettings,
         authorizationStateRepository = authorizationStateRepository,
         certificateErrorRepository = certificateErrorRepository,

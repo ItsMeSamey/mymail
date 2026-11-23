@@ -66,6 +66,8 @@ class AccountSettingsDataStore(
             "upload_sent_messages" -> account.isUploadSentMessages
             "ignore_chat_messages" -> account.isIgnoreChatMessages
             "subscribed_folders_only" -> account.isSubscribedFoldersOnly
+            "account_hide_mail_client" -> account.isHideUserAgent
+            "account_hide_timezone" -> account.isHideTimeZone
             else -> defValue
         }
     }
@@ -91,6 +93,8 @@ class AccountSettingsDataStore(
             "upload_sent_messages" -> updateValue { it.copy(isUploadSentMessages = value) }
             "ignore_chat_messages" -> updateValue { it.copy(isIgnoreChatMessages = value) }
             "subscribed_folders_only" -> updateSubscribedFoldersOnly(value)
+            "account_hide_mail_client" -> updateValue { it.copy(isHideUserAgent = value) }
+            "account_hide_timezone" -> updateValue { it.copy(isHideTimeZone = value) }
             else -> return
         }
 

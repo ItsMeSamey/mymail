@@ -48,7 +48,7 @@ class AutocryptSetupMessageLiveEvent(
             PendingIntent::class.java,
         ) ?: error("Missing result intent")
 
-        val setupMessage = messageCreator.createAutocryptTransferMessage(keyData, address)
+        val setupMessage = messageCreator.createAutocryptTransferMessage(keyData, address, account.isHideTimeZone)
 
         return AutocryptSetupMessage(setupMessage, pi)
     }

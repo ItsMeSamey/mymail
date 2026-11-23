@@ -6,7 +6,6 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
-import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.compat.legacy.di.DI
@@ -53,10 +52,9 @@ import kotlinx.coroutines.withContext
 
 /** Only MIME conversion; no store, transport, network, user interaction or logging. */
 class MailMimeCodec(
-    private val settings: GeneralSettingsManager,
     private val builderFactory: () -> MessageBuilder = { SimpleMessageBuilder.newInstance() },
     private val now: () -> Date = { Date() },
-    private val userAgent: () -> String = { DI.get(CoreResourceProvider::class.java).userAgent() },
+    private val userAgent: (LegacyAccount) -> String? = { DI.get(CoreResourceProvider::class.java).userAgent(it) },
 ) {
     suspend fun buildDraft(
         account: LegacyAccount,
@@ -64,7 +62,7 @@ class MailMimeCodec(
         original: Message?,
         expectedConfigurationVersion: String? = null,
     ): ByteArray {
-        val configuration = captureConfiguration(expectedConfigurationVersion)
+        val configuration = captureConfiguration(account, expectedConfigurationVersion)
         requireDraftCryptoAllowed(account)
         original?.let(::requireEditable)
         if (command.body.toByteArray(Charsets.UTF_8).size > MAX_CHUNK_BYTES) fail("draft_chunk_too_large")
@@ -111,7 +109,7 @@ class MailMimeCodec(
         original: Message,
         expectedConfigurationVersion: String? = null,
     ): ByteArray {
-        val configuration = captureConfiguration(expectedConfigurationVersion)
+        val configuration = captureConfiguration(account, expectedConfigurationVersion)
         requireEditable(original)
         requireDraftCryptoAllowed(account)
         if (!account.openPgpProvider.isNullOrBlank() || account.openPgpKey != 0L ||
@@ -200,26 +198,38 @@ class MailMimeCodec(
         MailAttachment(attachmentName(part), part.mimeType ?: "application/octet-stream", attachmentSize(part))
     }
 
-    fun configurationVersion(): String = captureConfiguration().version
+    fun configurationVersion(account: LegacyAccount): String = captureConfiguration(account).version
 
-    private fun captureConfiguration(expected: String? = null): MimeConfiguration {
-        val privacy = settings.getSettings().privacy
-        val agent = if (privacy.isHideUserAgent) "" else userAgent().also(::validateHeader)
+    private fun captureConfiguration(account: LegacyAccount, expected: String? = null): MimeConfiguration {
+        // Resolve only this immutable account snapshot; no global header-privacy fallback.
+        val resolvedAgent = userAgent(account)?.takeIf { it.isNotEmpty() }?.also(::validateHeader)
         val value = ByteArrayOutputStream()
         DataOutputStream(value).use { output ->
-            output.writeBoolean(privacy.isHideUserAgent)
-            output.writeBoolean(privacy.isHideTimeZone)
-            output.framed(agent)
+            output.framed("account-message-privacy-v1")
+            output.framed(account.id.toString())
+            output.writeBoolean(account.isHideUserAgent)
+            output.writeBoolean(account.isHideTimeZone)
+            CLIENT_IDENTITY_KEYS.forEach { key ->
+                val configured = account.incomingServerSettings.extra[key]
+                output.writeBoolean(configured != null)
+                if (configured != null) output.framed(configured)
+            }
+            // Bind selected identity even when hidden; changing it invalidates prior consent.
+            output.writeBoolean(resolvedAgent != null)
+            if (resolvedAgent != null) output.framed(resolvedAgent)
         }
         val version = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).hex()
         if (expected != null && expected != version) fail("configuration_changed")
-        return MimeConfiguration(privacy.isHideUserAgent, privacy.isHideTimeZone, agent, version)
+        return MimeConfiguration(
+            account.isHideTimeZone,
+            if (account.isHideUserAgent) null else resolvedAgent,
+            version,
+        )
     }
 
     private class MimeConfiguration(
-        val hideUserAgent: Boolean,
         val hideTimeZone: Boolean,
-        val userAgent: String,
+        val userAgent: String?,
         val version: String,
     )
 
@@ -312,6 +322,7 @@ class MailMimeCodec(
                 .setSubject(subject)
                 .setSentDate(now())
                 .setHideTimeZone(configuration.hideTimeZone)
+                .setUserAgent(configuration.userAgent)
                 .setTo(to)
                 .setCc(cc)
                 .setBcc(bcc)
@@ -339,9 +350,8 @@ class MailMimeCodec(
             builder.buildAsync(object : MessageBuilder.Callback {
                 override fun onMessageBuildSuccess(message: MimeMessage, isDraft: Boolean) {
                     if (!continuation.isActive) return
-                    // The shared builder reads global settings asynchronously. Freeze the exact
-                    // configuration admitted at preparation, including an A -> B -> A change.
-                    if (configuration.hideUserAgent) message.removeHeader("User-Agent") else {
+                    // Final MIME remains bound to the account snapshot admitted at preparation.
+                    if (configuration.userAgent == null) message.removeHeader("User-Agent") else {
                         message.setHeader("User-Agent", MimeHeaderEncoder.encode("User-Agent", configuration.userAgent))
                     }
                     continuation.resume(message)
@@ -724,6 +734,11 @@ class MailMimeCodec(
         private const val MAX_RECIPIENTS = 200
         private const val MAX_DEPTH = 32
         private const val MAX_PARTS = 1024
+        // Wire-compatible keys shared with ImapStoreSettings; avoid an IMAP module dependency.
+        private val CLIENT_IDENTITY_KEYS = listOf(
+            "clientIdPresetKey", "clientIdCustomName", "clientIdCustomVersion",
+            "clientIdOauthClientId", "clientIdOauthRedirectUri",
+        )
         private val VOLATILE_HEADERS = setOf("date", "message-id")
         private val RECEIPT_HEADERS = setOf("Disposition-Notification-To", "X-Confirm-Reading-To", "Return-Receipt-To")
         private val PROTECTED_TYPES = setOf(

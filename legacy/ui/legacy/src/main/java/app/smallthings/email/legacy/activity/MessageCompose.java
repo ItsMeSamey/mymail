@@ -66,6 +66,7 @@ import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment;
 import app.smallthings.email.legacy.message.html.DisplayHtml;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
+import app.smallthings.email.legacy.CoreResourceProvider;
 import app.smallthings.email.feature.account.AccountIdFactory;
 import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer;
 import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory;
@@ -889,6 +890,11 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         if (account == null || isDraftInitializationPending()) {
             return null;
         }
+        final LegacyAccount privacyAccount = accountManager.findById(account.getId());
+        if (privacyAccount == null) {
+            return null;
+        }
+        quotedMessagePresenter.onSwitchAccount(privacyAccount);
         MessageBuilder builder;
 
         ComposeCryptoStatus cryptoStatus = recipientPresenter.getCurrentCachedCryptoStatus();
@@ -915,7 +921,9 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
 
         builder.setSubject(Utility.stripNewLines(subjectView.getText().toString()))
                 .setSentDate(new Date())
-                .setHideTimeZone(generalSettingsManager.getConfig().getPrivacy().isHideTimeZone())
+                .setHideTimeZone(privacyAccount.isHideTimeZone())
+                .setUserAgent(privacyAccount.isHideUserAgent() ? null
+                        : DI.get(CoreResourceProvider.class).userAgent(privacyAccount))
                 .setInReplyTo(repliedToMessageId)
                 .setReferences(referencedMessageIds)
                 .setRequestReadReceipt(requestReadReceipt)
@@ -934,7 +942,9 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
                 .setDraft(isDraft)
                 .setIsPgpInlineEnabled(cryptoStatus.isPgpInlineModeEnabled());
 
-        quotedMessagePresenter.builderSetProperties(builder);
+        if (!quotedMessagePresenter.builderSetProperties(builder)) {
+            return null;
+        }
 
         return builder;
     }

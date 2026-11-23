@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.feature.account.server.validation.ui
 
 import androidx.lifecycle.viewModelScope
+import app.smallthings.email.compat.feature.account.common.AccountCommonExternalContract
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.ui.WizardConstants
 import app.smallthings.email.compat.feature.account.oauth.domain.AccountOAuthDomainContract
@@ -15,6 +16,7 @@ import app.smallthings.email.compat.feature.account.server.validation.ui.ServerV
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Event
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.State
 import app.smallthings.email.legacy.mail.server.ServerSettingsValidationResult
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.SEND_CLIENT_INFO
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthClientId
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthRedirectUri
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
@@ -27,6 +29,7 @@ import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 @Suppress("TooManyFunctions")
 abstract class BaseServerValidationViewModel(
     private val accountStateRepository: AccountDomainContract.AccountStateRepository,
+    private val accountStateLoader: AccountCommonExternalContract.AccountStateLoader,
     private val validateServerSettings: ServerValidationDomainContract.UseCase.ValidateServerSettings,
     private val authorizationStateRepository: AccountOAuthDomainContract.AuthorizationStateRepository,
     private val certificateErrorRepository: ServerCertificateDomainContract.ServerCertificateErrorRepository,
@@ -135,7 +138,15 @@ abstract class BaseServerValidationViewModel(
                 it.copy(isLoading = true)
             }
 
-            val result = validateServerSettings.execute(serverSettings)
+            // Apply mailbox privacy only to this transport probe. Keep the raw server setting
+            // in state so editing and saving do not silently disable its independent preference.
+            val validationSettings = if (serverSettings.type == "imap" && shouldHideClientIdentity()) {
+                serverSettings.copy(extra = serverSettings.extra + (SEND_CLIENT_INFO to false.toString()))
+            } else {
+                serverSettings
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val result = validateServerSettings.execute(validationSettings)
             // A canceled screen must not publish a late result from a non-cooperative validator.
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             when (result) {
@@ -173,6 +184,20 @@ abstract class BaseServerValidationViewModel(
                     Error.UnknownError(result.exception.message ?: "Unknown error"),
                 )
             }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun shouldHideClientIdentity(): Boolean {
+        val accountId = accountStateRepository.getState().id ?: return false
+        return try {
+            val currentAccount = accountStateLoader.loadAccountState(accountId)
+            currentAccount?.takeIf { it.id == accountId }?.isHideUserAgent ?: true
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // A failed privacy lookup suppresses identification, not the connection check.
+            true
         }
     }
 

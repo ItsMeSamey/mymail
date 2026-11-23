@@ -39,7 +39,7 @@ class SettingsSearchIndexTest {
         assertTrue(disabled.entries.any { it.key == "theme" })
     }
 
-    @Test fun metadataKeepsScreenTargetsAndSummarySuppressionWithoutPersistingPreferences() {
+    @Test fun metadataKeepsScreenTargetsAndOmitsRetiredQuietTimeWithoutPersistingPreferences() {
         val preferences = context.getSharedPreferences(context.packageName + "_preferences", Context.MODE_PRIVATE)
         val before = preferences.all
         val index = SettingsSearchIndex(context, false, false)
@@ -48,8 +48,7 @@ class SettingsSearchIndexTest {
         assertTrue(theme.breadcrumbs.isNotEmpty())
         assertFalse(index.entries.any { it.key == "display_preferences" })
         assertFalse(index.entries.any { it.key == "global_preferences" })
-        assertTrue(index.entries.filter { it.key == "quiet_time_starts" || it.key == "quiet_time_ends" }
-            .also { assertEquals(2, it.size) }.all { it.summary == null })
+        assertFalse(index.entries.any { it.key == "quiet_time_starts" || it.key == "quiet_time_ends" })
         assertEquals(before, preferences.all)
     }
 
