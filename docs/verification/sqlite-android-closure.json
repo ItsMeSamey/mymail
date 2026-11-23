@@ -1,0 +1,69 @@
+{
+  "status": "all_30_cases_have_passing_device_evidence_across_two_runs",
+  "single_fresh_full_suite_pass": false,
+  "package": "app.smallthings.email.sqlite.tests",
+  "uid": 10636,
+  "current_apk_sha256": "5da81ceb6b88a3c8f7aef7a611967a933b74287c7e8e6ffff9faa3df485c6a64",
+  "previous_apk_sha256": "fb70b5dbc605b02cd5548b4e54a2293709179ce20d7750b4decdb7e56c1547a5",
+  "source_fingerprint": "d63d808d3b725870d0343d23edaa73ca76b0ac3117b3d3284a99422174761acf",
+  "instrumentation_sources_sha256": "895ab97afb2750b274c0a4beadf578377cf0cf3b4f12c3fcb60932a243dc1e85",
+  "original_suite": {
+    "passed": 29,
+    "failed": 1,
+    "skipped": 0
+  },
+  "corrected_targeted_run": {
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "method": "app.smallthings.email.legacy.storage.StoreSchemaDefinitionTest#folderDeletionRemovesRelatedMessageContentAndQueueState"
+  },
+  "corrected_preflight": {
+    "passed": 1
+  },
+  "combined_case_counts": {
+    "controller": 15,
+    "schema": 7,
+    "preferences": 8
+  },
+  "source_files_sha256": {
+    "legacy/core/src/androidTest/java/app/smallthings/email/legacy/controller/MessagingControllerLocalTransactionTest.kt": "424b9931b63bbe299298ebce25095dc25ff17b3242b4eec0c8b81c0375cc4857",
+    "legacy/core/src/androidTest/java/app/smallthings/email/legacy/storage/StoreSchemaDefinitionTest.kt": "44c99f676f57e0fa6cef5d5a950da3c75ac9deb1e1665be451b3d66751813241",
+    "legacy/core/src/androidTest/java/app/smallthings/email/legacy/preferences/PreferencesDatabaseBootstrapTest.kt": "70ecf5bf99d03381b68826be331c30edf92a208b86090b931230708f193b6680"
+  },
+  "evidence": {
+    "sqlite-update-display-fixtures.json": {
+      "sha256": "5ee8a16b0bcee7e243dffb909e708f68cd932af2ee3802f831f2903a40ed4aa2",
+      "path": "build/termux/device-verification/sqlite-update-display-fixtures.json"
+    },
+    "sqlite-preflight-corrected-run.json": {
+      "sha256": "1e13520b35857dd8cfa972eae0a14ad742804e81e32ee938e16724a6143d1e14",
+      "path": "build/termux/device-verification/sqlite-preflight-corrected-run.json"
+    },
+    "sqlite-preflight-corrected-run.output.log": {
+      "sha256": "8db5b7a0cfb859000e9477730ffb62d60a56739089e9d341279eb521e0ba98ea",
+      "path": "build/termux/device-verification/sqlite-preflight-corrected-run.output.log"
+    },
+    "sqlite-schema-corrected-run.json": {
+      "sha256": "9537dfa4e280f1d3806caecb6205c244b82e8f355ec2482f802986da7cc8fb4a",
+      "path": "build/termux/device-verification/sqlite-schema-corrected-run.json"
+    },
+    "sqlite-schema-corrected-run.output.log": {
+      "sha256": "5c1f915728c88fa58172005ac03bfb0de041daaa3f9cb612546936a3fd444834",
+      "path": "build/termux/device-verification/sqlite-schema-corrected-run.output.log"
+    },
+    "sqlite-tests-first-run.json": {
+      "sha256": "c5b5c58e222b5f4261725e448af1ec16e735fac80bdf9337636ee77f18ca3a0e",
+      "path": "build/termux/device-verification/sqlite-tests-first-run.json"
+    },
+    "sqlite-tests-first-run.output.log": {
+      "sha256": "67f265dc2acf3bc676855719d2a906bc021b2b0934f41da08bc866f328e8457a",
+      "path": "build/termux/device-verification/sqlite-tests-first-run.output.log"
+    },
+    "apply-receipt.json": {
+      "sha256": "e5a95f1f2fd70507d614e34c5ef9a57a2ea18e1e2f8ebdb10bd2a1b368993970",
+      "path": "build/agent-staging/storage-seed-seq-fix/apply-receipt.json"
+    }
+  },
+  "scope": "Real Android SQLite and synthetic fixtures; no SMTP, personal mailbox, exhaustive race or power-loss claim. Original failed evidence preserved."
+}

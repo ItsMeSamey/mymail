@@ -43,3 +43,11 @@ Reviewed production after-image hashes:
 All independently read staged files retained UID 10533. The corrected mail failure test uses the actual Kotlin `StorageFilesProvider.getDatabaseFile()` API; its final reviewed SHA is `9c0fa6f8fe164a8b80039b8bc83ff489e4aa76cba03f512b135519ec3b36b672`.
 
 No remaining blocking source finding was identified in this scope. Still required: compile the applied changes, execute the focused Android/host regressions, verify first launch and current-data reopen on a controlled test installation, and recheck the merged manifest and release shrinking. Source review does not establish provider sign-in, UI parity, or safe behavior on every corrupted database.
+
+## Actual Android SQLite fixture closure
+
+The isolated Android run exercised the real current mail and preferences schemas: preferences 8/8 and schema 6/7 initially passed. The remaining schema case stopped before deletion because its synthetic message_parts INSERT omitted required `seq`. The reviewed correction adds only `seq=0` to both host and Android fixtures; production schema, deletion behavior and every assertion remain unchanged.
+
+The root's updated APK passed the native mocking/isolation preflight and then passed exactly `StoreSchemaDefinitionTest#folderDeletionRemovesRelatedMessageContentAndQueueState`. An independent backend audit verified the original and corrected raw outputs, unique method names, receipt/APK hashes, preserved isolated UID 10636, unchanged successful fixtures, and the exact seed-only diff. The seven schema and eight preferences cases therefore all have passing real-Android evidence across two runs. Together with the unchanged 15 controller passes, this covers all 30 SQLite cases; it is not a new complete 30-case run.
+
+See the [SQLite closure record](../verification/sqlite-android-closure.json) for exact source and artifact provenance. The earlier failed run is preserved. These synthetic Android results supersede the unexecuted status for these 15 schema/preferences cases; they do not establish personal-account behavior, provider sign-in, UI parity, exhaustive corruption handling or power-loss behavior. No runtime rerun or device write was performed for this documentation audit.

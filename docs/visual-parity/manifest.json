@@ -1,5 +1,5 @@
 {
-  "status": "native-root-home-reviewed-display-crash-open-reference-pending",
+  "status": "native-root-home-reviewed-display-privacy-guard-open-reference-pending",
   "reference": {
     "kind": "published_release",
     "version": "25.0",
@@ -20,7 +20,7 @@
     "source_commit": "2d881297d9005af4d8035d382f078d07aaa0e079",
     "build_apk": null,
     "debugInstallState": "User-owned personal manual-testing install; not a synthetic fixture target",
-    "buildApkNote": "Parent verified and installed a debug APK; this visual manifest does not record that build artifact path and contains no accepted captures."
+    "buildApkNote": "Personal debug install is not a capture target. Accepted isolated native capture artifact bindings are recorded per capture below."
   },
   "device": {
     "physical_resolution_px": [
@@ -447,5 +447,19 @@
   "currentInteractionCapture": {
     "status": "held-not-run",
     "reason": "Root is investigating the actual Display category crash before continuing shared settings surfaces."
-  }
+  },
+  "attempts": [
+    {
+      "fixture": "settings-display",
+      "status": "privacy-guard-rejected-before-capture",
+      "receipt": "build/termux/device-verification/settings-display-corrected-run.json",
+      "receiptSha256": "2db45db3db6b284bd1982d0facc0ee4e516d1640edca169778786a12cd4f91a1",
+      "sourceRevision": "production-sha256:d63d808d3b725870d0343d23edaa73ca76b0ac3117b3d3284a99422174761acf+androidTest-sha256:895ab97afb2750b274c0a4beadf578377cf0cf3b4f12c3fcb60932a243dc1e85",
+      "screenshotAccepted": false,
+      "cause": "Existing assertBlankEditableFields rejected before draw/window synchronization; its generic message does not distinguish absent/foreign accessibility root from nonblank owned editor. Runtime cause remains unproven.",
+      "priorProductionCrash": "The earlier category/theme XML host-ID fix is built; this attempt reached the capture guard without that earlier exception.",
+      "nextStep": "One-file test-only retained-window readiness and reason/count-only diagnostic stage awaits review/build; nonblank editor rejection remains strict. No unchanged retry.",
+      "interaction": "held"
+    }
+  ]
 }
