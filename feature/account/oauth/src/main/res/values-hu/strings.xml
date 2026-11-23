@@ -9,6 +9,4 @@
     <string name="account_oauth_loading_message">Bejelentkezés OAuth használatával</string>
     <string name="account_oauth_sign_in_description">Átirányítjuk az e-mail-szolgáltatójához, hogy jelentkezzen be. Hozzáférést kell adnia az alkalmazásnak az e-mail-fiókjához.</string>
     <string name="account_oauth_sign_in_button">Bejelentkezés</string>
-    <string name="account_oauth_google_sign_in_support_text">Ha problémákat tapasztal a Google-lel történő bejelentkezéssel, tekintse meg a {placeHolder}.</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">támogatási leírásunkat</string>
 </resources>

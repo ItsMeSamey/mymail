@@ -9,6 +9,4 @@
     <string name="account_oauth_loading_message">Hasi saioa OAuth erabilita</string>
     <string name="account_oauth_sign_in_description">Zure posta-hornitzailera birbideratuko zaitugu saioa hasteko. Aplikazioari zure posta-konturako sarbidea eman behar diozu.</string>
     <string name="account_oauth_sign_in_button">Hasi saioa</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">laguntza artikulua</string>
-    <string name="account_oauth_google_sign_in_support_text">Google-n saioa hastean arazoak badituzu, kontsultatu gure {placeHolder}.</string>
 </resources>

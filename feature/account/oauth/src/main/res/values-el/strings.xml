@@ -9,6 +9,4 @@
     <string name="account_oauth_loading_message">Σύνδεση μέσω OAuth</string>
     <string name="account_oauth_sign_in_description">Θα σας μεταφέρουμε στον πάροχο του email σας για να συνδεθείτε. Θα χρειαστεί να δώσετε στην εφαρμογή πρόσβαση στον λογαριασμό email σας.</string>
     <string name="account_oauth_sign_in_button">Σύνδεση</string>
-    <string name="account_oauth_google_sign_in_support_text">Αν αντιμετωπίζετε προβλήματα κατά τη σύνδεση με την Google, συμβουλευτείτε το {placeHolder}.</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">άρθρο υποστήριξης</string>
 </resources>

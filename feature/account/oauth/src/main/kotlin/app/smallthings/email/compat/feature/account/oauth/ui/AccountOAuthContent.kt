@@ -3,10 +3,6 @@ package app.smallthings.email.compat.feature.account.oauth.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.method.LinkMovementMethod
-import android.text.style.URLSpan
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
@@ -24,8 +20,6 @@ import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeCircularProgress
 import smallthingz.ui.components.NativeMaterialButtonStyle
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 import smallthingz.ui.platform.AndroidUiFrameClock
 import smallthingz.ui.text.NativeTypographyRole
@@ -99,10 +93,6 @@ internal class NativeOAuthContent(
             }
         private val genericTarget = NativeButtonTouchTarget(generic)
         private val googleTarget = NativeButtonTouchTarget(google)
-        private val support = NativeText(context, ui.colors.pageControls, supportStyle()).apply {
-            gravity = Gravity.CENTER
-            movementMethod = LinkMovementMethod.getInstance()
-        }
 
         init {
             loading.addView(progress, LayoutParams(dp(40), dp(40)).apply { gravity = Gravity.CENTER_HORIZONTAL })
@@ -116,7 +106,6 @@ internal class NativeOAuthContent(
             addView(loading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(error, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(signIn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            addRow(support)
         }
 
         fun bind(value: State, enabled: Boolean) {
@@ -125,7 +114,6 @@ internal class NativeOAuthContent(
             signIn.visibility = if (!value.isLoading && value.error == null) VISIBLE else GONE
             genericTarget.visibility = if (value.isGoogleSignIn) GONE else VISIBLE
             googleTarget.visibility = if (value.isGoogleSignIn) VISIBLE else GONE
-            support.visibility = if (!value.isLoading && value.isGoogleSignIn) VISIBLE else GONE
             progress.setPresentationActive(value.isLoading)
             progress.setColor(ui.colors.primary)
             loadingLabel.bindText(R.string.account_oauth_loading_message, NativeTypographyRole.BODY_MEDIUM)
@@ -140,16 +128,6 @@ internal class NativeOAuthContent(
             val ink = if (ui.darkTheme) Color.WHITE else 0x87000000.toInt()
             google.applyNativeOutline(if (ui.darkTheme) fill else 0x87000000.toInt())
             google.bind(context.getString(R.string.account_oauth_sign_in_with_google_button), enabled, fill, ink)
-            support.applyStyle(supportStyle())
-            support.applyPalette(ui.colors.pageControls)
-            support.setLinkTextColor(ui.colors.primary)
-            val link = context.getString(R.string.account_oauth_google_sign_in_support_text_link_text)
-            val valueText = context.getString(R.string.account_oauth_google_sign_in_support_text).replace("{placeHolder}", link)
-            val start = valueText.indexOf(link)
-            support.text = SpannableString(valueText).apply {
-                if (start >= 0) setSpan(URLSpan("https://support.google.com/mail/"), start,
-                    start + link.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
         }
 
         override fun close() {
@@ -172,13 +150,6 @@ internal class NativeOAuthContent(
         setTypography(ui.appearance.typography[role], ui.textDensity, ui.fontResolver)
         animateTextColor(ui.colors.onSurface)
         setText(value)
-    }
-
-    private fun supportStyle(): NativeTextStyle {
-        val text = ui.appearance.typography[NativeTypographyRole.BODY_SMALL]
-        return NativeTextStyle(sizeSp = text.fontSize.value, lineHeightSp = text.lineHeight.value,
-            weight = text.fontWeight?.weight ?: 400, letterSpacingSp = text.letterSpacing.value.takeIf { it.isFinite() },
-            lineHeightStyle = text.lineHeightStyle)
     }
 
     private fun column() = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }

@@ -9,6 +9,4 @@
     <string name="account_oauth_loading_message">Entrando usando OAuth</string>
     <string name="account_oauth_sign_in_description">Iremos redirecionar você ao seu provedor de e-mail para conectar-se. Você precisa garantir acesso ao app à sua conta de e-mail.</string>
     <string name="account_oauth_sign_in_button">Entrar</string>
-    <string name="account_oauth_google_sign_in_support_text">Se estiver com problemas ao entrar com Google, consulte nosso {placeHolder}.</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">artigo de suporte</string>
 </resources>

@@ -9,6 +9,4 @@
     <string name="account_oauth_error_failed">Tapatybės patikrinimas nepavyko dėl klaidos: <xliff:g id="error">%s</xliff:g></string>
     <string name="account_oauth_error_not_supported">„OAuth 2.0“ šiuo metu su šiuo tiekėju nepalaikoma.</string>
     <string name="account_oauth_error_browser_not_available">Programai nepavyko aptikti naršyklės, kurią galėtų panaudoti prieigai prie jūsų paskyros gauti.</string>
-    <string name="account_oauth_google_sign_in_support_text">Jei susiduriate su problemomis prisijungiant naudojant \"Google\", prašom paskaityti {placeHolder}.</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">palaikymo straipsnis</string>
 </resources>

@@ -9,6 +9,4 @@
     <string name="account_oauth_loading_message">Вписване чрез OAuth</string>
     <string name="account_oauth_sign_in_description">Пренасочваме ви към вашият доставчик на пощенски услуги. Трябва да дадете на приложението достъп до профила си.</string>
     <string name="account_oauth_sign_in_button">Вписване</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">статия за поддръжка</string>
-    <string name="account_oauth_google_sign_in_support_text">Ако имате проблеми при влизането с Google, моля, консултирайте се с нашия {placeHolder}.</string>
 </resources>

@@ -9,6 +9,4 @@
     <string name="account_oauth_loading_message">Sisselogimisel OAuth-i abil</string>
     <string name="account_oauth_sign_in_description">Sisselogimiseks suuname sind sinu teenusepakkuja juurde. Pead lubama sellele rakendusele ligipääsu oma kasutajakontole.</string>
     <string name="account_oauth_sign_in_button">Logi sisse</string>
-    <string name="account_oauth_google_sign_in_support_text">Kui sul tekib vigu Google\'i kontoga sisselogimisel, siis lisateavet {placeHolder}.</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">leiad meie kasutajatoe artiklist</string>
 </resources>

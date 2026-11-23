@@ -9,6 +9,4 @@
     <string name="account_oauth_loading_message">Iniciar sessão utilizado OAuth</string>
     <string name="account_oauth_sign_in_description">Vamos redirecioná-lo para o seu provedor de email para iniciar a sessão. Necessita conceder ao aplicativo acesso à sua conta de email.</string>
     <string name="account_oauth_sign_in_button">Iniciar sessão</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">artigo de apoio</string>
-    <string name="account_oauth_google_sign_in_support_text">Se estiver com problemas ao entrar com Google, consulte o nosso {placeHolder}.</string>
 </resources>

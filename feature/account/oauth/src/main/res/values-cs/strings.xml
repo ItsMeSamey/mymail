@@ -9,6 +9,4 @@
     <string name="account_oauth_loading_message">Přihlášení přes OAuth</string>
     <string name="account_oauth_sign_in_description">Pro přihlášení vás přesměrujeme na vašeho e-mailového poskytovatele. Budete muset aplikaci udělit přístup k vašemu účtu.</string>
     <string name="account_oauth_sign_in_button">Přihlásit se</string>
-    <string name="account_oauth_google_sign_in_support_text_link_text">článek podpory</string>
-    <string name="account_oauth_google_sign_in_support_text">Pokud máte problémy s přihlášením přes Google, podívejte se na náš {placeHolder}.</string>
 </resources>
