@@ -15,7 +15,6 @@ dependencies {
     implementation(projects.legacy.logging)
     implementation(projects.feature.mail.account.api)
     implementation(projects.mail.common)
-    implementation(projects.uiUtils.toolbarBottomSheet)
     implementation(projects.core.android.contact)
     implementation(projects.core.android.webkit)
 
