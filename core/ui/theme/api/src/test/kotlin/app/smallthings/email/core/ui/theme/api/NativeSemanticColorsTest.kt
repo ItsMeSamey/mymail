@@ -12,12 +12,13 @@ import androidx.test.core.app.ApplicationProvider
 import kotlin.math.abs
 import kotlin.math.min
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import smallthingz.ui.components.NativeUiAppearance
+import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.graphics.hct.Cam16Color
 
 @RunWith(RobolectricTestRunner::class)
@@ -97,11 +98,35 @@ class NativeSemanticColorsTest {
     }
 
     @Test
-    fun themeLookupUsesFallbackAndMissingPrimaryFailsExplicitly() {
+    fun nativeThemeRolesDoNotDependOnLegacyXmlColors() {
         val empty = emptyThemeContext()
-        assertEquals(Color.MAGENTA, nativeThemeColor(empty, R.attr.colorSurface, Color.MAGENTA))
-        assertThrows(IllegalStateException::class.java) {
-            nativeHarmonizeWithPrimary(empty, Color.RED)
+        val expected = NativeUiAppearance.Default.resolveColorScheme(empty, false)
+        assertEquals(expected, empty.nativeColorScheme())
+        assertEquals(expected.surface, nativeThemeColor(empty, R.attr.colorSurface, Color.MAGENTA))
+        assertEquals(expected.primary, nativeThemeColor(empty, AppCompatR.attr.colorPrimary, Color.BLUE))
+        assertEquals(nativeHarmonize(Color.RED, expected.primary), nativeHarmonizeWithPrimary(empty, Color.RED))
+        assertEquals(Color.MAGENTA, nativeThemeColor(empty, android.R.attr.colorEdgeEffect, Color.MAGENTA))
+    }
+
+    @Test
+    fun allNativePalettesUseLibraryRolesForExplicitWindowMode() {
+        for (dark in listOf(false, true)) {
+            val oppositeSystem = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    if (dark) Configuration.UI_MODE_NIGHT_NO else Configuration.UI_MODE_NIGHT_YES
+            })
+            val window = ContextThemeWrapper(oppositeSystem, if (dark) AppCompatR.style.Theme_AppCompat_NoActionBar
+                else AppCompatR.style.Theme_AppCompat_Light_NoActionBar)
+            val expected = NativeUiAppearance.Default.resolveColorScheme(window, dark)
+            assertEquals(expected, window.nativeColorScheme())
+            assertEquals(expected.pageControls, window.nativePalette())
+            assertEquals(expected.buttonPalette, window.nativeButtonPalette())
+            assertEquals(expected.switchPalette, window.nativeSwitchPalette())
+            assertEquals(NativeUiAppearance.Default.groupSurfaces.feedback.fillColor(expected, NativeFeedbackTone.INFO),
+                window.nativeInfoContainerColor())
+            assertEquals(expected.onSecondary, window.nativeOnSecondaryColor())
+            assertEquals(expected.error, window.nativeErrorColor())
+            assertEquals(expected, window.reverbUiEnvironment().colors)
         }
     }
 

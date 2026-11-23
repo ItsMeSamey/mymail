@@ -3,10 +3,13 @@ package app.smallthings.email.legacy.mail.ssl
 import assertk.assertThat
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
+import java.io.File
 import java.nio.file.Files
+import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 
 class LocalKeyStoreTest {
@@ -80,6 +83,43 @@ class LocalKeyStoreTest {
         val isCertificateValid = localKeyStore.isValidCertificate(certificate, host, port)
 
         assertThat(isCertificateValid).isFalse()
+    }
+
+    @Test
+    fun `obsolete store remains untouched and never supplies trust`() {
+        val certificate = readCertificate(host)
+        val obsoleteFile = File(tempDirectory, "KeyStore.bks")
+        writeCertificateStore(obsoleteFile, certificate)
+        val originalBytes = obsoleteFile.readBytes()
+
+        assertThat(localKeyStore.isValidCertificate(certificate, host, port)).isFalse()
+        assertArrayEquals(originalBytes, obsoleteFile.readBytes())
+
+        localKeyStore.addCertificate(host, port, certificate)
+        assertThat(File(tempDirectory, "KeyStore_v1.bks").isFile).isTrue()
+        val reopened = LocalKeyStore(directoryProvider = { tempDirectory })
+        assertThat(reopened.isValidCertificate(certificate, host, port)).isTrue()
+        assertArrayEquals(originalBytes, obsoleteFile.readBytes())
+    }
+
+    @Test
+    fun `current store certificate is loaded without rewriting the store`() {
+        val certificate = readCertificate(host)
+        val currentFile = File(tempDirectory, "KeyStore_v1.bks")
+        writeCertificateStore(currentFile, certificate)
+        val originalBytes = currentFile.readBytes()
+
+        assertThat(localKeyStore.isValidCertificate(certificate, host, port)).isTrue()
+
+        assertArrayEquals(originalBytes, currentFile.readBytes())
+    }
+
+    private fun writeCertificateStore(file: File, certificate: X509Certificate) {
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null, charArrayOf())
+            setCertificateEntry("$host:$port", certificate)
+        }
+        file.outputStream().use { store.store(it, charArrayOf()) }
     }
 
     private fun readCertificate(name: String): X509Certificate {

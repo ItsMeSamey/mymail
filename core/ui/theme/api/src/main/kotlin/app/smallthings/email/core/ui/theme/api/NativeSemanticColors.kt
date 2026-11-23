@@ -48,18 +48,67 @@ fun nativeHarmonize(color: Int, towards: Int): Int {
     return Cam16Color.toneToArgb(hue, source.chroma, lightness(color))
 }
 
-fun nativeHarmonizeWithPrimary(context: Context, color: Int): Int {
-    val value = TypedValue()
-    check(context.theme.resolveAttribute(AppCompatR.attr.colorPrimary, value, true)) {
-        "The window theme must define colorPrimary"
-    }
-    return nativeHarmonize(color, resolvedColor(context, value))
-}
+fun nativeHarmonizeWithPrimary(context: Context, color: Int): Int =
+    nativeHarmonize(color, context.nativeColorScheme().primary)
 
-/** Scalar theme lookup for retained native owners; no widget or palette dependency. */
+/**
+ * Adapt existing semantic-attribute callers to the same library-owned roles as native controls.
+ * Unknown/custom attributes retain their resource lookup and caller-supplied fallback.
+ */
 fun nativeThemeColor(context: Context, attribute: Int, fallback: Int): Int {
-    val value = TypedValue()
-    return if (context.theme.resolveAttribute(attribute, value, true)) resolvedColor(context, value) else fallback
+    val scheme = context.nativeColorScheme()
+    return when (attribute) {
+        AppCompatR.attr.colorPrimary -> scheme.primary
+        R.attr.colorOnPrimary -> scheme.onPrimary
+        R.attr.colorPrimaryContainer -> scheme.primaryContainer
+        R.attr.colorOnPrimaryContainer -> scheme.onPrimaryContainer
+        R.attr.colorPrimaryInverse -> scheme.inversePrimary
+        R.attr.colorSecondary -> scheme.secondary
+        R.attr.colorOnSecondary -> scheme.onSecondary
+        R.attr.colorSecondaryContainer -> scheme.secondaryContainer
+        R.attr.colorOnSecondaryContainer -> scheme.onSecondaryContainer
+        R.attr.colorTertiary -> scheme.tertiary
+        R.attr.colorOnTertiary -> scheme.onTertiary
+        R.attr.colorTertiaryContainer -> scheme.tertiaryContainer
+        R.attr.colorOnTertiaryContainer -> scheme.onTertiaryContainer
+        android.R.attr.colorBackground -> scheme.background
+        R.attr.colorOnBackground -> scheme.onBackground
+        R.attr.colorSurface -> scheme.surface
+        R.attr.colorOnSurface -> scheme.onSurface
+        R.attr.colorSurfaceVariant -> scheme.surfaceVariant
+        R.attr.colorOnSurfaceVariant -> scheme.onSurfaceVariant
+        R.attr.colorSurfaceInverse -> scheme.inverseSurface
+        R.attr.colorOnSurfaceInverse -> scheme.inverseOnSurface
+        AppCompatR.attr.colorError -> scheme.error
+        R.attr.colorOnError -> scheme.onError
+        R.attr.colorErrorContainer -> scheme.errorContainer
+        R.attr.colorOnErrorContainer -> scheme.onErrorContainer
+        R.attr.colorOutline -> scheme.outline
+        R.attr.colorOutlineVariant -> scheme.outlineVariant
+        R.attr.colorSurfaceBright -> scheme.surfaceBright
+        R.attr.colorSurfaceDim -> scheme.surfaceDim
+        R.attr.colorSurfaceContainer -> scheme.surfaceContainer
+        R.attr.colorSurfaceContainerHigh -> scheme.surfaceContainerHigh
+        R.attr.colorSurfaceContainerHighest -> scheme.surfaceContainerHighest
+        R.attr.colorSurfaceContainerLow -> scheme.surfaceContainerLow
+        R.attr.colorSurfaceContainerLowest -> scheme.surfaceContainerLowest
+        R.attr.colorPrimaryFixed -> scheme.primaryFixed
+        R.attr.colorPrimaryFixedDim -> scheme.primaryFixedDim
+        R.attr.colorOnPrimaryFixed -> scheme.onPrimaryFixed
+        R.attr.colorOnPrimaryFixedVariant -> scheme.onPrimaryFixedVariant
+        R.attr.colorSecondaryFixed -> scheme.secondaryFixed
+        R.attr.colorSecondaryFixedDim -> scheme.secondaryFixedDim
+        R.attr.colorOnSecondaryFixed -> scheme.onSecondaryFixed
+        R.attr.colorOnSecondaryFixedVariant -> scheme.onSecondaryFixedVariant
+        R.attr.colorTertiaryFixed -> scheme.tertiaryFixed
+        R.attr.colorTertiaryFixedDim -> scheme.tertiaryFixedDim
+        R.attr.colorOnTertiaryFixed -> scheme.onTertiaryFixed
+        R.attr.colorOnTertiaryFixedVariant -> scheme.onTertiaryFixedVariant
+        else -> {
+            val value = TypedValue()
+            if (context.theme.resolveAttribute(attribute, value, true)) resolvedColor(context, value) else fallback
+        }
+    }
 }
 
 private fun resolvedColor(context: Context, value: TypedValue): Int =

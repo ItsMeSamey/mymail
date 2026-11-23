@@ -42,6 +42,7 @@ import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.usecase.GetDefaultAccountId
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
+import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.internet.MimeMessage
@@ -72,7 +73,7 @@ import org.robolectric.annotation.SQLiteMode
  * Keeps database/network boundaries controlled, but exercises the actual composer,
  * loader callback, body binding, SimpleMessageBuilder and SaveMessageTask together.
  */
-@Config(sdk = [28])
+@Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)

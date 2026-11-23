@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.ui.compose
 
 import android.view.View
+import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
+import org.robolectric.annotation.Config
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
@@ -14,6 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import org.robolectric.Robolectric
 
+@Config(shadows = [WeightAwareTypefaceShadow::class])
 class RecipientTokenLayoutTest : RobolectricTest() {
     private lateinit var activity: AppCompatActivity
 
