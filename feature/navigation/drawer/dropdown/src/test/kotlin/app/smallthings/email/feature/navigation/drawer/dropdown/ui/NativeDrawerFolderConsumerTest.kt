@@ -295,7 +295,9 @@ class NativeDrawerFolderConsumerTest {
 
             assertTrue(touch(MotionEvent.ACTION_DOWN, 0.5f))
             assertTrue(touch(MotionEvent.ACTION_UP, 0.5f))
-            shadowOf(Looper.getMainLooper()).idle()
+            // Both dispatches above occur before layout. Deliver the posted click after the
+            // pending traversal releases its synchronization barrier.
+            idle(16)
             assertEquals(listOf(DrawerContract.Event.OnFolderClick(root.displayFolder!!)), f.events)
 
             f.events.clear()
@@ -494,7 +496,21 @@ class NativeDrawerFolderConsumerTest {
         assertTrue(visible.width() > 0 && visible.height() > 0)
     }
 
-    private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+    private fun idle(millis: Long) {
+        require(millis >= 0)
+        val looper = shadowOf(Looper.getMainLooper())
+        val start = android.os.SystemClock.uptimeMillis()
+        looper.idle()
+        // Paused vsync deadlines are outside the Handler queue: deliver each frame, not one
+        // late sample at the end of a large clock jump. Keep the requested elapsed time exact.
+        var remaining = millis
+        while (remaining > 0) {
+            val step = minOf(16L, remaining)
+            looper.idleFor(Duration.ofMillis(step))
+            remaining -= step
+        }
+        assertEquals("frame stepping must not change elapsed time", start + millis, android.os.SystemClock.uptimeMillis())
+    }
 
     private fun withDrawer(nodes: List<DisplayTreeFolder>, scale: Float = 1f, block: (Fixture) -> Unit) {
         Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->

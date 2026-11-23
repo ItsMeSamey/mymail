@@ -67,13 +67,19 @@ class NativeNoticeTest {
         assertFalse(ValueAnimator.areAnimatorsEnabled())
         assertEquals(0f, readCachedAnimatorDurationScale(app), 0f)
         controller = Robolectric.buildActivity(Activity::class.java)
-        controller.setup().visible()
-        // Deliver the initial window traversal before publishing any timed notice.
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        // Finish the empty window's traversal/focus queue before freezing the motion clock.
+        val bootstrapPaused = ShadowChoreographer.isPaused()
+        try {
+            ShadowChoreographer.setPaused(false)
+            controller.setup().visible().windowFocusChanged(true)
+        } finally {
+            ShadowChoreographer.setPaused(bootstrapPaused)
+        }
         val decor = controller.get().window.decorView
-        assertTrue("Activity window must attach before focus dispatch", decor.isAttachedToWindow)
-        controller.windowFocusChanged(true)
-        assertTrue(decor.isShown && decor.hasWindowFocus())
+        assertTrue("Activity window must attach", decor.isAttachedToWindow)
+        assertTrue("Activity window must be shown", decor.isShown)
+        assertEquals("Activity window must be visible", View.VISIBLE, decor.windowVisibility)
+        assertTrue("Activity window must have real focus", decor.hasWindowFocus())
         content = controller.get().findViewById(android.R.id.content)
         anchor = FrameLayout(controller.get())
         content.addView(anchor, FrameLayout.LayoutParams(-1, -2))
@@ -118,9 +124,9 @@ class NativeNoticeTest {
         notice.show()
         layout()
         val button = findButton(notice.view)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1499))
+        idleFor(Duration.ofMillis(1499))
         assertNotNull(notice.view.parent)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        idleFor(Duration.ofMillis(1))
         assertNull(notice.view.parent)
         button.performClick()
         notice.dismiss()
@@ -186,7 +192,7 @@ class NativeNoticeTest {
         layout()
         content.removeView(anchor)
         assertNull(notice.view.parent)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        idleFor(Duration.ofSeconds(10))
         assertEquals(listOf(NativeNotice.Callback.DISMISS_EVENT_MANUAL), reasons)
     }
 
@@ -237,17 +243,17 @@ class NativeNoticeTest {
         val notice = notice(NativeNotice.LENGTH_SHORT)
         notice.show()
         layout()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1000))
+        idleFor(Duration.ofMillis(1000))
         val now = android.os.SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 8f, 8f, 0)
         try { notice.view.dispatchTouchEvent(down) } finally { down.recycle() }
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        idleFor(Duration.ofSeconds(10))
         assertNotNull(notice.view.parent)
         val up = MotionEvent.obtain(now, android.os.SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 8f, 8f, 0)
         try { notice.view.dispatchTouchEvent(up) } finally { up.recycle() }
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(499))
+        idleFor(Duration.ofMillis(499))
         assertNotNull(notice.view.parent)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        idleFor(Duration.ofMillis(1))
         assertNull(notice.view.parent)
     }
 
@@ -258,7 +264,7 @@ class NativeNoticeTest {
         layout()
         assertTrue(notice.view.translationY > 0f)
         assertTrue(notice.view.alpha < 1f)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        idleFor(Duration.ofMillis(500))
         assertEquals(0f, notice.view.translationY, 0.001f)
         assertEquals(1f, notice.view.alpha, 0.001f)
     }
@@ -271,14 +277,14 @@ class NativeNoticeTest {
             .addCallback(callback(reasons))
         notice.show()
         layout()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        idleFor(Duration.ofMillis(500))
         notice.dismiss()
         assertNotNull(notice.view.parent)
         assertFalse(notice.view.acceptsNativeInput)
         findButton(notice.view).performClick()
         assertEquals(0, actions)
         assertEquals(listOf(NativeNotice.Callback.DISMISS_EVENT_MANUAL), reasons)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        idleFor(Duration.ofMillis(500))
         assertNull(notice.view.parent)
         assertEquals(1, reasons.size)
     }
@@ -294,7 +300,7 @@ class NativeNoticeTest {
         layout()
         assertNull(first.view.parent)
         assertSame(content, second.view.parent)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        idleFor(Duration.ofMillis(500))
         assertSame(content, second.view.parent)
         assertEquals(1, (0 until content.childCount).count { content.getChildAt(it) is NativeNoticeHost })
     }
@@ -314,7 +320,7 @@ class NativeNoticeTest {
         val notice = notice(NativeNotice.LENGTH_INDEFINITE)
         notice.show()
         layout()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        idleFor(Duration.ofMillis(500))
         val now = android.os.SystemClock.uptimeMillis()
         fun event(action: Int, x: Float): MotionEvent = MotionEvent.obtain(now, now, action, x, 8f, 0)
         event(MotionEvent.ACTION_DOWN, 8f).also { notice.view.onInterceptTouchEvent(it); it.recycle() }
@@ -336,7 +342,7 @@ class NativeNoticeTest {
         val notice = notice(NativeNotice.LENGTH_INDEFINITE)
         notice.show()
         layout()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        idleFor(Duration.ofMillis(500))
         val childEvents = mutableListOf<Int>()
         val consumer = View(controller.get()).apply {
             setOnTouchListener { _, event -> childEvents += event.actionMasked; true }
@@ -355,7 +361,7 @@ class NativeNoticeTest {
         dispatch(MotionEvent.ACTION_UP, 101f, 60f)
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), childEvents)
         assertTrue(notice.view.translationX > 0f)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        idleFor(Duration.ofMillis(500))
         assertEquals(0f, notice.view.translationX, 0.001f)
         assertEquals(1f, notice.view.alpha, 0.001f)
     }
@@ -366,15 +372,33 @@ class NativeNoticeTest {
         notice.show()
         layout()
         focusWindow(false)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        idleFor(Duration.ofSeconds(10))
         assertNotNull(notice.view.parent)
         focusWindow(true)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1499))
+        idleFor(Duration.ofMillis(1499))
         assertTrue(notice.view.acceptsNativeInput)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        idleFor(Duration.ofMillis(1))
         assertFalse(notice.view.acceptsNativeInput)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        idleFor(Duration.ofMillis(500))
         assertNull(notice.view.parent)
+    }
+
+    private fun idleFor(duration: Duration) {
+        val millis = duration.toMillis()
+        require(duration == Duration.ofMillis(millis))
+        require(millis >= 0)
+        val before = android.os.SystemClock.uptimeMillis()
+        val looper = shadowOf(Looper.getMainLooper())
+        var remaining = millis
+        if (remaining == 0L) looper.idleFor(Duration.ZERO)
+        // Paused vsync needs each frame opportunity, not one jump to the final timestamp.
+        while (remaining > 0) {
+            val step = minOf(16L, remaining)
+            looper.idleFor(Duration.ofMillis(step))
+            remaining -= step
+        }
+        assertEquals("Frame stepping must preserve requested elapsed time",
+            millis, android.os.SystemClock.uptimeMillis() - before)
     }
 
     private fun enableMotion() {
