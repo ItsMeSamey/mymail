@@ -15,6 +15,12 @@ val optimizeDebug = providers.gradleProperty("optimizeDebug")
     .orElse(false)
     .get()
 
+// Build away from the phone without copying its signing key.
+val unsignedDebug = providers.gradleProperty("unsignedDebug")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+    .get()
+
 require(!optimizeDebug || !testCoverageEnabled) {
     "optimizeDebug cannot be combined with testCoverageEnabled"
 }
@@ -179,6 +185,10 @@ android {
             isMinifyEnabled = optimizeDebug
             isShrinkResources = optimizeDebug
             isDebuggable = true
+
+            if (unsignedDebug) {
+                signingConfig = null
+            }
 
             if (optimizeDebug) {
                 proguardFiles(
