@@ -116,10 +116,17 @@ User instructions take precedence over inherited upstream conventions.
 
 ## Current state
 
-The native fork builds locally, and a corrected 0.1.0 debug APK has passed package,
-license, signature and callback-manifest checks. Reverb reskin, MCP access, historical
-upgrade removal, focused regressions and isolated device validation remain in progress.
-Optimized release size, performance and complete UI coverage are not yet verified.
+Current source is bf2c77b. Its optimized release and release lint pass; the signed
+release is 7,664,047 bytes. The signed optimized debug remains b174a3c at
+13,172,632 bytes. Production and instrumentation equivalence is recorded across
+the intervening unit-fixture changes; keep artifact labels bound to their builds.
+Both actual APKs passed old-producer Java and real nested Bundle/Parcel proofs.
+The focused qualification has 193 distinct passed cases, zero failures and skips;
+it combines named executions with verified equivalent production inputs.
+Historical failed runs remain evidence, not rewritten successes. New QA APKs are
+uninstalled; physical UI, Activity/View lifecycle and live-provider validation
+remain incomplete. No complete-UI, all-bugs-fixed or speed claim follows from
+these bounded results. See docs/verification/current-fork-status.md.
 
 ## Commit attribution
 

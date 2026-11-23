@@ -1,71 +1,134 @@
 # Current fork status
 
-Snapshot: 2026-11-23, source
-`4268637ef7d393faaec39db6086408667bb7b2f6`.
-Email is pinned to version **0.1.0**, version code **4**; application ID is
-`app.smallthings.email` (`app.smallthings.email.debug` for debug).
+Snapshot: 2026-11-23. Current source is
+`bf2c77bca2e0d1b5764d167477920b64526a3c02`. Email remains **0.1.0**, version
+code **4**, application ID `app.smallthings.email` (`.debug` for the debug app).
 
-Reviewed settings/privacy, native palette, motion, saved-state compatibility,
-orphan-resource and scoped OAuth error changes are applied in source. The new
-integrated RD APK and affected tests are still pending at this snapshot. Source
-review is not a successful build, device check or visual-parity result.
+## Actual artifacts and bounded runtime proofs
 
-The first RD build of this revision stopped at
-`:build-plugin:generatePrecompiledScriptPluginAccessors` with a
-`java.util.concurrent.TimeoutException`, before application compilation. It
-produced no runtime dependency inventory or APK. The retry uses a later pinned
-revision and the warmed cache, with a stack trace enabled.
+| Artifact | Signed bytes | SHA-256 |
+| --- | ---: | --- |
+| Optimized release, `bf2c77b` | 7,664,047 | `aa4d1fa9431bf122c248db0a123c0b1e9846f90646a7ffec017a9a669b6eeb31` |
+| Optimized debug, `b174a3c` | 13,172,632 | `f142f59c9723cc814fc161957c73c2379adf3745935195d1f9311acb2db83796` |
 
-## Working locations and build workflow
+The release assembled with lint successfully. Its unsigned APK is 7,654,895
+bytes, SHA-256 `63597e2e5331e6b58e23b7a48661adc3f01513bde86e210f31f4a307a00d0830`.
+Package/version, exact registered callbacks, required legal assets and dependency/
+DEX/mapping checks passed. Signing retained the existing certificate and every
+ZIP entry payload. Production and instrumentation inputs are equivalent across
+`b174a3c`, `9e054b4` and `bf2c77b`; keep each APK's actual build label.
 
-- Edit and commit on CM: `/data/data/com.termux/files/home/projects/email`.
-- Private repository: `ItsMeSamey/email`, branch `fork/native-email`.
-- Build on RD: `/mnt/downloads/dev/ai/email`, using the supported task-local
-  JDK 21 and Android SDK `/home/a/.android/sdk`.
+Both signed artifacts independently passed the unchanged old-producer proof:
+eight Java recipient cases, four crypto states and the real nested Bundle/Parcel
+boundary with actual CREATORs and consumer class loaders. Debug checked two
+identity-field layouts; release used the explicit R8 mapping branch. This does
+not exercise Application/Activity/View lifecycle, live-provider authentication
+or personal app data. The source fix pins Recipient's existing serialization ID
+`292286503460938408L` without adding instance fields or weakening keep rules.
 
-Ordinary unsigned debug build:
+Release proof:
+`build/release-serialization-compatibility-stage/bf2c77-release-proof-1/final-summary.json`,
+SHA-256 `fdcb02174d047ec51644c9159410f87b7f9916731aa91770a054ea25e63b4682`.
+Debug proof:
+`build/release-serialization-compatibility-stage/b174-debug-proof-1/final-summary.json`,
+SHA-256 `05f084304949e056535df8c210bb74ab5792efe57a4eb5f84f3e744ebdd63720`.
+New visual and MCP APKs are signed and their plans source-cleared, but remain
+uninstalled. No fresh physical captures or personal-app update occurred; device
+availability remains pending. The unexplained historical process -9 is not a
+new confirmed product defect. Earlier `27633fb` proofs remain historical evidence.
 
-```sh
-./gradlew -PunsignedDebug=true :app-email:assembleFossDebug
-```
+## Applied source and licensing
 
-Optimized unsigned debug build:
+- SmallThingz Native UI and Android Views replace the old UI dependencies.
+  Actual graph, defined DEX and original R8 mapping checks found none of the
+  checked Compose, Glance, Material or NavigationUI families. Named telemetry/
+  reporting SDK checks found no matches; this is not a universal assertion
+  about every third-party dependency's behavior.
+- The applied **103-path settings/privacy integration** includes 31 settings/
+  notification paths and 72 per-mailbox privacy paths. Display and Interaction
+  are direct entries; accounts, Backup, Import/Export and MCP remain. Help,
+  Support, About and promotional surfaces are removed. Settings requirements
+  have independent source clearance; full device behavior remains unverified.
+- All six council production findings have reviewed fixes: OAuth attempt
+  generations (`4b7c05d0`, explicit-super compile correction `b174a3c`), bounded
+  semantic MCP read snapshots (`4bfe9a41`), three backup preferences/schema 116
+  (`28d342`), initial-focus/drawer admission (`5074`) and the worker guard
+  (`80e72`). The rejected full-MIME MCP allocation candidate was never applied.
+- Per-connection MCP read/draft/edit/send/delete allow/ask/deny enforcement is
+  implemented. No real email was sent. Synthetic checks do not establish every
+  personal-account or end-to-end provider behavior.
+- Root LICENSE/NOTICE, native-library and required dependency texts remain exact.
+  The release retains 19 explicit `assets/legal` files and the adapted NavigationUI
+  license. Five retired notices remain historical source archives. Original
+  CRLF/trailing spaces, including jutf7 and Commons Lang, are intentional.
+  Legal attribution, requested original OAuth registrations/client identities
+  and compatible `.k9s`/`k9settings` tokens are retained exceptions to branding removal.
 
-```sh
-./gradlew -PunsignedDebug=true -PoptimizeDebug=true :app-email:assembleFossDebug
-```
+## Focused qualification and historical failures
 
-Follow `AGENTS.md` and freeze the source revision for each build. Signing keys
-stay on CM. Hash-verify the unsigned APK transferred from RD, sign on CM with
-the existing key, then check artifact and update compatibility before installing.
-Preserve the personal app's package, certificate and data. Use isolated synthetic
-fixtures for physical-device tests and remove their temporary QA apps afterward.
+The final qualification is **193 distinct cases: 193 passed, zero failed,
+zero skipped**, independently cross-checked against 20 XML files. It combines
+selected cases from three executions with equivalent production/instrumentation
+inputs, not three full-suite runs or an inferred pass for absent tests:
 
-## Evidence and limits
+| Execution | Actual result and interpretation |
+| --- | --- |
+| `b174a3c` Phase B | All four APK assemblies passed; command exit 1. XML: 157 passes plus one initialization failure. 36 intended bodies were blocked. |
+| `9e054b4` affected retry | 36 cases: 35 passed, one failed. Unit-fixture follow-up retained production equivalence. |
+| `bf2c77b` A2 | Release assembly/lint and the exact remaining test passed; overall exit 0. Deduplicated qualification now covers all 193 intended cases. |
 
-- The **8,906,111-byte** optimized release in [APK_SIZE.md](APK_SIZE.md) is a
-  historical artifact from earlier source. It is not the size of this snapshot.
-  The measured 30.09% packaging reduction was mostly DEX ZIP compression; it
-  does not prove startup, memory, installed-space or visual improvements.
-- [source-footprint.json](source-footprint.json) measures this snapshot's tracked
-  Kotlin/Java production-source scope: 2,229 files, 7,689,542 bytes and 192,219
-  physical lines, versus 2,803 files, 8,341,101 bytes and 222,920 lines upstream.
-  That is 30,701 fewer physical lines (13.772%) and 651,559 fewer source bytes
-  (7.811%). It excludes the external native UI library, resources and other
-  dependencies; it is not an APK, reachable-code or performance measurement.
-  The earlier 35,065-line reduction belongs to the exact historical
-  [63a9872 report](source-footprint-63a9872.json).
-- The old-producer/unminified-consumer recipient and nested Parcel/Bundle probe
-  passed for its recorded APK pair. The final optimized consumer and actual
-  composer lifecycle checks remain pending. See
-  [recipient serialization](../release-verification/recipient-serialization-r8.md).
-- Existing UI captures, source council reviews and test results remain scoped
-  to their recorded revisions, artifacts and fixtures. They do not establish
-  complete rendered parity or a passing test suite for this snapshot.
-- Earlier OAuth callback-routing checks established the bounded routing fix.
-  Successful authenticated sign-in on the new integrated APK remains unverified.
-  The scoped upstream #11916 notification/null-race change does not establish
-  that every refresh or spinner failure is fixed.
-- [UPSTREAM_BUGS.md](../UPSTREAM_BUGS.md) and the review records preserve historical
-  issue/test evidence. They are not claims that all upstream bugs are fixed or
-  that every reviewed change has passed runtime validation.
+The first batch's passes include 48 motion, 19 OAuth, 20 account-setup,
+32 validation, one DI and 37 MCP executor/runner cases. The 36 blocked bodies
+were 27 backend, six backup and three debug-worker tests. Historical failures
+remain recorded; the passing qualification selects actual successful case
+results after fixture fixes. No complete UI, all-bugs-fixed, faster startup,
+lower memory use or successful live Google/provider flow is claimed.
+
+Older executions remain separate: `06d2f37` 41 pass/1 fail; `c7b5836` OAuth
+retest 1/1 pass and navigation/motion 31 pass/44 fail; `27633fb` 45 motion setup
+failures; `ca44aa49` 19 pass/35 fail (all nine privacy cases passed); `64f5ddbf`
+48 pass/3 fail across 51 actual cases, not the forecast 50. The initial `bc16b19e`
+release attempt exited 1 on an OAuth compile ambiguity and produced no APK;
+the two explicit superclass calls in `b174a3c` corrected it.
+
+Final CM bundle: `build/termux/evidence/rd-release-bf2c77b/`.
+Completed receipt SHA-256:
+`7bdabd7b7ef63c33bb18e173ea9ef8a4b6d0f5b2892fedf048646ce7dddffe33`.
+Qualification receipt SHA-256:
+`e9c36a20ac6c9ef17df497219fe44aec245b305ffb995ec3443e1a2a563a9566`.
+Equivalence receipt SHA-256:
+`6154a8d2236fd65174514f113c4d6f5668f1d54dcad75ba43e24de65f555af2f`.
+Audit receipt SHA-256:
+`1567d4628ef1f7c72e108296419bc1aabf778f24dcb41ef22387b03c6253eb65`.
+
+## Upstream issue accounting
+
+The preserved upstream snapshot contains **1,078 open reports**, including
+enhancements. Its current ledger has **1 locally verified fix** (#11893),
+**6 with focused tests passed but remaining device/account-flow gaps**
+(#11939, #11907, #11757, #11656, #9077, #8532), **7 investigating**,
+**2 not applicable to this fork**, and **1,062 deferred** (434 enhancements and
+628 unreviewed reports). Removed features are not counted as fixes.
+Local port defects, including recipient serialization and callback routing, are
+separate from those upstream counts. See [UPSTREAM_BUGS.md](../UPSTREAM_BUGS.md)
+and its per-issue evidence; historical executions are not rewritten as current
+passes.
+
+## Size, source scope and remaining comparison
+
+[APK_SIZE.md](APK_SIZE.md) records artifact measurements. The latest unsigned
+release's largest compressed contributors are resources (3,711,821 bytes,
+48.49%) and DEX (3,455,581 bytes, 45.14%). All four ABIs and locales remain.
+Its total unsigned and signed sizes equal the earlier `27633fb` release despite
+2,224 more payload bytes and less ZIP overhead; no size improvement is inferred.
+The original 27 reference is prepared/queued but unbuilt. A same-source optimized
+upstream/fork comparison and speed/memory measurements remain unavailable.
+
+The [bf2c77b source report](source-footprint-bf2c77b.json) counts 2,236 tracked
+Kotlin/Java files, 7,763,938 bytes, 193,910 physical and 169,113 nonblank lines.
+Relative to the recorded upstream base: 567 fewer files (20.228%), 577,163 fewer
+bytes (6.92%), 29,010 fewer physical lines (13.014%) and 25,968 fewer nonblank
+lines (13.311%). The unchanged Git-blob filter excludes external native UI,
+resources and test-only source sets but includes test-support `src/main`.
+Counts match the preceding fixture-only revisions; they are not APK, reachable-
+code or performance measurements.
