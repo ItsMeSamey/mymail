@@ -37,7 +37,7 @@ class McpVisualCaptureTest {
             fixture?.let { value -> capture.onMain { value.assertUnchanged() } }
         }
         // Resources configuration is mutable and updated on the main thread.
-        val applicationConfiguration = capture.onMain { Configuration(app.resources.configuration) }
+        val applicationBeforeAttach = capture.onMain { Configuration(app.resources.configuration) }
         val intent = Intent(instrumentation.context, McpApprovalTestActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
@@ -45,7 +45,21 @@ class McpVisualCaptureTest {
                 try {
                     scenario.onActivity { host ->
                         IsolatedVisualDisplay.checkActivity(host)
-                        applicationAfterAttach = Configuration(app.resources.configuration)
+                        val attached = Configuration(app.resources.configuration)
+                        assertApplicationPreferencesUnchanged(applicationBeforeAttach, attached)
+                        if (args.getString("visualDisplayIsolation") == "private-own-focus") {
+                            check(checkNotNull(host.display).displayId > 0)
+                            check(displayQualifiers(attached) == displayQualifiers(host.resources.configuration)) {
+                                "Application display qualifiers must match the verified owned Activity."
+                            }
+                        } else {
+                            check(attached == applicationBeforeAttach) {
+                                "A non-isolated launch must retain the original Application configuration."
+                            }
+                        }
+                        // Android may update process resources when attaching to a different display.
+                        // Fixture invariance starts here, before any production renderer is created.
+                        applicationAfterAttach = attached
                         fixture = McpVisualFixture.create(host, fixtureId)
                     }
                     val current = checkNotNull(fixture)
@@ -67,29 +81,43 @@ class McpVisualCaptureTest {
                     }
                     capture.onMain {
                         assertApplicationConfigurationUnchanged(
-                            applicationConfiguration,
+                            checkNotNull(applicationAfterAttach),
                             Configuration(app.resources.configuration),
-                            applicationAfterAttach,
+                            applicationBeforeAttach,
                             "fixture",
                         )
                     }
-                    val metadata = capture.onMain { current.metadata(revision) }
+                    val metadata = capture.onMain {
+                        current.metadata(revision)
+                            .put("applicationConfigurationBaseline", "owned-activity-attached-before-fixture")
+                            .put("applicationConfigurationBeforeAttachDifference",
+                                configurationDifference(applicationBeforeAttach, checkNotNull(applicationAfterAttach)))
+                    }
                     png = capture.capture(current.host, ownedWindow, fixtureId, current.renderer, metadata)
                     privacy.assertUnchanged()
                     capture.onMain { current.assertUnchanged() }
                 } finally {
                     capture.onMain {
-                        try { fixture?.close() } finally { fixture = null }
+                        try { fixture?.close() } finally {
+                            fixture = null
+                            applicationAfterAttach?.let { baseline ->
+                                assertApplicationConfigurationUnchanged(
+                                    baseline,
+                                    Configuration(app.resources.configuration),
+                                    applicationBeforeAttach,
+                                    "fixture-closed",
+                                )
+                            }
+                        }
                     }
                 }
             }
             privacy.assertUnchanged()
             capture.onMain {
-                assertApplicationConfigurationUnchanged(
-                    applicationConfiguration,
+                // Activity teardown may change display qualifiers again; preferences must not leak.
+                assertApplicationPreferencesUnchanged(
+                    applicationBeforeAttach,
                     Configuration(app.resources.configuration),
-                    applicationAfterAttach,
-                    "closed",
                 )
             }
         } catch (failure: Throwable) {
@@ -103,16 +131,29 @@ class McpVisualCaptureTest {
     private fun assertApplicationConfigurationUnchanged(
         expected: Configuration,
         actual: Configuration,
-        afterAttach: Configuration?,
+        beforeAttach: Configuration,
         phase: String,
     ) {
         check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
         check(actual == expected) {
             "Application configuration changed ($phase): " +
                 configurationDifference(expected, actual) +
-                "; afterAttach=" + (afterAttach?.let { configurationDifference(expected, it) } ?: "unavailable")
+                "; beforeAttachTransition=" + configurationDifference(beforeAttach, expected)
         }
     }
+
+    private fun assertApplicationPreferencesUnchanged(before: Configuration, after: Configuration) {
+        check(before.uiMode == after.uiMode && before.fontScale == after.fontScale &&
+            before.locales == after.locales && before.mcc == after.mcc && before.mnc == after.mnc) {
+            "Owned display attachment/teardown must not change Application theme, font or locale preferences: " +
+                configurationDifference(before, after)
+        }
+    }
+
+    private fun displayQualifiers(value: Configuration): List<Int> = listOf(
+        value.densityDpi, value.screenWidthDp, value.screenHeightDp, value.smallestScreenWidthDp,
+        value.orientation, value.screenLayout, value.colorMode, value.touchscreen,
+    )
 
     /** Bounded qualifiers only: no Configuration.toString(), locale identifiers or carrier values. */
     private fun configurationDifference(before: Configuration, after: Configuration): String {
