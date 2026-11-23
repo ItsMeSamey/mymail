@@ -13,8 +13,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import kotlinx.collections.immutable.persistentListOf
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
-import app.smallthings.email.core.ui.theme.api.nativeInfoContainerColor
-import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.feature.notification.api.NotificationSeverity
 import app.smallthings.email.feature.notification.api.R
 import app.smallthings.email.feature.notification.api.ui.action.NotificationAction
@@ -27,6 +25,8 @@ import app.smallthings.email.feature.notification.resources.api.notificationStri
 import app.smallthings.email.feature.notification.resources.api.banner_inline_notification_learn_more
 import smallthingz.ui.components.NativeMaterialButtonStyle
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeFeedbackTone
+import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.text.Paragraph
 import smallthingz.ui.text.ParagraphIntrinsics
 import smallthingz.ui.text.TextStyle
@@ -46,17 +46,16 @@ internal class NativeNotificationCards(private val context: Context) {
     private val resolver = createFontFamilyResolver(context)
     // Resolve the selected application theme from this wrapped Context, not the system night mode.
     private val scheme = context.nativeColorScheme()
-    private val dark = Color.luminance(context.nativePalette().surface) < 0.5f
+    private val groupRecipes = NativeUiAppearance.Default.groupSurfaces
     fun dp(value: Int) = (value * density.density).roundToInt()
     private fun palette(severity: NotificationSeverity): Pair<Int, Int> = when (severity) {
-        NotificationSeverity.Fatal, NotificationSeverity.Critical -> scheme.errorContainer to scheme.onErrorContainer
-        NotificationSeverity.Warning -> if (dark) {
-            0xFF423606.toInt() to 0xFFFEE78A.toInt()
-        } else {
-            0xFFFEFAE8.toInt() to 0xFF713F12.toInt()
-        }
-        else -> context.nativeInfoContainerColor() to
-            if (dark) 0xFFBEE6FF.toInt() else 0xFF004F9B.toInt()
+        NotificationSeverity.Fatal, NotificationSeverity.Critical ->
+            groupRecipes.feedback.fillColor(scheme, NativeFeedbackTone.ERROR) to
+                groupRecipes.feedback.inkColor(scheme, NativeFeedbackTone.ERROR)
+        // The library's warning group is neutral; severity remains in the warning icon and text.
+        NotificationSeverity.Warning -> groupRecipes.settingsWarning.fillColor(scheme) to scheme.settingsControls.content
+        else -> groupRecipes.feedback.fillColor(scheme, NativeFeedbackTone.INFO) to
+            groupRecipes.feedback.inkColor(scheme, NativeFeedbackTone.INFO)
     }
 
     fun label(text: CharSequence, color: Int, medium: Boolean, lines: Int = Int.MAX_VALUE) =

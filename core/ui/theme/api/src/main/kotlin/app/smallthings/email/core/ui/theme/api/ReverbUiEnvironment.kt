@@ -1,7 +1,6 @@
 package app.smallthings.email.core.ui.theme.api
 
 import android.content.Context
-import android.graphics.Color
 import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.text.font.FontFamily
@@ -19,8 +18,8 @@ class ReverbUiEnvironment internal constructor(
 
 /**
  * Resolves the Reverb appearance from the actual app-themed Activity or sheet window context.
- * The active theme surface reflects explicit app light/dark choices as well as follow-system.
- * It selects the native scheme's mode; legacy Material colors are not copied into that scheme.
+ * The window's explicit light/dark choice selects the native scheme's mode.
+ * System dynamic colors and fallback roles remain owned by the native library.
  *
  * Keep the appearance and controls for their logical owner's lifetime. On palette changes,
  * resolve a new environment and bind its colors to the existing controls without replacing
@@ -30,7 +29,7 @@ class ReverbUiEnvironment internal constructor(
  */
 fun Context.reverbUiEnvironment(): ReverbUiEnvironment {
     val appearance = NativeUiAppearance.Default
-    val darkTheme = Color.luminance(nativePalette().surface) < 0.5f
+    val darkTheme = nativeThemeIsDark()
     return ReverbUiEnvironment(
         appearance = appearance,
         colors = appearance.resolveColorScheme(this, darkTheme),

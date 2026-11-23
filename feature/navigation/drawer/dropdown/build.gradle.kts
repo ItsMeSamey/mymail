@@ -44,6 +44,7 @@ dependencies {
     implementation(projects.core.featureflag)
 
     testImplementation(libs.mockito.kotlin)
+    testImplementation(libs.robolectric)
 
     // Fakes
     debugImplementation(projects.feature.account.fake)

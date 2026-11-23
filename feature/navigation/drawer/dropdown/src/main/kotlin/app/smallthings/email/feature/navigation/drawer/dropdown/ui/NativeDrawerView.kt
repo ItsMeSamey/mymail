@@ -10,6 +10,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -21,6 +23,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.core.ui.theme.api.nativeHarmonize
@@ -63,16 +69,57 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPaddingRelative(dp(24), dp(8), dp(16), dp(8))
     }
-    private val rows = DrawerAdapter()
-    private val list = RecyclerView(context).apply {
-        id = DrawerApiR.id.navigation_drawer_native_list
-        layoutManager = LinearLayoutManager(context)
-        adapter = rows
-        clipToPadding = false
-        setPadding(0, dp(8), 0, dp(8))
-        itemAnimator = null
+    private inner class ContentPane : LinearLayout(context) {
+        var retired = false
+            private set
+        val rows = DrawerAdapter()
+        val list = RecyclerView(context).apply {
+            id = DrawerApiR.id.navigation_drawer_native_list
+            layoutManager = LinearLayoutManager(context)
+            adapter = rows
+            clipToPadding = false
+            setPadding(0, dp(8), 0, dp(8))
+            // The enclosing account/folder scene owns the vertical selector transition.
+            // Folder-subtree expansion motion is separate from this scene owner.
+            itemAnimator = null
+        }
+        val footer = LinearLayout(context)
+        init {
+            orientation = VERTICAL
+            setBackgroundColor(palette.surface)
+            addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(divider())
+            addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        fun retire() {
+            if (retired) return
+            retired = true
+            val now = android.os.SystemClock.uptimeMillis()
+            val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+            list.id = View.NO_ID
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+            clearFocus()
+            cancelPendingInputEvents()
+        }
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean = if (retired) true else super.dispatchTouchEvent(event)
+        override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+            if (retired) true else super.dispatchGenericMotionEvent(event)
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean = if (retired) true else super.dispatchKeyEvent(event)
     }
-    private val footer = LinearLayout(context)
+    private val contentHost = FrameLayout(context)
+    private var contentPane = ContentPane()
+    private val rows get() = contentPane.rows
+    private val list get() = contentPane.list
+    private val footer get() = contentPane.footer
+    private val contentMotion = NativeDrawerContentMotion(contentHost)
+    private var hasRendered = false
+    private var motionLifecycle: LifecycleOwner? = null
+    private val motionObserver = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP ||
+            event == Lifecycle.Event.ON_DESTROY) contentMotion.finish()
+    }
     private var state = DrawerContract.State()
     private val expandedFolders = mutableMapOf<String, Boolean>()
     private var displayedAccount: String? = null
@@ -85,9 +132,11 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         setBackgroundColor(palette.surface)
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(80)))
         addView(divider())
-        addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(divider())
-        addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        contentHost.addView(contentPane, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(contentHost, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        contentHost.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) contentMotion.finish()
+        }
         ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
@@ -97,6 +146,16 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
     fun render(next: DrawerContract.State) {
         if (next == state && rows.itemCount > 0) return
+        val selectorChanged = hasRendered && state.showAccountSelection != next.showAccountSelection
+        val previousPane = contentPane
+        val previousOffset = previousPane.translationY
+        val previousScroll = if (selectorChanged) previousPane.list.layoutManager?.onSaveInstanceState() else null
+        if (selectorChanged) {
+            contentMotion.finish()
+            previousPane.retire()
+            contentPane = ContentPane()
+            contentHost.addView(contentPane, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
         val accountKey = next.selectedAccountId?.toString()
         // Initial asynchronous loading must not erase state restored for this account.
         if (next.accounts.isNotEmpty() &&
@@ -110,9 +169,47 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         renderHeader()
         renderRows()
         renderFooter()
+        if (selectorChanged) {
+            list.layoutManager?.onRestoreInstanceState(previousScroll)
+            contentMotion.start(previousPane, contentPane, opening = next.showAccountSelection,
+                startOffset = previousOffset, animate = motionLifecycle?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false)
+        }
+        hasRendered = true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        motionLifecycle = findViewTreeLifecycleOwner()
+        motionLifecycle?.lifecycle?.addObserver(motionObserver)
+    }
+
+    override fun onDetachedFromWindow() {
+        contentMotion.finish()
+        motionLifecycle?.lifecycle?.removeObserver(motionObserver)
+        motionLifecycle = null
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) contentMotion.finish()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) contentMotion.finish()
+    }
+
+    private fun acceptsContentAction(view: View): Boolean {
+        if (!isAttachedToWindow || !hasWindowFocus() || contentPane.retired) return false
+        var current: View? = view
+        while (current != null && current !== contentPane) current = current.parent as? View
+        return current === contentPane &&
+            (motionLifecycle?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false)
     }
 
     override fun onSaveInstanceState(): Parcelable = Bundle().apply {
+        contentMotion.finish()
         putParcelable("super", super.onSaveInstanceState())
         putString("account", displayedAccount)
         putBoolean("expandDefault", expandByDefault)
@@ -122,6 +219,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
     @Suppress("DEPRECATION")
     override fun onRestoreInstanceState(savedState: Parcelable?) {
+        contentMotion.finish()
         if (savedState !is Bundle) {
             super.onRestoreInstanceState(savedState)
             return
@@ -229,7 +327,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                 background = ripple(Color.TRANSPARENT, 28)
                 contentDescription = context.getString(label)
                 isEnabled = !loading
-                setOnClickListener { dispatch(event) }
+                setOnClickListener { if (acceptsContentAction(this)) dispatch(event) }
             }
             row.addView(if (loading) ProgressBar(context).apply {
                 indeterminateTintList = ColorStateList.valueOf(palette.muted)
@@ -277,7 +375,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             row.setPaddingRelative(dp(28 + item.depth * 16), 0, dp(28), 0)
             row.background = ripple(if (item.selected) palette.selection else Color.TRANSPARENT, 28)
             row.isSelected = item.selected
-            row.setOnClickListener { item.action() }
+            row.setOnClickListener { if (acceptsContentAction(row)) item.action() }
             row.addView(item.account?.let { avatar(it) } ?: icon(item.icon),
                 LayoutParams(dp(if (item.account != null) 48 else 24), dp(if (item.account != null) 48 else 24))
                     .apply { marginEnd = dp(16) })
@@ -293,7 +391,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                     background = ripple(Color.TRANSPARENT, 24)
                     contentDescription = item.label
                     isSelected = expanded
-                    setOnClickListener { item.expand?.invoke() }
+                    setOnClickListener { if (acceptsContentAction(this)) item.expand?.invoke() }
                 }, LayoutParams(dp(40), dp(48)))
             }
             if (item.error) row.addView(icon(Icons.Outlined.Warning).apply {

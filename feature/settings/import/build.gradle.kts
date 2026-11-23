@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.appauth)
 
     implementation(libs.androidx.fragment)
+    implementation(libs.androidx.recyclerview)
     implementation(project(":native-ui"))
 
     testImplementation(libs.androidx.test.core)

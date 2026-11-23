@@ -13,7 +13,7 @@ import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import app.smallthings.email.legacy.logging.Log
 
-private const val KEY_STORE_FILE_VERSION = 1
+private const val KEY_STORE_FILE_NAME = "KeyStore_v1.bks"
 private val PASSWORD = charArrayOf()
 
 private const val TAG = "LocalKeyStore"
@@ -25,9 +25,7 @@ class LocalKeyStore(private val directoryProvider: KeyStoreDirectoryProvider) {
 
     @Synchronized
     private fun initializeKeyStore(): KeyStore? {
-        upgradeKeyStoreFile()
-
-        val file = getKeyStoreFile(KEY_STORE_FILE_VERSION)
+        val file = File(keyStoreDirectory, KEY_STORE_FILE_NAME)
         if (file.length() == 0L) {
             /*
              * The file may be empty (e.g., if it was created with
@@ -60,16 +58,6 @@ class LocalKeyStore(private val directoryProvider: KeyStoreDirectoryProvider) {
             null
         } finally {
             fileInputStream?.close()
-        }
-    }
-
-    private fun upgradeKeyStoreFile() {
-        if (KEY_STORE_FILE_VERSION > 0) {
-            // Blow away version "0" because certificate aliases have changed.
-            val versionZeroFile = getKeyStoreFile(0)
-            if (versionZeroFile.exists() && !versionZeroFile.delete()) {
-                Log.d(TAG, "Failed to delete old key-store file: %s", versionZeroFile.absolutePath)
-            }
         }
     }
 
@@ -148,14 +136,6 @@ class LocalKeyStore(private val directoryProvider: KeyStoreDirectoryProvider) {
             // Ignore: most likely there was no cert. found
         } catch (e: CertificateException) {
             Log.e(TAG, e, "Error updating the local key store file")
-        }
-    }
-
-    private fun getKeyStoreFile(version: Int): File {
-        return if (version < 1) {
-            File(keyStoreDirectory, "KeyStore.bks")
-        } else {
-            File(keyStoreDirectory, "KeyStore_v$version.bks")
         }
     }
 
