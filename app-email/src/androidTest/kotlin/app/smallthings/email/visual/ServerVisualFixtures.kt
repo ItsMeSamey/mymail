@@ -1,7 +1,11 @@
 package app.smallthings.email.visual
 
+import android.content.Context
 import android.view.View
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.LifecycleOwner
+import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract as Discovery
+import app.smallthings.email.core.common.provider.BrandNameProvider
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
@@ -19,10 +23,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Actual production forms with static contract implementations: no backend, persistence or effects. */
 internal object ServerVisualFixtures {
-    val ids = setOf("server-incoming", "server-outgoing", "oauth-signin", "oauth-google-signin", "oauth-browser-error")
+    val ids = setOf("server-incoming", "server-outgoing", "oauth-signin", "oauth-google-signin", "oauth-browser-error", "google-signin-entry")
     val permittedEditableValues = setOf("imap.example.invalid", "smtp.example.invalid", "preview@example.invalid", "993", "465")
 
     fun create(host: FragmentActivity, id: String): View = when (id) {
+        "google-signin-entry" -> createGoogleEntry(host)
         "server-incoming" -> IncomingServerSettingsScreen(
             context = host,
             lifecycleOwner = host,
@@ -68,6 +73,35 @@ internal object ServerVisualFixtures {
             )),
         )
         else -> error("Unsupported server/OAuth renderer fixture.")
+    }
+
+    /** Exact module-internal production email stage; reflection is confined to instrumentation. */
+    private fun createGoogleEntry(host: FragmentActivity): View {
+        check(VisualFixtureAdapter.sourceKind == "fork")
+        val factory = Class.forName(
+            "app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryScreenKt",
+        ).getDeclaredMethod(
+            "AccountAutoDiscoveryScreen", Context::class.java, LifecycleOwner::class.java,
+            Function1::class.java, Function0::class.java, Function0::class.java,
+            Discovery.ViewModel::class.java, BrandNameProvider::class.java,
+        ).apply { isAccessible = true }
+        val onNext: (Discovery.AutoDiscoveryUiResult) -> Unit = {}
+        val noAction: () -> Unit = {}
+        val brand = object : BrandNameProvider { override val brandName = "Email" }
+        return factory.invoke(null, host, host, onNext, noAction, noAction, DiscoveryFixtureVm(), brand) as View
+    }
+
+    private class DiscoveryFixtureVm : Discovery.ViewModel {
+        override val state = MutableStateFlow(Discovery.State(
+            configStep = Discovery.ConfigStep.EMAIL_ADDRESS,
+            emailAddress = StringInputField(value = ""),
+            password = StringInputField(value = ""),
+            isLoading = false,
+        ))
+        override val effect = MutableSharedFlow<Discovery.Effect>()
+        override val oAuthViewModel: OAuth.ViewModel = OAuthFixtureVm(OAuth.State())
+        override fun event(event: Discovery.Event) = Unit
+        override fun initState(state: Discovery.State) = Unit
     }
 
     private class IncomingFixtureVm(initial: Incoming.State) : Incoming.ViewModel {

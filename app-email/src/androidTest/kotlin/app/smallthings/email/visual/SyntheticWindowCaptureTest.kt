@@ -163,6 +163,12 @@ class SyntheticWindowCaptureTest {
         get() = ServerVisualFixtures.ids + NotificationVisualFixtures.ids + ReaderVisualFixtures.ids + MessageRowVisualFixtures.ids + ExportVisualFixtures.ids
 
     private fun assertOnlySyntheticEditableText(capture: WindowCapture, owner: Activity, window: Window, expected: Set<String>) {
+        if (RetainedWindowPrivacy.appliesToGoogle()) {
+            check(expected == ServerVisualFixtures.permittedEditableValues)
+            val state = RetainedWindowPrivacy.inspect(capture, owner, window)
+            check(state.ready) { "Owned Google fixture rejected: ${state.reason}; editableCount=${state.editableCount}." }
+            return
+        }
         check(withOwnedRoot(capture, owner, window) { root ->
             check(descendants(root).filter { it.isVisibleToUser && it.isEditable }.all {
                 it.isShowingHintText || it.text.isNullOrEmpty() || it.text.toString() in expected
