@@ -43,6 +43,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         addView(clear)
     }
     private var inputReady = false
+    private var clearingFocus = false
     private var queryListener: OnQueryTextListener? = null
     private var icon: Drawable? = ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_search_api_material)
     internal var onStateChanged: (() -> Unit)? = null
@@ -50,6 +51,9 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     // AppCompat owns this action-view model. Only this separate native surface is rendered.
     // A menu refresh can reparent the model without detaching the focused editor.
     internal val presentation: FrameLayout = object : FrameLayout(context) {
+        override fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: Rect?): Boolean =
+            !clearingFocus && super.onRequestFocusInDescendants(direction, previouslyFocusedRect)
+
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             if (isIconified) {
                 search.measure(widthMeasureSpec, heightMeasureSpec)
@@ -156,16 +160,25 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     override fun clearFocus() {
-        super.clearFocus()
-        if (inputReady) {
-            presentation.removeCallbacks(focusRequest)
-            editor.clearFocus()
-            keyboard()?.hideSoftInputFromWindow(presentation.windowToken, 0)
+        if (clearingFocus) return
+        clearingFocus = true
+        try {
+            if (inputReady) presentation.removeCallbacks(focusRequest)
+            super.clearFocus()
+            if (inputReady) {
+                // Android may request root focus while clearing the editor. Both the model
+                // and its separately retained presentation must reject that refocus.
+                editor.clearFocus()
+                keyboard()?.hideSoftInputFromWindow(presentation.windowToken, 0)
+            }
+        } finally {
+            clearingFocus = false
         }
     }
 
     override fun requestFocus(direction: Int, previouslyFocusedRect: Rect?): Boolean =
-        if (inputReady && !isIconified) editor.requestFocus(direction, previouslyFocusedRect)
+        if (clearingFocus) false
+        else if (inputReady && !isIconified) editor.requestFocus(direction, previouslyFocusedRect)
         else super.requestFocus(direction, previouslyFocusedRect)
 
     private fun submit() {
