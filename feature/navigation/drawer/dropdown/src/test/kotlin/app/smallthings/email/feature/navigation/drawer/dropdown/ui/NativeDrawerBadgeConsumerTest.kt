@@ -124,6 +124,7 @@ class NativeDrawerBadgeConsumerTest {
         assertEquals(listOf(DrawerContract.Event.OnAccountClick(second)), rig.events)
         if (oldHost !== current) assertFalse(oldHost.isShown)
         idle(1000)
+        assertEquals(listOf(DrawerContract.Event.OnAccountClick(second)), rig.events)
         assertEquals(1, current.childCount)
         assertTrue(texts(current).contains("42"))
     }
@@ -264,9 +265,12 @@ class NativeDrawerBadgeConsumerTest {
         val now = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val event = MotionEvent.obtain(now, now, action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
-            try { viewport.dispatchTouchEvent(event) } finally { event.recycle() }
+            try {
+                assertTrue("Badge gesture must be handled by the row", viewport.dispatchTouchEvent(event))
+            } finally { event.recycle() }
         }
-        idle(0)
+        // ACTION_UP posts PerformClick behind the layout requested by the rebind.
+        idle(16)
     }
 
     private fun pointer(view: View, action: Int) {
