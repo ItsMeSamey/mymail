@@ -39,8 +39,5 @@
     <string name="settings_import_oauth_error_oauth_not_supported">Цей постачальник наразі не підтримує OAuth 2.0.</string>
     <string name="settings_import_oauth_error_browser_not_found">Застосунок не може знайти браузер для надання доступу до вашого облікового запису.</string>
     <string name="settings_import_general_settings_item">Загальні налаштування</string>
-    <string name="settings_import_pick_app_button">Імпорт із застосунку</string>
-    <string name="settings_import_pick_app_dialog_title">Імпорт із застосунку</string>
     <string name="settings_import_scan_qr_code_button">Сканувати QR-код</string>
-    <string name="settings_import_app_version_not_supported">Версія застосунку не підтримується.</string>
 </resources>

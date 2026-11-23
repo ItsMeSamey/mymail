@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_notifications_title">Fógraí</string>
     <string name="onboarding_permissions_notifications_description">Cuir fógraí ar siúl ionas nach gcaillfidh tú aon ríomhphost.</string>
     <string name="onboarding_permissions_skip_button">Scipeáil</string>
+    <string name="onboarding_permissions_next_button">Ar aghaidh</string>
 </resources>

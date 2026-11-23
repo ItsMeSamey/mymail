@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="settings_import_title">அமைப்புகளை இறக்குமதி செய்யுங்கள்</string>
-    <string name="settings_import_pick_app_button">பயன்பாட்டிலிருந்து இறக்குமதி</string>
-    <string name="settings_import_pick_app_dialog_title">பயன்பாட்டிலிருந்து இறக்குமதி</string>
     <string name="settings_import_success_generic">அமைப்புகள் வெற்றிகரமாக இறக்குமதி செய்யப்படுகின்றன</string>
     <string name="settings_import_authorization_required">தயவுசெய்து உள்நுழைக</string>
     <string name="settings_import_authorization_and_password_required">தயவுசெய்து உள்நுழைந்து கடவுச்சொற்களை உள்ளிடவும்</string>
@@ -29,7 +27,6 @@
     <string name="settings_import_oauth_error_oauth_flow_failed">பின்வரும் பிழையுடன் ஏற்பு தோல்வியடைந்தது: <xliff:g id="error">%s</xliff:g></string>
     <string name="settings_import_oauth_error_oauth_not_supported">OAUTH 2.0 தற்போது இந்த வழங்குநருடன் ஆதரிக்கப்படவில்லை.</string>
     <string name="settings_import_oauth_error_browser_not_found">உங்கள் கணக்கிற்கு அணுகலை வழங்க பயன்படுத்த உலாவியை பயன்பாட்டால் கண்டுபிடிக்க முடியவில்லை.</string>
-    <string name="settings_import_app_version_not_supported">பயன்பாட்டு பதிப்பு ஆதரிக்கப்படவில்லை.</string>
     <string name="settings_import_pick_document_button">கோப்பைத் தேர்ந்தெடு</string>
     <string name="settings_import_status_not_imported">இறக்குமதி செய்யப்படவில்லை</string>
     <string name="settings_import_outgoing_server_password_hint">வெளிச்செல்லும் சேவையக கடவுச்சொல்</string>

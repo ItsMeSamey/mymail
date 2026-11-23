@@ -1,11 +1,11 @@
 plugins {
-    id(ThunderbirdPlugins.App.jvm)
+    id(EmailPlugins.App.jvm)
 }
 
 version = "unspecified"
 
 application {
-    mainClass.set("net.thunderbird.cli.resource.mover.MainKt")
+    mainClass.set("app.smallthings.email.cli.resource.mover.MainKt")
 }
 
 dependencies {

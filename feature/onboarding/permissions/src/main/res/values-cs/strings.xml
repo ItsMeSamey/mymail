@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Kontakty</string>
     <string name="onboarding_permissions_allow_button">Povolit</string>
     <string name="onboarding_permissions_skip_button">Přeskočit</string>
+    <string name="onboarding_permissions_next_button">Další</string>
 </resources>

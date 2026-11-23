@@ -1,7 +1,7 @@
 # 📝 Managing Strings & Languages
 
 This document explains how developers manage our English **source strings** and add/remove **languages** in the
-Thunderbird for Android project.
+Email for Android project.
 
 > [!NOTE]
 > Translators: If you want to contribute translations, see [Translations](translations.md).
@@ -37,11 +37,11 @@ Stored in `src/commonMain/composeResources/values/strings.xml`.
 To use Compose Multiplatform Resources in a module, follow these steps in your `build.gradle.kts`:
 
 1. **Apply the plugin:**
-   Use `ThunderbirdPlugins.Library.kmpCompose` for a KMP library module with Compose support.
+   Use `EmailPlugins.Library.kmpCompose` for a KMP library module with Compose support.
 
    ```kotlin
    plugins {
-       id(ThunderbirdPlugins.Library.kmpCompose)
+       id(EmailPlugins.Library.kmpCompose)
    }
    ```
 2. **Configure `compose.resources` block:**
@@ -50,7 +50,7 @@ To use Compose Multiplatform Resources in a module, follow these steps in your `
    ```kotlin
    compose.resources {
        publicResClass = false
-       packageOfResClass = "net.thunderbird.feature.yourfeature.resources"
+       packageOfResClass = "app.smallthings.email.feature.yourfeature.resources"
    }
    ```
 3. **Ensure `android` namespace is set:**
@@ -59,7 +59,7 @@ To use Compose Multiplatform Resources in a module, follow these steps in your `
    ```kotlin
    kotlin {
        android {
-           namespace = "net.thunderbird.feature.yourfeature.api"
+           namespace = "app.smallthings.email.feature.yourfeature.api"
        }
    }
    ```
@@ -221,7 +221,7 @@ For example code integration, run with `--print-all`:
 
 This output can be used to update:
 
-- `resourceConfigurations` in `app-k9mail/build.gradle.kts` and `app-thunderbird/build.gradle.kts`
+- `resourceConfigurations` in `app-compat/build.gradle.kts` and `app-email/build.gradle.kts`
 - `supported_languages` in `legacy/core/src/res/values/arrays_general_settings_values.xml`
 
 #### 🔧 Weblate CLI
@@ -251,8 +251,8 @@ For more details, see the [Weblate CLI README](../../cli/weblate-cli/README.md).
 ### ➖ Removing a Language
 
 1. Remove language code from `androidResources.localeFilters` in:
-   * `app-thunderbird/build.gradle.kts`
-   * `app-k9mail/build.gradle.kts`
+   * `app-email/build.gradle.kts`
+   * `app-compat/build.gradle.kts`
 2. Remove entry from `supported_languages` in:
    * `app/core/src/main/res/values/arrays_general_settings_values.xml`
 

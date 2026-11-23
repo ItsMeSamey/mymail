@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">Els passejadors del gos K-9</string>
+    <string name="about_app_authors_k9">Els passejadors del gos Email</string>
     <string name="source_code">Codi font</string>
     <string name="app_license">Llicència d\'Apache, versió 2.0</string>
     <string name="about_project_title">Projecte de codi obert</string>
@@ -640,9 +640,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Un fons diferent mostrarà que el missatge s\'ha llegit</string>
     <string name="global_settings_threaded_view_label">Vista de fil de discussió</string>
     <string name="global_settings_threaded_view_summary">Agrupa els missatges del mateix fil de discussió</string>
-    <string name="upgrade_databases_title">Actualització de les bases de dades</string>
     <string name="upgrade_databases_unspecified">S\'estan actualitzant les bases de dades…</string>
-    <string name="upgrade_database_format">S\'està actualitzant la base de dades del compte \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Mostra amb pantalla dividida</string>
     <string name="global_settings_splitview_always">Sempre</string>
     <string name="global_settings_splitview_never">Mai</string>
@@ -764,7 +762,7 @@
     <string name="dialog_autocrypt_mutual_title">Mode mutu d\'auto-encriptació</string>
     <string name="dialog_autocrypt_mutual_description_1">Els missatges s\'encriptaran normalment per selecció, o en respondre un missatge encriptat.</string>
     <string name="dialog_autocrypt_mutual_description_2">Si tant el remitent com el destinatari activen el mode mutu, l\'encriptació s\'activarà per defecte.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Podeu <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">feu clic aquí</a> per saber-ne més.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Podeu <a href="https://docs.autocrypt.org/">feu clic aquí</a> per saber-ne més.</string>
     <string name="general_settings_title">Configuració general</string>
     <string name="dialog_openkeychain_info_title">No hi ha cap aplicació OpenPGP instal·lada</string>
     <string name="dialog_openkeychain_info_install">Instal·la</string>
@@ -858,18 +856,15 @@
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Torna a la llista de missatges</string>
     <string name="push_notification_state_alarm_permission_missing">Falta permís per a programar alarmes</string>
     <string name="push_notification_grant_alarm_permission">Toca per a concedir permís.</string>
-    <string name="about_app_authors_thunderbird">Equip del Thunderbird per al mòbil</string>
+    <string name="about_app_authors_email">Equip del Email per al mòbil</string>
     <string name="dialog_openkeychain_info_text">L\'aplicació OpenKeychain és necessària per habilitar el suport per a l\'encriptació d\'extrem a extrem.</string>
     <string name="about_title">Quant al <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">El compte \"<xliff:g id="account">%1$s</xliff:g>\" s\'eliminarà del <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="push_info_notification_explanation_text">Quan s\'utilitza Push, <xliff:g id="app_name">%1$s</xliff:g> manté una connexió amb el servidor de correu. Android requereix que es mostri una notificació en curs mentre l\'aplicació està activa en segon pla. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="folder_settings_notifications_label">Notificacions</string>
-    <string name="settings_ui_data_collection">Recollida de dades</string>
     <string name="folder_settings_sync_label">Activa la sincronització</string>
     <string name="folder_settings_push_label">Activa push</string>
     <string name="folder_list_show_hidden_folders">Mostra les carpetes ocultes</string>
-    <string name="settings_ui_telemetry_description">Comparteix dades de rendiment, ús, maquinari i personalització d\'aquesta aplicació amb Mozilla per ajudar-nos a millorar el Thunderbird</string>
-    <string name="settings_ui_telemetry_title">Dades tècniques i d\'ús</string>
     <string name="folder_settings_visible_label">Mostra la carpeta</string>
     <string name="settings_list_action_support">Doneu suport al <xliff:g id="app_name">%s</xliff:g></string>
     <string name="save_attachment_action">Desa l\'adjunt</string>

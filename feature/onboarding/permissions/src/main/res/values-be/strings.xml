@@ -2,4 +2,5 @@
 <resources>
     <string name="onboarding_permissions_contacts_title">Кантакты</string>
     <string name="onboarding_permissions_screen_title">Палепшыць досвед</string>
+    <string name="onboarding_permissions_next_button">Далей</string>
 </resources>

@@ -163,7 +163,6 @@
     <string name="account_settings_remote_search_num_label">வழங்கி தேடல் வரம்பு</string>
     <string name="account_settings_search">தேடல்</string>
     <string name="action_remote_search">வழங்கியில் தேடு</string>
-    <string name="upgrade_databases_title">தரவுத்தளங்கள் மேம்படுகிறது</string>
     <string name="upgrade_databases_unspecified">தரவுத்தளங்கள் மேம்படுகிறது…</string>
     <string name="global_settings_splitview_mode_label">திரையை வெட்டிக்காட்டு</string>
     <string name="global_settings_splitview_always">எப்பொழுதும்</string>
@@ -253,7 +252,7 @@
         <item quantity="other"><xliff:g id="new_message_count">%d</xliff:g> புதிய செய்திகள்</item>
     </plurals>
     <string name="about_app_authors_k9">கே -9 நாய் நடப்பவர்கள்</string>
-    <string name="about_app_authors_thunderbird">தண்டர்பேர்ட் மொபைல் குழு</string>
+    <string name="about_app_authors_email">தண்டர்பேர்ட் மொபைல் குழு</string>
     <string name="notification_authentication_error_text">&lt;Xliff: g ஐடி = \"கணக்கு\"&gt;%s &lt;/xliff: g&gt; க்கு ஏற்பு தோல்வியடைந்தது. உங்கள் சேவையக அமைப்புகளைப் புதுப்பிக்கவும்.</string>
     <string name="global_settings_messageview_autofit_width_label">தானாக பொருத்தப்பட்ட செய்திகள்</string>
     <string name="general_settings_post_remove_action_return_to_list">செய்தி பட்டியலுக்குத் திரும்பு</string>
@@ -557,7 +556,6 @@
     <string name="settings_export_failure">அமைப்புகளை ஏற்றுமதி செய்யத் தவறிவிட்டது</string>
     <string name="remote_search_unavailable_no_network">சேவையக தேடலுக்கு பிணைய இணைப்பு தேவை.</string>
     <string name="global_settings_threaded_view_summary">உரையாடல் மூலம் குழு செய்திகள்</string>
-    <string name="upgrade_database_format">கணக்கின் தரவுத்தளத்தை மேம்படுத்துதல்: <xliff:g id="account">%s</xliff:g></string>
     <string name="mark_all_as_read">அனைத்தையும் படித்தபடி குறிக்கவும்</string>
     <string name="unknown_recipient">&lt;அறியப்படாத பெறுநர்&gt;</string>
     <string name="address_type_mobile">மொபைல்</string>
@@ -640,7 +638,7 @@
     <string name="openpgp_encryption">OpenPGP குறியாக்கம்</string>
     <string name="account_settings_crypto_prefer_encrypt">தன்னியக்க பரச்பர முறை</string>
     <string name="dialog_autocrypt_mutual_description_1">செய்திகள் பொதுவாக தேர்வால் குறியாக்கம் செய்யப்படும், அல்லது மறைகுறியாக்கப்பட்ட செய்திக்கு பதிலளிக்கும் போது.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">நீங்கள் <a href="https://k9mail.app/2018/02/26/openpgp-considerations-iii-autocrypt.html"> மேலும் அறிய இங்கே சொடுக்கு செய்க </a>.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">நீங்கள் <a href="https://docs.autocrypt.org/"> மேலும் அறிய இங்கே சொடுக்கு செய்க </a>.</string>
     <string name="ac_transfer_title">ஆட்டோகிரிப்ட் அமைவு செய்தி</string>
     <string name="ac_transfer_button_send">அமைவு செய்தியை அனுப்பவும்</string>
     <string name="push_notification_state_initializing">தொடங்குதல்…</string>
@@ -805,9 +803,6 @@
     <string name="general_settings_show_compose_button_title">மிதக்கும் இசையமைப்புக் பொத்தானைக் காட்டு</string>
     <string name="action_copy_email_address">மின்னஞ்சல் முகவரியை நகலெடுக்கவும்</string>
     <string name="clipboard_label_name_and_email_address">பெயர் மற்றும் மின்னஞ்சல் முகவரி</string>
-    <string name="settings_ui_data_collection">தரவு சேகரிப்பு</string>
-    <string name="settings_ui_telemetry_title">பயன்பாடு மற்றும் தொழில்நுட்ப தரவு</string>
-    <string name="settings_ui_telemetry_description">இந்த பயன்பாட்டைப் பற்றிய செயல்திறன், பயன்பாடு, வன்பொருள் மற்றும் தனிப்பயனாக்குதல் தரவைப் பகிர்ந்து கொள்கிறது மொசில்லாவுடன் தண்டர்பேர்டை சிறந்ததாக்க எங்களுக்கு உதவுகிறது</string>
     <string name="push_info_configure_notification_action">அறிவிப்பை உள்ளமைக்கவும்</string>
     <string name="push_info_disable_push_text">புதிய செய்திகளைப் பற்றிய உடனடி அறிவிப்புகள் உங்களுக்குத் தேவையில்லை என்றால், நீங்கள் தள்ளி முடக்கி வாக்குப்பதிவைப் பயன்படுத்த வேண்டும். புதிய அஞ்சலுக்கான வாக்குச் சாவடிகள் வழக்கமான இடைவெளியில் மற்றும் அறிவிப்பு தேவையில்லை.</string>
     <string name="push_info_disable_push_action">புச் முடக்கு</string>

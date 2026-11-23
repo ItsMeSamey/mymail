@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.account.common"
+    namespace = "app.smallthings.email.compat.feature.account.common"
     resourcePrefix = "account_common_"
 }
 
@@ -14,7 +14,6 @@ dependencies {
 
     implementation(projects.mail.common)
 
-    testImplementation(projects.core.ui.compose.testing)
 }
 
 codeCoverage {

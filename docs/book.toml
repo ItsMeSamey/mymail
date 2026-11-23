@@ -1,7 +1,7 @@
 [book]
-title = "Thunderbird for Android - Developer Documentation"
-authors = ["Thunderbird Mobile Team"]
-description = "Developer Documentation for the Thunderbird for Android project."
+title = "Email for Android - Developer Documentation"
+authors = ["Email Mobile Team"]
+description = "Developer Documentation for the Email for Android project."
 language = "en"
 src = "."
 

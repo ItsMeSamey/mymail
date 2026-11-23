@@ -1,0 +1,77 @@
+package app.smallthings.email.feature.account.settings.impl.ui.fetchingMail
+
+import android.app.Activity
+import androidx.activity.ComponentActivity
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
+import kotlin.uuid.ExperimentalUuidApi
+import app.smallthings.email.core.common.provider.AppNameProvider
+import app.smallthings.email.core.ui.setting.SettingViewProvider
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsContract.Effect
+import android.content.Context
+import app.smallthings.email.feature.account.settings.impl.ui.nativeAccountActivity
+import android.view.View
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import org.koin.mp.KoinPlatform
+import app.smallthings.email.feature.account.settings.impl.ui.nativeAccountSettingsHost
+import app.smallthings.email.feature.account.settings.impl.ui.nativeAccountViewModel
+
+@OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+internal fun FetchingMailSettingsScreen(
+    context: Context,
+    lifecycleOwner: LifecycleOwner,
+    viewModelStoreOwner: ViewModelStoreOwner,
+    accountId: AccountId,
+    onBack: () -> Unit,
+    viewModel: FetchingMailSettingsContract.ViewModel = nativeAccountViewModel<FetchingMailSettingsViewModel>(viewModelStoreOwner, "FetchingMailSettingsScreen", accountId),
+    provider: SettingViewProvider = KoinPlatform.getKoin().get(),
+    builder: FetchingMailSettingsContract.SettingsBuilder = KoinPlatform.getKoin().get(),
+    appNameProvider: AppNameProvider = KoinPlatform.getKoin().get(),
+): View {
+    val activity = context.nativeAccountActivity()
+    return nativeAccountSettingsHost(
+        context = context,
+        lifecycleOwner = lifecycleOwner,
+        viewModel = viewModel,
+        onEffect = { effect ->
+        when (effect) {
+            is Effect.NavigateBack -> {
+                onBack()
+            }
+
+            is Effect.NavigateToIncomingServerSettings -> {
+                FeatureLauncherActivity.launch(
+                    context = context,
+                    target = FeatureLauncherTarget.AccountEditIncomingSettings(accountId = accountId),
+                )
+            }
+
+            is Effect.NavigateToAdvancedFetchingMailSettings -> {
+                FeatureLauncherActivity.launch(
+                    context = context,
+                    target = FeatureLauncherTarget.AccountAdvancedFetchingMailSettings(
+                        accountId = accountId,
+                    ),
+                )
+            }
+        }
+
+        },
+    ) { state, dispatch, existingView ->
+        FetchingMailSettingsContent(
+        context = context,
+        existingView = existingView,
+        state = state,
+        onEvent = { dispatch(it) },
+        provider = provider,
+        builder = builder,
+        appNameProvider = appNameProvider,
+        onAccountRemove = {
+            activity.setResult(Activity.RESULT_OK)
+            activity.finish()
+        },
+    )
+    }
+}

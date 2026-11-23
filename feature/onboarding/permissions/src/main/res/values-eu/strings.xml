@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Kontaktuak</string>
     <string name="onboarding_permissions_allow_button">Onartu</string>
     <string name="onboarding_permissions_skip_button">Saltatu</string>
+    <string name="onboarding_permissions_next_button">Hurrengoa</string>
 </resources>

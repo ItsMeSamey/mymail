@@ -3,7 +3,7 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>ComplexCondition:HttpUriParser.kt:HttpUriParser$!compressionEnabled &amp;&amp; beginSegmentsCount + endSegmentsCount == 8 || compressionEnabled &amp;&amp; beginSegmentsCount + endSegmentsCount &lt; 8</ID>
-    <ID>ForbiddenComment:K9BackendFolderTest.kt:K9BackendFolderTest$// FIXME: This is a hack to get Preferences into a state where it's safe to call newAccount()</ID>
+    <ID>ForbiddenComment:LegacyMailBackendFolderTest.kt:LegacyMailBackendFolderTest$// FIXME: This is a hack to get Preferences into a state where it's safe to call newAccount()</ID>
     <ID>LongMethod:MessageListRepositoryTest.kt:MessageListRepositoryTest$@Test fun `getThread() should use flag values from the cache`</ID>
     <ID>LongMethod:TextBodyBuilderTest.kt:TextBodyBuilderTest.Companion$@JvmStatic @Parameterized.Parameters(name = "{index}: {0}") fun data: Collection&lt;TestData&gt;</ID>
     <ID>LoopWithTooManyJumpStatements:HttpUriParser.kt:HttpUriParser$while</ID>
@@ -51,14 +51,14 @@
     <ID>SwallowedException:QuoteDateFormatter.kt:QuoteDateFormatter$e: Exception</ID>
     <ID>SwallowedException:SettingsExporter.kt:SettingsExporter$e: InvalidSettingValueException</ID>
     <ID>TooGenericExceptionCaught:BootCompleteReceiver.kt:BootCompleteManager$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:K9.kt:K9$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LegacyMail.kt:LegacyMail$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MessageRepository.kt:MessageRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PushServiceManager.kt:PushServiceManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:QuoteDateFormatter.kt:QuoteDateFormatter$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SettingsExporter.kt:SettingsExporter$e: Exception</ID>
     <ID>TooManyFunctions:CoreResourceProvider.kt:CoreResourceProvider</ID>
     <ID>TooManyFunctions:HttpUriParser.kt:HttpUriParser : UriParser</ID>
-    <ID>TooManyFunctions:K9BackendFolder.kt:K9BackendFolder : BackendFolder</ID>
+    <ID>TooManyFunctions:LegacyMailBackendFolder.kt:LegacyMailBackendFolder : BackendFolder</ID>
     <ID>TooManyFunctions:MessageListCache.kt:MessageListCache</ID>
     <ID>TooManyFunctions:NotificationActionCreator.kt:NotificationActionCreator</ID>
     <ID>TooManyFunctions:NotificationChannelManager.kt:NotificationChannelManager</ID>

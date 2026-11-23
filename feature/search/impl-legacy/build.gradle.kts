@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmp)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.feature.search.legacy"
+        namespace = "app.smallthings.email.feature.search.legacy"
     }
     sourceSets {
         commonMain.dependencies {

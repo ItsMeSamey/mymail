@@ -1,0 +1,58 @@
+--- a/app-email/build.gradle.kts
++++ b/app-email/build.gradle.kts
+@@ -16,6 +16,7 @@
+         applicationId = "app.smallthings.email"
+         buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android\"")
+         manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android"
++        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         testApplicationId = "app.smallthings.email.tests"
+ 
+         versionCode = 4
+@@ -218,6 +219,47 @@
+ }
+ 
+ dependencies {
++    // Opt-in instrumentation only; release runtime dependencies stay unchanged.
++    debugImplementation(project(":legacy:ui:base"))
++    debugImplementation(libs.androidx.appcompat)
++    debugImplementation(project(":core:ui:theme:api"))
++    debugImplementation(libs.koin.core)
++    androidTestImplementation(project(":core:android:account"))
++    androidTestImplementation(project(":core:common"))
++    androidTestImplementation(project(":core:validation"))
++    androidTestImplementation(project(":core:preference:api"))
++    androidTestImplementation(project(":core:ui:contract"))
++    androidTestImplementation(project(":core:ui:theme:api"))
++    androidTestImplementation(project(":core:ui:theme:manager"))
++    androidTestImplementation(project(":feature:account:api"))
++    androidTestImplementation(project(":feature:account:common"))
++    androidTestImplementation(project(":feature:account:server:settings"))
++    androidTestImplementation(project(":feature:account:oauth"))
++    androidTestImplementation(project(":feature:mail:message:list:api"))
++    androidTestImplementation(project(":feature:mail:message:list:internal"))
++    androidTestImplementation(project(":feature:mail:message:reader:api"))
++    androidTestImplementation(project(":feature:mail:message:reader:impl"))
++    androidTestImplementation(project(":feature:notification:api"))
++    androidTestImplementation(project(":legacy:ui:legacy"))
++    androidTestImplementation(project(":legacy:core"))
++    androidTestImplementation(project(":mail:common"))
++    androidTestImplementation(project(":core:android:common"))
++    androidTestImplementation(project(":feature:account:storage:api"))
++    androidTestImplementation(project(":core:ui:native:common"))
++    androidTestImplementation(libs.androidx.test.runner)
++    androidTestImplementation(libs.androidx.test.core)
++    androidTestImplementation(libs.androidx.test.ext.junit.ktx)
++    androidTestImplementation(libs.androidx.fragment)
++    androidTestImplementation(libs.androidx.preference)
++    androidTestImplementation(libs.androidx.core.ktx)
++    androidTestImplementation(libs.androidx.recyclerview)
++    androidTestImplementation(platform(libs.koin.bom))
++    androidTestImplementation(libs.koin.core)
++    androidTestImplementation(libs.kotlinx.coroutines.core)
++    androidTestImplementation(libs.kotlinx.collections.immutable)
++    androidTestImplementation(libs.kotlinx.datetime)
++    androidTestImplementation(libs.tb.mobile.components.core.logging.core)
++
+     implementation(projects.appCommon)
+     implementation(projects.core.ui.legacy.theme2.email)
+     implementation(projects.feature.launcher)

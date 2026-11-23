@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_skip_button">דלג</string>
     <string name="onboarding_permissions_screen_title">לשפר את החוויה</string>
     <string name="onboarding_permissions_contacts_description">לאפשר גישה על מנת שתוכל לקבל הצעות אנשי קשר ולהציג שמות ותמונות של אנשי קשר.</string>
+    <string name="onboarding_permissions_next_button">הבא</string>
 </resources>

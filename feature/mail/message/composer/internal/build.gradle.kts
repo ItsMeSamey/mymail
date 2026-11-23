@@ -1,13 +1,15 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.feature.mail.message.composer.internal"
+    namespace = "app.smallthings.email.feature.mail.message.composer.internal"
 }
 
 dependencies {
     implementation(projects.feature.mail.message.composer.api)
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.fragment)
 
     implementation(libs.ksoup)
     implementation(projects.core.common)

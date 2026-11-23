@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Изворни кôд</string>
     <string name="app_license">Apache лиценца, верзија 2.0</string>
     <string name="about_project_title">Пројекат отвореног кода</string>
@@ -580,9 +580,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Другачија позадина ће показати да је порука прочитана</string>
     <string name="global_settings_threaded_view_label">Нитни приказ</string>
     <string name="global_settings_threaded_view_summary">Груписање порука по препискама</string>
-    <string name="upgrade_databases_title">Надограђивање база података</string>
     <string name="upgrade_databases_unspecified">Надограђивање база података…</string>
-    <string name="upgrade_database_format">Надограђивање базе података за налог „<xliff:g id="account">%s</xliff:g>“</string>
     <string name="global_settings_splitview_mode_label">Прикажи подељени екран</string>
     <string name="global_settings_splitview_always">Увек</string>
     <string name="global_settings_splitview_never">Никада</string>
@@ -703,7 +701,7 @@
     <string name="dialog_autocrypt_mutual_title">Узајамни режим аутоматског шифровања</string>
     <string name="dialog_autocrypt_mutual_description_1">Поруке ће обично бити шифроване по избору или када се одговара на шифровану поруку.</string>
     <string name="dialog_autocrypt_mutual_description_2">Ако и пошиљалац и прималац омогуће узајамни режим, шифровање ће подразумевано бити омогућено.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Можете <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">додирнути овде</a> да сазнате више.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Можете <a href="https://docs.autocrypt.org/">додирнути овде</a> да сазнате више.</string>
     <string name="general_settings_title">Општа подешавања</string>
     <string name="dialog_openkeychain_info_title">Ниједна апликација за OpenPGP није инсталирана</string>
     <string name="dialog_openkeychain_info_install">Инсталирај</string>
@@ -762,7 +760,7 @@
     <!--A user visible label for the name and email address copied to the clipboard-->
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
-    <string name="about_app_authors_thunderbird">Тим Thunderbird Mobile-а</string>
+    <string name="about_app_authors_email">Тим Email Mobile-а</string>
     <string name="changelog_show_recent_changes">Прикажи недавне промене након ажурирања апликације</string>
     <string name="changelog_recent_changes_title">Шта је ново</string>
     <string name="get_help_title">Потражи помоћ</string>
@@ -864,9 +862,6 @@
     <string name="message_details_replyto_section_title">Одговори на</string>
     <string name="action_compose_message_to">Састави поруку за</string>
     <string name="folder_settings_notifications_label">Обавештења</string>
-    <string name="settings_ui_telemetry_title">Употреба и технички подаци</string>
-    <string name="settings_ui_data_collection">Прикупљање података</string>
-    <string name="settings_ui_telemetry_description">Дели податке о перформансама, коришћењу, хардверу и прилагођавању ове апликације са Mozilla-ом за помоћ у побољшавању Thunderbird-а</string>
     <string name="volume_navigation_title_short">Навигација тастером за јачину звука</string>
     <string name="volume_navigation_summary">Крећите се између порука користећи тастере за јачину звука у приказу порука</string>
     <string name="settings_list_action_support">Подржи <xliff:g id="app_name">%s</xliff:g></string>

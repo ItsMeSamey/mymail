@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Kode Sumber</string>
     <string name="app_license">Lisensi Apache, Versi 2.0</string>
     <string name="about_project_title">Proyek Sumber Terbuka</string>
@@ -201,7 +201,7 @@
     <!--Title of the setting to specify the density of the message list-->
     <string name="general_settings_ui_density_default">Bawaan</string>
     <string name="global_settings_privacy_hide_useragent">Sembunyikan klien surat</string>
-    <string name="global_settings_privacy_hide_useragent_detail">Hapus Agen Pengguna K-9 dari tajuk surat</string>
+    <string name="global_settings_privacy_hide_useragent_detail">Hapus Agen Pengguna Email dari tajuk surat</string>
     <string name="global_settings_privacy_hide_timezone">Sembunyikan zona waktu</string>
     <string name="global_settings_privacy_hide_timezone_detail">Gunakan UTC, bukan zona waktu lokal di tajuk surat dan tajuk balasan</string>
     <string name="global_settings_notification_quick_delete_title">Tampilkan tombol \'Hapus\'</string>
@@ -570,9 +570,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Latar belakang yang berbeda akan menunjukkan bahwa pesan telah dibaca</string>
     <string name="global_settings_threaded_view_label">Tampilan berangkai</string>
     <string name="global_settings_threaded_view_summary">Kelompokkan pesan menurut percakapan</string>
-    <string name="upgrade_databases_title">Meningkatkan basis data</string>
     <string name="upgrade_databases_unspecified">Meningkatkan basis data…</string>
-    <string name="upgrade_database_format">Meningkatkan basis data untuk akun \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Tampilkan layar terpisah</string>
     <string name="global_settings_splitview_always">Selalu</string>
     <string name="global_settings_splitview_never">Tidak pernah</string>
@@ -693,7 +691,7 @@
     <string name="dialog_autocrypt_mutual_title">Mode bersama Autocrypt</string>
     <string name="dialog_autocrypt_mutual_description_1">Pesan biasanya akan dienkripsi berdasarkan pilihan atau saat membalas pesan terenkripsi.</string>
     <string name="dialog_autocrypt_mutual_description_2">Jika pengirim dan penerima mengaktifkan mode bersama, enkripsi akan diaktifkan secara bawaan.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Anda dapat <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">mengeklik di sini</a> untuk mempelajari lebih lanjut.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Anda dapat <a href="https://docs.autocrypt.org/">mengeklik di sini</a> untuk mempelajari lebih lanjut.</string>
     <string name="general_settings_title">Pengaturan umum</string>
     <string name="dialog_openkeychain_info_title">Tidak ada aplikasi OpenPGP yang terpasang</string>
     <string name="dialog_openkeychain_info_install">Memasang</string>
@@ -848,22 +846,19 @@
     <string name="general_settings_post_remove_action_return_to_list">Kembali ke daftar pesan</string>
     <string name="dialog_openkeychain_info_text">Aplikasi OpenKeychain diperlukan untuk mengaktifkan dukungan untuk enkripsi ujung-ke-ujung.</string>
     <string name="push_info_notification_explanation_text">Saat menggunakan Dorongan, <xliff:g id="app_name">%1$s</xliff:g> mempertahankan koneksi ke server surel. Android memerlukan tampilan notifikasi yang sedang berlangsung saat aplikasi aktif di latar belakang. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
-    <string name="about_app_authors_thunderbird">Tim Thunderbird Mobile</string>
+    <string name="about_app_authors_email">Tim Email Mobile</string>
     <string name="about_title">Tentang <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">Akun \"<xliff:g id="account">%1$s</xliff:g>\" akan dihapus dari <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="save_attachment_action">Simpan lampiran</string>
     <string name="volume_navigation_title_short">Navigasi kunci volume</string>
     <string name="folder_settings_sync_label">Nyalakan sinkronisasi</string>
-    <string name="settings_ui_data_collection">Pengumpulan data</string>
     <string name="folder_settings_visible_label">Tampilkan folder</string>
     <string name="folder_list_show_hidden_folders">Tampilkan folder tersembunyi</string>
     <string name="folder_settings_notifications_label">Notifikasi</string>
     <string name="folder_settings_push_label">Aktifkan Push</string>
     <string name="settings_list_action_support">Mendukung <xliff:g id="app_name">%s</xliff:g></string>
     <string name="dialog_confirm_empty_spam_title">Konfirmasikan spam kosong</string>
-    <string name="settings_ui_telemetry_title">Data penggunaan dan teknis</string>
     <string name="dialog_confirm_empty_spam_message">Apakah Anda ingin mengosongkan folder spam?</string>
-    <string name="settings_ui_telemetry_description">Berbagi data perfoma, penggunaan, perangkat keras, dan personalisasi mengenai aplikasi ini dengan Mozilla untuk membantu kami membuat Thunderbird lebih baik</string>
     <string name="empty_spam_action">Kosongkan Spam</string>
     <string name="volume_navigation_summary">Menavigasi di antara pesan memakai tombol volume pada tampilan pesan</string>
     <string name="expand_content_description">Memperluas</string>

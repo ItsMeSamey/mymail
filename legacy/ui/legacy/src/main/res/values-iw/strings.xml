@@ -523,7 +523,7 @@
     <!--A user visible label for the name and email address copied to the clipboard-->
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
-    <string name="about_app_authors_k9">Dog Walkers של K-9</string>
+    <string name="about_app_authors_k9">Dog Walkers של Email</string>
     <string name="about_website_title">אתר אינטרנט</string>
     <string name="get_help_title">עזרה</string>
     <string name="user_forum_title">פורום משתמשים</string>
@@ -555,7 +555,7 @@
     <string name="general_settings_swipe_action_toggle_star">הוספת/הסרת כוכב</string>
     <string name="general_settings_ui_density_compact">קומפקטית</string>
     <string name="general_settings_ui_density_relaxed">נוחה</string>
-    <string name="global_settings_privacy_hide_useragent_detail">הסר סוכן־משתמש של K-9 מכותרות הדואר</string>
+    <string name="global_settings_privacy_hide_useragent_detail">הסר סוכן־משתמש של Email מכותרות הדואר</string>
     <string name="quiet_time_notification_description">השבת לחלוטין התראות בזמן שקט</string>
     <string name="account_settings_ignore_chat_messages_summary">הסתר התראות של הודעות השייכות לצ\'אט דוא\"ל</string>
     <string name="account_settings_mark_message_as_read_on_view_label">סימון כנקרא בפתיחה</string>
@@ -583,7 +583,6 @@
         <item quantity="other">מביא %1$d תוצאות מתוך%2$d</item>
     </plurals>
     <string name="upgrade_databases_unspecified">משדרג מסדי נתונים…</string>
-    <string name="upgrade_database_format">משדרג מסד נתונים של חשבון \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">הצג מסך מפוצל</string>
     <string name="global_settings_splitview_when_in_landscape">כאשר במצב תצוגה לרוחב</string>
     <string name="global_settings_show_contact_picture_label">הצג תמונות אנשי קשר</string>
@@ -650,7 +649,6 @@
     <string name="account_settings_remote_search_num_results_entries_1000">1000</string>
     <string name="account_settings_remote_search_num_label">מגבלות חיפוש בשרת</string>
     <string name="global_settings_threaded_view_label">תצוגת שֶׁזֶר (Threaded view)</string>
-    <string name="upgrade_databases_title">משדרג מסדי נתונים</string>
     <string name="global_settings_background_as_unread_indicator_summary">רקע אחר יצביע על כך שההודעה נקראה</string>
     <string name="global_settings_threaded_view_summary">קבץ הודעות לפי שיחה</string>
     <string name="global_settings_messageview_visible_refile_actions_title">פעולות להודעות גלויות</string>
@@ -750,7 +748,7 @@
     <string name="disable_encryption">בטל הצפנה</string>
     <string name="dialog_autocrypt_mutual_description_1">הודעות בד\"כ יוצפנו לפי בחירה, או כאשר עונים להודעה מוצפנת.</string>
     <string name="dialog_autocrypt_mutual_description_2">אם גם השולח וגם הנמען מפעילים מצב הדדי (mutual mode), ההצפנה תהיה מופעלת כברירת מחדל.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">אפשר <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">ללחוץ כאן</a> כדי ללמוד עוד.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">אפשר <a href="https://docs.autocrypt.org/">ללחוץ כאן</a> כדי ללמוד עוד.</string>
     <string name="dialog_openkeychain_info_install">התקן</string>
     <string name="account_settings_crypto_encrypt_subject">הצפן נושא הודעה</string>
     <string name="account_settings_crypto_encrypt_subject_subtitle">אולי לא נתמך ע\"י חלק מהנמענים</string>
@@ -868,7 +866,7 @@
     <string name="clipboard_label_name_and_email_address">שם וכתובת דוא\"ל</string>
     <string name="push_notification_state_alarm_permission_missing">חסרות הרשאות לתזמון התרעות</string>
     <string name="push_notification_grant_alarm_permission">לחצו למתן הרשאות.</string>
-    <string name="about_app_authors_thunderbird">קבוצת המובייל של Thunderbird</string>
+    <string name="about_app_authors_email">קבוצת המובייל של Email</string>
     <string name="dialog_openkeychain_info_text">האפליקציה OpenKeychain נחוצה על מנת לאפשר תמיכה בהצפנת קצה אל קצה.</string>
     <string name="account_delete_dlg_instructions_fmt">החשבון \"<xliff:g id="account">%1$s</xliff:g>\" יוסר מ <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="push_info_notification_explanation_text">כאשר משתמשים בדחיפה, <xliff:g id="app_name">%1$s</xliff:g> שומר על קשר עם שרת הדואר. אנדרואיד צורך הצגת התראה מתמשכת בזמן שהאפליקציה פועלת ברקע. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
@@ -878,10 +876,7 @@
     <string name="volume_navigation_summary">נווט בין הודעות באמצעות מקשי השמע (בתצוגת הודעה)</string>
     <string name="folder_settings_notifications_label">התראות</string>
     <string name="folder_settings_push_label">הפעל דחיפה</string>
-    <string name="settings_ui_data_collection">איסוף מידע</string>
     <string name="folder_settings_sync_label">הפעל סנכרון</string>
-    <string name="settings_ui_telemetry_title">מידע על שימוש ומידע טכני</string>
-    <string name="settings_ui_telemetry_description">שתפו מידע על ביצועים, שימוש, חומרה והתאמות אישיות של האפליקציה עם מוזילה בכדי לשפר את ת\'אנדרבירד</string>
     <string name="folder_settings_visible_label">הצג תיקייה</string>
     <string name="folder_list_show_hidden_folders">הצג תיקיות מוסתרות</string>
     <string name="settings_list_action_support">תמיכה <xliff:g id="app_name">%s</xliff:g></string>

@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">Người dắt chó K-9</string>
+    <string name="about_app_authors_k9">Người dắt chó Email</string>
     <string name="source_code">Mã nguồn</string>
     <string name="app_license">Giấy phép Apache, phiên bản 2.0</string>
     <string name="about_project_title">Dự án mã nguồn mở</string>
@@ -701,7 +701,6 @@
     <string name="remote_search_error">Tìm kiếm từ xa thất bại</string>
     <string name="global_settings_threaded_view_label">Xem theo luồng</string>
     <string name="global_settings_background_as_unread_indicator_label">Đổi màu khi đã đọc</string>
-    <string name="upgrade_database_format">Đang nâng cấp cơ sở dữ liệu của tài khoản \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_messageview_visible_refile_actions_title">Hành động tin nhắn thấy được</string>
     <string name="disable_inline_pgp">Không cho phép PGP/INLINE</string>
     <string name="openpgp_inline_plus_compat">Chỉ một số máy trạm hỗ trợ tiêu chuẩn này</string>
@@ -795,7 +794,6 @@
     <string name="webview_contextmenu_image_save_action">Lưu hình ảnh</string>
     <string name="webview_contextmenu_phone_copy_action">Sao chép số vào bảng nhớ tạm</string>
     <string name="webview_contextmenu_email_send_action">Gửi thư</string>
-    <string name="upgrade_databases_title">Đang nâng cấp cơ sở dữ liệu</string>
     <string name="global_settings_colorize_missing_contact_pictures_label">Tô màu ảnh liên lạc</string>
     <string name="global_settings_colorize_missing_contact_pictures_summary">Tô màu người liên lạc không có ảnh</string>
     <string name="global_settings_splitview_when_in_landscape">Khi ở màn hình ở chế độ ngang</string>
@@ -813,7 +811,7 @@
     <string name="account_settings_crypto_hide_sign_only_off">Hiển thị tất cả chữ ký</string>
     <string name="openpgp_enabled_error_msg">Một số người nhận không hỗ trợ tích năng này!</string>
     <string name="dialog_autocrypt_mutual_description_1">Tin nhắn thường sẽ được mã hóa do lựa chọn, hoặc khi trả lời tin nhắn đã được mã hóa.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Bạn có thể <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">nhấn vào đây</a> để đọc thêm.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Bạn có thể <a href="https://docs.autocrypt.org/">nhấn vào đây</a> để đọc thêm.</string>
     <string name="ac_transfer_msg_body">Tin nhắn này chứa tất cả thông tin để chuyển cài đặt Tự động mã hóa kèm với chìa khóa mật từ thiết bị ban đầu của bạn. Để thiết lập thiết bị mới cho Tự động mã hóa, hãy làm theo hướng dẫn hiển thị trên thiết bị mới. Bạn có thể giữ tin nhắn này làm dự phòng cho chìa khóa mật. Nếu bạn làm vạy, bạn nên viết lại mật khẩu và lưu giữ an toàn.</string>
     <string name="ac_transfer_error_send">Có lỗi xảy ra khi gửi tin nhắn. Hãy kiểm tra kết nối mạng và cấu hình máy chủ thư đi.</string>
     <string name="switch_off">Tắt</string>
@@ -855,14 +853,11 @@
     <string name="save_attachment_action">Lưu đính kèm</string>
     <string name="volume_navigation_title_short">Điều hướng bằng nút âm lượng</string>
     <string name="volume_navigation_summary">Điều hướng giữa các tin nhắn bằng cách sử dụng các nút âm lượng trong phần xem tin nhắn</string>
-    <string name="about_app_authors_thunderbird">Đội ngũ Thunderbird cho Di Động</string>
-    <string name="settings_ui_telemetry_description">Chia sẻ hiệu suất, việc sử dụng, phần cứng và dữ liệu tinh chỉnh về ứng dụng này với Mozilla để giúp chúng tôi cải thiện Thunderbird</string>
+    <string name="about_app_authors_email">Đội ngũ Email cho Di Động</string>
     <string name="folder_settings_sync_label">Bật đồng bộ</string>
     <string name="folder_settings_push_label">Bật đẩy</string>
     <string name="folder_list_show_hidden_folders">Hiện những thư mục ẩn</string>
     <string name="folder_settings_visible_label">Hiện thư mục</string>
     <string name="settings_list_action_support">Hỗ trợ <xliff:g id="app_name">%s</xliff:g></string>
     <string name="folder_settings_notifications_label">Thông báo</string>
-    <string name="settings_ui_telemetry_title">Mục đích sử dụng và dữ liệu chuyên sâu</string>
-    <string name="settings_ui_data_collection">Thu thập dữ liệu</string>
 </resources>

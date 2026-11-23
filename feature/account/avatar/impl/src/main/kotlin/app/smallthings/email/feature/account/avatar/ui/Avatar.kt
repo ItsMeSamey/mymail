@@ -1,0 +1,274 @@
+package app.smallthings.email.feature.account.avatar.ui
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
+import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.PathParser
+import com.bumptech.glide.Glide
+import com.bumptech.glide.RequestManager
+import kotlin.math.roundToInt
+import app.smallthings.email.core.ui.theme.api.nativeOnSecondaryColor
+import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.feature.account.avatar.Avatar
+import app.smallthings.email.feature.account.avatar.DefaultAvatarIconCatalog
+import app.smallthings.email.feature.account.avatar.DefaultAvatarIcons
+import smallthingz.ui.components.CachedPathIconDrawable
+import smallthingz.ui.components.NativeDecorativeIconView
+import smallthingz.ui.components.NativePathIconMask
+
+/**
+ * Optional host palette for an avatar embedded in a reskinned surface.
+ * The account color still supplies the monogram, outline and selection marker.
+ */
+data class AvatarColors(
+    val monogramSurface: Int,
+    val iconTint: Int,
+)
+
+/** Creates a native avatar. Retain the result and call [NativeAvatarView.bind] for state changes. */
+@Suppress("FunctionNaming")
+fun Avatar(
+    context: Context,
+    avatar: Avatar,
+    color: Int,
+    size: AvatarSize,
+    onClick: (() -> Unit)? = null,
+    selected: Boolean = false,
+    colors: AvatarColors? = null,
+): NativeAvatarView = NativeAvatarView(context).apply {
+    bind(avatar, color, size, onClick, selected, colors)
+}
+
+/**
+ * Retained avatar with the original 48/64dp geometry, 2dp border, monogram
+ * typography, icon paths and selection marker. Rebinding preserves the root,
+ * focused click target and compatible content views.
+ */
+class NativeAvatarView(context: Context) : FrameLayout(context) {
+    private val density = context.resources.displayMetrics.density
+    private val circle = AvatarCircle(context, density * 2f)
+    private var contentView: View? = null
+    private var clickAction: (() -> Unit)? = null
+    private val badgeBackground = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val check = NativeDecorativeIconView(
+        context,
+        CachedPathIconDrawable(
+            pathMask = {
+                NativePathIconMask(
+                    requireNotNull(PathParser.createPathFromPathData("M9,16.17L4.83,12l-1.42,1.41L9,19L21,7l-1.41,-1.41z")),
+                )
+            },
+            density = density,
+            tint = Color.TRANSPARENT,
+        ),
+        Color.TRANSPARENT,
+    )
+    private val badge = FrameLayout(context).apply {
+        background = badgeBackground
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = View.GONE
+    }
+
+    init {
+        circle.setOnClickListener { clickAction?.invoke() }
+        addView(circle, LayoutParams(0, 0))
+        badge.addView(check, LayoutParams(dp(13.5f), dp(13.5f), Gravity.CENTER))
+        addView(badge, LayoutParams(dp(16f), dp(16f), Gravity.TOP or Gravity.START))
+    }
+
+    fun bind(
+        avatar: Avatar,
+        color: Int,
+        size: AvatarSize,
+        onClick: (() -> Unit)? = null,
+        selected: Boolean = false,
+        colors: AvatarColors? = null,
+    ) {
+        val large = size == AvatarSize.LARGE
+        val diameter = dp(if (large) 64f else 48f)
+        val backgroundColor = if (avatar is Avatar.Monogram) {
+            ColorUtils.compositeColors(
+                ColorUtils.setAlphaComponent(color, 51),
+                colors?.monogramSurface ?: context.nativePalette().raised,
+            )
+        } else {
+            color
+        }
+        val iconTint = colors?.iconTint ?: context.nativeOnSecondaryColor()
+        val ownLayout = layoutParams
+        if (ownLayout == null) {
+            layoutParams = LayoutParams(diameter, diameter)
+        } else if (ownLayout.width != diameter || ownLayout.height != diameter) {
+            ownLayout.width = diameter
+            ownLayout.height = diameter
+            layoutParams = ownLayout
+        }
+        circle.resize(diameter, diameter)
+        clickAction = onClick
+        circle.isClickable = onClick != null
+        circle.isFocusable = onClick != null
+        circle.bind(color, backgroundColor, onClick != null)
+        isSelected = selected
+
+        when (avatar) {
+            is Avatar.Monogram -> {
+                val textView = contentView as? TextView ?: TextView(context).apply {
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    replaceContent(this, diameter)
+                }
+                val monogram = avatar.value.uppercase()
+                if (textView.text.toString() != monogram) textView.text = monogram
+                textView.textSize = if (large) 22f else 16f
+                textView.typeface = Typeface.create(if (large) "sans-serif" else "sans-serif-medium", Typeface.NORMAL)
+                textView.letterSpacing = if (large) 0f else 0.2f / 16f
+                textView.setTextColor(color)
+                textView.resize(diameter, diameter)
+            }
+            is Avatar.Icon -> {
+                val iconView = contentView as? AvatarGlyphView ?: AvatarGlyphView(context).also {
+                    replaceContent(it, diameter)
+                }
+                iconView.bind(avatar.name, iconTint)
+                val iconSize = dp(if (large) 48f else 32f)
+                iconView.resize(iconSize, iconSize)
+            }
+            is Avatar.Image -> {
+                val imageView = contentView as? AvatarImageView ?: AvatarImageView(context).also {
+                    replaceContent(it, diameter)
+                }
+                imageView.bind(avatar.uri, iconTint, dp(if (large) 16f else 8f))
+                imageView.resize(diameter, diameter)
+            }
+        }
+
+        badgeBackground.setColor(color)
+        check.setColor(backgroundColor)
+        badge.visibility = if (selected) View.VISIBLE else View.GONE
+    }
+
+    private fun replaceContent(view: View, diameter: Int) {
+        contentView?.let(circle::removeView)
+        contentView = view
+        circle.addView(view, LayoutParams(diameter, diameter, Gravity.CENTER))
+    }
+
+    private fun dp(value: Float): Int = (value * density).roundToInt()
+}
+
+private fun View.resize(width: Int, height: Int) {
+    val current = layoutParams
+    if (current.width != width || current.height != height) {
+        current.width = width
+        current.height = height
+        layoutParams = current
+    }
+}
+
+private class AvatarCircle(context: Context, borderWidth: Float) : FrameLayout(context) {
+    private val fill = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val ripple = RippleDrawable(
+        ColorStateList.valueOf(Color.TRANSPARENT),
+        null,
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+        },
+    )
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = borderWidth
+    }
+
+    init {
+        background = fill
+        outlineProvider = ViewOutlineProvider.BACKGROUND
+        clipToOutline = true
+    }
+
+    fun bind(color: Int, backgroundColor: Int, clickable: Boolean) {
+        fill.setColor(backgroundColor)
+        border.color = color
+        ripple.setColor(ColorStateList.valueOf(ColorUtils.setAlphaComponent(color, 40)))
+        val requiredForeground = if (clickable) ripple else null
+        if (foreground !== requiredForeground) foreground = requiredForeground
+        invalidate()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        canvas.drawCircle(width / 2f, height / 2f, (minOf(width, height) - border.strokeWidth) / 2f, border)
+    }
+}
+
+private class AvatarGlyphView(context: Context) : ImageView(context) {
+    private var iconName: String? = null
+
+    init {
+        scaleType = ScaleType.FIT_CENTER
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun bind(name: String, tint: Int) {
+        if (iconName != name) {
+            iconName = name
+            setImageDrawable(DefaultAvatarIconCatalog().get(name).icon)
+        }
+        drawable?.setTint(tint)
+        invalidate()
+    }
+}
+
+private class AvatarImageView(context: Context) : ImageView(context) {
+    private var uri: String? = null
+    private var tint: Int = Color.WHITE
+    private var inset: Int = 0
+    private var requestManager: RequestManager? = null
+
+    init {
+        scaleType = ScaleType.CENTER_CROP
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun bind(uri: String, tint: Int, inset: Int) {
+        val changed = this.uri != uri || this.tint != tint || this.inset != inset
+        this.uri = uri
+        this.tint = tint
+        this.inset = inset
+        if (changed && isAttachedToWindow) loadImage()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestManager = Glide.with(this)
+        loadImage()
+    }
+
+    private fun loadImage() {
+        val imageUri = uri ?: return
+        val placeholder = InsetDrawable(DefaultAvatarIcons.Image.icon.apply { setTint(tint) }, inset)
+        requestManager?.load(Uri.parse(imageUri))
+            ?.placeholder(placeholder)?.error(placeholder)?.centerCrop()?.into(this)
+    }
+
+    override fun onDetachedFromWindow() {
+        requestManager?.clear(this)
+        requestManager = null
+        super.onDetachedFromWindow()
+    }
+}

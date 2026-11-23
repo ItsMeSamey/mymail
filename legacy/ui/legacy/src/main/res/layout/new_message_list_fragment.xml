@@ -17,14 +17,14 @@
         android:layout_margin="@dimen/floatingActionButtonMargin"
         android:contentDescription="@string/compose_action"
         android:focusable="true"
-        app:layout_behavior="com.fsck.k9.ui.fab.HideFabOnScrollBehavior"
+        app:layout_behavior="app.smallthings.email.legacy.ui.fab.HideFabOnScrollBehavior"
         app:srcCompat="@drawable/ic_edit"
         />
 
-    <androidx.compose.ui.platform.ComposeView
+    <FrameLayout
         android:id="@+id/message_list_compose_view"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

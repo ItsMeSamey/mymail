@@ -46,7 +46,7 @@
             android:layout_gravity="center_horizontal|top"
             android:clipChildren="false"
             android:clipToPadding="false"
-            app:layout_behavior="app.k9mail.ui.utils.bottomsheet.LayoutAwareBottomSheetBehavior">
+            app:layout_behavior="app.smallthings.email.compat.ui.utils.bottomsheet.LayoutAwareBottomSheetBehavior">
 
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/toolbar"

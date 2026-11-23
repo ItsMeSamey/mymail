@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">K-9 Šetač Pasa</string>
+    <string name="about_app_authors_k9">Email Šetač Pasa</string>
     <string name="app_license">Apache Licenca, Verzija 2.0</string>
     <string name="about_libraries">Knjižnice</string>
     <string name="license">Licenca</string>
@@ -195,7 +195,7 @@
     <!--Title of the setting to specify the density of the message list-->
     <string name="general_settings_ui_density_default">Zadano</string>
     <string name="global_settings_privacy_hide_useragent">Sakrij klijent e-pošte</string>
-    <string name="global_settings_privacy_hide_useragent_detail">Makni K-9 Korisničkog agenta iz zaglavlja pošte</string>
+    <string name="global_settings_privacy_hide_useragent_detail">Makni Email Korisničkog agenta iz zaglavlja pošte</string>
     <string name="global_settings_privacy_hide_timezone">Sakrij vremensku zonu</string>
     <string name="global_settings_privacy_hide_timezone_detail">Koristi UTC umjesto lokalne vremenske zone u zaglavlju mail-a i zaglavlju odgovora</string>
     <string name="global_settings_notification_quick_delete_title">Prikaži gumb \'Obriši\'</string>
@@ -568,9 +568,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Drugačija pozadina će prikazati da je poruka bila pročitana</string>
     <string name="global_settings_threaded_view_label">Pregled niza</string>
     <string name="global_settings_threaded_view_summary">Grupiraj poruke po konverzaciji</string>
-    <string name="upgrade_databases_title">Nadograđujem baze podataka</string>
     <string name="upgrade_databases_unspecified">Nadograđujem baze podataka…</string>
-    <string name="upgrade_database_format">Nadograđujem baze podataka računa \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Prikaži podijeljeni zaslon</string>
     <string name="global_settings_splitview_always">Uvijek</string>
     <string name="global_settings_splitview_never">Nikad</string>
@@ -675,7 +673,7 @@
     <string name="openpgp_enabled_error_back">Natrag</string>
     <string name="openpgp_enabled_error_disable">Onemogući šifriranje</string>
     <string name="openpgp_encryption">OpenPGP šifriranje</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Možete <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">kliknuti ovdje</a> da saznate više.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Možete <a href="https://docs.autocrypt.org/">kliknuti ovdje</a> da saznate više.</string>
     <string name="general_settings_title">Opća podešavanja</string>
     <string name="dialog_openkeychain_info_title">Nema intalirane OpenPGP aplikacije</string>
     <string name="dialog_openkeychain_info_install">Instaliraj</string>
@@ -742,7 +740,7 @@
     <string name="message_view_recipients_format">za <xliff:g id="recipients">%s</xliff:g></string>
     <string name="general_settings_post_remove_action_title">Nakon brisanja ili premještanja poruke</string>
     <string name="general_settings_post_remove_action_show_next_message">Prikaži sljedeću poruku</string>
-    <string name="about_app_authors_thunderbird">Thunderbird mobilni tim</string>
+    <string name="about_app_authors_email">Email mobilni tim</string>
     <string name="choose_folder_copy_title">Kopiraj u…</string>
     <string name="notification_certificate_error_public">Greška certifikata</string>
     <string name="notification_notify_error_title">Greška u obavijesti</string>

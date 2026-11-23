@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Зыходны код</string>
     <string name="app_license">Ліцэнзія Apache, версія 2.0</string>
     <string name="about_project_title">Праект з адкрытым зыходным кодам</string>
@@ -238,7 +238,7 @@
     <string name="general_settings_ui_density_default">Прадвызначаная</string>
     <string name="general_settings_ui_density_relaxed">Павольны</string>
     <string name="global_settings_privacy_hide_useragent">Схаваць паштовы кліент</string>
-    <string name="global_settings_privacy_hide_useragent_detail">Прыбраць \"K-9 User-Agent\" з загалоўкаў лістоў</string>
+    <string name="global_settings_privacy_hide_useragent_detail">Прыбраць \"Email User-Agent\" з загалоўкаў лістоў</string>
     <string name="global_settings_privacy_hide_timezone">Схаваць часавы пояс</string>
     <string name="global_settings_privacy_hide_timezone_detail">Выкарыстоўваць у загалоўках лістоў UTC замест мясцовага часу</string>
     <string name="global_settings_notification_quick_delete_title">Паказваць кнопку выдалення</string>
@@ -646,9 +646,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Для прачытаных лістоў будзе выкарыстоўвацца іншы фон</string>
     <string name="global_settings_threaded_view_label">Ланцугі лістоў</string>
     <string name="global_settings_threaded_view_summary">Групаваць лісты па гутарках</string>
-    <string name="upgrade_databases_title">Абнаўленне баз даных</string>
     <string name="upgrade_databases_unspecified">Абнаўленне баз даных…</string>
-    <string name="upgrade_database_format">Абнаўленне базы даных акаўнта \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Падзяліць экран</string>
     <string name="global_settings_splitview_always">Заўсёды</string>
     <string name="global_settings_splitview_never">Ніколі</string>
@@ -770,7 +768,7 @@
     <string name="dialog_autocrypt_mutual_title">Узаемнае аўташыфраванне</string>
     <string name="dialog_autocrypt_mutual_description_1">Лісты шыфруюцца па жаданні ці пры адказе на зашыфраваны ліст.</string>
     <string name="dialog_autocrypt_mutual_description_2">Калі адпраўнік і адрасат уключылі ўзаемнае шыфраванне, шыфраванне будзе ўключацца прадвызначана.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Вы можаце <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">пстрыкнуць сюды</a>, каб даведацца падрабязней.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Вы можаце <a href="https://docs.autocrypt.org/">пстрыкнуць сюды</a>, каб даведацца падрабязней.</string>
     <string name="general_settings_title">Асноўныя налады</string>
     <string name="dialog_openkeychain_info_title">Няма ўсталяванай праграмы OpenPGP</string>
     <string name="dialog_openkeychain_info_install">Усталяваць</string>
@@ -855,7 +853,7 @@
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
     <string name="general_settings_post_remove_action_title">Пасля выдалення або перамяшчэння ліста</string>
     <string name="general_settings_post_remove_action_return_to_list">Вярнуцца да спіса лістоў</string>
-    <string name="about_app_authors_thunderbird">Каманда Thunderbird Mobile</string>
+    <string name="about_app_authors_email">Каманда Email Mobile</string>
     <string name="about_title">Аб дадатке <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">Уліковый запіс \"<xliff:g id="account">%1$s</xliff:g>\" будзе выдален з дадатка <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="volume_navigation_summary">Перамяшчэнне паміж лістамі з дапамогай клавіш гучнасці падчас прагляду</string>
@@ -871,16 +869,13 @@
     <string name="folder_settings_notifications_label">Апавяшчэнні</string>
     <string name="volume_navigation_title_short">Навігацыя з дапамогай кнопак гучнасці</string>
     <string name="save_attachment_action">Захаваць далучаныя файлы</string>
-    <string name="settings_ui_telemetry_title">Тэхнічныя даныя і даныя выкарыстання</string>
     <string name="push_notification_grant_alarm_permission">Націсніце, каб даць дазвол.</string>
     <string name="push_info_notification_explanation_text">Пры выкарыстанні push-апавяшчэнняў <xliff:g id="app_name">%1$s</xliff:g> падтрымлівае злучэнне з паштовым серверам. Android патрабуе паказваць бягучае апавяшчэнне, калі праграма актыўная ў фонавым рэжыме. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="push_notification_state_alarm_permission_missing">Няма дазволу на прызначэнне будзільнікаў</string>
-    <string name="settings_ui_data_collection">Збіранне даных</string>
     <string name="settings_list_action_support">Падтрымка <xliff:g id="app_name">%s</xliff:g></string>
     <string name="dialog_openkeychain_info_text">Каб выкарыстоўваць скразное шыфраванне, патрэбная праграма OpenKeychain.</string>
     <string name="message_list_content_description_unread_prefix">не прачытана, %s</string>
     <string name="background_work_notification_remove_account">Выдаленне акаўнта…</string>
-    <string name="settings_ui_telemetry_description">Абагульвае з Mozilla даныя прадукцыйнасці, выкарыстання, абсталявання і налад гэтай праграмы, каб дапамагчы палепшыць Thunderbird</string>
     <string name="open_camera">Адкрыць камеру</string>
     <string name="attach_file">Дадаць файл</string>
     <string name="camera_permission_denied">Адмоўлена ў доступе да камеры! Немагчыма зрабіць фота</string>

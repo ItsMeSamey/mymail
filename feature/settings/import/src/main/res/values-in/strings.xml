@@ -36,8 +36,5 @@
     <string name="settings_import_oauth_error_oauth_flow_failed">Otorisasi gagal dengan galat sebagai berikut: <xliff:g id="error">%s</xliff:g></string>
     <string name="settings_import_oauth_error_oauth_not_supported">OAuth 2.0 saat ini tidak didukung oleh penyedia ini.</string>
     <string name="settings_import_oauth_error_browser_not_found">Aplikasi ini tidak dapat menemukan peramban yang bisa digunakan untuk memberikan akses ke akun Anda.</string>
-    <string name="settings_import_pick_app_dialog_title">Impor dari aplikasi</string>
-    <string name="settings_import_pick_app_button">Impor dari aplikasi</string>
     <string name="settings_import_scan_qr_code_button">Pindai kode Respons Cepat (QR)</string>
-    <string name="settings_import_app_version_not_supported">Versi ini tidak didukung.</string>
 </resources>

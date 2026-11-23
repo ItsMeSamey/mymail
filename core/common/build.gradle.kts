@@ -2,12 +2,12 @@ import com.android.build.api.withAndroid
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 
 plugins {
-    id(ThunderbirdPlugins.Library.kmp)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.core.common"
+        namespace = "app.smallthings.email.core.common"
     }
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {

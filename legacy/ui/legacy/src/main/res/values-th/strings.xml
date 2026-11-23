@@ -57,5 +57,5 @@
     <string name="mark_as_read_action">ทำเครื่องหมายอ่านแล้ว</string>
     <string name="send_alternate_action">แชร์</string>
     <string name="send_alternate_chooser_title">เลือกผู้ส่ง</string>
-    <string name="about_app_authors_thunderbird">ทีมงาน Thunderbird Mobile</string>
+    <string name="about_app_authors_email">ทีมงาน Email Mobile</string>
 </resources>

@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Tengiliðir</string>
     <string name="onboarding_permissions_allow_button">Leyfa</string>
     <string name="onboarding_permissions_skip_button">Sleppa</string>
+    <string name="onboarding_permissions_next_button">Næsta</string>
 </resources>

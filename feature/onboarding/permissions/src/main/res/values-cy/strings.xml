@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_notifications_title">Hysbysiadau</string>
     <string name="onboarding_permissions_allow_button">Caniatáu</string>
     <string name="onboarding_permissions_skip_button">Hepgor</string>
+    <string name="onboarding_permissions_next_button">Nesaf</string>
 </resources>

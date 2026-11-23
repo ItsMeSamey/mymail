@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">Email Dog Walkers</string>
     <string name="source_code">Código fuente</string>
     <string name="app_license">Licencia Apache, versión 2.0</string>
     <string name="about_project_title">Proyecto de código abierto</string>
@@ -640,9 +640,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Un fondo diferente significa que el correo se ha leído</string>
     <string name="global_settings_threaded_view_label">Vista agrupada por conversación</string>
     <string name="global_settings_threaded_view_summary">Agrupar correos de la misma conversación</string>
-    <string name="upgrade_databases_title">Actualizando bases de datos</string>
     <string name="upgrade_databases_unspecified">Actualizando bases de datos…</string>
-    <string name="upgrade_database_format">Actualizando base de datos de la cuenta \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Mostrar pantalla dividida</string>
     <string name="global_settings_splitview_always">Siempre</string>
     <string name="global_settings_splitview_never">Nunca</string>
@@ -764,7 +762,7 @@
     <string name="dialog_autocrypt_mutual_title">Autocifrar el modo mutuo</string>
     <string name="dialog_autocrypt_mutual_description_1">Normalmente los correos se cifran de forma manual o cuando se responde a un correo cifrado.</string>
     <string name="dialog_autocrypt_mutual_description_2">Si tanto el remitente como los destinatarios activan el modo mutuo, el cifrado se activará de forma predefinida.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Puedes <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">pulsar aquí</a> para leer más sobre el tema.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Puedes <a href="https://docs.autocrypt.org/">pulsar aquí</a> para leer más sobre el tema.</string>
     <string name="general_settings_title">Ajustes generales</string>
     <string name="dialog_openkeychain_info_title">La aplicación de OpenPGP no está instalada</string>
     <string name="dialog_openkeychain_info_install">Instalar</string>
@@ -858,15 +856,12 @@
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Volver al listado de correos</string>
     <string name="push_notification_state_alarm_permission_missing">Falta el permiso para programar alarmas</string>
     <string name="push_notification_grant_alarm_permission">Toca aquí para conceder el permiso.</string>
-    <string name="about_app_authors_thunderbird">El equipo de Thunderbird Mobile</string>
+    <string name="about_app_authors_email">El equipo de Email Mobile</string>
     <string name="about_title">Acerca de <xliff:g id="app_name">%s</xliff:g></string>
     <string name="dialog_openkeychain_info_text">La aplicación OpenKeychain es necesaria para permitir el cifrado de extremo a extremo.</string>
     <string name="push_info_notification_explanation_text">Cuando se utiliza la sincronización rápida («push»), <xliff:g id="app_name">%1$s</xliff:g> mantiene una conexión constante con el servidor de correo. Android nos obliga a enseñar una notificación permanente mientras la aplicación esté activa en segundo plano. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">La cuenta \"<xliff:g id="account">%1$s</xliff:g>\" se eliminará de <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="folder_settings_notifications_label">Notificaciones</string>
-    <string name="settings_ui_telemetry_title">Datos técnicos y de uso</string>
-    <string name="settings_ui_data_collection">Recopilación de datos</string>
-    <string name="settings_ui_telemetry_description">Comparte datos de rendimiento, uso, hardware y personalización sobre esta aplicación con Mozilla para ayudarnos a mejorar Thunderbird</string>
     <string name="folder_settings_push_label">Activar sincronización rápida («push»)</string>
     <string name="folder_settings_sync_label">Activar sincronización</string>
     <string name="folder_settings_visible_label">Mostrar carpeta</string>

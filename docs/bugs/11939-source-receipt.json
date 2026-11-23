@@ -1,0 +1,125 @@
+{
+  "actual_mutation_uid": 10533,
+  "baseline_assertions_executed": false,
+  "runtime_status": "Filesystem/avatar/settings/import focused tests passed (46); account-removal orchestration, device lifecycle and process-death commit interruption pending",
+  "before": {
+    "core/file/README.md": "c2c04921ee50105912813a57e1c0e044f7d27d223ec02c5266c2edbd7faf0a15",
+    "core/file/src/androidMain/kotlin/app/smallthings/email/core/file/AndroidFileSystemManager.kt": "fec1eb96a4c510ab8dc8559e528e94f2302ac5cf58d4e73d7d16a2eda81faa17",
+    "core/file/src/commonMain/kotlin/app/smallthings/email/core/file/command/CopyCommand.kt": "fbc42d49be43fe90270172a39b33b5a40cbaed976f37567c5309fff48ec7a26f",
+    "core/file/src/commonTest/kotlin/app/smallthings/email/core/file/command/CopyCommandTest.kt": "953c25f9b631448e48ebb16b83032ce1404af6ba43752520d032a55efae50acb",
+    "docs/bugs/11939.md": "32605fd499e27835676e4410abecce252707b3a752443971cc738025e7f329a8",
+    "feature/account/settings/impl/src/main/kotlin/app/smallthings/email/feature/account/settings/impl/domain/usecase/UpdateAvatarImage.kt": "ab9d232a90d511b141684fe340a7b31eedafd63013800427af57edb6b73c1457",
+    "feature/account/settings/impl/src/test/kotlin/app/smallthings/email/feature/account/settings/impl/domain/usecase/UpdateAvatarImageTest.kt": "dca002b660b9a504308d74ed18b065e005faf018eff911cfc207710712311f4c",
+    "legacy/core/src/main/java/app/smallthings/email/legacy/preferences/AccountSettingsWriter.kt": "fc67b6c571390765496ccad4171c88f45214a856013d366e892571172afc6a86",
+    "legacy/core/src/test/java/app/smallthings/email/legacy/preferences/AccountSettingsWriterTest.kt": "f44bb01b2dd92c24637d1ab501c1d5d1d22d3a713d41a31d5f15395a585e560a"
+  },
+  "after": {
+    "core/file/README.md": "8a5abcc842de5e2ac84e85d11b5555b43e32d4b232c45c077a5691f43d59e119",
+    "core/file/src/androidMain/kotlin/app/smallthings/email/core/file/AndroidFileSystemManager.kt": "bd2dd0ba03247fb4c1d4d067f822ea01425962419abc045300a2c95d84a88630",
+    "core/file/src/commonMain/kotlin/app/smallthings/email/core/file/command/CopyCommand.kt": "792e06e983a3db8d113cf6f838c189dc24461f729b1f562cc6e1e18cff1b0b43",
+    "core/file/src/commonTest/kotlin/app/smallthings/email/core/file/command/CopyCommandOwnershipTest.kt": "7bc89ba16b42523fcf4a6d0e6a5578b8dd3bca520e1dc469b1fab211dddfb5ee",
+    "core/file/src/commonTest/kotlin/app/smallthings/email/core/file/command/CopyCommandTest.kt": "953c25f9b631448e48ebb16b83032ce1404af6ba43752520d032a55efae50acb",
+    "docs/bugs/local-copy-handle-ownership.md": "c4abb00dd53b5240409761f259e4288f36ed79be785f764ed609959489e1745f",
+    "docs/bugs/local-imported-avatar-lifecycle.md": "0d34c196a75dca8f3ad1960319d97e6f696079db67dbf6c4b30395baf7e23ef2",
+    "feature/account/settings/impl/src/main/kotlin/app/smallthings/email/feature/account/settings/impl/domain/usecase/UpdateAvatarImage.kt": "6408661ab2cd6bf76b24b6991da984db3ae205c5ab7a4f4f25b15b9267ada79b",
+    "feature/account/settings/impl/src/test/kotlin/app/smallthings/email/feature/account/settings/impl/domain/usecase/UpdateAvatarImageTest.kt": "679a72ec05d283f3d9bb2fa28798371459ca76d9fb9daee3e06c79e758c4b937",
+    "legacy/core/src/main/java/app/smallthings/email/legacy/preferences/AccountSettingsWriter.kt": "1c65b9d2a4ebf407c68e2d8a42bbd090761685cac6bc8d11db5b8e4eb9cd79fe",
+    "legacy/core/src/test/java/app/smallthings/email/legacy/preferences/AccountSettingsWriterTest.kt": "5a1594967ad7da61323f06023417fe5bbc249e32faf3f11ea6db00b53f2fae02"
+  },
+  "patch_script_sha256": "a4f0b01e752f9dfc35d1187c9a56fb5f9df5d8fc79a2298bba2eebc7d5310862",
+  "baseline_blockers": [
+    "Robolectric native runtime unsupported on Linux/aarch64 before any assertions",
+    "Recovered run dependency DNS failure before core:file tests"
+  ],
+  "council_source_status": "accepted after removing unsafe importer success sweep",
+  "council_revision": "Fresh imports never sweep account files; only their own unpublished staging is discarded. Deterministic replacement-B interleaving regression added.",
+  "compiler_follow_up": {
+    "file": "feature/account/avatar/impl/src/main/kotlin/app/smallthings/email/feature/account/avatar/data/datasource/LocalAvatarImageDataSource.kt",
+    "sha256": "b29cd57a1bea3f16963bdec8026a7bc3699e88ed46ce33f9e3b97b340eee30eb",
+    "change": "Safe-cast arbitrary Outcome cause to Throwable for IOException; failure and cleanup control flow unchanged",
+    "uid": 10533,
+    "runtime_status": "Corrected source compiled; LocalAvatarImageDataSourceTest 5/5 passed"
+  },
+  "runtime_evidence": [
+    {
+      "path": "build/termux/evidence/native-app-resume/core/file/TEST-app.smallthings.email.core.file.AndroidFileSystemManagerTest.xml",
+      "sha256": "dffddbf7d132c3767bb66b5e3dad6bae8d6bd6880568f605cfc28741f5fea889",
+      "class": "app.smallthings.email.core.file.AndroidFileSystemManagerTest",
+      "tests": 10,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "build/termux/evidence/native-app-resume/core/file/TEST-app.smallthings.email.core.file.command.CopyCommandOwnershipTest.xml",
+      "sha256": "51cc1a1f78902706589e574190aa304f34019c7887e5c5cd6aa74c3ee51f551b",
+      "class": "CopyCommandOwnershipTest[jvm]",
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "build/termux/evidence/native-app-resume/core/file/TEST-app.smallthings.email.core.file.command.CopyCommandTest.xml",
+      "sha256": "ec2bae3faa17d366c9dd2650d315f987252288382509b26dd606a377de028de0",
+      "class": "CopyCommandTest[jvm]",
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "red_to_green_claim": false,
+  "focused_runtime_evidence": [
+    {
+      "path": "build/termux/evidence/focused-regressions-retry/feature/account/avatar/impl/TEST-app.smallthings.email.feature.account.avatar.data.datasource.LocalAvatarImageDataSourceTest.xml",
+      "sha256": "acb92445e1da7c7767663c690c6c9a31c2a082568e5754bccfae89f6ac790420",
+      "class": "app.smallthings.email.feature.account.avatar.data.datasource.LocalAvatarImageDataSourceTest",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "build/termux/evidence/focused-regressions-retry/feature/account/settings/impl/TEST-app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateAvatarImageTest.xml",
+      "sha256": "6a67f132e02af1d1347243814db0c64660c6ad516175e95241e5a1a5172b9a37",
+      "class": "app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateAvatarImageTest",
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "build/termux/evidence/focused-regressions-retry/feature/account/settings/impl/TEST-app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateGeneralSettingsTest.xml",
+      "sha256": "c4448fcc6cd94ed07f12da0c05b21310778a554d292a1115e953ca4a0611019b",
+      "class": "app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateGeneralSettingsTest",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "build/termux/evidence/focused-regressions-retry/feature/account/settings/impl/TEST-app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsViewModelTest.xml",
+      "sha256": "64d28d567e85960cddce93a89485b584f3e1ec8c02e545654f6df56031d2c287",
+      "class": "app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsViewModelTest",
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "build/termux/evidence/focused-regressions-retry/legacy/core/TEST-app.smallthings.email.legacy.preferences.AccountSettingsWriterTest.xml",
+      "sha256": "adcd62940fc7b325d0507ffff19180995c517f15e5bb7bd6697ab325fa96d437",
+      "class": "app.smallthings.email.legacy.preferences.AccountSettingsWriterTest",
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "unverified_scope": [
+    "Production AccountRemover orchestration and cleanup failure paths",
+    "On-device avatar/import/account-removal lifecycle",
+    "Process death during durable SQLite commit"
+  ]
+}

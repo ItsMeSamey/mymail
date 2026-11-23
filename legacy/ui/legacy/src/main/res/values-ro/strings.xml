@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">Email Dog Walkers</string>
     <string name="source_code">Codul sursă</string>
     <string name="app_license">Licență Apache, Versiunea 2.0</string>
     <string name="about_project_title">Proiect Open Source</string>
@@ -640,9 +640,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">O culoare diferită de fundal va arăta că mesajul a fost citit</string>
     <string name="global_settings_threaded_view_label">Vizualizare grupată</string>
     <string name="global_settings_threaded_view_summary">Grupează mesajele în conversații</string>
-    <string name="upgrade_databases_title">Se actualizează bazele de date</string>
     <string name="upgrade_databases_unspecified">Se actualizează bazele de date…</string>
-    <string name="upgrade_database_format">Se actualizează baza de date a contului \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Arată ecranul împărțit</string>
     <string name="global_settings_splitview_always">Întotdeauna</string>
     <string name="global_settings_splitview_never">Niciodată</string>
@@ -764,7 +762,7 @@
     <string name="dialog_autocrypt_mutual_title">Criptare automată în mod mutual</string>
     <string name="dialog_autocrypt_mutual_description_1">Mesajele vor fi criptate la alegere, sau drept răspuns la un mesaj criptat.</string>
     <string name="dialog_autocrypt_mutual_description_2">Dacă atât expeditorul cât și destinatarul activează modul mutual, criptarea va fi activată implicit.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Poți <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">apăsa aici</a> pentru mai multe informații.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Poți <a href="https://docs.autocrypt.org/">apăsa aici</a> pentru mai multe informații.</string>
     <string name="general_settings_title">Preferințe generale</string>
     <string name="dialog_openkeychain_info_title">Nicio aplicație OpenPGP instalată</string>
     <string name="dialog_openkeychain_info_install">Instalare</string>
@@ -862,11 +860,8 @@
     <string name="push_info_notification_explanation_text">Când utilizezi Push, <xliff:g id="app_name">%1$s</xliff:g> menține o conexiune la serverul de e-mail. Android necesită afișarea unei notificări în curs de desfășurare în timp ce aplicația este activă în fundal. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">Contul \"<xliff:g id="account">%1$s</xliff:g>\" va fi eliminat din <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="about_title">Despre <xliff:g id="app_name">%s</xliff:g></string>
-    <string name="about_app_authors_thunderbird">Echipa Thunderbird Mobile</string>
+    <string name="about_app_authors_email">Echipa Email Mobile</string>
     <string name="folder_settings_notifications_label">Notificări</string>
-    <string name="settings_ui_data_collection">Colectarea datelor</string>
-    <string name="settings_ui_telemetry_title">Date tehnice și de utilizare</string>
-    <string name="settings_ui_telemetry_description">Partajează cu Mozilla date de performanță, utilizare, hardware și personalizare despre această aplicație pentru a ne ajuta să îmbunătățim Thunderbird</string>
     <string name="folder_settings_sync_label">Activează sincronizarea</string>
     <string name="folder_settings_push_label">Activează trimiterile „push”</string>
     <string name="folder_list_show_hidden_folders">Afișează dosarele ascunse</string>

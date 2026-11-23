@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Kod burim</string>
     <string name="app_license">Apache License, Version 2.0</string>
     <string name="about_project_title">Projekt Me Burim të Hapët</string>
@@ -632,9 +632,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Që mesazhi është lexuar, do të tregohet me një sfond të ndryshëm</string>
     <string name="global_settings_threaded_view_label">Pamje rrjedhë</string>
     <string name="global_settings_threaded_view_summary">Grupoji mesazhet sipas bisedash</string>
-    <string name="upgrade_databases_title">Përditësim bazash të dhënash</string>
     <string name="upgrade_databases_unspecified">Po përditësohen baza të dhënash…</string>
-    <string name="upgrade_database_format">Po përditësohet baza e të dhënave për llogarinë \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Shfaqe me ekranin të ndarë</string>
     <string name="global_settings_splitview_always">Përherë</string>
     <string name="global_settings_splitview_never">Kurrë</string>
@@ -756,7 +754,7 @@
     <string name="dialog_autocrypt_mutual_title">Mënyra “Autocrypt reciprok”</string>
     <string name="dialog_autocrypt_mutual_description_1">Mesazhet normalisht do të fshehtëzohen sipas zgjedhjes tuaj, ose kur i përgjigjeni një mesazhi të fshehtëzuar.</string>
     <string name="dialog_autocrypt_mutual_description_2">Nëse si dërguesi, ashtu edhe marrësit aktivizojnë mënyrën e përbashkët, fshehtëzimi do të aktivizohet si parazgjedhje.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Mund <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">të klikoni këtu</a> që të mësoni më tepër.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Mund <a href="https://docs.autocrypt.org/">të klikoni këtu</a> që të mësoni më tepër.</string>
     <string name="general_settings_title">Rregullime të përgjithshme</string>
     <string name="dialog_openkeychain_info_title">S’ka aplikacion OpenPGP të instaluar</string>
     <string name="dialog_openkeychain_info_install">Instaloje</string>
@@ -855,10 +853,7 @@
     <string name="about_title">Mbi <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">Llogaria \"<xliff:g id="account">%1$s</xliff:g>\" do të hiqet nga <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="push_info_notification_explanation_text">Kur përdoret Push, <xliff:g id="app_name">%1$s</xliff:g> mban një lidhje me shërbyesin e postës. Android-i lyp shfaqjen e vazhdueshme të një njoftimi, teksa aplikacioni është aktiv në prapaskenë. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
-    <string name="about_app_authors_thunderbird">Ekipi i Thunderbird-it Për Celular</string>
-    <string name="settings_ui_data_collection">Grumbullim të dhënash</string>
-    <string name="settings_ui_telemetry_title">Të dhëna përdorimi dhe teknike</string>
-    <string name="settings_ui_telemetry_description">I jepen Mozilla-s të dhëna funksionimi, rreth hardware-it dhe përshtatjesh për këtë aplikacion, për të ndihmuar të bëhet më i mirë Thunderbird</string>
+    <string name="about_app_authors_email">Ekipi i Email-it Për Celular</string>
     <string name="folder_settings_sync_label">Aktivizo njëkohësim</string>
     <string name="folder_settings_notifications_label">Njoftime</string>
     <string name="folder_settings_visible_label">Shfaq dosjen</string>

@@ -15,4 +15,5 @@
     <string name="account_oauth_google_sign_in_support_text">"If you're experiencing problems when signing in with Google, please consult our {placeHolder}."</string>
     <!-- The {placeHolder} in account_oauth_google_sign_in_support_text will be replaced by this text (that, in the user interface, will be a link to the support article). -->
     <string name="account_oauth_google_sign_in_support_text_link_text">support article</string>
+    <string name="account_oauth_retry_button">Retry</string>
 </resources>

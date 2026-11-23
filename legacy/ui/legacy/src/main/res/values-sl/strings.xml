@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">Sprehajalci psov v skupini The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">Sprehajalci psov v skupini The Email Dog Walkers</string>
     <string name="source_code">Izvorna koda</string>
     <string name="app_license">Dovoljenje Apache, različica 2.0</string>
     <string name="about_project_title">Odprtokodni projekt</string>
@@ -642,9 +642,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Drugačna barva ozadja nakazuje, da je bilo sporočilo že prebrano</string>
     <string name="global_settings_threaded_view_label">Nitenje sporočil</string>
     <string name="global_settings_threaded_view_summary">Združevanje sporočil po zadevi pogovora</string>
-    <string name="upgrade_databases_title">Nadgrajevanje podatkovne zbirke</string>
     <string name="upgrade_databases_unspecified">Nadgrajevanje podatkovne zbirke …</string>
-    <string name="upgrade_database_format">Nadgrajevanje podatkovne zbirke računa »<xliff:g id="account">%s</xliff:g>«</string>
     <string name="global_settings_splitview_mode_label">Pokaži razdeljen zaslon</string>
     <string name="global_settings_splitview_always">Vedno</string>
     <string name="global_settings_splitview_never">Nikoli</string>
@@ -766,7 +764,7 @@
     <string name="dialog_autocrypt_mutual_title">Vzajemni način šifriranjaVzajemni način šifriranja</string>
     <string name="dialog_autocrypt_mutual_description_1">Sporočila so lahko šifrirana na zahtevo. ali pri odgovarjanju na šifrirano sporočilo.</string>
     <string name="dialog_autocrypt_mutual_description_2">Kadar oba, pošiljatelj in prejemnik, omogočita vzajemni način, je šifriranje omogočeno samodejno.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Več o tem si je mogoče prebrati <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">na straneh pomoči</a>.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Več o tem si je mogoče prebrati <a href="https://docs.autocrypt.org/">na straneh pomoči</a>.</string>
     <string name="general_settings_title">Splošne nastavitve</string>
     <string name="dialog_openkeychain_info_title">Ni nameščenega programa OpenPGP</string>
     <string name="dialog_openkeychain_info_install">Namesti</string>
@@ -863,8 +861,6 @@
     <string name="general_settings_post_mark_as_unread_action_title">Ko označite sporočilo kot neprebrano</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Vrni se na seznam sporočil</string>
     <string name="account_delete_dlg_instructions_fmt">Račun \"<xliff:g id="account">%1$s</xliff:g>\" bo odstranjen iz <xliff:g id="app_name">%2$s</xliff:g>.</string>
-    <string name="settings_ui_telemetry_title">Uporaba in tehnični podatki</string>
-    <string name="settings_ui_data_collection">Zbiranje podatkov</string>
     <string name="push_notification_state_alarm_permission_missing">Manjka dovoljenje za nastavitev alarma.</string>
     <string name="about_title">O programu <xliff:g id="app_name">%s</xliff:g></string>
     <string name="folder_list_show_hidden_folders">Pokaži skrite mape</string>
@@ -876,11 +872,10 @@
     <string name="volume_navigation_title_short">Navigacija s tipko za glasnost</string>
     <string name="push_notification_grant_alarm_permission">Tapnite za odobritev dovoljenja.</string>
     <string name="dialog_openkeychain_info_text">Aplikacija OpenKeychain je potrebna za omogočanje podpore za šifriranje od konca do konca.</string>
-    <string name="settings_ui_telemetry_description">Z Mozillo deli podatke o zmogljivosti, uporabi, strojni opremi in prilagajanju tega programa z namenom izboljšanja Thunderbirda</string>
     <string name="volume_navigation_summary">V pogledu sporočil se med sporočili pomikajte z gumboma za glasnost</string>
     <string name="settings_list_action_support">Podprite <xliff:g id="app_name">%s</xliff:g></string>
     <string name="push_info_notification_explanation_text">Ko uporabljate potisna sporočila, <xliff:g id="app_name">%1$s</xliff:g> vzdržuje povezavo s poštnim strežnikom. Android zahteva prikaz obvestila, ko je aplikacija aktivna v ozadju. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
-    <string name="about_app_authors_thunderbird">Thunderbirdova mobilna ekipa</string>
+    <string name="about_app_authors_email">Emailova mobilna ekipa</string>
     <string name="expand_content_description">Razširi</string>
     <string name="dialog_confirm_empty_spam_title">Potrdite izpraznitev neželene pošte</string>
     <string name="dialog_confirm_empty_spam_message">Ali želite izprazniti mapo z neželeno pošto?</string>

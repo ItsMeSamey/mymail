@@ -1,6 +1,6 @@
 # ⚙️ Settings Architecture
 
-This document describes the settings architecture in Thunderbird for Android, explaining how preferences are organized,
+This document describes the settings architecture in Email for Android, explaining how preferences are organized,
 stored, and upgraded.
 
 ## 🏗️ Overview
@@ -31,11 +31,11 @@ graph TD
 
 Most of the settings definition and validation logic resides in the `legacy:core` module:
 
-- `com.fsck.k9.preferences.Settings`: Base classes for setting types (Boolean, String, Enum, etc.) and versioning logic.
-- `com.fsck.k9.preferences.AccountSettingsDescriptions`: Definitions and upgraders for account-level settings.
-- `com.fsck.k9.preferences.IdentitySettingsDescriptions`: Definitions and upgraders for identity-level settings.
-- `com.fsck.k9.preferences.CombinedSettingsUpgraders`: Registry for complex, multi-component upgraders.
-- `com.fsck.k9.preferences.ValidatedSettings`: Data classes representing the structure of validated settings.
+- `app.smallthings.email.legacy.preferences.Settings`: Base classes for setting types (Boolean, String, Enum, etc.) and versioning logic.
+- `app.smallthings.email.legacy.preferences.AccountSettingsDescriptions`: Definitions and upgraders for account-level settings.
+- `app.smallthings.email.legacy.preferences.IdentitySettingsDescriptions`: Definitions and upgraders for identity-level settings.
+- `app.smallthings.email.legacy.preferences.CombinedSettingsUpgraders`: Registry for complex, multi-component upgraders.
+- `app.smallthings.email.legacy.preferences.ValidatedSettings`: Data classes representing the structure of validated settings.
 
 > [!TIP]
 > Use `ValidatedSettings.kt` as the source of truth for the data structure when implementing complex `CombinedSettingsUpgrader` logic.

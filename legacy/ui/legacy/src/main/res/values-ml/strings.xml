@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">സോഴ്സ് കോഡ്</string>
     <string name="app_license">അപ്പാച്ചെ ലൈസൻസ്, പതിപ്പ് 2.0</string>
     <string name="about_project_title">ഓപ്പൺ സോഴ്സ് പ്രോജക്റ്റ്</string>
@@ -597,9 +597,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">സന്ദേശം വായിച്ചാൽ മറ്റൊരു പശ്ചാത്തലം കാണിക്കും</string>
     <string name="global_settings_threaded_view_label">ത്രെഡുചെയ്‌ത കാഴ്ച</string>
     <string name="global_settings_threaded_view_summary">സംഭാഷണത്തിലൂടെ സന്ദേശങ്ങൾ ഗ്രൂപ്പ് ചെയ്യുക</string>
-    <string name="upgrade_databases_title">ഡാറ്റാബേസുകൾ‌ നവീകരിക്കുന്നു</string>
     <string name="upgrade_databases_unspecified">ഡാറ്റാബേസുകൾ‌ നവീകരിക്കുന്നു…</string>
-    <string name="upgrade_database_format">\"<xliff:g id="account">%s</xliff:g>\" അക്കൗണ്ടിന്റെ ഡാറ്റാബേസ് നവീകരിക്കുന്നു</string>
     <string name="global_settings_splitview_mode_label">പിളർ സ്ക്രീൻ കാണിക്കുക</string>
     <string name="global_settings_splitview_always">എല്ലായ്പ്പോഴും</string>
     <string name="global_settings_splitview_never">ഒരിക്കലും</string>
@@ -720,7 +718,7 @@
     <string name="dialog_autocrypt_mutual_title">പരസ്പര മോഡ് ഓട്ടോക്രിപ്റ്റ് ചെയ്യുക</string>
     <string name="dialog_autocrypt_mutual_description_1">സന്ദേശങ്ങൾ‌ സാധാരണയായി തിരഞ്ഞെടുത്ത സന്ദേശങ്ങൾക്ക് അല്ലെങ്കിൽ‌ എൻ‌ക്രിപ്റ്റ് ചെയ്ത സന്ദേശത്തിന് മറുപടി നൽകുമ്പോൾ എൻ‌ക്രിപ്റ്റ് ചെയ്യും.</string>
     <string name="dialog_autocrypt_mutual_description_2">അയച്ചയാളും സ്വീകർത്താക്കളും പരസ്പര മോഡ് പ്രാപ്തമാക്കിയാൽ, സ്ഥിരസ്ഥിതിയായി എൻക്രിപ്ഷൻ പ്രാപ്തമാക്കും.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">കൂടുതലറിയാൻ നിങ്ങൾക്ക് <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">ഇവിടെ ക്ലിക്കു</a> ചെയ്യാം.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">കൂടുതലറിയാൻ നിങ്ങൾക്ക് <a href="https://docs.autocrypt.org/">ഇവിടെ ക്ലിക്കു</a> ചെയ്യാം.</string>
     <string name="general_settings_title">പൊതുവായ ക്രമീകരണങ്ങൾ</string>
     <string name="dialog_openkeychain_info_title">OpenPGP അപ്ലിക്കേഷനുകളൊന്നും ഇൻസ്റ്റാളുചെയ്‌തിട്ടില്ല</string>
     <string name="dialog_openkeychain_info_install">ഇൻസ്റ്റാൾ ചെയ്യുക</string>

@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 dependencies {
@@ -19,7 +19,6 @@ dependencies {
     implementation(libs.moshi)
 
     testImplementation(projects.mail.testing)
-    testImplementation(projects.feature.telemetry.noop)
     testImplementation(projects.core.featureflag)
 
     testImplementation(libs.robolectric)
@@ -28,7 +27,7 @@ dependencies {
 }
 
 android {
-    namespace = "com.fsck.k9.storage"
+    namespace = "app.smallthings.email.legacy.storage"
 
     testOptions {
         unitTests {

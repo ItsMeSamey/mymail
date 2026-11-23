@@ -38,7 +38,4 @@
     <string name="settings_import_oauth_error_oauth_not_supported">OAuth 2.0 non é soportado actualmente con este provedor.</string>
     <string name="settings_import_oauth_error_browser_not_found">A aplicación non puido atopar un navegador web para iniciar sesión na túa conta.</string>
     <string name="settings_import_scan_qr_code_button">Escanear código QR</string>
-    <string name="settings_import_pick_app_button">Importar dende a aplicación</string>
-    <string name="settings_import_pick_app_dialog_title">Importar dende a aplicación</string>
-    <string name="settings_import_app_version_not_supported">Versión da aplicación non compatible.</string>
 </resources>

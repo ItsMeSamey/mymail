@@ -38,7 +38,4 @@
     <string name="settings_import_oauth_error_browser_not_found">Приложението не успя да открие браузър, който да използва за разрешаване на достъп до акаунта Ви.</string>
     <string name="settings_import_general_settings_item">Общи настройки</string>
     <string name="settings_import_scan_qr_code_button">Сканиране на QR кода</string>
-    <string name="settings_import_pick_app_button">Внасяне от приложението</string>
-    <string name="settings_import_pick_app_dialog_title">Внасяне от приложението</string>
-    <string name="settings_import_app_version_not_supported">Тази версия не се поддържа.</string>
 </resources>

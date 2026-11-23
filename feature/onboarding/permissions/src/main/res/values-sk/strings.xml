@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_allow_button">Povoliť</string>
     <string name="onboarding_permissions_contacts_description">Povoľte prístup na poskytovanie návrhov kontaktov a zobrazenie mien a fotografií kontakov.</string>
     <string name="onboarding_permissions_notifications_title">Oznámenia</string>
+    <string name="onboarding_permissions_next_button">Ďalej</string>
 </resources>

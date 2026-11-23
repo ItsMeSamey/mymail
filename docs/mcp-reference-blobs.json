@@ -1,0 +1,67 @@
+{
+  "repository": "SmallThingz/Injector",
+  "commit": "c6da1aa30f136c23593938768db3dc5420cdf489",
+  "tree": "ee9b626dc6cdad4d878fb77bdc87bdbbec9df4a7",
+  "earlierMovingHeadTree": "7027fd63f129ebb63dea42135f63c540fe38baf7",
+  "retrieval": "gh api contents/{path}?ref={commit}; all pinned content read or compared to previously read bytes",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "blob": "d12dcf49f7be89ba681e3370bd466395ffd737b1",
+      "matchesEarlierRead": true
+    },
+    {
+      "path": "app/src/main/aidl/app/smallthingz/mcp/android/v1/IAndroidMcpProvider.aidl",
+      "blob": "84ffded0ed3037cc5f96b325fcfa6eae546d95dc",
+      "matchesEarlierRead": true
+    },
+    {
+      "path": "app/src/main/aidl/app/smallthingz/mcp/android/v1/IAndroidMcpCallback.aidl",
+      "blob": "dea2c6de54f3e04845a33cf94bdd178a10e98fff",
+      "matchesEarlierRead": true
+    },
+    {
+      "path": "app/src/main/java/app/smallthingz/injector/ControlProvider.kt",
+      "blob": "4aaddff51f0a1e439432536777b62d5a8a002669",
+      "matchesEarlierRead": false
+    },
+    {
+      "path": "app/src/main/java/app/smallthingz/injector/ControlAccess.kt",
+      "blob": "98874d6986981a0175d1162a62d0de603b47048e",
+      "matchesEarlierRead": true
+    },
+    {
+      "path": "app/src/main/java/app/smallthingz/injector/ControlConsentActivity.kt",
+      "blob": "55aa512fe263fc3ad1e277c2c5ba07a7267b8211",
+      "matchesEarlierRead": true
+    },
+    {
+      "path": "app/src/main/java/app/smallthingz/injector/StatusRpc.kt",
+      "blob": "febebe05848f98e85cc111459fd84f55a960493f",
+      "matchesEarlierRead": false
+    },
+    {
+      "path": "app/src/main/AndroidManifest.xml",
+      "blob": "3df532728a66c7b63e3eb8f589e54fed019f4a3f",
+      "matchesEarlierRead": null
+    },
+    {
+      "path": "app/build.gradle",
+      "blob": "09d2f808b59fe6e6acca0f04d294df43a82f48d8",
+      "matchesEarlierRead": null
+    },
+    {
+      "path": "build.gradle",
+      "blob": "e835b5b26c26cd55dc57e63326e83bd16f7e1296",
+      "matchesEarlierRead": null
+    }
+  ],
+  "control_application_id_evidence": {
+    "commit": "40c5b05a6fc08712ea9a866af3675a145237120a",
+    "path": "app/build.gradle.kts",
+    "blob": "0b26d97af617df11e4d0d684098d1116d3821ee7",
+    "sha256": "87620bc19576ffab737a8c6d83d5e75fa6050cea1f927e96d1244298247ce462",
+    "application_id": "app.smallthingz.control",
+    "source_clean": true
+  }
+}

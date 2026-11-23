@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">A K-9 kutyasétáltatók</string>
+    <string name="about_app_authors_k9">A Email kutyasétáltatók</string>
     <string name="source_code">Forráskód</string>
     <string name="app_license">Apache licenc, 2.0-s verzió</string>
     <string name="about_project_title">Nyílt forráskódú projekt</string>
@@ -634,9 +634,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Az eltérő háttér azt jelzi, hogy az üzenetet elolvasták</string>
     <string name="global_settings_threaded_view_label">Beszélgetés nézet</string>
     <string name="global_settings_threaded_view_summary">Üzenetek csoportosítása beszélgetés szerint</string>
-    <string name="upgrade_databases_title">Adatbázisok frissítése</string>
     <string name="upgrade_databases_unspecified">Adatbázisok frissítése…</string>
-    <string name="upgrade_database_format">A(z) „<xliff:g id="account">%s</xliff:g>” fiók adatbázisának frissítése</string>
     <string name="global_settings_splitview_mode_label">Osztott képernyő megjelenítése</string>
     <string name="global_settings_splitview_always">Mindig</string>
     <string name="global_settings_splitview_never">Soha</string>
@@ -758,7 +756,7 @@
     <string name="dialog_autocrypt_mutual_title">Autocrypt kölcsönös mód</string>
     <string name="dialog_autocrypt_mutual_description_1">Az üzenetek normál esetben választás alapján lesznek titkosítva, vagy ha egy titkosított üzenetre válaszol.</string>
     <string name="dialog_autocrypt_mutual_description_2">Ha mind a feladó, mind a címzettek támogatják a kölcsönös módot, akkor a titkosítás alapértelmezetten engedélyezve lesz.</string>
-    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">Kattintson ide</a>, ha többet szeretne megtudni.</string>
+    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://docs.autocrypt.org/">Kattintson ide</a>, ha többet szeretne megtudni.</string>
     <string name="general_settings_title">Általános beállítások</string>
     <string name="dialog_openkeychain_info_title">Nincs OpenPGP alkalmazás telepítve</string>
     <string name="dialog_openkeychain_info_install">Telepítés</string>
@@ -847,18 +845,15 @@
     <string name="general_settings_post_remove_action_show_previous_message">Előző üzenet megjelenítése</string>
     <string name="general_settings_post_remove_action_show_next_message">Következő üzenet megjelenítése</string>
     <string name="general_settings_post_remove_action_title">Üzenet törlése vagy áthelyezése után</string>
-    <string name="about_app_authors_thunderbird">A Thunderbird Mobile csapata</string>
+    <string name="about_app_authors_email">A Email Mobile csapata</string>
     <string name="account_delete_dlg_instructions_fmt">A(z) „<xliff:g id="account">%1$s</xliff:g>” fiók eltávolításra kerül a <xliff:g id="app_name">%2$s</xliff:g> alkalmazásból.</string>
     <string name="push_notification_state_alarm_permission_missing">Hiányzó engedély a riasztások ütemezéséhez</string>
     <string name="push_notification_grant_alarm_permission">Koppintson az engedély megadásához.</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Vissza az üzenetekhez</string>
     <string name="general_settings_post_mark_as_unread_action_stay">Maradás a jelenlegi üzenetnél</string>
-    <string name="settings_ui_data_collection">Adatgyűjtés</string>
-    <string name="settings_ui_telemetry_title">Felhasználási és műszaki adatok</string>
     <string name="general_settings_post_mark_as_unread_action_title">Üzenet olvasatlannak jelölése után</string>
     <string name="folder_settings_push_label">Leküldések engedélyezése</string>
     <string name="folder_settings_notifications_label">Értesítések</string>
-    <string name="settings_ui_telemetry_description">Megosztja az alkalmazás teljesítmény-, használati, hardver- és testreszabási adatait a Mozillával, hogy segítsen nekünk a Thunderbird jobbá tételében</string>
     <string name="about_title">A <xliff:g id="app_name">%s</xliff:g> névjegye</string>
     <string name="dialog_openkeychain_info_text">A végpontok közötti titkosítás támogatásához az OpenKeychain alkalmazás szükséges.</string>
     <string name="push_info_notification_explanation_text">Leküldés használatakor a <xliff:g id="app_name">%1$s</xliff:g> kapcsolatot tart fenn a levelezőkiszolgálóval. Az Android megköveteli a folyamatos értesítés megjelenítését, amíg az alkalmazás aktív a háttérben. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>

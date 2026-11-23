@@ -37,8 +37,5 @@
     <string name="settings_import_oauth_error_oauth_not_supported">OAuth 2.0 ei ole tällä hetkellä tuettu tämän palvelutarjoajan kohdalla.</string>
     <string name="settings_import_oauth_error_browser_not_found">Sovellus ei löytänyt selainta käytettäväksi pääsyn antamiseksi tälle tilille.</string>
     <string name="settings_import_general_settings_item">Yleiset asetukset</string>
-    <string name="settings_import_app_version_not_supported">Sovelluksen versio ei ole tuettu.</string>
     <string name="settings_import_scan_qr_code_button">Skannaa QR-koodi</string>
-    <string name="settings_import_pick_app_button">Tuo sovelluksesta</string>
-    <string name="settings_import_pick_app_dialog_title">Tuo sovelluksesta</string>
 </resources>

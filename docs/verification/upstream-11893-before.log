@@ -1,0 +1,1418 @@
+.FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF.
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_dont_show_again')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Ùn affissà mai più stu messaghju' == 'Ùn affissà mai più stu messaghju'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_email_can_not_be_archived')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'U messaghju ùn pò micca esse archiviatu' == 'U messaghju ùn pò micca esse archiviatu'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_configure_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Cunfigurà subitu u cartulare d’archiviera' == 'Cunfigurà subitu u cartulare d’archiviera'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_skip_for_now')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Ignurà per avà' == 'Ignurà per avà'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_set_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Definisce u cartulare d’archiviera' == 'Definisce u cartulare d’archiviera'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_error_retrieve_folders')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Un sbagliu hè accadutu durante a ricuperazione i cartulari di u contu.' == 'Un sbagliu hè accadutu durante a ricuperazione i cartulari di u contu.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_error_retrieve_folders_detailed_message')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Detaglii di u sbagliu :%1$s' == 'Detaglii di u sbagliu :%1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_create_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Creà un cartulare novu' == 'Creà un cartulare novu'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Fattu' == 'Fattu'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_cancel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Abbandunà' == 'Abbandunà'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_dialog_create_and_set_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Creà è definisce un cartulare novu' == 'Creà è definisce un cartulare novu'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_set_archive_error_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Ùn si pò truvà un contu assuciatu à l’UUID « %1$s »' == 'Ùn si pò truvà un contu assuciatu à l’UUID « %1$s »'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_unhandled_error')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Sbagliu imprevistu : %1$s' == 'Sbagliu imprevistu : %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_syncing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Sincrunizazione…' == 'Sincrunizazione…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_local_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'U cartulare lucale hè statu creatu. Principiu di a sincrunizazione…' == 'U cartulare lucale hè statu creatu. Principiu di a sincrunizazione…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_remote_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'U cartulare alluntanatu hè statu creatu.' == 'U cartulare alluntanatu hè statu creatu.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_creating_folder_email_provider')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Creazione di u cartulare ind’è u furnidore di messaghjeria…' == 'Creazione di u cartulare ind’è u furnidore di messaghjeria…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_updating_special_folder_rules')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Mudificazione di e regule speziale di u cartulare…' == 'Mudificazione di e regule speziale di u cartulare…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'U contu (%1$s) hè intruvevule' == 'U contu (%1$s) hè intruvevule'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_failed_create_local_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Fiascu per creà u cartulare lucale « %1$s ».' == 'Fiascu per creà u cartulare lucale « %1$s ».'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_failed_sync_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Fiascu di sincrunizazione di u cartulare « %1$s » cù u servitore alluntanatu. Messaghju : %2$s' == 'Fiascu di sincrunizazione di u cartulare « %1$s » cù u servitore alluntanatu. Messaghju : %2$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_error_folder_name_blank')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'U nome di u cartulare ùn pò micca esse viotu' == 'U nome di u cartulare ùn pò micca esse viotu'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='am', name='setup_archive_folder_create_archive_folder_invalid_folder_name')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'U nome di u cartulare « %1$s » hè inaccettevule' == 'U nome di u cartulare « %1$s » hè inaccettevule'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_dont_show_again')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Peidio dangos y neges hon eto' == 'Peidio dangos y neges hon eto'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_email_can_not_be_archived')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Does dim modd archifo\\'r e-bost" == "Does dim modd archifo\\'r e-bost"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_skip_for_now')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Hepgar am nawr' == 'Hepgar am nawr'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_error_retrieve_folders_detailed_message')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Manylion gwall: %1$s' == 'Manylion gwall: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_create_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Crëwch ffolder newydd' == 'Crëwch ffolder newydd'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Gorffen' == 'Gorffen'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_cancel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Diddymu' == 'Diddymu'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_set_archive_error_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Methu canfod cyfrif sy\\'n gysylltiedig â UUID \\'%1$s\\'" == "Methu canfod cyfrif sy\\'n gysylltiedig â UUID \\'%1$s\\'"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_unhandled_error')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Gwall heb ei drin: %1$s' == 'Gwall heb ei drin: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_syncing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Yn cydweddu…' == 'Yn cydweddu…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_local_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Crëwyd ffolder lleol. Yn cychwyn cydweddu…' == 'Crëwyd ffolder lleol. Yn cychwyn cydweddu…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_configure_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Ffurfweddu ffolder archif nawr' == 'Ffurfweddu ffolder archif nawr'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_set_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Gosod ffolder archif' == 'Gosod ffolder archif'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_dialog_error_retrieve_folders')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Wps, aeth rhywbeth o\\'i le wrth adfer ffolderi cyfrif!" == "Wps, aeth rhywbeth o\\'i le wrth adfer ffolderi cyfrif!"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_remote_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Crëwyd ffolder o bell.' == 'Crëwyd ffolder o bell.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_creating_folder_email_provider')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Yn creu ffolder ar ddarparwr e-bost…' == 'Yn creu ffolder ar ddarparwr e-bost…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Heb ganfod cyfrif (%1$s)' == 'Heb ganfod cyfrif (%1$s)'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_failed_create_local_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Methwyd creu ffolder lleol \\'%1$s\\'." == "Methwyd creu ffolder lleol \\'%1$s\\'."
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_failed_sync_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Methodd cydweddu ffolder \\'%1$s\\' gyda\\'r teclyn rheoli. Neges: %2$s" == "Methodd cydweddu ffolder \\'%1$s\\' gyda\\'r teclyn rheoli. Neges: %2$s"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_error_folder_name_blank')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Gall enw\\'r ffolder ddim bod yn wag" == "Gall enw\\'r ffolder ddim bod yn wag"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_invalid_folder_name')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Enw ffolder annilys \\'%1$s\\'" == "Enw ffolder annilys \\'%1$s\\'"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ar', name='setup_archive_folder_create_archive_folder_updating_special_folder_rules')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Yn diweddaru rheolau ffolder arbennig…' == 'Yn diweddaru rheolau ffolder arbennig…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_dont_show_again')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Ne mutassa többet ezt az üzenetet' == 'Ne mutassa többet ezt az üzenetet'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_email_can_not_be_archived')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Levél nem arhíválható' == 'Levél nem arhíválható'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_configure_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Arhív mappa konfigurálása most' == 'Arhív mappa konfigurálása most'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_skip_for_now')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Kihagyás' == 'Kihagyás'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_set_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Arhív fiók beállítása' == 'Arhív fiók beállítása'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_error_retrieve_folders')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Oppá, valami hiba történt a fiók mappáinak beolvasása közben!' == 'Oppá, valami hiba történt a fiók mappáinak beolvasása közben!'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_error_retrieve_folders_detailed_message')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Hiba részletei: %1$s' == 'Hiba részletei: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_create_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Új mappa létrehozása' == 'Új mappa létrehozása'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Kész' == 'Kész'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='ast', name='setup_archive_folder_dialog_cancel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Mégse' == 'Mégse'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_dont_show_again')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Non mostrare di nuovo questo messaggio' == 'Non mostrare di nuovo questo messaggio'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_email_can_not_be_archived')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Il messaggio non può essere archiviato' == 'Il messaggio non può essere archiviato'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_configure_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Configura adesso la cartella di archivio' == 'Configura adesso la cartella di archivio'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_skip_for_now')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Salta per adesso' == 'Salta per adesso'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_set_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Imposta la cartella di archivio' == 'Imposta la cartella di archivio'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_error_retrieve_folders')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Ops, qualcosa è andato storto durante il recupero delle cartelle dell\\'account!" == "Ops, qualcosa è andato storto durante il recupero delle cartelle dell\\'account!"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_error_retrieve_folders_detailed_message')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Dettagli errore: %1$s' == 'Dettagli errore: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_create_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Crea nuova cartella' == 'Crea nuova cartella'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Fatto' == 'Fatto'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_cancel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Cancella' == 'Cancella'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_dialog_create_and_set_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Crea e imposta nuova cartella' == 'Crea e imposta nuova cartella'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_set_archive_error_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Non riesco a trovare un account associato a \\'%1$s\\' UUID" == "Non riesco a trovare un account associato a \\'%1$s\\' UUID"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_unhandled_error')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Errore non gestito: %1$s' == 'Errore non gestito: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_syncing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Sincronizzazione…' == 'Sincronizzazione…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_local_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Cartella locale creata. Avvio sincronizzazione…' == 'Cartella locale creata. Avvio sincronizzazione…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_remote_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Cartella remota creata.' == 'Cartella remota creata.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_creating_folder_email_provider')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Creazione cartella in corso sul provider di posta elettronica…' == 'Creazione cartella in corso sul provider di posta elettronica…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_updating_special_folder_rules')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Aggiornamento regole della cartella speciale…' == 'Aggiornamento regole della cartella speciale…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Account (%1$s) non trovato' == 'Account (%1$s) non trovato'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_failed_create_local_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Impossibile creare la cartella locale \\'%1$s\\'." == "Impossibile creare la cartella locale \\'%1$s\\'."
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_failed_sync_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Impossibile sincronizzare la cartella \\'%1$s\\' con la cartella remota. Messaggio: %2$s" == "Impossibile sincronizzare la cartella \\'%1$s\\' con la cartella remota. Messaggio: %2$s"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_error_folder_name_blank')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Il nome della cartella non può essere vuoto' == 'Il nome della cartella non può essere vuoto'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='az', name='setup_archive_folder_create_archive_folder_invalid_folder_name')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Nome cartella non valido \\'%1$s\\'" == "Nome cartella non valido \\'%1$s\\'"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_dont_show_again')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '次回からこのメッセージを表示しない' == '次回からこのメッセージを表示しない'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_email_can_not_be_archived')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'メールをアーカイブできません' == 'メールをアーカイブできません'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_configure_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'アーカイブフォルダーを設定してください' == 'アーカイブフォルダーを設定してください'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_skip_for_now')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '今はしない' == '今はしない'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_set_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'アーカイブフォルダーを設定' == 'アーカイブフォルダーを設定'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_error_retrieve_folders')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'アカウントフォルダーの回復中に問題が発生しました！' == 'アカウントフォルダーの回復中に問題が発生しました！'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_error_retrieve_folders_detailed_message')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'エラーの詳細: %1$s' == 'エラーの詳細: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_create_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '新しいフォルダーを作成' == '新しいフォルダーを作成'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '完了' == '完了'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_cancel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'キャンセル' == 'キャンセル'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='be', name='setup_archive_folder_dialog_create_and_set_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '新しいフォルダーを作成して設定' == '新しいフォルダーを作成して設定'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_dont_show_again')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Daugiau nerodyti šio pranešimo' == 'Daugiau nerodyti šio pranešimo'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_email_can_not_be_archived')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Laiško negalima archyvuoti' == 'Laiško negalima archyvuoti'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_configure_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Konfigūruoti archyvo aplanką' == 'Konfigūruoti archyvo aplanką'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_skip_for_now')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Kolkas praleisti' == 'Kolkas praleisti'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_set_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Nustatyti archyvo aplanką' == 'Nustatyti archyvo aplanką'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_error_retrieve_folders')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Dėja, gaunant paskyrų aplankus kažkas nepavyko!' == 'Dėja, gaunant paskyrų aplankus kažkas nepavyko!'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_error_retrieve_folders_detailed_message')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Klada: %1$s' == 'Klada: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_create_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Kurti naują aplanką' == 'Kurti naują aplanką'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Baigta' == 'Baigta'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_dialog_cancel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Atsisakyti' == 'Atsisakyti'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_unhandled_error')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Klaida: %1$s' == 'Klaida: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_syncing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Sinchronizuojama…' == 'Sinchronizuojama…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_local_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Vietinis aplankas sukurtas. Pradeda sinchronizuoti…' == 'Vietinis aplankas sukurtas. Pradeda sinchronizuoti…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_remote_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Nuotolinis aplankas sukurtas.' == 'Nuotolinis aplankas sukurtas.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_creating_folder_email_provider')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Kuriamas aplankas pas pašto tiekėją…' == 'Kuriamas aplankas pas pašto tiekėją…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_updating_special_folder_rules')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Atnaujinamos specialaus aplanko taisyklės…' == 'Atnaujinamos specialaus aplanko taisyklės…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Paskyra(%1$s) nerasta' == 'Paskyra(%1$s) nerasta'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_failed_create_local_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Sukurti aplanko %1$s nepavyko.' == 'Sukurti aplanko %1$s nepavyko.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_failed_sync_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Sinchronizuoti aplanko %1$s nepavyko. Klaida: %2$s' == 'Sinchronizuoti aplanko %1$s nepavyko. Klaida: %2$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_error_folder_name_blank')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Aplanko vardas negali būti tuščias' == 'Aplanko vardas negali būti tuščias'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_create_archive_folder_invalid_folder_name')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Netinkamas aplanko vardas %1$s' == 'Netinkamas aplanko vardas %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bg', name='setup_archive_folder_set_archive_error_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Nepavyko rasti paskyros susietos su %1$s UUID' == 'Nepavyko rasti paskyros susietos su %1$s UUID'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_dont_show_again')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Nu mai afișa acest mesaj' == 'Nu mai afișa acest mesaj'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_email_can_not_be_archived')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Mesajul nu poate fi arhivat' == 'Mesajul nu poate fi arhivat'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_configure_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Configurați acum dosarul de arhivă' == 'Configurați acum dosarul de arhivă'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_skip_for_now')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Omiteți pentru moment' == 'Omiteți pentru moment'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_set_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Definiți dosarul de arhivă' == 'Definiți dosarul de arhivă'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_error_retrieve_folders')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Ups, ceva a mers prost în timpul preluării dosarelor contului!' == 'Ups, ceva a mers prost în timpul preluării dosarelor contului!'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_error_retrieve_folders_detailed_message')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Detalii eroare: %1$s' == 'Detalii eroare: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_create_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Creează un dosar nou' == 'Creează un dosar nou'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Gata' == 'Gata'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_cancel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Anulează' == 'Anulează'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_dialog_create_and_set_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '[Creează și definește un dosar nou' == '[Creează și definește un dosar nou'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_set_archive_error_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Nu s-a găsit niciun cont asociat cu UUID-ul „%1$s”' == 'Nu s-a găsit niciun cont asociat cu UUID-ul „%1$s”'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_unhandled_error')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Eroare nesoluționată: %1$s' == 'Eroare nesoluționată: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_syncing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Se sincronizează…' == 'Se sincronizează…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_local_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'S-a creat dosarul local. Se inițiază sincronizarea…' == 'S-a creat dosarul local. Se inițiază sincronizarea…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_remote_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Dosarul la distanță a fost creat.' == 'Dosarul la distanță a fost creat.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_creating_folder_email_provider')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Se creează dosarul pe serverul furnizorului de poștă electronică…' == 'Se creează dosarul pe serverul furnizorului de poștă electronică…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_updating_special_folder_rules')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Se actualizează regulile speciale pentru dosare…' == 'Se actualizează regulile speciale pentru dosare…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Contul (%1$s) nu a fost găsit' == 'Contul (%1$s) nu a fost găsit'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_failed_create_local_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Nu s-a putut crea dosarul local „%1$s”.' == 'Nu s-a putut crea dosarul local „%1$s”.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_failed_sync_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Sincronizarea dosarului „%1$s” cu serverul la distanță a eșuat. Mesaj: %2$s' == 'Sincronizarea dosarului „%1$s” cu serverul la distanță a eșuat. Mesaj: %2$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_error_folder_name_blank')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Numele dosarului nu poate fi gol' == 'Numele dosarului nu poate fi gol'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='bn', name='setup_archive_folder_create_archive_folder_invalid_folder_name')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Numele de dosar „%1$s” nu este valid' == 'Numele de dosar „%1$s” nu este valid'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_dont_show_again')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Bu mesajı bir daha gösterme' == 'Bu mesajı bir daha gösterme'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_email_can_not_be_archived')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'E-posta arşivlenemez' == 'E-posta arşivlenemez'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_configure_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Arşiv klasörünü şimdi yapılandır' == 'Arşiv klasörünü şimdi yapılandır'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_skip_for_now')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Şimdilik atla' == 'Şimdilik atla'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_set_archive_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Arşiv klasörünü ayarla' == 'Arşiv klasörünü ayarla'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_error_retrieve_folders')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Hesap klasörlerini alırken bir sorun oluştu!' == 'Hesap klasörlerini alırken bir sorun oluştu!'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_error_retrieve_folders_detailed_message')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Hata ayrıntıları: %1$s' == 'Hata ayrıntıları: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_create_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Yeni klasör oluştur' == 'Yeni klasör oluştur'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_done')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Tamamlandı' == 'Tamamlandı'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_cancel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'İptal et' == 'İptal et'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_dialog_create_and_set_new_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Yeni klasör oluştur ve ayarla' == 'Yeni klasör oluştur ve ayarla'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_set_archive_error_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "\\'%1$s\\' UUID ile ilişkili bir hesap bulunamadı" == "\\'%1$s\\' UUID ile ilişkili bir hesap bulunamadı"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_unhandled_error')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'İşlenmemiş hata: %1$s' == 'İşlenmemiş hata: %1$s'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_syncing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Senkronize ediliyor…' == 'Senkronize ediliyor…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_local_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Yerel klasör oluşturuldu. Senkronizasyon başlatılıyor…' == 'Yerel klasör oluşturuldu. Senkronizasyon başlatılıyor…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_remote_folder_created')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Uzak klasör oluşturuldu.' == 'Uzak klasör oluşturuldu.'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_creating_folder_email_provider')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'E-posta sağlayıcısında klasör oluşturuluyor…' == 'E-posta sağlayıcısında klasör oluşturuluyor…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_updating_special_folder_rules')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Özel klasör kurallarını güncelliyor…' == 'Özel klasör kurallarını güncelliyor…'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_account_not_found')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '(%1$s) hesabı bulunamadı' == '(%1$s) hesabı bulunamadı'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_failed_create_local_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "\\'%1$s\\' yerel klasörü oluşturulamadı." == "\\'%1$s\\' yerel klasörü oluşturulamadı."
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_failed_sync_folder')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "\\'%1$s\\' klasörü uzak sunucuyla senkronize edilemedi. Mesaj: %2$s" == "\\'%1$s\\' klasörü uzak sunucuyla senkronize edilemedi. Mesaj: %2$s"
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_error_folder_name_blank')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Klasör adı boş bırakılamaz' == 'Klasör adı boş bırakılamaz'
+
+======================================================================
+FAIL: test_foreign_language_copies_do_not_override_locale_fallback (__main__.ArchiveLocaleResourcesTest.test_foreign_language_copies_do_not_override_locale_fallback) (locale='br', name='setup_archive_folder_create_archive_folder_invalid_folder_name')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/projects/email/scripts/tests/test_archive_locale_resources.py", line 18, in test_foreign_language_copies_do_not_override_locale_fallback
+    self.assertNotEqual(strings(ROOT / case["path"]).get(case["name"]), case["incorrect_value"])
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "Geçersiz klasör adı \\'%1$s\\'" == "Geçersiz klasör adı \\'%1$s\\'"
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.679s
+
+FAILED (failures=157)

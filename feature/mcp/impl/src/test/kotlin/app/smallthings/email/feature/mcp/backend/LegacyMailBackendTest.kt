@@ -1,0 +1,392 @@
+package app.smallthings.email.feature.mcp.backend
+
+import android.database.sqlite.SQLiteDatabase
+import app.smallthings.email.compat.legacy.mailstore.FolderDetailsAccessor
+import app.smallthings.email.compat.legacy.mailstore.FolderMapper
+import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
+import app.smallthings.email.compat.legacy.mailstore.MessageMapper
+import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
+import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
+import app.smallthings.email.core.android.account.Identity
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.storage.profile.AvatarDto
+import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
+import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.mail.AuthType
+import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.legacy.mail.ServerSettings
+import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mail.internet.TextBody
+import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.mailstore.LocalStore
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import app.smallthings.email.legacy.mailstore.LockableDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.mockito.kotlin.*
+
+/**
+ * Adapter admission and dispatch tests. Database callbacks deliberately run inline;
+ * these tests do NOT establish SQLite atomicity (see core's real transaction test).
+ * All addresses, bodies, accounts and stores below are synthetic.
+ */
+class LegacyMailBackendTest {
+    private val accountManager = mock<LegacyAccountManager>()
+    private val stores = mock<MessageStoreManager>()
+    private val localStores = mock<LocalStoreProvider>()
+    private val controller = mock<MessagingController>()
+    private val codec = mock<MailMimeCodec>()
+    private val store = mock<ListenableMessageStore>()
+    private val localStore = mock<LocalStore>()
+    private val database = mock<LockableDatabase>()
+    private val sqlite = mock<SQLiteDatabase>()
+    private val message = mock<LocalMessage>()
+    private val sourceMime = mock<MimeMessage>()
+    private val outgoing = mock<MimeMessage>()
+    private val accountId = AccountIdFactory.create()
+    private lateinit var account: LegacyAccount
+    private lateinit var subject: LegacyMailBackend
+    private val folderTypes = mutableMapOf<Long, FolderType>()
+    private var currentFolder = INBOX
+    private var currentUid = "local-source"
+    private var messagePart = 31L
+    private var fullyDownloaded = true
+    private var beforeTransaction: () -> Unit = {}
+    private val id get() = accountId.toString()
+    private val key get() = MailKey(id, currentFolder, MESSAGE)
+    private val access get() = MailAccess(setOf(id))
+    private val allow = MailCommitGate { _, write -> write() }
+    private val sourceBytes = byteArrayOf(1, 2, 3)
+    private val finalBytes = byteArrayOf(4, 5, 6)
+
+    @Before
+    fun setUp() = runBlocking {
+        account = syntheticAccount()
+        folderTypes.putAll(mapOf(
+            INBOX to FolderType.INBOX, DRAFTS to FolderType.DRAFTS,
+            TRASH to FolderType.TRASH, ARCHIVE to FolderType.ARCHIVE, OUTBOX to FolderType.OUTBOX,
+        ))
+        whenever(accountManager.findAll()).thenAnswer { listOf(account) }
+        whenever(stores.getMessageStore(accountId)).thenReturn(store)
+        whenever(localStores.getInstance(accountId)).thenReturn(localStore)
+        whenever(localStore.database).thenReturn(database)
+        whenever(database.execute(any(), any<LockableDatabase.DbCallback<Any>>())).thenAnswer {
+            it.getArgument<LockableDatabase.DbCallback<Any>>(1).doDbWork(sqlite)
+        }
+        whenever(controller.runLocalMessageTransaction(eq(accountId), any<() -> MailMutationReceipt>())).thenAnswer {
+            beforeTransaction()
+            it.getArgument<() -> MailMutationReceipt>(1).invoke()
+        }
+        whenever(store.getFolder(any<Long>(), any<FolderMapper<Any>>())).thenAnswer {
+            val folderId = it.getArgument<Long>(0)
+            val type = folderTypes[folderId] ?: return@thenAnswer null
+            val folder = mock<FolderDetailsAccessor>()
+            whenever(folder.id).thenReturn(folderId)
+            whenever(folder.type).thenReturn(type)
+            it.getArgument<FolderMapper<Any>>(1).map(folder)
+        }
+        whenever(store.getMessages(any(), any(), any(), any<MessageMapper<Any>>())).thenAnswer {
+            val args = it.getArgument<Array<String>>(1)
+            assertArrayEquals(arrayOf(MESSAGE.toString(), currentFolder.toString()), args)
+            val row = mock<MessageDetailsAccessor>()
+            whenever(row.id).thenReturn(MESSAGE)
+            whenever(row.folderId).thenReturn(currentFolder)
+            whenever(row.messageServerId).thenReturn(currentUid)
+            whenever(row.fromAddresses).thenReturn(emptyList())
+            whenever(row.toAddresses).thenReturn(emptyList())
+            whenever(row.subject).thenReturn("Synthetic")
+            listOf(it.getArgument<MessageMapper<Any>>(3).map(row))
+        }
+        whenever(controller.loadMessage(any(), any(), any())).thenReturn(message)
+        whenever(controller.loadMessageMetadata(any(), any(), any())).thenReturn(message)
+        whenever(controller.isMoveCapable(accountId)).thenReturn(true)
+        whenever(message.databaseId).thenReturn(MESSAGE)
+        whenever(message.messagePartId).thenAnswer { messagePart }
+        whenever(message.uid).thenAnswer { currentUid }
+        whenever(message.headers).thenReturn(emptyList())
+        whenever(message.flags).thenReturn(setOf(Flag.X_DOWNLOADED_FULL))
+        whenever(message.isSet(Flag.X_DOWNLOADED_FULL)).thenAnswer { fullyDownloaded }
+        whenever(message.body).thenReturn(TextBody("Synthetic body"))
+        whenever(message.mimeType).thenReturn("text/plain")
+        whenever(message.subject).thenReturn("Synthetic")
+        whenever(codec.configurationVersion()).thenReturn("synthetic-settings")
+        whenever(codec.readBody(message)).thenReturn(MailBodyFormat.PLAIN to "A😀B")
+        whenever(codec.attachments(message)).thenReturn(emptyList())
+        whenever(codec.snapshot(message)).thenReturn(sourceBytes)
+        whenever(codec.parse(sourceBytes)).thenReturn(sourceMime)
+        whenever(codec.parse(finalBytes)).thenReturn(outgoing)
+        whenever(codec.buildSendDraft(any(), any(), any())).thenReturn(finalBytes)
+        whenever(codec.buildDraft(any(), any(), anyOrNull(), any())).thenReturn(finalBytes)
+        whenever(codec.inspect(finalBytes)).thenReturn(MimeInspection(
+            MimePreview(MailAddress("sender@example.test"), listOf(MailAddress("to@example.test")),
+                emptyList(), emptyList(), "Synthetic", "Final outgoing body", emptyList()),
+            "semantic-message",
+        ))
+        whenever(codec.readDraft(any(), any())).thenReturn(DecodedDraft(
+            0, "Synthetic", emptyList(), emptyList(), emptyList(),
+            "A😀B", MailBodyFormat.PLAIN, emptyList(),
+        ))
+        subject = LegacyMailBackend(accountManager, stores, localStores, controller, codec, Dispatchers.Unconfined)
+    }
+
+    @Test
+    fun listedIdentityIndexKeepsOriginalPositionWhenEarlierEmailIsMissing() = runBlocking {
+        account = account.copy(identities = listOf(
+            Identity(email = null, name = "Unusable"),
+            Identity(email = "alternate@example.test", name = "Alternate"),
+        ))
+        val identities = subject.listAccounts(access).single().identities
+        assertEquals(listOf(MailIdentity(1, MailAddress("alternate@example.test", "Alternate"))), identities)
+        verifyNoInteractions(stores, localStores, controller)
+    }
+
+    @Test
+    fun searchAcceptsExactly512Utf8BytesAndKeepsQueryBoundAsData() = runBlocking {
+        doReturn(emptyList<Any>()).whenever(store).getMessages(any(), any(), any(), any<MessageMapper<Any>>())
+        val text = "😀".repeat(128)
+        assertEquals(512, text.toByteArray(Charsets.UTF_8).size)
+        assertTrue(subject.search(access, id, MailQuery(text = text)).messages.isEmpty())
+        val parameters = argumentCaptor<Array<String>>()
+        verify(store).getMessages(any(), parameters.capture(), any(), any<MessageMapper<Any>>())
+        assertArrayEquals(Array(4) { "%$text%" }, parameters.firstValue)
+    }
+
+    @Test
+    fun searchRejectsOversizedUtf8AndUnpairedSurrogatesBeforeStoreAccess() = runBlocking {
+        failure("invalid_query") { subject.search(access, id, MailQuery(text = "😀".repeat(129))) }
+        failure("invalid_unicode") { subject.search(access, id, MailQuery(text = "\uD83D")) }
+        verifyNoInteractions(stores, localStores, controller)
+    }
+
+    @Test
+    fun accountOutsideGrantCannotTouchAnyStore() = runBlocking {
+        failure("account_not_allowed") { subject.read(MailAccess(emptySet()), key) }
+        verifyNoInteractions(accountManager, stores, localStores, controller, codec)
+    }
+
+    @Test
+    fun readLoadsBodyWithoutChangingSeenOrSchedulingWork() = runBlocking {
+        val content = subject.read(access, key)
+        assertEquals("A😀B", content.body)
+        verify(controller).loadMessage(accountId, INBOX, currentUid)
+        verifyNoMoreInteractions(controller)
+        verify(message, never()).setFlag(any(), any())
+    }
+
+    @Test
+    fun bothReadRoutesCountCodePointsAndProgressThroughEmoji() = runBlocking {
+        assertEquals("😀", subject.read(access, key, offset = 1, limit = 1).body)
+        assertEquals(2, subject.read(access, key, offset = 1, limit = 1).nextBodyOffset)
+        currentFolder = DRAFTS
+        val content = subject.readDraft(access, key, offset = 1, limit = 1)
+        assertEquals("😀", content.body)
+        assertEquals(2, content.nextBodyOffset)
+    }
+
+    @Test
+    fun transportUidAssignmentDoesNotChangeAuthoringVersion() = runBlocking {
+        val before = subject.read(access, key).version
+        currentUid = "assigned-server-uid"
+        assertEquals(before, subject.read(access, key).version)
+        messagePart++
+        assertNotEquals(before, subject.read(access, key).version)
+    }
+
+    @Test
+    fun partialDraftCannotReachMimeBuilderOrSaveOrOutbox() = runBlocking {
+        currentFolder = DRAFTS
+        fullyDownloaded = false // The body exists; FULL download state is still required.
+        failure("draft_not_fully_downloaded") { subject.prepare(access, MailMutation.SendDraft(key, "0".repeat(64))) }
+        failure("draft_not_fully_downloaded") { subject.prepare(access, update("0".repeat(64))) }
+        verify(codec, never()).snapshot(any())
+        verify(codec, never()).buildSendDraft(any(), any(), any())
+        verify(codec, never()).buildDraft(any(), any(), anyOrNull(), any())
+        assertNoWrites()
+    }
+
+    @Test
+    fun staleExpectedDraftVersionCannotReachBuilderOrWrite() = runBlocking {
+        currentFolder = DRAFTS
+        failure("draft_changed") { subject.prepare(access, update("0".repeat(64))) }
+        verify(codec, never()).buildDraft(any(), any(), anyOrNull(), any())
+        assertNoWrites()
+    }
+
+    @Test
+    fun contentRevisionChangedBeforeTransactionRejectsBeforeGate() = runBlocking {
+        val prepared = subject.prepare(access, MailMutation.SetFlag(key, MailFlag.STARRED, true))
+        beforeTransaction = { messagePart++ }
+        var admitted = false
+        failure("message_changed") {
+            subject.execute(access, prepared, MailCommitGate { _, write -> admitted = true; write() })
+        }
+        assertFalse(admitted)
+        assertNoWrites()
+    }
+
+    @Test
+    fun permissionRevocationAtFinalGatePreventsActualWrite() = runBlocking {
+        val prepared = subject.prepare(access, MailMutation.SetFlag(key, MailFlag.STARRED, true))
+        var admittedFingerprint: String? = null
+        failure("permission_revoked") {
+            subject.execute(access, prepared, MailCommitGate { fingerprint, _ ->
+                admittedFingerprint = fingerprint
+                throw MailBackendException("permission_revoked")
+            })
+        }
+        assertEquals(prepared.fingerprint, admittedFingerprint)
+        assertNoWrites()
+    }
+
+    @Test
+    fun moveRejectsActualSpecialFolderTypesDespiteStaleConfiguredPointers() = runBlocking {
+        for (type in listOf(FolderType.TRASH, FolderType.DRAFTS, FolderType.ARCHIVE, FolderType.OUTBOX)) {
+            folderTypes[ALTERNATE] = type
+            failure("use_specific_folder_action") { subject.prepare(access, MailMutation.Move(key, ALTERNATE)) }
+        }
+        assertNoWrites()
+    }
+
+    @Test
+    fun moveRechecksDestinationTypeAtCommit() = runBlocking {
+        folderTypes[ALTERNATE] = FolderType.INBOX
+        val prepared = subject.prepare(access, MailMutation.Move(key, ALTERNATE))
+        beforeTransaction = { folderTypes[ALTERNATE] = FolderType.TRASH }
+        failure("use_specific_folder_action") { subject.execute(access, prepared, allow) }
+        assertNoWrites()
+    }
+
+    @Test
+    fun outboxSourceCannotBeFlaggedMovedTrashedOrDeleted() = runBlocking {
+        currentFolder = OUTBOX
+        val mutations = listOf(
+            MailMutation.SetFlag(key, MailFlag.READ, true), MailMutation.Move(key, INBOX),
+            MailMutation.Archive(key), MailMutation.Trash(key), MailMutation.PermanentDelete(key),
+        )
+        for (mutation in mutations) {
+            failure("outbox_action_requires_app") { subject.prepare(access, mutation) }
+        }
+        assertNoWrites()
+    }
+
+    @Test
+    fun trashWithoutTrashFolderRejectsInsteadOfPermanentlyDeleting() = runBlocking {
+        account = account.copy(trashFolderId = null)
+        failure("trash_unavailable") { subject.prepare(access, MailMutation.Trash(key)) }
+        assertNoWrites()
+    }
+
+    @Test
+    fun trashAlreadyInTrashIsNoOpNotPermanentDelete() = runBlocking {
+        currentFolder = TRASH
+        val prepared = subject.prepare(access, MailMutation.Trash(key))
+        assertEquals("unchanged", subject.execute(access, prepared, allow).status)
+        assertNoWrites()
+    }
+
+    @Test
+    fun sourceBodyChangedWithUnchangedMetadataRejectsSend() = runBlocking {
+        currentFolder = DRAFTS
+        val version = subject.read(access, key).version
+        val prepared = subject.prepare(access, MailMutation.SendDraft(key, version))
+        whenever(codec.snapshot(message)).thenReturn(byteArrayOf(9))
+        failure("draft_changed") { subject.execute(access, prepared, allow) }
+        assertNoWrites()
+    }
+
+    @Test
+    fun successfulSendQueuesExactPreparedPayloadAndKeepsOriginalDraft(): Unit = runBlocking {
+        currentFolder = DRAFTS
+        val prepared = subject.prepare(access, MailMutation.SendDraft(key, subject.read(access, key).version))
+        whenever(controller.queueMessageForSending(eq(accountId), same(outgoing), anyOrNull())).thenReturn(90L)
+        val receipt = subject.execute(access, prepared, allow)
+        assertEquals("queued", receipt.status)
+        assertEquals(90L, receipt.outboxMessageId)
+        verify(controller).queueMessageForSending(eq(accountId), same(outgoing), anyOrNull())
+        verify(controller).sendPendingMessages(accountId, null)
+        verify(controller, never()).deleteDraft(any(), any())
+        verify(controller, never()).deleteDraftSkippingTrashFolder(any(), any())
+        verify(controller, never()).applyLocalMessageAction(any(), any(), any(), any(), anyOrNull())
+        verify(controller, never()).saveDraft(any(), any(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun queueFailurePreservesOriginalDraftAndDoesNotSchedule() = runBlocking {
+        currentFolder = DRAFTS
+        val prepared = subject.prepare(access, MailMutation.SendDraft(key, subject.read(access, key).version))
+        whenever(controller.queueMessageForSending(any(), any(), anyOrNull())).thenThrow(IllegalStateException("synthetic"))
+        failure("mail_operation_failed") { subject.execute(access, prepared, allow) }
+        verify(controller, never()).sendPendingMessages(any(), anyOrNull())
+        verify(controller, never()).deleteDraft(any(), any())
+        verify(controller, never()).deleteDraftSkippingTrashFolder(any(), any())
+        verify(controller, never()).applyLocalMessageAction(any(), any(), any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun nullableNativeDraftSaveFailureThrowsFromTransaction(): Unit = runBlocking {
+        currentFolder = DRAFTS
+        val prepared = subject.prepare(access, update(subject.read(access, key).version))
+        whenever(controller.saveDraft(any(), any(), anyOrNull(), anyOrNull())).thenReturn(null)
+        failure("draft_save_failed") { subject.execute(access, prepared, allow) }
+        verify(controller, never()).queueMessageForSending(any(), any(), anyOrNull())
+    }
+
+    private fun update(version: String) = MailMutation.SaveDraft(
+        id, key, version, 0, "Synthetic", listOf(MailAddress("to@example.test")),
+        emptyList(), emptyList(), "Updated", MailBodyFormat.PLAIN,
+    )
+
+    private fun assertNoWrites() {
+        verify(controller, never()).saveDraft(any(), any(), anyOrNull(), anyOrNull())
+        verify(controller, never()).queueMessageForSending(any(), any(), anyOrNull())
+        verify(controller, never()).applyLocalMessageAction(any(), any(), any(), any(), anyOrNull())
+        verify(controller, never()).setFlag(any(), any(), any<List<LocalMessage>>(), any(), any())
+        verify(controller, never()).sendPendingMessages(any(), anyOrNull())
+        verify(controller, never()).deleteDraft(any(), any())
+        verify(controller, never()).deleteDraftSkippingTrashFolder(any(), any())
+    }
+
+    private suspend fun failure(code: String, action: suspend () -> Unit) {
+        try {
+            action()
+            fail("Expected safe backend error: $code")
+        } catch (exception: MailBackendException) {
+            assertEquals(code, exception.code)
+        }
+    }
+
+    private fun syntheticAccount(): LegacyAccount {
+        val profile = ProfileDto(
+            id = accountId, name = "Synthetic", color = 0,
+            avatar = AvatarDto(accountId, AvatarTypeDto.MONOGRAM, "SY", null, null),
+        )
+        fun server(type: String) = ServerSettings(
+            type = type, host = "example.test", port = 993, connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
+            authenticationType = AuthType.PLAIN, username = "synthetic", password = null, clientCertificateAlias = null,
+        )
+        return LegacyAccount(
+            id = accountId, name = "Synthetic", email = "sender@example.test", profile = profile,
+            incomingServerSettings = server("imap"), outgoingServerSettings = server("smtp"),
+            identities = listOf(Identity(email = "sender@example.test")), isFinishedSetup = true,
+            draftsFolderId = DRAFTS, trashFolderId = TRASH, archiveFolderId = ARCHIVE,
+        )
+    }
+
+    private companion object {
+        const val INBOX = 1L
+        const val DRAFTS = 2L
+        const val TRASH = 3L
+        const val ARCHIVE = 4L
+        const val OUTBOX = 5L
+        const val ALTERNATE = 6L
+        const val MESSAGE = 10L
+    }
+}

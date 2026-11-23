@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <!--Displayed in a "snack bar" at the bottom of the screen when the app was updated.-->
     <!--Button text of the "snack bar" that is displayed when the app was updated.-->
     <!--Default signature-->
@@ -379,9 +379,7 @@
     <string name="remote_search_unavailable_no_network">Ei nettverkstilkopling trengst for å søkja på tenaren.</string>
     <string name="global_settings_threaded_view_label">Trådvising</string>
     <string name="global_settings_threaded_view_summary">Grupper meldingar i samtalar</string>
-    <string name="upgrade_databases_title">Oppgraderer databasar</string>
     <string name="upgrade_databases_unspecified">Oppgraderer databasar …</string>
-    <string name="upgrade_database_format">Oppgraderer databasen til kontoen \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Splitt skjermen</string>
     <string name="global_settings_splitview_always">Alltid</string>
     <string name="global_settings_splitview_never">Aldri</string>
@@ -536,7 +534,7 @@
     <string name="global_settings_show_contact_name_label">Vis kontaktnamn</string>
     <string name="message_view_show_remote_images_action">Vis eksterne bilete</string>
     <string name="message_compose_attachments_forward_toast">Meldinga kan ikkje vidaresendast fordi nokre av vedlegga ikkje har vorte lasta ned.</string>
-    <string name="about_app_authors_thunderbird">Thunderbird Mobile Team</string>
+    <string name="about_app_authors_email">Email Mobile Team</string>
     <string name="debug_export_logs_title">Eksporter loggar</string>
     <string name="compose_error_incomplete_recipient">Mottakarfelt inneheld ufullstendig inndata!</string>
     <string name="general_settings_post_mark_as_unread_action_title">Etter markering av melding som ulesen</string>
@@ -843,12 +841,9 @@
     <string name="switch_off">Av</string>
     <string name="message_details_toolbar_title">Meldingsdetaljar</string>
     <string name="action_add_to_contacts">Legg til i kontaktar</string>
-    <string name="settings_ui_telemetry_description">Deler yting, bruk, maskinvare og tiplassingsdata om denne appen til Mozilla for å hjelpe oss å gjere Thunderbird betre</string>
-    <string name="settings_ui_data_collection">Datainnsamling</string>
     <string name="ac_transfer_setting_title">Send Autocrypt oppsett-melding</string>
     <string name="dialog_openkeychain_info_install">Installer</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Du kan <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">klikke her</a> for å lære meir.</string>
-    <string name="settings_ui_telemetry_title">Bruk og teknisk data</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Du kan <a href="https://docs.autocrypt.org/">klikke her</a> for å lære meir.</string>
     <string name="action_copy_name_and_email_address">Kopier namn og e-postadresse</string>
     <string name="message_list_content_description_unread_prefix">ulesne, %s</string>
     <string name="clipboard_label_name_and_email_address">Namn og e-postadresse</string>

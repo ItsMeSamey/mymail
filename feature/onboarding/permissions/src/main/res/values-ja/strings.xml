@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">連絡先</string>
     <string name="onboarding_permissions_allow_button">許可</string>
     <string name="onboarding_permissions_skip_button">スキップ</string>
+    <string name="onboarding_permissions_next_button">次へ</string>
 </resources>

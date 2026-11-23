@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.feature.debug.settings"
+    namespace = "app.smallthings.email.feature.debug.settings"
     buildFeatures {
         buildConfig = true
     }
@@ -11,7 +11,12 @@ android {
 
 dependencies {
     implementation(projects.core.common)
-    implementation(projects.core.ui.compose.common)
+    implementation(projects.core.ui.theme.api)
+    implementation(projects.core.ui.contract)
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.kotlinx.collections.immutable)
     implementation(projects.core.ui.navigation)
     implementation(projects.core.featureflag)
     implementation(projects.feature.account.api)

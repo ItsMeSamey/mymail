@@ -137,7 +137,7 @@
     <string name="copy_action">Copy</string>
     <string name="choose_folder_copy_title">Copy to…</string>
     <string name="remove_account_action">Remove account</string>
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="reply_action">Reply</string>
     <string name="show_headers_action">Show headers</string>
     <string name="user_forum_title">User forum</string>
@@ -642,7 +642,7 @@
     <string name="global_settings_show_contact_picture_label">Show contact pictures</string>
     <string name="account_settings_crypto_hide_sign_only_off">All signatures will be displayed</string>
     <string name="action_copy_email_address">Copy email address</string>
-    <string name="dialog_autocrypt_mutual_learn_more">You can <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">click here</a> to learn more.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">You can <a href="https://docs.autocrypt.org/">click here</a> to learn more.</string>
     <string name="action_compose_message_to">Compose message to</string>
     <string name="crypto_no_provider_title">This email is encrypted</string>
     <string name="account_settings_remote_search_num_results_entries_500">500</string>
@@ -775,7 +775,6 @@
     <string name="message_view_empty">Please select a message on the left</string>
     <string name="global_settings_background_as_unread_indicator_label">Change colour when read</string>
     <string name="account_settings_remote_search_num_results_entries_all">All</string>
-    <string name="upgrade_database_format">Upgrading database of account \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="account_settings_remote_search_num_results_entries_100">100</string>
     <string name="fetching_attachment_dialog_title_save">Saving draft</string>
     <string name="crypto_msg_encrypted_sign_mismatch">but end-to-end key didn\'t match sender</string>
@@ -786,7 +785,6 @@
     <string name="push_info_learn_more_text">Learn more</string>
     <string name="webview_contextmenu_link_share_action">Share link</string>
     <string name="openpgp_sign_only_ok">Got it!</string>
-    <string name="upgrade_databases_title">Upgrading databases</string>
     <string name="push_notification_state_wait_background_sync">Sleeping until background sync is allowed</string>
     <string name="openpgp_sign_only_keep_enabled">Keep Enabled</string>
     <string name="webview_contextmenu_image_view_action">View image</string>
@@ -855,7 +853,7 @@
     <string name="error_crypto_provider_incompatible">Crypto provider uses incompatible version. Please check your settings!</string>
     <string name="openpgp_enabled_error_gotit">Got it</string>
     <string name="crypto_msg_encrypted_error">but there was a decryption error</string>
-    <string name="about_app_authors_thunderbird">Thunderbird Mobile Team</string>
+    <string name="about_app_authors_email">Email Mobile Team</string>
     <string name="empty_spam_action">Empty Spam</string>
     <string name="about_title">About <xliff:g id="app_name">%s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">The account \"<xliff:g id="account">%1$s</xliff:g>\" will be removed from <xliff:g id="app_name">%2$s</xliff:g>.</string>
@@ -863,18 +861,15 @@
     <string name="dialog_openkeychain_info_text">The app OpenKeychain is required to enable support for end-to-end encryption.</string>
     <string name="push_notification_state_alarm_permission_missing">Missing permission to schedule alarms</string>
     <string name="folder_list_show_hidden_folders">Show hidden folders</string>
-    <string name="settings_ui_telemetry_description">Shares performance, usage, hardware and customisation data about this app with Mozilla to help us make Thunderbird better</string>
     <string name="volume_navigation_title_short">Volume key navigation</string>
     <string name="volume_navigation_summary">Navigate between messages using the volume keys in message view</string>
     <string name="dialog_confirm_empty_spam_title">Confirm empty spam</string>
     <string name="dialog_confirm_empty_spam_message">Do you want to empty the spam folder?</string>
     <string name="settings_list_action_support">Support <xliff:g id="app_name">%s</xliff:g></string>
     <string name="expand_content_description">Expand</string>
-    <string name="settings_ui_telemetry_title">Usage and technical data</string>
     <string name="global_settings_privacy_hide_useragent_detail">Remove User-Agent from mail headers</string>
     <string name="folder_settings_push_label">Enable Push</string>
     <string name="folder_settings_notifications_label">Notifications</string>
-    <string name="settings_ui_data_collection">Data collection</string>
     <string name="push_notification_grant_alarm_permission">Tap to grant permission.</string>
     <string name="push_info_notification_explanation_text">When using Push, <xliff:g id="app_name">%1$s</xliff:g> maintains a connection to the mail server. Android requires displaying an ongoing notification while the app is active in the background. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="folder_settings_sync_label">Enable sync</string>

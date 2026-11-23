@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_allow_button">Dozvolite</string>
     <string name="onboarding_permissions_skip_button">Preskočite</string>
     <string name="onboarding_permissions_screen_title">Poboljšajte iskustvo</string>
+    <string name="onboarding_permissions_next_button">Sljedeći</string>
 </resources>

@@ -1,7 +1,7 @@
 # Taken from: https://appdefensealliance.dev/casa/tier-2/ast-guide/static-scan
 # as that is out of date, updated to the latest version of the scanner, see below
 # https://help.fluidattacks.com/portal/en/kb/articles/validate-casa-tier-2-requirements
-namespace: thunderbird-android
+namespace: email-android
 working_dir: /repo
 language: EN
 output:
@@ -9,10 +9,10 @@ output:
   format: SARIF
 #apk:
 #  include:
-#    - ./app-k9mail/build/outputs/apk/foss/release/app-k9mail-foss-release.apk
-#    - ./app-k9mail/build/outputs/apk/full/release/app-k9mail-full-release.apk
-#    - ./app-thunderbird/build/outputs/apk/foss/release/app-thunderbird-full-release.apk
-#    - ./app-thunderbird/build/outputs/apk/foss/release/app-thunderbird-full-release.apk
+#    - ./app-compat/build/outputs/apk/foss/release/app-compat-foss-release.apk
+#    - ./app-compat/build/outputs/apk/full/release/app-compat-full-release.apk
+#    - ./app-email/build/outputs/apk/foss/release/app-email-full-release.apk
+#    - ./app-email/build/outputs/apk/foss/release/app-email-full-release.apk
 sast:
   include:
     - .

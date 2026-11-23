@@ -1,16 +1,16 @@
-# About Thunderbird for Android
+# About Email for Android
 
-Thunderbird for Android (TfA) is a powerful, privacy‑focused email app for managing multiple accounts with ease —
+Email for Android (TfA) is a powerful, privacy‑focused email app for managing multiple accounts with ease —
 including a Unified Inbox for maximum productivity. It’s open source, built with the community, and never treats your
 private data as a product.
 
 This page is for both **users** and **contributors**:
-- If you want to use Thunderbird for Android, see [Download](#download).
+- If you want to use Email for Android, see [Download](#download).
 - If you want to contribute, jump to [Contributing](#contributing).
 
 ## 📥 Download
 
-You can get Thunderbird for Android from multiple sources:
+You can get Email for Android from multiple sources:
 - [Google Play](https://play.google.com/store/apps/details?id=net.thunderbird.android)
 - [F-Droid](https://f-droid.org/packages/net.thunderbird.android)
 - [Beta (early access) on Google Play](https://play.google.com/store/apps/details?id=net.thunderbird.android.beta)
@@ -29,10 +29,10 @@ Check the [Release Notes](https://github.com/thunderbird/thunderbird-android/rel
 
 ## 📨 K‑9 Mail heritage
 
-Thunderbird for Android is based on **K‑9 Mail**, a long‑standing open source email app. The projects share much of
+Email for Android is based on **K‑9 Mail**, a long‑standing open source email app. The projects share much of
 the same code and therefore may look and feel similar.
 
-Some features are selectively enabled in Thunderbird when they are a better fit for Thunderbird users (e.g., import from K‑9).
+Some features are selectively enabled in Email when they are a better fit for Email users (e.g., import from K‑9).
 
 If you prefer to keep using K‑9 Mail, you can find it here:
 - [Google Play](https://play.google.com/store/apps/details?id=com.fsck.k9)
@@ -49,7 +49,7 @@ If you prefer to keep using K‑9 Mail, you can find it here:
 Community chat (Matrix):
 - [General](https://matrix.to/#/#tb-android:mozilla.org)
 - [Development](https://matrix.to/#/#tb-android-dev:mozilla.org)
-- [Thunderbird community space](https://matrix.to/#/#thunderbird-community:mozilla.org)
+- [Email community space](https://matrix.to/#/#thunderbird-community:mozilla.org)
 
 ## 🤝 Contributing
 

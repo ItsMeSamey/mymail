@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Kontaktid</string>
     <string name="onboarding_permissions_allow_button">Luba</string>
     <string name="onboarding_permissions_skip_button">Jäta vahele</string>
+    <string name="onboarding_permissions_next_button">Edasi</string>
 </resources>

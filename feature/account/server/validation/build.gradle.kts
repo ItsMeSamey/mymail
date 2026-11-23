@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.account.server.validation"
+    namespace = "app.smallthings.email.compat.feature.account.server.validation"
     resourcePrefix = "account_server_validation_"
 
     testOptions {
@@ -17,6 +17,10 @@ android {
 disableReleaseUnitTests()
 
 dependencies {
+    implementation(project(":native-ui"))
+    implementation(projects.core.ui.theme.api)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.activity)
     implementation(projects.core.ui.contract)
     implementation(projects.core.common)
 
@@ -28,7 +32,7 @@ dependencies {
     implementation(projects.feature.account.common)
     implementation(projects.feature.account.oauth)
     implementation(projects.feature.account.server.certificate)
-    testImplementation(projects.core.ui.compose.testing)
+    testImplementation(projects.core.android.testing)
 }
 
 codeCoverage {

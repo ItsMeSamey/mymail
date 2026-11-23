@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Изходен код</string>
     <string name="app_license">Apache License, Version 2.0</string>
     <string name="about_project_title">Проект с отворен код</string>
@@ -577,9 +577,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Показаване на различен фон при прочетено съобщение</string>
     <string name="global_settings_threaded_view_label">Преглед по тема</string>
     <string name="global_settings_threaded_view_summary">Групиране на съобщения по разговор</string>
-    <string name="upgrade_databases_title">Обновяване на базите данни</string>
     <string name="upgrade_databases_unspecified">Обновяване на базите данни…</string>
-    <string name="upgrade_database_format">Обновяване на базата данни на профил \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Покзване на разделен екран</string>
     <string name="global_settings_splitview_always">Винаги</string>
     <string name="global_settings_splitview_never">Никога</string>
@@ -700,7 +698,7 @@
     <string name="dialog_autocrypt_mutual_title">Взаимен режим на Autocrypt</string>
     <string name="dialog_autocrypt_mutual_description_1">Обикновено съобщенията ще бъдат криптирано ако това е изрично зададено или ако се отговаря на криптирано съобщение.</string>
     <string name="dialog_autocrypt_mutual_description_2">Ако както изпращача така и получателите активират взаимния режим, шифрирането ще бъде активирано по подразбиране.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Може да <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">натиснете тук</a>, за да научете повече.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Може да <a href="https://docs.autocrypt.org/">натиснете тук</a>, за да научете повече.</string>
     <string name="general_settings_title">Общи настройки</string>
     <string name="dialog_openkeychain_info_title">Няма инсталирано OpenPGP приложение</string>
     <string name="dialog_openkeychain_info_install">Инсталирване</string>
@@ -848,15 +846,13 @@
     <string name="message_view_show_remote_images_action">Зареди изображения</string>
     <string name="account_settings_autodownload_message_size_256">256 КБ</string>
     <string name="save_attachment_action">Запазване на прикачени</string>
-    <string name="about_app_authors_thunderbird">Екип на Thunderbird Mobile</string>
+    <string name="about_app_authors_email">Екип на Email Mobile</string>
     <string name="about_title">Относно <xliff:g id="app_name">%s</xliff:g></string>
-    <string name="settings_ui_data_collection">Събиране на данни</string>
     <string name="push_notification_state_alarm_permission_missing">Липсва разрешение за настройка на будилник</string>
     <string name="folder_settings_visible_label">Показване на папка</string>
     <string name="folder_settings_sync_label">Включване синхронизиране</string>
     <string name="folder_settings_notifications_label">Известия</string>
     <string name="folder_list_show_hidden_folders">Показване на скрити папки</string>
-    <string name="settings_ui_telemetry_title">Използване и технически данни</string>
     <string name="push_notification_grant_alarm_permission">Докоснете, за да дадете разрешение.</string>
     <string name="account_delete_dlg_instructions_fmt">Профилът „<xliff:g id="account">%1$s</xliff:g>“ ще бъде премахнат от <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="open_camera">Отваряне на камерата</string>
@@ -875,7 +871,6 @@
     <string name="dialog_confirm_empty_spam_message">Искате ли да изчистите нежеланите съобщения?</string>
     <string name="settings_list_action_support">Подкрепа на <xliff:g id="app_name">%s</xliff:g></string>
     <string name="expand_content_description">Разширяване</string>
-    <string name="settings_ui_telemetry_description">Споделя данни за производителността, използването, хардуера и настройките на това приложение с Mozilla, за да ни помогне да направим Thunderbird по-добър</string>
     <string name="archiving_not_available_for_this_account">Архивирането не е достъпно за този профил.</string>
     <string name="push_info_notification_explanation_text">Когато използвате Push, <xliff:g id="app_name">%1$s</xliff:g> поддържа връзка с пощенския сървър. Android изисква показване на текущо уведомление, докато приложението е активно във фонов режим. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="message_view_menu_action_export_eml">Изнасяне като EML</string>

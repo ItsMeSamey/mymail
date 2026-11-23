@@ -8,7 +8,7 @@
 
 ## Product Value
 
-What problem does this solve for Thunderbird for Android users?
+What problem does this solve for Email for Android users?
 
 What is the core value users should get from this feature or workflow?
 

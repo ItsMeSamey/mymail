@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_notifications_description">Включите уведомления, чтобы не пропустить ни одного письма.</string>
     <string name="onboarding_permissions_allow_button">Разрешить</string>
     <string name="onboarding_permissions_contacts_description">Предоставьте доступ, чтобы иметь возможность предлагать контакты и отображать их имена и фотографии.</string>
+    <string name="onboarding_permissions_next_button">Далее</string>
 </resources>

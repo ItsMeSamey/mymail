@@ -9,7 +9,7 @@
 
     <fragment
         android:id="@+id/manageFoldersScreen"
-        android:name="com.fsck.k9.ui.managefolders.ManageFoldersFragment"
+        android:name="app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment"
         android:label="@string/account_setup_visibility_and_syncing"
         tools:layout="@layout/fragment_manage_folders"
         >
@@ -23,7 +23,7 @@
 
     <fragment
         android:id="@+id/folderSettingsScreen"
-        android:name="com.fsck.k9.ui.managefolders.FolderSettingsFragment"
+        android:name="app.smallthings.email.legacy.ui.managefolders.FolderSettingsFragment"
         android:label="@string/folder_settings_title"
         />
 

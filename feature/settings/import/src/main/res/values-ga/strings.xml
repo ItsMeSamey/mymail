@@ -11,12 +11,10 @@
     <string name="settings_import_oauth_error_oauth_flow_failed">Theip ar údarú leis an earráid seo a leanas: <xliff:g id="error"> %s</xliff:g></string>
     <string name="settings_import_oauth_error_oauth_not_supported">Ní thacaítear le OAuth 2.0 leis an soláthraí seo faoi láthair.</string>
     <string name="settings_import_general_settings_item">Socruithe ginearálta</string>
-    <string name="settings_import_pick_app_button">Iompórtáil ó aip</string>
     <string name="settings_import_pick_document_button">Roghnaigh comhad</string>
     <string name="settings_import_scan_qr_code_button">Scan an cód QR</string>
     <string name="settings_import_success_generic">D\'éirigh le hiompórtáil na socruithe</string>
     <string name="settings_import_authorization_required">Sínigh isteach le do thoil</string>
-    <string name="settings_import_pick_app_dialog_title">Iompórtáil ó aip</string>
     <string name="settings_import_password_required">Cuir isteach pasfhocail le do thoil</string>
     <string name="settings_import_authorization_and_password_required">Sínigh isteach agus cuir isteach pasfhocail</string>
     <string name="settings_import_failure">Theip ar iompórtáil na socruithe</string>
@@ -39,5 +37,4 @@
     <string name="settings_import_oauth_sign_in_with_google">Sínigh isteach le Google</string>
     <string name="settings_import_oauth_error_browser_not_found">Níorbh fhéidir leis an aip brabhsálaí a aimsiú le húsáid chun rochtain a dheonú ar do chuntas.</string>
     <string name="settings_import_oauth_description">Chun an cuntas ríomhphoist seo a úsáid, ní mór duit síniú isteach agus rochtain a thabhairt don aip ar do ríomhphoist.</string>
-    <string name="settings_import_app_version_not_supported">Ní thacaítear leis an leagan aipe.</string>
 </resources>

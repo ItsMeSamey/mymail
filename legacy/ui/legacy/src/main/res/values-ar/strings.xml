@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">فريق The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">فريق The Email Dog Walkers</string>
     <string name="source_code">الكود المصدري</string>
     <string name="app_license">Apache License, Version 2.0</string>
     <string name="about_project_title">مشروع مفتوح المصدر</string>
@@ -626,9 +626,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">ستظهر خلفية مختلفة أن الرسالة قد تمت قراءتها</string>
     <string name="global_settings_threaded_view_label">عرض مترابطة</string>
     <string name="global_settings_threaded_view_summary">إجمع الرسائل في محادثات</string>
-    <string name="upgrade_databases_title">تحديث قواعد البيانات</string>
     <string name="upgrade_databases_unspecified">يُحدث قواعد البيانات…</string>
-    <string name="upgrade_database_format">تحديث قاعدة بيانات الحساب \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">عرض تقسيم الشاشة</string>
     <string name="global_settings_splitview_always">دائمًا</string>
     <string name="global_settings_splitview_never">أبدًا</string>
@@ -750,7 +748,7 @@
     <string name="dialog_autocrypt_mutual_title">وضع التشفير التلقائي المتبادل</string>
     <string name="dialog_autocrypt_mutual_description_1">عادةً ما يتم تشفير الرسائل عن طريق الاختيار ، أو عند الرد على رسالة مشفرة.</string>
     <string name="dialog_autocrypt_mutual_description_2">إذا قام كل من المرسل والمستلم بتمكين الوضع المتبادل ، فسيتم تمكين التشفير افتراضيًا.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">لمعرفة المزيد يمكنك <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">النقر هنا</a>.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">لمعرفة المزيد يمكنك <a href="https://docs.autocrypt.org/">النقر هنا</a>.</string>
     <string name="general_settings_title">الإعدادات العامة</string>
     <string name="dialog_openkeychain_info_title">ليس هناك أي تطبيق أوبن بي جي بي مُثبّت</string>
     <string name="dialog_openkeychain_info_install">تثبيت</string>
@@ -833,7 +831,7 @@
     <string name="clipboard_label_name_and_email_address">الاسم وعنوان البريد الإلكتروني</string>
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
-    <string name="about_app_authors_thunderbird">فريق ثَندَربِرْد للهواتف الذكيّة</string>
+    <string name="about_app_authors_email">فريق ثَندَربِرْد للهواتف الذكيّة</string>
     <string name="open_camera">افتح الكاميرا</string>
     <string name="attach_file">إرفاق ملف</string>
     <string name="camera_permission_denied">تم رفض إذن الكاميرا! غير قادر على التقاط صورة</string>
@@ -842,9 +840,6 @@
     <string name="dialog_openkeychain_info_text">تطبيق OpenKeychain مطلوب لتمكين دعم التشفير من طرف إلى طرف.</string>
     <string name="push_info_notification_explanation_text">عند استخدام الدفع الفوري (Push)، يُبقي <xliff:g id="app_name">%1$s</xliff:g> على اتصال بخادم البريد. يتطلب أندرويد عرض إشعار مستمر عندما يكون التطبيق نشطًا في الخلفية. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="archiving_not_available_for_this_account">الأرشفة غير متاحة لهذا الحساب.</string>
-    <string name="settings_ui_telemetry_description">مشاركة بيانات الأداء والاستخدام والأجهزة وبيانات التخصيص حول هذا التطبيق مع موزيلا لمساعدتنا في تحسين ثندربرد</string>
-    <string name="settings_ui_telemetry_title">الاستخدام والبيانات التقنية</string>
-    <string name="settings_ui_data_collection">جمع البيانات</string>
     <string name="message_list_content_description_unread_prefix">غير مقروءة، %s</string>
     <string name="background_work_notification_remove_account">إزالة الحساب…</string>
     <string name="push_notification_grant_alarm_permission">انقر لمنح الإذن.</string>

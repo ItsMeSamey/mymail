@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-    <string name="about_app_authors_k9">Na Siúlóirí Madraí K-9</string>
-    <string name="about_app_authors_thunderbird">Foireann Soghluaiste Thunderbird</string>
+    <string name="about_app_authors_k9">Na Siúlóirí Madraí Email</string>
+    <string name="about_app_authors_email">Foireann Soghluaiste Email</string>
     <string name="source_code">Cód foinseach</string>
     <string name="get_help_title">Faigh cabhair</string>
     <string name="authors">Údair</string>
@@ -104,7 +104,6 @@
         <item quantity="many">%d torthaí á fháil</item>
         <item quantity="other">%d torthaí á fháil</item>
     </plurals>
-    <string name="upgrade_database_format">Bunachar sonraí cuntais \"<xliff:g id="account">%s</xliff:g>\" á uasghrádú</string>
     <string name="mark_all_as_read">Marcáil gach rud mar a léitear</string>
     <string name="loading_attachment">Iatán á luchtú…</string>
     <string name="unknown_recipient">&lt;Faighteoir Anaithnid&gt;</string>
@@ -132,7 +131,7 @@
     <string name="openpgp_enabled_error_msg">Ní thacaíonn cuid de na faighteoirí roghnaithe leis an ngné seo!</string>
     <string name="enable_encryption">Cumasaigh Criptiú</string>
     <string name="openpgp_encryption">Criptiú OpenPGP</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Is féidir leat <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">cliceáil anseo</a> chun tuilleadh a fhoghlaim.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Is féidir leat <a href="https://docs.autocrypt.org/">cliceáil anseo</a> chun tuilleadh a fhoghlaim.</string>
     <string name="account_settings_crypto_encrypt_subject">Criptigh ábhair theachtaireachta</string>
     <string name="push_notification_state_wait_network">Codladh go dtí go bhfuil líonra ar fáil</string>
     <string name="push_notification_state_alarm_permission_missing">Cead ar iarraidh chun aláraim a sceidealú</string>
@@ -661,7 +660,6 @@
     <string name="global_settings_background_as_unread_indicator_summary">Léireoidh cúlra eile gur léadh an teachtaireacht</string>
     <string name="global_settings_threaded_view_label">Amharc snáithithe</string>
     <string name="global_settings_threaded_view_summary">Grúpáil teachtaireachtaí trí chomhrá</string>
-    <string name="upgrade_databases_title">Bunachair shonraí a uasghrádú</string>
     <string name="upgrade_databases_unspecified">Bunachair shonraí á n-uasghrádú…</string>
     <string name="global_settings_splitview_mode_label">Taispeáin scáileán scoilte</string>
     <string name="global_settings_splitview_always">I gcónaí</string>
@@ -802,9 +800,6 @@
     <string name="clipboard_label_name_and_email_address">Ainm agus seoladh ríomhphoist</string>
     <string name="background_work_notification_remove_account">Cuntas á bhaint…</string>
     <string name="message_list_content_description_unread_prefix">gan léamh, %s</string>
-    <string name="settings_ui_data_collection">Bailiú sonraí</string>
-    <string name="settings_ui_telemetry_title">Úsáid agus sonraí teicniúla</string>
-    <string name="settings_ui_telemetry_description">Scaireanna feidhmíocht, úsáid, crua-earraí agus sonraí saincheaptha faoin app seo le Mozilla chun cabhrú linn a dhéanamh Thunderbird níos fearr</string>
     <string name="account_delete_dlg_instructions_fmt">Bainfear an cuntas \"<xliff:g id="account">%1$s</xliff:g>\" de <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="message_compose_reply_header_fmt_with_date">Ar <xliff:g id="sent_date">%1$s</xliff:g>, scríobh <xliff:g id="sender">%2$s</xliff:g>:</string>
     <plurals name="dialog_confirm_spam_message">

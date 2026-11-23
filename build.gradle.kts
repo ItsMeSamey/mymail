@@ -4,25 +4,23 @@ plugins {
     alias(libs.plugins.android.multiplatform.library) apply false
     alias(libs.plugins.android.lint) apply false
     alias(libs.plugins.android.test) apply false
-    alias(libs.plugins.compose) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.parcelize) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
-    alias(libs.plugins.jetbrains.compose) apply false
     alias(libs.plugins.buildconfig) apply false
 
-    id("thunderbird.dependency.check")
-    id("net.thunderbird.gradle.plugin.quality.coverage")
-    id("net.thunderbird.gradle.plugin.quality.spotless")
+    id("email.dependency.check")
+    id("app.smallthings.email.gradle.plugin.quality.coverage")
+    id("app.smallthings.email.gradle.plugin.quality.spotless")
     alias(libs.plugins.tb.featureflag.root)
 }
 
 featureFlag {
     val dir = project.layout.projectDirectory
-    schema.set(dir.file("config/featureflag/thunderbird_mobile_featureflag.schema.json"))
-    catalog.set(dir.file("config/featureflag/thunderbird_mobile_featureflag.catalog.json"))
+    schema.set(dir.file("config/featureflag/email_mobile_featureflag.schema.json"))
+    catalog.set(dir.file("config/featureflag/email_mobile_featureflag.catalog.json"))
 }
 
 tasks.withType<Test>().configureEach {

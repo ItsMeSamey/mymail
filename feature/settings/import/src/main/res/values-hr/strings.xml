@@ -29,11 +29,9 @@
     <string name="settings_import_server_name_format">Naziv servera: <xliff:g id="hostname">%s</xliff:g></string>
     <string name="settings_import_general_settings_item">Opće postavke</string>
     <string name="settings_import_oauth_sign_in">Prijavite se</string>
-    <string name="settings_import_pick_app_button">Uvezi iz aplikacije</string>
     <string name="settings_import_status_log_in_required">Prijava je obavezna</string>
     <string name="settings_import_oauth_error_oauth_flow_failed">Autorizacija nije uspjela sa sljedećom pogreškom: <xliff:g id="error">%s</xliff:g></string>
     <string name="settings_import_authorization_required">Molimo Vas prijavite se</string>
-    <string name="settings_import_pick_app_dialog_title">Uvezi iz aplikacije</string>
     <string name="settings_import_oauth_description">Za korištenje ovog računa e-pošte trebate se prijaviti i omogućiti aplikaciji pristup vašim emailovima.</string>
     <string name="settings_import_oauth_sign_in_with_google">Prijavite se s Googleom</string>
     <string name="settings_import_oauth_error_oauth_flow_canceled">Autorizacija poništena</string>

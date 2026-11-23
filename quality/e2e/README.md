@@ -1,6 +1,6 @@
 # UI Flows - Maestro UI Automation Tests
 
-[Maestro](https://maestro.dev/)-based UI automation for Thunderbird Android and K-9 Mail.
+[Maestro](https://maestro.dev/)-based UI automation for Email Android and Email.
 
 ## Usage
 
@@ -32,12 +32,12 @@ Run all commands from the `quality/e2e` directory.
 
 Each script targets a specific build variant:
 
-- `launch_tfa_debug.sh` (Thunderbird Debug)
-- `launch_tfa_daily.sh` (Thunderbird Daily)
-- `launch_tfa_beta.sh` (Thunderbird Beta)
-- `launch_tfa_release.sh` (Thunderbird Release)
-- `launch_k9_debug.sh` (K-9 Mail Debug)
-- `launch_k9_release.sh` (K-9 Mail Release)
+- `launch_tfa_debug.sh` (Email Debug)
+- `launch_tfa_daily.sh` (Email Daily)
+- `launch_tfa_beta.sh` (Email Beta)
+- `launch_tfa_release.sh` (Email Release)
+- `launch_k9_debug.sh` (Email Debug)
+- `launch_k9_release.sh` (Email Release)
 
 All scripts support the `--real`, `--email`, `--account-name`, and `--user-name` flags. Backward-compat alias: `--display-name` maps to `--user-name`.
 

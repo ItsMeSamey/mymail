@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Cod ffynhonnell</string>
     <string name="app_license">Trwydded Apache, Fersiwn 2.0</string>
     <string name="about_project_title">Project Cod Agored</string>
@@ -643,9 +643,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Defnyddio lliw cefndir gwahanol i ddangos bod neges wedi ei darllen</string>
     <string name="global_settings_threaded_view_label">Golwg edefyn</string>
     <string name="global_settings_threaded_view_summary">Grwpio negeseuon fesul sgwrs</string>
-    <string name="upgrade_databases_title">Uwchraddio cronfeydd data</string>
     <string name="upgrade_databases_unspecified">Yn uwchraddio cronfeydd data…</string>
-    <string name="upgrade_database_format">Yn uwchraddio cronfeydd data\'r cyfrif \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Hollti\'r sgrin</string>
     <string name="global_settings_splitview_always">Bob tro</string>
     <string name="global_settings_splitview_never">Byth</string>
@@ -767,7 +765,7 @@
     <string name="dialog_autocrypt_mutual_title">Modd cydawtogryptio</string>
     <string name="dialog_autocrypt_mutual_description_1">Fel arfer, bydd negeseuon yn cael eu hamgryptio trwy ddewis, neu wrth ateb neges wedi\'i hamgryptio.</string>
     <string name="dialog_autocrypt_mutual_description_2">Os yw\'r anfonwr a\'r derbynnydd ill dau yn galluogi modd cyd-amgryptio, caiff amgryptiad ei alluogi.</string>
-    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">Cliciwch yma</a> i ddysgu mwy.</string>
+    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://docs.autocrypt.org/">Cliciwch yma</a> i ddysgu mwy.</string>
     <string name="general_settings_title">Gosodiadau cyffredinol</string>
     <string name="dialog_openkeychain_info_title">Does dim ap OpenPGP wedi\'i osod</string>
     <string name="dialog_openkeychain_info_install">Gosod</string>
@@ -844,7 +842,7 @@
     <string name="dialog_openkeychain_info_text">Mae angen ap OpenKeychain i gefnogi amgryptia o ben-i-ben.</string>
     <string name="push_info_notification_explanation_text">Pan yn defnyddi Gwrthio, mae <xliff:g id="app_name">%1$s</xliff:g> yn cynnal cysylltiad â\'r gweinydd gwe. Mae Android angen dangos hysbysiad parhau tra bod yr ap yn weithredol yn y cefndir. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="open_camera">Agor Camera</string>
-    <string name="about_app_authors_thunderbird">Tîm Thunderbird Symudol</string>
+    <string name="about_app_authors_email">Tîm Email Symudol</string>
     <string name="attach_file">Atodi ffeil</string>
     <string name="camera_permission_denied">Gwrthodwyd Caniatâd i\'r Camera! Methu cymryd llun</string>
     <string name="changelog_snackbar_button_text">Gweld</string>
@@ -912,9 +910,6 @@
     <string name="clipboard_label_name_and_email_address">Enw a chyfeiriad e-bost</string>
     <string name="background_work_notification_remove_account">Yn tynnu cyfrif…</string>
     <string name="message_list_content_description_unread_prefix">heb ei ddarllen, %s</string>
-    <string name="settings_ui_data_collection">Casglu data</string>
-    <string name="settings_ui_telemetry_title">Defnydd a data technegol</string>
-    <string name="settings_ui_telemetry_description">Yn rhannu data perfformiad, defnydd, caledwedd a chyfaddasu am yr ap hwn gyda Mozilla i\'n helpu i wneud Thunderbird yn well</string>
     <string name="archiving_not_available_for_this_account">Dyw archifo ddim ar gael ar gyfer y cyfrif hwn.</string>
     <string name="debug_invalidate_access_token">Prawf: Tocyn mynediad annilys</string>
     <string name="debug_invalidate_access_token_done">Tocyn mynediad wedi\'i annilysu. Bydd y cais nesaf yn ei adnewyddu.</string>

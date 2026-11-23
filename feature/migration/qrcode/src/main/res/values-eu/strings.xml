@@ -5,5 +5,5 @@
     <string name="migration_qrcode_go_to_settings_button_text">Joan ezarpenetara</string>
     <string name="migration_qrcode_scanning_progress">%1$s(e)tik %2$s eskaneatuta</string>
     <string name="migration_qrcode_done_button_text">Egina</string>
-    <string name="migration_qrcode_scanning_instructions">Atzitu mahaigaineko Thunderbird-ek emandako QR kodea</string>
+    <string name="migration_qrcode_scanning_instructions">Eakaneatu QR kodea</string>
 </resources>

@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">K-9 Txakur-paseatzaileak</string>
+    <string name="about_app_authors_k9">Email Txakur-paseatzaileak</string>
     <string name="source_code">Iturburu-kodea</string>
     <string name="app_license">Apache lizentzia, 2.0 bertsioa</string>
     <string name="about_project_title">Kode Irekiko Proiektua</string>
@@ -634,9 +634,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Atzeko plano desberdin batek mezua irakurri dela erakutsiko du</string>
     <string name="global_settings_threaded_view_label">Harien ikuspegia</string>
     <string name="global_settings_threaded_view_summary">Elkartu mezuak elkarrizketetan</string>
-    <string name="upgrade_databases_title">Datu-baseak bertsio-berritzen</string>
     <string name="upgrade_databases_unspecified">Datu-baseak bertsio-berritzen…</string>
-    <string name="upgrade_database_format">\"<xliff:g id="account">%s</xliff:g>\" kontuaren datu-basea bertsio-berritzen</string>
     <string name="global_settings_splitview_mode_label">Erakutsi pantaila zatitua</string>
     <string name="global_settings_splitview_always">Beti</string>
     <string name="global_settings_splitview_never">Inoiz ez</string>
@@ -758,7 +756,7 @@
     <string name="dialog_autocrypt_mutual_title">Autocrypt aldebiko modua</string>
     <string name="dialog_autocrypt_mutual_description_1">Mezuak orokorrean zuk aukeratzean zifratzen dira, edo zifratutako mezu bati erantzutean.</string>
     <string name="dialog_autocrypt_mutual_description_2">Igorleak eta hartzaileak, biek gaitzen badute aldebiko modua, zifratzea lehenetsita gaituko da.</string>
-    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">Klik hemen</a> gehiago ikasteko.</string>
+    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://docs.autocrypt.org/">Klik hemen</a> gehiago ikasteko.</string>
     <string name="general_settings_title">Ezarpen orokorrak</string>
     <string name="dialog_openkeychain_info_title">Ez dago OpenPGP aplikaziorik instalatuta</string>
     <string name="dialog_openkeychain_info_install">Instalatu</string>
@@ -852,15 +850,12 @@
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Itzuli mezu-zerrendara</string>
     <string name="push_notification_state_alarm_permission_missing">Alarmak programatzeko baimena falta da</string>
     <string name="push_notification_grant_alarm_permission">Sakatu baimena emateko.</string>
-    <string name="about_app_authors_thunderbird">Thunderbird Mobile taldea</string>
+    <string name="about_app_authors_email">Email Mobile taldea</string>
     <string name="dialog_openkeychain_info_text">OpenKeychain aplikazioa beharrezkoa da muturretik muturrerako enkriptatzearen euskarria gaitzeko.</string>
     <string name="about_title"><xliff:g id="app_name">%s</xliff:g>ri buruz</string>
     <string name="push_info_notification_explanation_text">Push erabiltzean, <xliff:g id="app_name">%1$s</xliff:g>-k posta-zerbitzariarekin konexioa mantentzen du. Android-ek etengabeko jakinarazpena bistaratzea eskatzen du aplikazioa atzeko planoan aktibo dagoen bitartean. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="account_delete_dlg_instructions_fmt">\"<xliff:g id="account">%1$s</xliff:g>\" kontua <xliff:g id="app_name">%2$s</xliff:g>tik kenduko da.</string>
-    <string name="settings_ui_data_collection">Datu bilketa</string>
-    <string name="settings_ui_telemetry_title">Erabilera eta datu teknikoak</string>
     <string name="folder_settings_notifications_label">Jakinarazpenak</string>
-    <string name="settings_ui_telemetry_description">Aplikazio honi buruzko errendimendu, erabilera, hardware eta pertsonalizazio datuak partekatzen ditu Mozillarekin Thunderbird hobetzen laguntzeko</string>
     <string name="save_attachment_action">Gorde eranskina</string>
     <string name="folder_list_show_hidden_folders">Erakutsi ezkutuko karpetak</string>
     <string name="folder_settings_sync_label">Gaitu sinkronizazioa</string>

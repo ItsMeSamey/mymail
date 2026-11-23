@@ -9,9 +9,9 @@
 This design implements RFC 0004's local, bundled feature-flag catalog. It replaces the six per-app/per-build-type
 `FeatureFlagFactory` implementations with:
 
-- One JSON catalog (`config/featureflag/thunderbird_mobile_featureflag.catalog.json`) and JSON Schema (
-  `config/featureflag/thunderbird_mobile_featureflag.schema.json`), validated at build time.
-- A Gradle plugin (`:build-plugin:plugin`'s `net.thunderbird.gradle.plugin.featureflag`) that validates the catalog
+- One JSON catalog (`config/featureflag/email_mobile_featureflag.catalog.json`) and JSON Schema (
+  `config/featureflag/email_mobile_featureflag.schema.json`), validated at build time.
+- A Gradle plugin (`:build-plugin:plugin`'s `app.smallthings.email.gradle.plugin.featureflag`) that validates the catalog
   against the schema and generates a typed `FeatureFlagKey` enum from it.
 - A `core:featureflag` (Kotlin Multiplatform) runtime that loads the bundled catalog, resolves per-app/per-build-type
   overrides, and layers the existing runtime debug-override mechanism on top, all behind the unchanged
@@ -28,12 +28,12 @@ the reference implementation as spikes for a follow-up remote-catalog phase and 
 Feature flags are declared per app/build-type combination:
 
 ```text
-app-thunderbird/src/debug/kotlin/net/thunderbird/android/featureflag/TbFeatureFlagFactory.kt
-app-thunderbird/src/daily/kotlin/net/thunderbird/android/featureflag/TbFeatureFlagFactory.kt
-app-thunderbird/src/beta/kotlin/net/thunderbird/android/featureflag/TbFeatureFlagFactory.kt
-app-thunderbird/src/release/kotlin/net/thunderbird/android/featureflag/TbFeatureFlagFactory.kt
-app-k9mail/src/debug/kotlin/app/k9mail/featureflag/K9FeatureFlagFactory.kt
-app-k9mail/src/release/kotlin/app/k9mail/featureflag/K9FeatureFlagFactory.kt
+app-email/src/debug/kotlin/app/smallthings/email/android/featureflag/TbFeatureFlagFactory.kt
+app-email/src/daily/kotlin/app/smallthings/email/android/featureflag/TbFeatureFlagFactory.kt
+app-email/src/beta/kotlin/app/smallthings/email/android/featureflag/TbFeatureFlagFactory.kt
+app-email/src/release/kotlin/app/smallthings/email/android/featureflag/TbFeatureFlagFactory.kt
+app-compat/src/debug/kotlin/app/smallthings/email/compat/featureflag/LegacyMailFeatureFlagFactory.kt
+app-compat/src/release/kotlin/app/smallthings/email/compat/featureflag/LegacyMailFeatureFlagFactory.kt
 ```
 
 Each `FeatureFlagFactory.getCatalog(): Flow<List<FeatureFlag>>` hardcodes the full flag list and its enabled state for
@@ -77,8 +77,8 @@ The catalog and schema live at the repository root, outside any single module, s
 plugin (configuration time) and the `core:featureflag` runtime (packaged resource):
 
 ```text
-config/featureflag/thunderbird_mobile_featureflag.catalog.json
-config/featureflag/thunderbird_mobile_featureflag.schema.json
+config/featureflag/email_mobile_featureflag.catalog.json
+config/featureflag/email_mobile_featureflag.schema.json
 ```
 
 #### Schema shape
@@ -87,7 +87,7 @@ Catalog shape (JSON Schema draft-07, `additionalProperties: false` throughout):
 
 ```json
 {
-    "$schema": "thunderbird_mobile_featureflag.schema.json",
+    "$schema": "email_mobile_featureflag.schema.json",
     "version": "2026-06-18.1",
     "flags": [
         {
@@ -133,8 +133,8 @@ Catalog shape (JSON Schema draft-07, `additionalProperties: false` throughout):
 
 #### Fields explanation > The `overrides` field
 
-`overrides` is keyed by `app` (`thunderbird`, `k9`) and, within each app, by `build_type` (`debug`, `daily`, `beta`,
-`release` for Thunderbird; `debug`, `release` for K-9 Mail — matching each app's actual build types).
+`overrides` is keyed by `app` (`email`, `k9`) and, within each app, by `build_type` (`debug`, `daily`, `beta`,
+`release` for Email; `debug`, `release` for Email — matching each app's actual build types).
 
 Only keys that differ from `flags[].default` need to appear; an absent key or an absent/empty build-type block inherits
 the default.
@@ -145,15 +145,15 @@ schema, since JSON Schema cannot express a set-membership check).
 
 ### Build-time validation and code generation
 
-`net.thunderbird.gradle.plugin.featureflag.FeatureFlagPlugin` is applied at the root project and exposes a
+`app.smallthings.email.gradle.plugin.featureflag.FeatureFlagPlugin` is applied at the root project and exposes a
 `featureFlag { }` extension:
 
 ```kotlin
 // root build.gradle.kts
 featureFlag {
     val dir = project.layout.projectDirectory
-    schema.set(dir.file("config/featureflag/thunderbird_mobile_featureflag.schema.json"))
-    catalog.set(dir.file("config/featureflag/thunderbird_mobile_featureflag.catalog.json"))
+    schema.set(dir.file("config/featureflag/email_mobile_featureflag.schema.json"))
+    catalog.set(dir.file("config/featureflag/email_mobile_featureflag.catalog.json"))
 }
 ```
 
@@ -183,7 +183,7 @@ public enum class GeneratedFeatureFlagKey(
 > feature flag keys, without needing compatibility methods to parse a String to the value class type.
 
 The enum is generated exactly once, into `:core:featureflag`'s `commonMain` source set (default package
-`net.thunderbird.core.featureflag.keys`, default name `GeneratedFeatureFlagKey`), because every consumer already depends
+`app.smallthings.email.core.featureflag.keys`, default name `GeneratedFeatureFlagKey`), because every consumer already depends
 on that module; generating it anywhere else risks duplicate-class failures at dex merge. This answers the RFC's open
 question on typed keys: **generate**, do not hand-validate the existing scattered `object ...FeatureFlags` declarations.
 
@@ -194,14 +194,14 @@ the catalog is the forward-looking place to note which module "owns" a flag with
 Later, the `GeneratedFeatureFlagKey` can be renamed to `FeatureFlagKey` once the legacy is no more used in the app.
 
 A second task, `GenerateFeatureFlagRawResTask`, copies the catalog JSON into a generated Android `res/raw` directory so
-it ships as `R.raw.thunderbird_mobile_featureflag_catalog` on Android targets. This is wired per-module (not by the root
+it ships as `R.raw.email_mobile_featureflag_catalog` on Android targets. This is wired per-module (not by the root
 plugin) because the output directory is module-specific:
 
 ```kotlin
 // core/featureflag/build.gradle.kts
 val generateFeatureFlagRawRes = tasks.register<GenerateFeatureFlagRawResTask>(...) {
-    catalog.set(rootProject.layout.projectDirectory.file("config/featureflag/thunderbird_mobile_featureflag.catalog.json"))
-    resourceName.set("thunderbird_mobile_featureflag_catalog")
+    catalog.set(rootProject.layout.projectDirectory.file("config/featureflag/email_mobile_featureflag.catalog.json"))
+    resourceName.set("email_mobile_featureflag_catalog")
     outputResDir.set(layout.buildDirectory.dir("generated/featureflags/res"))
 }
 ```
@@ -238,16 +238,16 @@ interface FlagRegistryOverride {
 build types:
 
 ```kotlin
-// app-thunderbird
-data class ThunderbirdOverrides(
+// app-email
+data class EmailOverrides(
     val debug: FlagOverrides = emptyMap(),
     val daily: FlagOverrides = emptyMap(),
     val beta: FlagOverrides = emptyMap(),
     val release: FlagOverrides = emptyMap(),
 ) : FlagRegistryOverride { /* forBuildType(...) */ }
 
-// app-k9mail
-data class K9Overrides(
+// app-compat
+data class LegacyMailOverrides(
     val debug: FlagOverrides = emptyMap(),
     val release: FlagOverrides = emptyMap(),
 ) : FlagRegistryOverride { /* forBuildType(...) */ }
@@ -257,8 +257,8 @@ data class K9Overrides(
 `suspend fun load(): FeatureFlagCatalog<TFlagOverride>`), with one bundled implementation,`LocalFeatureFlagDataSource` (
 `expect`/`actual`):
 
-- Android `actual`: reads `R.raw.thunderbird_mobile_featureflag_catalog` via `Context.resources.openRawResource`.
-- JVM `actual`: reads the `thunderbird_mobile_featureflag.catalog.json` classpath resource (the same catalog file is
+- Android `actual`: reads `R.raw.email_mobile_featureflag_catalog` via `Context.resources.openRawResource`.
+- JVM `actual`: reads the `email_mobile_featureflag.catalog.json` classpath resource (the same catalog file is
   added as a `jvmMain` resource in `core/featureflag/build.gradle.kts`), which is what makes the catalog loadable and
   testable from plain JVM unit tests without an Android runtime.
 
@@ -367,22 +367,22 @@ class MultiFeatureFlagProviderEvaluator(
 ### Wiring and debug settings UI
 
 Each app's Koin module provides its own `FeatureFlagDataSource<TOverride>` /
-`BundledCatalogFeatureFlagProvider<TOverride>` pair and composes the provider chain, e.g. (Thunderbird):
+`BundledCatalogFeatureFlagProvider<TOverride>` pair and composes the provider chain, e.g. (Email):
 
 ```kotlin
-single<FeatureFlagDataSource<ThunderbirdOverrides>> {
+single<FeatureFlagDataSource<EmailOverrides>> {
     LocalFeatureFlagDataSource(
         androidContext(),
-        ThunderbirdOverrides.serializer()
+        EmailOverrides.serializer()
     )
 }
 single {
     BundledCatalogFeatureFlagProvider(
-        dataSource = get<FeatureFlagDataSource<ThunderbirdOverrides>>(),
+        dataSource = get<FeatureFlagDataSource<EmailOverrides>>(),
         logger = get()
     )
 }
-single<BundledFeatureFlagDefaults> { get<BundledCatalogFeatureFlagProvider<ThunderbirdOverrides>>() }
+single<BundledFeatureFlagDefaults> { get<BundledCatalogFeatureFlagProvider<EmailOverrides>>() }
 ```
 
 `DebugFeatureFlagSectionViewModel` (`feature:debug-settings`) is updated to read the full flag registry from
@@ -400,7 +400,7 @@ only change is where the flag list and baseline values come from.
    `GenerateFeatureFlagRawResTask`) and wire it at the root project and in `core/featureflag/build.gradle.kts`
    Verify the generated `GeneratedFeatureFlagKey` enum contains every key from the six factories.
 3. Add `FeatureFlagCatalog`/`FlagRegistry`/`FlagRegistryOverride`/`FeatureFlagDataSource`/`LocalFeatureFlagDataSource`to
-   `core:featureflag`, plus `ThunderbirdOverrides` and `K9Overrides` in their respective apps.
+   `core:featureflag`, plus `EmailOverrides` and `LegacyMailOverrides` in their respective apps.
 4. Add `BundledCatalogFeatureFlagProvider`, `BundledFeatureFlagDefaults`, and`RuntimeDebugOverrideFeatureFlagProvider` (
    with `FeatureFlagOverridesConfigStore`), and wire the resolution chain behind the existing `FeatureFlagProvider`
    facade in each app's Koin module.
@@ -411,7 +411,7 @@ only change is where the flag list and baseline values come from.
    `DefaultFeatureFlagOverrides`, `NoOpFeatureFlagOverrides`, `InMemoryFeatureFlagProvider`, and the per-feature
    `object ...FeatureFlags` declarations once every reference has moved to the catalog-backed path.
 8. Confirm every override key in the catalog exists in `flags[]` and every `overrides` entry only references
-   `thunderbird`/`k9` and their real build types (enforced by the plugin; a red build blocks the migration from
+   `email`/`k9` and their real build types (enforced by the plugin; a red build blocks the migration from
    drifting).
 
 Steps 1-6 can land as reviewable, additive slices while the old factories still exist and are still wired (both paths
@@ -432,7 +432,7 @@ Schema and catalog:
 Runtime (`core:featureflag`):
 
 - `LocalFeatureFlagDataSourceTest` (JVM): loading the real bundled catalog resource parses the expected flag count and
-  that both `thunderbird` and `k9` override entries deserialize with a non-empty `debug` override map.
+  that both `email` and `k9` override entries deserialize with a non-empty `debug` override map.
 - `RuntimeDebugOverrideFeatureFlagProviderTest`: overridden keys resolve to the override value; keys with no override
   fall through (`ErrorCode.FLAG_NOT_FOUND`); `setOverride` is reflected in the next evaluation; `clearAllOverrides`
   removes all overrides.
@@ -445,7 +445,7 @@ Runtime (`core:featureflag`):
 Manual verification:
 
 - Build each app/build-type combination and confirm `GeneratedFeatureFlagKey` and the packaged
-  `R.raw.thunderbird_mobile_featureflag_catalog` (Android) / classpath resource (JVM tests) resolve the same effective flags as the
+  `R.raw.email_mobile_featureflag_catalog` (Android) / classpath resource (JVM tests) resolve the same effective flags as the
   factory they replace, for every existing flag.
 - Exercise the debug settings screen on a debug build: toggle a flag, confirm it persists across an app restart (an
   improvement over today's in-memory-only override), and confirm "restore defaults" reverts to the

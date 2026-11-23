@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
     alias(libs.plugins.kotlin.parcelize)
 }
 
@@ -27,7 +27,6 @@ dependencies {
     implementation(projects.feature.notification.api)
 
     implementation(projects.plugins.openpgpApiLib.openpgpApi)
-    implementation(projects.feature.telemetry.api)
     implementation(projects.core.featureflag)
 
     api(libs.androidx.annotation)
@@ -49,9 +48,7 @@ dependencies {
 
     testImplementation(projects.core.android.account.fake)
     testImplementation(projects.core.testing)
-    testImplementation(libs.tb.mobile.components.ui.testing)
     testImplementation(projects.core.android.testing)
-    testImplementation(projects.feature.telemetry.noop)
     testImplementation(projects.mail.testing)
     testImplementation(projects.backend.imap)
     testImplementation(projects.mail.protocols.smtp)
@@ -64,13 +61,33 @@ dependencies {
     testImplementation(libs.jdom2)
     testImplementation(libs.mockito.kotlin)
 
+    // Real SQLite device fixtures; this self-target APK never starts the mail application.
+    androidTestImplementation(projects.legacy.storage)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit.ktx)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.assertk)
+    androidTestImplementation(libs.kotlin.test)
+    androidTestImplementation(libs.kotlin.test.junit)
+    androidTestImplementation(libs.koin.core)
+    androidTestImplementation(libs.tb.mobile.components.core.logging.testing)
+    androidTestImplementation(libs.mockito.android)
+    androidTestImplementation(libs.mockito.kotlin) {
+        exclude(group = "org.mockito", module = "mockito-core")
+    }
+
     // test fakes
     testImplementation(projects.feature.account.fake)
     testImplementation(projects.feature.notification.testing)
 }
 
 android {
-    namespace = "com.fsck.k9.core"
+    namespace = "app.smallthings.email.legacy.core"
+
+    defaultConfig {
+        testApplicationId = "app.smallthings.email.sqlite.tests"
+    }
 
     buildFeatures {
         buildConfig = true
@@ -80,6 +97,13 @@ android {
         unitTests {
             isIncludeAndroidResources = true
         }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        // Mockito Android needs extracted native libraries only in the isolated test APK.
+        variant.androidTest?.packaging?.jniLibs?.useLegacyPackaging?.set(true)
     }
 }
 

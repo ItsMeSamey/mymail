@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">Luchd-coiseachd nan con K-9</string>
+    <string name="about_app_authors_k9">Luchd-coiseachd nan con Email</string>
     <string name="source_code">An còd tùsail</string>
     <string name="app_license">Ceadachas Apache, tionndadh 2.0</string>
     <string name="about_project_title">Pròiseact le tùs fosgailte</string>
@@ -565,9 +565,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Nochdaidh cùlaibh eile a sheallas gun deach an teachdaireachd a leughadh</string>
     <string name="global_settings_threaded_view_label">Sealladh ann an snàithleanan</string>
     <string name="global_settings_threaded_view_summary">Buidhnich teachdaireachdan ann an còmhraidhean</string>
-    <string name="upgrade_databases_title">Ag àrdachadh nan stòr-dàta</string>
     <string name="upgrade_databases_unspecified">Ag àrdachadh nan stòr-dàta…</string>
-    <string name="upgrade_database_format">Ag àrdachadh stòr-dàta a’ chunntais “<xliff:g id="account">%s</xliff:g>”</string>
     <string name="global_settings_splitview_mode_label">Seall air sgrìn sgoilte</string>
     <string name="global_settings_splitview_always">An-còmhnaidh</string>
     <string name="global_settings_splitview_never">Chan ann idir</string>
@@ -684,7 +682,7 @@
     <string name="dialog_autocrypt_mutual_title">Modh co-dhàimh Autocrypt</string>
     <string name="dialog_autocrypt_mutual_description_1">Mar as trice, thèid teachdaireachdan a chrioptachadh ma thagh thu sin no ma chuireas tu freagairt gu teachdaireachd chrioptaichte.</string>
     <string name="dialog_autocrypt_mutual_description_2">Ma chuireas an dà chuid an seòladair ’s am faightear modh na co-dhàimh air, thèid an crioptachadh mar bhun-roghainn.</string>
-    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">Briog an-seo</a> airson barrachd fiosrachaidh.</string>
+    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://docs.autocrypt.org/">Briog an-seo</a> airson barrachd fiosrachaidh.</string>
     <string name="general_settings_title">Roghainnean coitcheann</string>
     <string name="ac_transfer_title">Teachdaireachd suidheachaidh Autocrypt</string>
     <string name="ac_transfer_msg_subject">Teachdaireachd suidheachaidh Autocrypt</string>
@@ -725,7 +723,7 @@
     <!--A user visible label for the name and email address copied to the clipboard-->
     <!--Might be displayed in a notification when deleting an account (in the background)-->
     <!--For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers.-->
-    <string name="about_app_authors_thunderbird">Sgioba mobile Thunderbird</string>
+    <string name="about_app_authors_email">Sgioba mobile Email</string>
     <string name="get_help_title">Faigh cobhair</string>
     <string name="save_attachment_action">Sàbhail an ceanglachan</string>
     <string name="unsubscribe_action">Crìoch air an fho-sgrìobhadh</string>
@@ -869,16 +867,13 @@
     <string name="action_add_to_contacts">Cuir ris an luchd-aithne</string>
     <string name="action_compose_message_to">Sgrìobh teachdaireachd gu</string>
     <string name="action_copy_email_address">Dèan lethbhreac de sheòladh a’ phuist-d</string>
-    <string name="settings_ui_telemetry_description">Bheir seo fiosrachadh mu dhèanadas, cleachdadh, bathar-cruaidh is dàta gnàthachaidh na h-aplacaid seo dha Mozilla ach an dèan sinn Thunderbird nas fheàrr</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Till gu liosta nan teachdaireachdan</string>
     <string name="action_copy_name_and_email_address">Dèan lethbhreac dhen ainm is de sheòladh a’ phuist-d</string>
     <string name="general_settings_show_compose_button_title">Seall putan sgrìobhaidh air fleod</string>
     <string name="message_details_missing_date">Tha am bann-cinn “Date” a dhìth</string>
     <string name="clipboard_label_name_and_email_address">An t-ainm is seòladh puist-d</string>
-    <string name="settings_ui_telemetry_title">Cleachdadh is dàta teicnigeach</string>
     <string name="message_details_toolbar_title">Mion-fhiosrachadh mun teachdaireachd</string>
     <string name="push_info_disable_push_action">Cuir Push à comas</string>
-    <string name="settings_ui_data_collection">Cruinneachadh dàta</string>
     <string name="general_settings_post_mark_as_unread_action_title">An dèidh dhut comharradh nach deach teachdaireachd a leughadh</string>
     <string name="push_info_disable_push_text">Mur eil thu ag iarraidh brath sa bhad nuair a thig teachdaireachd ùr a-steach, bu chòir dhut Push a chur à comas is Polling a chleachdadh. Bheir Polling sùil airson post ùr ag eadaramhan cunbhalach is chan èirich brathan ri linn.</string>
     <string name="message_details_loading_error">Dh’èirich mearachd rè luchdadh mion-fhiosrachadh na teachdaireachd.</string>

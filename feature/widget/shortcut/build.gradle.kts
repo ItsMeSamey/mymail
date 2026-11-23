@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 dependencies {
@@ -9,7 +9,7 @@ dependencies {
 }
 
 android {
-    namespace = "app.k9mail.feature.widget.shortcut"
+    namespace = "app.smallthings.email.compat.feature.widget.shortcut"
 }
 
 codeCoverage {

@@ -1,21 +1,24 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.account.server.certificate"
+    namespace = "app.smallthings.email.compat.feature.account.server.certificate"
     resourcePrefix = "account_server_certificate_"
 }
 
 dependencies {
     implementation(projects.core.common)
-    implementation(projects.core.ui.compose.common)
+    implementation(projects.core.ui.contract)
+    implementation(projects.core.ui.theme.api)
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(projects.feature.account.common)
 
     implementation(projects.mail.common)
     implementation(libs.okio)
 
-    testImplementation(projects.core.ui.compose.testing)
 }
 
 codeCoverage {

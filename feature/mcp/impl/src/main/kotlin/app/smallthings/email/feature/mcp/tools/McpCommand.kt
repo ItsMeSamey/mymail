@@ -1,0 +1,54 @@
+package app.smallthings.email.feature.mcp.tools
+
+import app.smallthings.email.feature.mcp.backend.MailKey
+import app.smallthings.email.feature.mcp.backend.MailMutation
+import app.smallthings.email.feature.mcp.backend.MailQuery
+import app.smallthings.email.feature.mcp.policy.Capability
+
+/** These objects contain credentials or mail content. Never log their properties. */
+sealed class McpCommand {
+    final override fun toString(): String = "McpCommand(<redacted>)"
+
+    class RequestConnection(val label: String) : McpCommand()
+    class ClaimConnection(val requestId: String, val proof: String) : McpCommand()
+    class OperationStatus(val connectionToken: String, val operationId: String) : McpCommand()
+}
+
+sealed class MailCommand(
+    val connectionToken: String?,
+    val operationId: String?,
+    val capability: Capability,
+    accountIds: Set<String>,
+    /** Validated normalized arguments, without transport secrets or the operation ID. */
+    val canonicalCommand: String,
+) : McpCommand() {
+    val accountIds: Set<String> = java.util.Collections.unmodifiableSet(LinkedHashSet(accountIds))
+
+    class ListAccounts(
+        token: String?, operationId: String?, val offset: Int, val limit: Int, canonical: String,
+    ) :
+        MailCommand(token, operationId, Capability.READ, emptySet(), canonical)
+
+    class ListFolders(
+        token: String?, operationId: String?, val accountId: String,
+        val offset: Int, val limit: Int, canonical: String,
+    ) : MailCommand(token, operationId, Capability.READ, setOf(accountId), canonical)
+
+    class Search(
+        token: String?, operationId: String?, val accountId: String, val query: MailQuery, canonical: String,
+    ) : MailCommand(token, operationId, Capability.READ, setOf(accountId), canonical)
+
+    class Read(
+        token: String?, operationId: String?, val key: MailKey,
+        val offset: Int, val limit: Int, val draft: Boolean,
+        val attachmentOffset: Int, val attachmentLimit: Int, canonical: String,
+    ) : MailCommand(token, operationId, Capability.READ, setOf(key.accountId), canonical)
+
+    class Mutate(
+        token: String?, operationId: String?, capability: Capability,
+        val mutation: MailMutation, canonical: String,
+    ) : MailCommand(token, operationId, capability, setOf(mutation.accountId), canonical)
+}
+
+/** Only fixed, non-content-bearing codes are exposed to the peer. */
+class McpToolInputException(val code: String = "invalid_arguments") : IllegalArgumentException(code)

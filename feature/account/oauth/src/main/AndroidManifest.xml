@@ -13,5 +13,21 @@
             tools:node="remove"
             />
 
+        <activity
+            android:name="app.smallthings.email.compat.feature.account.oauth.data.loopback.LoopbackOAuthActivity"
+            android:exported="false" />
+        <activity
+            android:name="app.smallthings.email.compat.feature.account.oauth.data.loopback.LoopbackOAuthReturnActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}.oauth" android:host="return" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

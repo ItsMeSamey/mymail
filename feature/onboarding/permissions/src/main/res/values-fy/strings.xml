@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Kontakten</string>
     <string name="onboarding_permissions_allow_button">Tastean</string>
     <string name="onboarding_permissions_skip_button">Oerslaan</string>
+    <string name="onboarding_permissions_next_button">Folgjende</string>
 </resources>

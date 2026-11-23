@@ -85,7 +85,7 @@
             android:padding="8dp"
             >
 
-            <com.fsck.k9.view.StatusIndicator
+            <app.smallthings.email.legacy.view.StatusIndicator
                 android:id="@+id/transferProgressGenerating"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
@@ -111,7 +111,7 @@
             android:padding="8dp"
             >
 
-            <com.fsck.k9.view.StatusIndicator
+            <app.smallthings.email.legacy.view.StatusIndicator
                 android:id="@+id/transferProgressSending"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
@@ -154,7 +154,7 @@
             android:padding="8dp"
             >
 
-            <com.fsck.k9.view.StatusIndicator
+            <app.smallthings.email.legacy.view.StatusIndicator
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:layout_gravity="center_vertical"

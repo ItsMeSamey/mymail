@@ -1,0 +1,237 @@
+package app.smallthings.email.compat.feature.account.server.validation.ui
+
+import androidx.lifecycle.viewModelScope
+import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
+import app.smallthings.email.compat.feature.account.common.ui.WizardConstants
+import app.smallthings.email.compat.feature.account.oauth.domain.AccountOAuthDomainContract
+import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthResult
+import app.smallthings.email.compat.feature.account.oauth.domain.entity.isOAuth
+import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
+import app.smallthings.email.compat.feature.account.server.certificate.domain.ServerCertificateDomainContract
+import app.smallthings.email.compat.feature.account.server.certificate.domain.entity.ServerCertificateError
+import app.smallthings.email.compat.feature.account.server.validation.domain.ServerValidationDomainContract
+import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Effect
+import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Error
+import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Event
+import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.State
+import app.smallthings.email.legacy.mail.server.ServerSettingsValidationResult
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthClientId
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthRedirectUri
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
+
+@Suppress("TooManyFunctions")
+abstract class BaseServerValidationViewModel(
+    private val accountStateRepository: AccountDomainContract.AccountStateRepository,
+    private val validateServerSettings: ServerValidationDomainContract.UseCase.ValidateServerSettings,
+    private val authorizationStateRepository: AccountOAuthDomainContract.AuthorizationStateRepository,
+    private val certificateErrorRepository: ServerCertificateDomainContract.ServerCertificateErrorRepository,
+    override val oAuthViewModel: AccountOAuthContract.ViewModel,
+    override val isIncomingValidation: Boolean = true,
+    initialState: State? = null,
+) : BaseViewModel<State, Event, Effect>(
+    initialState = initialState ?: accountStateRepository.getState().toServerValidationState(isIncomingValidation),
+    durableEffects = true,
+),
+    ServerValidationContract.ViewModel {
+
+    override fun event(event: Event) {
+        when (event) {
+            Event.LoadAccountStateAndValidate -> handleOneTimeEvent(event, ::loadAccountStateAndValidate)
+            is Event.OnOAuthResult -> onOAuthResult(event.result)
+            Event.ValidateServerSettings -> onValidateConfig()
+            Event.OnNextClicked -> navigateNext()
+            Event.OnBackClicked -> onBack()
+            Event.OnRetryClicked -> onRetry()
+            Event.OnCertificateAccepted -> onRetry()
+        }
+    }
+
+    private fun loadAccountStateAndValidate() {
+        updateState {
+            accountStateRepository.getState().toServerValidationState(isIncomingValidation)
+        }
+        onValidateConfig()
+    }
+
+    private fun onValidateConfig() {
+        if (state.value.isSuccess) {
+            navigateNext()
+        } else if (state.value.serverSettings.isOAuth()) {
+            checkOAuthState()
+        } else {
+            validateServerSettings()
+        }
+    }
+
+    private fun checkOAuthState() {
+        val authorizationState = accountStateRepository.getState().authorizationState
+        if (authorizationState != null) {
+            if (authorizationStateRepository.isAuthorized(authorizationState)) {
+                validateServerSettings()
+            } else {
+                startOAuthSignIn()
+            }
+        } else {
+            startOAuthSignIn()
+        }
+    }
+
+    private fun startOAuthSignIn() {
+        val serverSettings = state.value.serverSettings
+        val hostname = serverSettings?.host
+        val emailAddress = state.value.emailAddress
+        val profileSettings = accountStateRepository.getState().incomingServerSettings ?: serverSettings
+
+        if (hostname == null || emailAddress == null) {
+            updateError(Error.UnknownError("Hostname or email address not set"))
+            return
+        } else {
+            oAuthViewModel.initState(
+                AccountOAuthContract.State(
+                    hostname = hostname,
+                    emailAddress = emailAddress,
+                    perAccountPresetKey = profileSettings?.clientIdPresetKey ?: "",
+                    customOauthClientId = profileSettings?.clientIdOauthClientId,
+                    customOauthRedirectUri = profileSettings?.clientIdOauthRedirectUri,
+                ),
+            )
+            // Native state collectors may render synchronously and register the OAuth callback.
+            // Publish the sign-in screen only after its stable account identity is initialized.
+            updateState { state ->
+                state.copy(
+                    needsAuthorization = true,
+                )
+            }
+        }
+    }
+
+    private fun onOAuthResult(result: OAuthResult) {
+        if (result is OAuthResult.Success) {
+            accountStateRepository.setAuthorizationState(result.authorizationState)
+            updateState {
+                it.copy(
+                    needsAuthorization = false,
+                )
+            }
+
+            validateServerSettings()
+        }
+    }
+
+    private fun validateServerSettings() {
+        viewModelScope.launch {
+            val serverSettings = state.value.serverSettings
+            if (serverSettings == null) {
+                updateError(Error.UnknownError("Server settings not set"))
+                return@launch
+            }
+
+            updateState {
+                it.copy(isLoading = true)
+            }
+
+            val result = validateServerSettings.execute(serverSettings)
+            // A canceled screen must not publish a late result from a non-cooperative validator.
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            when (result) {
+                ServerSettingsValidationResult.Success -> updateSuccess()
+
+                is ServerSettingsValidationResult.AuthenticationError -> updateError(
+                    Error.AuthenticationError(result.serverMessage),
+                )
+
+                is ServerSettingsValidationResult.CertificateError -> updateError(
+                    Error.CertificateError(result.certificateChain),
+                )
+
+                ServerSettingsValidationResult.ClientCertificateError.ClientCertificateExpired -> updateError(
+                    Error.ClientCertificateExpired,
+                )
+
+                ServerSettingsValidationResult.ClientCertificateError.ClientCertificateRetrievalFailure -> updateError(
+                    Error.ClientCertificateRetrievalFailure,
+                )
+
+                is ServerSettingsValidationResult.NetworkError -> updateError(
+                    Error.NetworkError(result.exception),
+                )
+
+                is ServerSettingsValidationResult.ServerError -> updateError(
+                    Error.ServerError(result.serverMessage),
+                )
+
+                is ServerSettingsValidationResult.MissingServerCapabilityError -> updateError(
+                    Error.MissingServerCapabilityError(result.capabilityName),
+                )
+
+                is ServerSettingsValidationResult.UnknownError -> updateError(
+                    Error.UnknownError(result.exception.message ?: "Unknown error"),
+                )
+            }
+        }
+    }
+
+    private fun updateSuccess() {
+        updateState {
+            it.copy(
+                isLoading = false,
+                isSuccess = true,
+            )
+        }
+
+        viewModelScope.launch {
+            delay(WizardConstants.CONTINUE_NEXT_DELAY)
+            navigateNext()
+        }
+    }
+
+    private fun updateError(error: Error) {
+        if (error is Error.CertificateError) {
+            val serverSettings = checkNotNull(state.value.serverSettings)
+
+            certificateErrorRepository.setCertificateError(
+                ServerCertificateError(
+                    hostname = serverSettings.host,
+                    port = serverSettings.port,
+                    certificateChain = error.certificateChain,
+                ),
+            )
+        }
+
+        updateState {
+            it.copy(
+                error = error,
+                isLoading = false,
+                isSuccess = false,
+            )
+        }
+    }
+
+    private fun onBack() {
+        navigateBack()
+    }
+
+    private fun onRetry() {
+        updateState {
+            it.copy(
+                error = null,
+            )
+        }
+        onValidateConfig()
+    }
+
+    private fun navigateBack() {
+        viewModelScope.coroutineContext.cancelChildren()
+        emitEffect(Effect.NavigateBack)
+    }
+
+    private fun navigateNext() {
+        viewModelScope.coroutineContext.cancelChildren()
+        emitEffect(Effect.NavigateNext)
+    }
+}

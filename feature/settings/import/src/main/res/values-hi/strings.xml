@@ -2,12 +2,10 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="settings_import_title">सेटिंग्स को आयात करें</string>
     <string name="settings_import_pick_document_button">फ़ाईल पसंद करें</string>
-    <string name="settings_import_pick_app_dialog_title">ऐप से आयात करें</string>
     <string name="settings_import_authorization_and_password_required">कृपया साइन इन करें और पासवर्ड दर्ज करें</string>
     <string name="settings_import_partial_failure">कुछ सेटिंग आयात करने में विफल</string>
     <string name="settings_import_server_name_format">सर्वर नाम: <xliff:g id="hostname">%s</xliff:g></string>
     <string name="settings_import_oauth_error_oauth_flow_canceled">प्राधिकरण रद्द कर दिया गया</string>
-    <string name="settings_import_pick_app_button">ऐप से आयात करें</string>
     <string name="settings_import_status_error">आयात विफलता</string>
     <string name="settings_import_incoming_server_password_hint">इनकमिंग सर्वर पासवर्ड</string>
     <string name="settings_import_outgoing_server_password_hint">आउटगोइंग सर्वर पासवर्ड</string>
@@ -36,5 +34,4 @@
         <item quantity="other">\"<xliff:g id="account">%s</xliff:g>\" खाते का उपयोग करने के लिए आपको सर्वर पासवर्ड प्रदान करना होगा।</item>
     </plurals>
     <string name="settings_import_oauth_description">इस ईमेल खाते का उपयोग करने के लिए, आपको साइन इन करना होगा और ऐप को अपने ईमेल तक पहुंच प्रदान करनी होगी।</string>
-    <string name="settings_import_app_version_not_supported">ऐप्प संस्करण समर्थित नहीं है।</string>
 </resources>

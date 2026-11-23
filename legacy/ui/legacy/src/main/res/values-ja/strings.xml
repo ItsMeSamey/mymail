@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">ソースコード</string>
     <string name="app_license">Apache License, Version 2.0</string>
     <string name="about_project_title">オープンソースプロジェクト</string>
@@ -628,9 +628,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">背景を変更してメッセージが既読であることを表示します</string>
     <string name="global_settings_threaded_view_label">スレッド表示</string>
     <string name="global_settings_threaded_view_summary">メッセージを会話ごとにグループ化します</string>
-    <string name="upgrade_databases_title">データベースを更新中</string>
     <string name="upgrade_databases_unspecified">データベースを更新中…</string>
-    <string name="upgrade_database_format">アカウントのデータベースを更新中 \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">分割画面を表示する</string>
     <string name="global_settings_splitview_always">常に分割</string>
     <string name="global_settings_splitview_never">分割しない</string>
@@ -752,7 +750,7 @@
     <string name="dialog_autocrypt_mutual_title">Autocrypt Mutual (相互) モード</string>
     <string name="dialog_autocrypt_mutual_description_1">通常、メッセージは選択したときや、暗号化されたメッセージに返信するときに暗号化されます。</string>
     <string name="dialog_autocrypt_mutual_description_2">送信者と受信者の両方が Mutual (相互) モードを有効にすると、既定で暗号化が有効になります。</string>
-    <string name="dialog_autocrypt_mutual_learn_more">詳細は <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">ここをクリック</a> してください。</string>
+    <string name="dialog_autocrypt_mutual_learn_more">詳細は <a href="https://docs.autocrypt.org/">ここをクリック</a> してください。</string>
     <string name="general_settings_title">一般設定</string>
     <string name="dialog_openkeychain_info_title">OpenPGP アプリがインストールされていません</string>
     <string name="dialog_openkeychain_info_install">インストール</string>
@@ -849,11 +847,8 @@
     <string name="general_settings_post_mark_as_unread_action_return_to_list">メッセージ一覧に戻る</string>
     <string name="push_notification_grant_alarm_permission">タップして権限を付与してください。</string>
     <string name="push_notification_state_alarm_permission_missing">アラームを設定する権限がありません</string>
-    <string name="about_app_authors_thunderbird">Thunderbird Mobile Team</string>
+    <string name="about_app_authors_email">Email Mobile Team</string>
     <string name="folder_settings_notifications_label">通知</string>
-    <string name="settings_ui_data_collection">データ収集</string>
-    <string name="settings_ui_telemetry_title">使用状況と技術データ</string>
-    <string name="settings_ui_telemetry_description">このアプリのパフォーマンス情報、使用状況、ハードウェア情報、設定を Mozilla に共有して Thunderbird の改善に協力します</string>
     <string name="folder_settings_push_label">プッシュ同期する</string>
     <string name="folder_list_show_hidden_folders">隠しフォルダーを表示</string>
     <string name="folder_settings_sync_label">一定間隔で同期する</string>

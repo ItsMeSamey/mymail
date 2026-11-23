@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.feature.account.storage.legacy"
+    namespace = "app.smallthings.email.feature.account.storage.legacy"
 }
 
 dependencies {

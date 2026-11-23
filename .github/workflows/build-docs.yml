@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build-docs:
-    if: ${{ github.repository_owner == 'thunderbird' }}
+    if: ${{ github.repository_owner == 'email' }}
     runs-on: ubuntu-latest
     environment: botmobile
     steps:
@@ -54,7 +54,7 @@ jobs:
           mdbook build docs --dest-dir="${BUILD_DIR}"
 
           # Copy the remote feature-flag catalog to the assets folder
-          cp "config/featureflag/thunderbird_mobile_featureflag.catalog.json" "${BUILD_DIR}/assets/thunderbird_mobile_featureflag.catalog.json"
+          cp "config/featureflag/email_mobile_featureflag.catalog.json" "${BUILD_DIR}/assets/email_mobile_featureflag.catalog.json"
 
           echo "Build output preview:"
           ls -la "${BUILD_DIR}" || true

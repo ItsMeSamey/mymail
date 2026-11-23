@@ -38,8 +38,5 @@
     <string name="settings_import_oauth_error_oauth_not_supported">OAuth 2.0 nu este acceptat în prezent cu acest furnizor.</string>
     <string name="settings_import_oauth_error_browser_not_found">Aplicația nu a putut găsi un navigator web pe care să îl folosească pentru a acorda acces la cont.</string>
     <string name="settings_import_general_settings_item">Preferințe generale</string>
-    <string name="settings_import_pick_app_button">Import din aplicație</string>
-    <string name="settings_import_pick_app_dialog_title">Import din aplicație</string>
     <string name="settings_import_scan_qr_code_button">Scanează codul QR</string>
-    <string name="settings_import_app_version_not_supported">Versiunea aplicației nu este compatibilă.</string>
 </resources>

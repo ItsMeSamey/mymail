@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Contactos</string>
     <string name="onboarding_permissions_allow_button">Permitir</string>
     <string name="onboarding_permissions_skip_button">Saltar</string>
+    <string name="onboarding_permissions_next_button">Seguinte</string>
 </resources>

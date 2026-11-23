@@ -5,8 +5,6 @@
     <string name="background_work_notification_remove_account">Тіркелгіні өшіруде…</string>
     <string name="clipboard_label_name_and_email_address">Аты-жөні және электрондық пошта адресі</string>
     <string name="message_list_error_title">Қате</string>
-    <string name="settings_ui_data_collection">Деректер жинау</string>
-    <string name="settings_ui_telemetry_title">Пайдалану және техникалық мәліметтер</string>
     <string name="source_code">Бастапқы коды</string>
     <string name="app_license">Apache лицензиясы, 2.0 нұсқасы</string>
     <string name="about_website_title">Сайт</string>
@@ -27,6 +25,6 @@
     <string name="camera_permission_denied">Камераға рұқсат берілмеді! Фото түсіру мүмкін емес</string>
     <string name="changelog_snackbar_text">Бұл шығарылымдағы жаңа мүмкіндіктерді біліңіз</string>
     <string name="account_delete_dlg_instructions_fmt">\"<xliff:g id="account">%1$s</xliff:g>\" есептік жазбасы <xliff:g id="app_name">%2$s</xliff:g> қолданбасынан жойылады.</string>
-    <string name="about_app_authors_thunderbird">Thunderbird мобильдік әзірлеу тобы</string>
-    <string name="about_app_authors_k9">K-9 ит серуендетушілері</string>
+    <string name="about_app_authors_email">Email мобильдік әзірлеу тобы</string>
+    <string name="about_app_authors_k9">Email ит серуендетушілері</string>
 </resources>

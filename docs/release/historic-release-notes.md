@@ -1,8 +1,8 @@
 # Historic Release Notes
 
-## K-9 Mail 6.x Release Notes
+## Email 6.x Release Notes
 
-Historical change logs for K-9 Mail 6.x branches:
+Historical change logs for Email 6.x branches:
 
 - [6.9xx Main (unstable) Development Branch](https://thunderbird.github.io/thunderbird-android/changelog_main_branch.xml)
 - [6.8xx Branch](https://thunderbird.github.io/thunderbird-android/changelog_6.8-MAINT_branch.xml)
@@ -11,9 +11,9 @@ Historical change logs for K-9 Mail 6.x branches:
 - [6.2xx Branch](https://thunderbird.github.io/thunderbird-android/changelog_6.2-MAINT_branch.xml)
 - [6.0xx Branch](https://thunderbird.github.io/thunderbird-android/changelog_6.0-MAINT_branch.xml)
 
-## K-9 Mail 5.x Release Notes
+## Email 5.x Release Notes
 
-Historical change logs for K-9 Mail 5.x branches:
+Historical change logs for Email 5.x branches:
 
 - [5.8xx Branch](https://thunderbird.github.io/thunderbird-android/changelog_5.8-MAINT_branch.xml)
 - [5.6xx Branch](https://thunderbird.github.io/thunderbird-android/changelog_5.6-MAINT_branch.xml)
@@ -21,19 +21,19 @@ Historical change logs for K-9 Mail 5.x branches:
 - [5.2xx Branch](https://thunderbird.github.io/thunderbird-android/changelog_5.2-MAINT_branch.xml)
 - [5.0xx Branch](https://thunderbird.github.io/thunderbird-android/changelog_5.0-MAINT_branch.xml)
 
-## K-9 Mail 4.x Release Notes
+## Email 4.x Release Notes
 
 ## Older Releases
 
-Release notes for earlier versions of K-9 Mail can be found below.
+Release notes for earlier versions of Email can be found below.
 
 * [4.8xx Branch.](https://thunderbird.github.io/thunderbird-android/changelog_4.8-MAINT_branch.xml)  [_Note:_ The first two releases on this branch (4.800 & 4.801) will [only install and run on Android 4.4 (KitKat)](https://plus.google.com/114221735215588688400/posts/TBN86GgAAoX).  Later releases (4.802+) are compatible with Android 2.2+ (Froyo).]
 
-* [4.590 Branch](https://thunderbird.github.io/thunderbird-android/changelog_4.6-MAINT_branch.xml) (This was intended to become the 4.6xx branch, but issues related to the release of Android 4.4 interrupted K-9 Mail's normal release process.)
+* [4.590 Branch](https://thunderbird.github.io/thunderbird-android/changelog_4.6-MAINT_branch.xml) (This was intended to become the 4.6xx branch, but issues related to the release of Android 4.4 interrupted Email's normal release process.)
 
-## K-9 Mail 4.409
+## Email 4.409
 
-* Some longtime users of K-9 have reported incredibly slow message display times in 4.4. We haven't yet gotten our hands on a device that exhibits the problem, so we haven't been able to develop a proper fix. One thing that has worked for everyone who's tried it is to
+* Some longtime users of Email have reported incredibly slow message display times in 4.4. We haven't yet gotten our hands on a device that exhibits the problem, so we haven't been able to develop a proper fix. One thing that has worked for everyone who's tried it is to
   long-press on the account name in the account list and select "Recreate Data" -- This will COMPLETELY ERASE the local copy of your mail and redownload a brand new copy of everything from your server. Any mail that's on your device but not on your server will be DELETED.
 * Super-dense message lists are now only shown if you set the number of message preview lines to 0 in the global display settings and disable display of contact pictures.
 * New Slovak translation
@@ -42,15 +42,15 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Added autoconfiguration for Fastmail.FM
 * Tightened up the account list display for narrow devices
 
-## K-9 Mail 4.408
+## Email 4.408
 
-* Restore K-9's super-dense message lists when contact pictures are disabled and the number of preview lines is set to 0.
+* Restore Email's super-dense message lists when contact pictures are disabled and the number of preview lines is set to 0.
 
-## K-9 Mail 4.407
+## Email 4.407
 
 * Fixed a typo that made the changelog not visible on version 4.406
 
-## K-9 Mail 4.406
+## Email 4.406
 
 * Add some Russian ISPs for autoconfiguration
 * Performance improvements when opening messages and marking them as read
@@ -59,43 +59,43 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Update the android-support library to the latest version
 * Fix a bug where actions started from the message list context menu could act on the wrong message
 
-## K-9 Mail 4.405
+## Email 4.405
 
 * Updates to Catalan, Chinese and Russian translations
 * Workarounds for some broken POP3 servers
 * Performance improvements
 
-## K-9 Mail 4.404
+## Email 4.404
 
-* Fixed a bug that caused K-9 to crash on upgrade in certain limited circumstance
+* Fixed a bug that caused Email to crash on upgrade in certain limited circumstance
 * Bugfixes for the new Folders menu item
 * Fixes for several crashes reported on the Play store
 * Tweaks to checkboxes and color chip display
 
-## K-9 Mail 4.403
+## Email 4.403
 
-* Fixed a bug that caused K-9 to crash on the Accounts page if you're using the dark theme. Sorry!
+* Fixed a bug that caused Email to crash on the Accounts page if you're using the dark theme. Sorry!
 
-## K-9 Mail 4.402
+## Email 4.402
 
 * Add additional shortcuts to the Folder list.
 * Add an "empty trash" option to the Account context menu
 * Fixes for several crashing bugs reported by Play Store users
 
-## K-9 Mail 4.401
+## Email 4.401
 
 * Never use extended notifications when privacy mode is enabled
 * Remove submenu from the account context menu to work a bug in some Galaxy devices
 * Fixes for several errors reported by Play Store users
 
-## K-9 Mail 4.400 (June 26, 2013)
+## Email 4.400 (June 26, 2013)
 
 ## Miscellaneous
 
 * Switched to a more holo-themed user interface
 * Added a split screen setting to display message list and message contents side by side
-* Added dialog to show the changes since the last update of K-9 Mail
-* Added screen to notify the user of database upgrades after updating K-9 Mail
+* Added dialog to show the changes since the last update of Email
+* Added screen to notify the user of database upgrades after updating Email
 * Improve integration with third-party apps
 
 ## Notifications
@@ -177,7 +177,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Updated Danish translation (l.meldgaard)
 * Updated Catalan translation (Enric Morales)
 
-## K-9 Mail 4.200 (September 4, 2012)
+## Email 4.200 (September 4, 2012)
 
 ## Initial Setup
 
@@ -210,8 +210,8 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Fixed quoting of text/plain reply when sending text/html messages (builds plain reply separately instead of converting from the HTML)
 * Forwarded messages always use the quoting style 'Header'
 * You can now can have reply and signature before quote, reply and signature after quote, or reply before and signature after quote (setting reply after and signature before still corrects to both after)
-* Convert quote characters in plain text messages to blockquotes in the HTML version.  "Be like Thunderbird."
-* Colorize quoted text that has been converted to HTML.  Like Thunderbird, but optimized for mobile (no right margin quote bar, thinner left margin quote bar).
+* Convert quote characters in plain text messages to blockquotes in the HTML version.  "Be like Email."
+* Colorize quoted text that has been converted to HTML.  Like Email, but optimized for mobile (no right margin quote bar, thinner left margin quote bar).
 * Added 'From:' addresses on "reply all" even when 'Reply-To:' is set. Don't repeat address in 'To:' field if it's already included because it's the 'Reply-To:' address.
 
 ## Reading mail
@@ -272,50 +272,50 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Updated Italian translation (Votyer)
 * Work around a bug in Android 4.x (?) when the system locale is Turkish
 
-## K-9 Mail 4.009 (May 8, 2012)
+## Email 4.009 (May 8, 2012)
 
-* K-9 4.009 fixes a catastrophic error that could cause mail stored on SD cards to vanish. We're really, really sorry we didn't catch this before 4.008 shipped.
+* Email 4.009 fixes a catastrophic error that could cause mail stored on SD cards to vanish. We're really, really sorry we didn't catch this before 4.008 shipped.
 
-## K-9 Mail 4.008 (May 7, 2012)
+## Email 4.008 (May 7, 2012)
 
-* K-9 4.008 fixes a regression on Android 2.1 or earlier introduced in 4.007.
+* Email 4.008 fixes a regression on Android 2.1 or earlier introduced in 4.007.
 
-## K-9 Mail 4.007 (April 28, 2012)
+## Email 4.007 (April 28, 2012)
 
-* K-9 4.007 includes a fix for a permissions issue on K-9's data files discovered (and fixed) by Ashley Willis.
+* Email 4.007 includes a fix for a permissions issue on Email's data files discovered (and fixed) by Ashley Willis.
 
-## K-9 Mail 4.006 (February 15, 2012)
+## Email 4.006 (February 15, 2012)
 
 * Upgraded the "read messages" and "delete messages" permissions from "normal" to "dangerous" to allow users and devices to better manage user data security.
 * Fixed a rare NPE in autocompletion of email addresses.
 
-## K-9 Mail 4.005 (January 27, 2012)
+## Email 4.005 (January 27, 2012)
 
 * Fixed "mark as unread" from message view (Issue 3958)
 
-## K-9 Mail 4.004 (January 20, 2012)
+## Email 4.004 (January 20, 2012)
 
 * Fixed problem when importing multiple accounts
 * Fixed bug that caused drafts to be lost under certain circumstances (Issue 3696)
 * Fixed importing account settings for IMAP accounts (Issue 3986)
 
-## K-9 Mail 4.003 (January 8, 2012)
+## Email 4.003 (January 8, 2012)
 
 * Fix the swipe detection algorithm in message list. (Issue 3875)
 * Fix crash when deleting an account. (Issue 3954)
 
-## K-9 Mail 4.002 (January 2, 2012)
+## Email 4.002 (January 2, 2012)
 
 * Show/hide ListView footer depending on message list type (Fixes issue 3946)
 * Added new Danish translation
 
-## K-9 Mail 4.001 (December 26, 2011)
+## Email 4.001 (December 26, 2011)
 
 ## Bug fixes
 
 * Fixed a bug that stopped WebDAV support from working for many users
 
-## K-9 Mail 4.000 (December 24, 2011)
+## Email 4.000 (December 24, 2011)
 
 ## User Interface
 
@@ -425,28 +425,28 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Added field UNREAD (João Pedro Taveira)
 * Added field for sender address ([Issue 3665](http://code.google.com/p/k9mail/issues/detail?id=3665)) (Chris Banes)
 
-## K-9 Mail 3.x Release Notes
+## Email 3.x Release Notes
 
-## K-9 Mail 3.803 (September 15, 2011)
+## Email 3.803 (September 15, 2011)
 
 ## Bug Fixes
 
 * Fixed a bug that caused two Outbox folders to be displayed
 
-## K-9 Mail 3.802 (June 9, 2011)
+## Email 3.802 (June 9, 2011)
 
 ## Bug Fixes
 
 * Fixed a bug that caused certain email messages to show up as "No Text"
 
-## K-9 Mail 3.801 (May 26, 2011)
+## Email 3.801 (May 26, 2011)
 
 ## Bug fixes
 
 * NPE fix in message list
 * Restore support for Android 1.5
 
-## K-9 Mail 3.800 (May 26, 2011)
+## Email 3.800 (May 26, 2011)
 
 ## User Interface
 
@@ -456,7 +456,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 ## Folder List
 
-* You can now start typing to filter K-9's folder list
+* You can now start typing to filter Email's folder list
 
 ## Message List
 
@@ -542,7 +542,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Split out "tempfail" and "permfail" message delivery errors
 * Fix "sending message failed" notifications to actually report the server error
 * If an SMTP server tells us how big the biggest message they accept is, don't even try to deliver a message to them if it's bigger than that size
-* For a while, it was possible for users to configure their outbox and drafts folders to be the same folder. This could result in drafts being sent over and over.  We now use the K-9 Identity header as a shibboleth for drafts, as it's not actually set when a message is sent.
+* For a while, it was possible for users to configure their outbox and drafts folders to be the same folder. This could result in drafts being sent over and over.  We now use the Email Identity header as a shibboleth for drafts, as it's not actually set when a message is sent.
 * Removed some extra spaces from SMTP commands which picky servers rejected.  Fixes issue 3182.
 * Add options for PLAIN and LOGIN authentication even when not advertised by the server.  Legacy PLAIN autoselection behavior is retained.
 
@@ -570,8 +570,8 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Added an 'astyle' build target
 * Switched the code's style back to something resembling AOSP standards
 * switch build infrastructure to git
-* Restore tools/build-beta to its former glory. It can now build a "K9 beta with different keys" that can sit next to an installed K-9.
-* K-9 now compiles in the libs we only need at build time when building with eclipse.  This is an annoying default, but it'll make life easier for newbies starting out with K-9 for eclipse.  We should ALWAYS do release builds with ant
+* Restore tools/build-beta to its former glory. It can now build a "LegacyMail beta with different keys" that can sit next to an installed Email.
+* Email now compiles in the libs we only need at build time when building with eclipse.  This is an annoying default, but it'll make life easier for newbies starting out with Email for eclipse.  We should ALWAYS do release builds with ant
 
 ## Bug fixes
 
@@ -596,19 +596,19 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Use SslCertificate that is part of the official Android API instead of BouncyCastle's X509Name (which is not shipped anymore in Android 3.0) to verify domain names on SSL/TLS connections.
 * Use java.util.zip for inflating (Can't use it for deflating since it doesn't have Z_PARTIAL_FLUSH)
 
-## K-9 Mail 3.604 (March 8, 2011)
+## Email 3.604 (March 8, 2011)
 
 ## Sending Mail
 
-* When an SMTP server sends a "permanent failure" error, K-9 stops trying to send the message
-* When K-9 fails to deliver a message 5 times in a row, K-9 will now wait until the app stops and starts before trying again
+* When an SMTP server sends a "permanent failure" error, Email stops trying to send the message
+* When Email fails to deliver a message 5 times in a row, Email will now wait until the app stops and starts before trying again
 * Error messages sent by SMTP servers should now actually be shown to the user in the Android Notification
 
 ## IMAP
 
 * Slightly correct an IMAP command that made certain cranky servers cranky
 
-## K-9 Mail 3.603 (February 27, 2011)
+## Email 3.603 (February 27, 2011)
 
 ## User Interface
 
@@ -634,13 +634,13 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 * Change our technique for sending \r\n at the end of SMTP commands to deal with a weird failure on honeycomb
 
-## K-9 Mail 3.601 (February 7, 2011)
+## Email 3.601 (February 7, 2011)
 
 ## Composing Mail
 
 * Add button to allow editing of quoted message in HTML mode by dropping user back to text mode.
 
-## K-9 Mail 3.600 (February 2, 2011)
+## Email 3.600 (February 2, 2011)
 
 ## Settings
 
@@ -715,7 +715,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 * Correctly encode/escape strings when used in IMAP commands.  Fixes [issue 2832](http://code.google.com/p/k9mail/issues/detail?id=2832)
 * Escape backslashes in IMAP mailbox names
-* Fix for the "K9 skips every 101st message when fetching on IMAP" bug by e-t172 <e-...@akegroup.org>. Fixes [issue 2819](http://code.google.com/p/k9mail/issues/detail?id=2819)
+* Fix for the "LegacyMail skips every 101st message when fetching on IMAP" bug by e-t172 <e-...@akegroup.org>. Fixes [issue 2819](http://code.google.com/p/k9mail/issues/detail?id=2819)
 * Better handle the case where a list in an IMAP response is prematurely ended by CRLF. Fixes [issue 2852](http://code.google.com/p/k9mail/issues/detail?id=2852)
 
 ## SMTP
@@ -730,16 +730,16 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 ## Behavior
 
-* Don't reset visible limits every time K-9 is opened, only when the user changes how many messages they want to be synced.
+* Don't reset visible limits every time Email is opened, only when the user changes how many messages they want to be synced.
 
-## K-9 Mail 3.403 (December 2010)
+## Email 3.403 (December 2010)
 
 ## Internationalization
 
 * Italian translation updates from paolo.maccione
 * Fix for a settings crash in Italian locales
 
-## K-9 Mail 3.402 (December 2010)
+## Email 3.402 (December 2010)
 
 ## Internationalization
 
@@ -763,7 +763,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 * Fix several Exchange authentication and reauthentication bugs.
 
-## K-9 Mail 3.400 (December, 2010)
+## Email 3.400 (December, 2010)
 
 ## Internationalization
 
@@ -841,24 +841,24 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Improvements to message preview heuristics
 * Fix for "http:/"-links in plaintext -emails. (add http:// is a link has no schema)
 
-## K-9 3.207 (November 2010)
+## Email 3.207 (November 2010)
 
 ## Bugs Fixed
 
 * Force close when returning to message list
 
-## K-9 3.206 (November 2010)
+## Email 3.206 (November 2010)
 
 ## Bugs Fixed
 
 * Force close while composing messages
 * Crash while viewing certain HTML messages on Android 2.1 (Eclair.1)
 
-## K-9 3.205
+## Email 3.205
 
 * Not released
 
-## K-9 3.204 (October 2010)
+## Email 3.204 (October 2010)
 
 ## Bugs fixed
 
@@ -868,11 +868,11 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 * Updated Japanese Localization
 
-## K-9 3.203 (October 2010)
+## Email 3.203 (October 2010)
 
 ## Syncing Mail
 
-* K-9 now tries to send pending messages whenever we refresh pushers.  This should help with "stuck" unsent messages on push-only accounts.
+* Email now tries to send pending messages whenever we refresh pushers.  This should help with "stuck" unsent messages on push-only accounts.
 
 ## Internationalization
 
@@ -886,7 +886,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * The "viewport" hinting we used to try to better fit messages by default made zooming incredibly unreliable. Now it's only somewhat unreliable.
 * Bugfixes for contact colorization in message lists.
 
-## K-9 3.202 (October 2010)
+## Email 3.202 (October 2010)
 
 ## User Interface
 
@@ -897,7 +897,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 ## Performance
 
 * When returning from a message view to a message list do our listview updates on a thread rather than on the main UI thread. This results in the list blinking with old data, but that's still a better user experience than the "frozen" behaviour in 3.200
-* When doing a message search, break it into "first 10" and "more" - because a long SQL query takes more time before starting to return results, K-9 was increasingly slow on large folders.
+* When doing a message search, break it into "first 10" and "more" - because a long SQL query takes more time before starting to return results, Email was increasingly slow on large folders.
 * Workarounds for out-of-memory errors when HTMLifying plaintext messages.
 
 ## Attachments
@@ -910,18 +910,18 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 * Simplified Chinese translation -- zhangyin@research.neu.edu.cn
 
-## K-9 3.200 (October 2010)
+## Email 3.200 (October 2010)
 
 ## Features
 
-* The IDEAL Group have joined the K-9 dogwalkers and submitted their code to give K-9 suppport for screenreaders to be part of K-9 -- jessev
-* K-9 can now display Softbank, DoCoMo and KDDI Emoji (with the exception of 3 kddi glyphs that overlap with softbank).  -- jessev
-* BETA version of a new MessagingProvider to enable K-9 widgets. API MAY CHANGE IN FUTURE RELEASES -- stephane.lajeunesse, koxx33 and fiouzy
+* The IDEAL Group have joined the Email dogwalkers and submitted their code to give Email suppport for screenreaders to be part of Email -- jessev
+* Email can now display Softbank, DoCoMo and KDDI Emoji (with the exception of 3 kddi glyphs that overlap with softbank).  -- jessev
+* BETA version of a new MessagingProvider to enable Email widgets. API MAY CHANGE IN FUTURE RELEASES -- stephane.lajeunesse, koxx33 and fiouzy
 
 ## Selected Bug Fixes
 
 * Numerous internal performance and memory efficiency improvements -- everybody
-* Fixes for several storage "leaks" that could cause K-9 mailboxes to grow quite large over time -- jessev
+* Fixes for several storage "leaks" that could cause Email mailboxes to grow quite large over time -- jessev
 * Improvements in HTML mail forwarding -- jessev
 * Word wrap quoted text in replies. -- cketti
 * Remember "Show pictures" button state when changing orientation. -- cketti
@@ -937,7 +937,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * New mail alerts automatically open the folder they're alerting about.  Patch from thardie -- jessev
 * Restore message list state when exiting message view -- jessev
 * Keyboard filters on folder-selection -- Marcus.Wolschon@googlemail.com
-* K-9's theme has been disabled within the Settings UI to work around an android bug. -- jessev
+* Email's theme has been disabled within the Settings UI to work around an android bug. -- jessev
 * Add support for voice search -- jessev
 
 ## Settings ##
@@ -947,7 +947,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
   * Pinch-to-zoom messages -- jessev
   * Single-column layout for messages -- jessev
   * When to automatically show images in messages --jessev
-  * Volume key navigation in MessageView, MessageList and all K9ListActivity subclasses.  Based on a patch from paulkilroy@gmail.com. -- jessev
+  * Volume key navigation in MessageView, MessageList and all LegacyMailListActivity subclasses.  Based on a patch from paulkilroy@gmail.com. -- jessev
   * Show names from contacts -- jca02266, cketti
   * Top- or Bottom-post replies.  Code By achen.code@gmail.com -- jessev
   * Disable LED notification for new messages -- fiouzy
@@ -968,12 +968,12 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 ## Protocols ##
 
-* Implement windowing for IMAP UID FETCH, improving K-9's performance and  stability on very large IMAP mailboxes -- jessev
+* Implement windowing for IMAP UID FETCH, improving Email's performance and  stability on very large IMAP mailboxes -- jessev
 * Use the IP address for SMTP EHLO if the current hostname contains invalid characters, e.g. underscore.  Fixes issue 2143 -- cketti
 * Work around malformed UIDL responses (POP3).  Fixes issue 2252 -- cketti
 * Don't open unneeded connections to the server when the protocol doesn't support flags. This avoids unnecessary connections to POP3 servers.  Fixes issue 2046 -- cketti
 
-## K-9 3.0 (August 13, 2010)
+## Email 3.0 (August 13, 2010)
 
 ## Major new features ##
 
@@ -1015,7 +1015,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Add a per-account setting to choose how much of each message to download automatically. - jessev
 * Added option to return to the message list after deleting a message in the message view activity. Fixes issue 1634 - fiouzy
 * Added preference to go to Integrated Inbox on application startup.  Fixes issue 1797 - cketti
-* Implements new setting "Sync remote deletions" which is checked by default.  When unchecked, K-9 Mail will no longer remove messages from local storage just because the message was removed from the server.  This functionality works for all account types.  Messages will still be removed from the local store in order to stay within the limit imposed by the "Number of messages to display" setting.  Fixes Issue 794 - danapple0
+* Implements new setting "Sync remote deletions" which is checked by default.  When unchecked, Email will no longer remove messages from local storage just because the message was removed from the server.  This functionality works for all account types.  Messages will still be removed from the local store in order to stay within the limit imposed by the "Number of messages to display" setting.  Fixes Issue 794 - danapple0
 * Added the vibrate pattern preference.  Fixes Issue 1915 - jca02266
 * Added option to specify the message quote prefix character/string (default ">"). Applied patch provided by fiouzy (Thanks!) with some small modifications.  Fixes issue 1830 - cketti
 * Added option to specify Reply-to address for an identity. Patch provided by fiouzy (Thanks!).  Fixes issue 1762 - cketti
@@ -1033,7 +1033,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Don't show "To: " if the only recipients were ccs and bccs. - jessev
 * Experimental changes to tell WebView that the HTML versions of messages we generate from ascii are "mobile-optimized" - jessev
 * Don't fire off a notification about new mail before we finish initializing an account. This should prevent "(null)" notifications on account setup- jessev
-* K-9 wasn't properly clearing the thumbnail/tmpfile cache. We now properly clear it up on start, which causes K-9 to leak less flash memory AND fixes the "Wrong thumbnail" bug. - jessev
+* Email wasn't properly clearing the thumbnail/tmpfile cache. We now properly clear it up on start, which causes Email to leak less flash memory AND fixes the "Wrong thumbnail" bug. - jessev
 * After we download attachments, get rid of the "old" attachment views - jessev
 * When marking a message as read as we're opening it from the message list, don't "bother" sorting the messagelist again before opening the message, it adds a _bit_ of slowness when we don't need it and we'll sort again when we get back to the message list. - jessev
 * remember which message was selected in MessageList in case the list changes while the dialog is up - thialfihar
@@ -1055,9 +1055,9 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Only ask for POP3 capabilities before authorization if TLS should be used. Always ask after authorization. - cketti
 * A race condition made the outgoing certificate being compared to the old incoming mHost, throwing an exception with an untrusted certificate dialogue to accept or decline. - jessev
 
-## K-9 Mail 2.x Release Notes
+## Email 2.x Release Notes
 
-## K-9 2.800
+## Email 2.800
 
 ## Account List ##
 
@@ -1131,8 +1131,8 @@ Release notes for earlier versions of K-9 Mail can be found below.
 ## Syncing messages ##
 
 * You can now set the maximum age of synchronized messages.  Efficient with IMAP, much less efficient with other Stores.  -- danapple
-* K-9 now obeys the system-wide "Auto-sync" setting -- danapple
-* K-9 can now sync with Yahoo IMAP servers over Wifi -- danapple
+* Email now obeys the system-wide "Auto-sync" setting -- danapple
+* Email can now sync with Yahoo IMAP servers over Wifi -- danapple
 * To help with battery life, give up trying to IMAP IDLE after 10 failures. -- danapple
 * To help with battery life, increase IMAP IDLE retry delays -- danapple
 * Optionally perform a full poll/sync of a folder whenever the IMAP IDLE connection is established.  -- danapple
@@ -1178,7 +1178,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Use android.text.util.Regex.EMAIL_ADDRESS_PATTERN for email address verification before account creation. -- cketti
 * Handle accounts with negative (invalid) saved display count values. -- danapple
 
-## K-9 2.600
+## Email 2.600
 
 * Auto-complete for contacts from all address books (Android 2.0+) -cketti
 * Added support for sharing multiple files (Android 1.6+) -cketti
@@ -1200,7 +1200,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Sent folder can be set to "-NONE-" to prevent emails being saved -danapple0
 * Security: Don't load any external resources (iframes, linked stylesheets) unless "show images" is pressed -cketti
 * Improved IMAP push -danapple0
-* Only reschedule polling and setup pushing when necessary due to particular setting changes.  Makes the K-9 Mail UI much more responsive to setting changes that do not affect polling and pushing -danapple0
+* Only reschedule polling and setup pushing when necessary due to particular setting changes.  Makes the Email UI much more responsive to setting changes that do not affect polling and pushing -danapple0
 * Advanced poll scheduler. Works more reliably -danapple0
 * Several fixes in the implementation of the IMAP protocol -danapple0, cketti
 * Fixed issue with passwords containing special characters, e.g. ":" -cketti
@@ -1209,16 +1209,16 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Bullet-proofing for database upgrades and better fallback for failures -jessev
 * Updated german translation -wertarbyte, henning.stummer
 
-## K-9 2.403
+## Email 2.403
 
 * Checkbox rendering fixes on Android 1.5
 * Resolve an issue that caused search result action force-quits
 
-## K-9 2.401
+## Email 2.401
 
 * Bugfixes for 2.0 -> 2.4 upgraders
 
-## K-9 2.400
+## Email 2.400
 
 ## Significant new features ##
 
@@ -1230,7 +1230,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 ## Performance ##
 
 * lazify loading of message headers in LocalFolder, since they're not needed in most of our use cases. -jessev
-* When we load up the "Accounts" activity as K-9 starts up, jump straight to either the FolderList or the MessageList rather than always going through the FolderList - jessev
+* When we load up the "Accounts" activity as Email starts up, jump straight to either the FolderList or the MessageList rather than always going through the FolderList - jessev
 * Kill the no-op Welcome activity to improve startup performance - jessev
 
 ## Message List ##
@@ -1275,7 +1275,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 ## Internals ##
 
-* Code namespace changed back to com.fsck.k9 (as it was before 0.31) - jessev
+* Code namespace changed back to app.smallthings.email.legacy (as it was before 0.31) - jessev
 * Basic code style cleanups suggested by IntelliJ - jessev
 * Let IntelliJ optimize our import statements - jessev
 * Replace MessageList, FolderList and AccountList's outdated message-passing mechanism with runOnUiThread for improved code clarity and performance. -jessev
@@ -1283,7 +1283,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Make it possible to instantiate a localFolder by id. - jessev
 * Incorrect (and ancient code) would accidentally clobber the wrong attachment (and only one, rather than all) when deleting a message. - jessev
 
-## UNRELEASED - K-9 2.200 (As of 2.108 / r1109)
+## UNRELEASED - Email 2.200 (As of 2.108 / r1109)
 
 ## User-visible features ##
 
@@ -1296,7 +1296,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Implement References/In-Reply-To/X-User-Agen. Fixes issue 42. Patch from e.w.stemle - jessev
 * You can now "swipe" left or right in the Message view to go to the previous or next message, respectively - jessev
 * Slight cleanups to various messages - jessev
-* Fix our user-agent to be K-9 Mail - jessev
+* Fix our user-agent to be Email - jessev
 * First pass at stopping the "Sending messages" notification when there's nothing to send. A better fix would take into account not sending flagged messages - jessev
 * fix the header background color to not ignore theme in horizontal mode - jessev
 * When flipping messages, be sure we jump to the top as we display - jessev
@@ -1326,7 +1326,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 * Implement Bao-Long's suggestion to modify LocalStore.purgeToVisibleLimit only to work on undeleted messages. - danapple0
 * Fixed error handling code when trying to view a message that does not exists This code was lost during the merge of issue4-1.x branch - baolongnt
-* Made K-9's code consistent with astyle - jessev
+* Made Email's code consistent with astyle - jessev
 * Remove 100loc of  custom date formatting code which worked around a deficiency in the android 1.0 API - jessev
 * Implemented delete intent broadcast using a modified patch from stephane.lajeunesse (Issue 810) - baolongnt
 
@@ -1344,7 +1344,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 
 ## Build ##
 
-* Get K-9 building on Java 1.5 again - jessev
+* Get Email building on Java 1.5 again - jessev
 * Make build-beta name beta builds more correctly - jessev
 * give myself a release-to-gcode target - jessev
 * Make release builds include the version number from the manifest - jessev
@@ -1374,7 +1374,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * Issue 763 - danapple0
 * Issue 673 - danapple0
 
-## K-9 2.0 (Android 1.5, 1.6, 2.0)
+## Email 2.0 (Android 1.5, 1.6, 2.0)
 
 * 2.000
   * *Push mail for IMAP accounts* using IMAP IDLE - danapple0
@@ -1409,17 +1409,17 @@ Release notes for earlier versions of K-9 Mail can be found below.
   * Rephrase a number of unclear or oddly phrased messages (many dating from AOSP) - jessev
   * Slightly better MessageView fit-to-screen and scrollbar flow - jessev
   * First pass attempt at fixing the "Android 2.0 breaks contacts lookup" issue
-  * K-9 now targets Android 1.6 (with 1.5 support) to support QVGA devices - jessev
-  * K-9 now  provides 2 - 24 poll check periods - danapple0
+  * Email now targets Android 1.6 (with 1.5 support) to support QVGA devices - jessev
+  * Email now  provides 2 - 24 poll check periods - danapple0
   * Account setup UI overhaul - jessev
   * Record permanent failures into K9mail-errors -danapple0
-  * K-9 now detects "Aw:" as being the same as "Re:" - jessev
+  * Email now detects "Aw:" as being the same as "Re:" - jessev
   * Enable fast scroll in message view, list view and "pick a folder" dialogs -jessev
   * Sort the "NONE" folder to the top of the "auto-expand folder" list -jessev
   * All our layouts now use dip instead of px, for great weird-resolution weird-screen-size justice - jessev
   * Better italian translation - tauromenion
   * Fixed issue with reply icon in subject in message view screen not being set properly when navigating around using up and down arrows - baolongnt
-  * Displays a warning and allows K-9 to continue in some situations that otherwise cause a crash.  -danapple0
+  * Displays a warning and allows Email to continue in some situations that otherwise cause a crash.  -danapple0
   * Eliminate secret debug preferences activity.  Add debug preferences to global preferences. - danapple0
   * WebDAV: Automatically add / separators if not supplied by user.  -danapple0
   * WebDAV: Set authentication header for downloading and sending messages, so that those functions work with sites using Basic authentication. -danapple0
@@ -1430,7 +1430,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
   * We use the application as context when broadcasting message received intents - baolongnt
   * Refactored intent constant classes - baolongnt
   * Better icon for the About menu item - baolongnt
-  * K-9 now broadcasts intents for new emails: com.android.email.intent.action.EMAIL_RECEIVED (issue 607) - baolongnt
+  * Email now broadcasts intents for new emails: com.android.email.intent.action.EMAIL_RECEIVED (issue 607) - baolongnt
   * Added intent for viewing individial messages - baolongnt
   * Issues fixed in since 1.0x:
     * Issue 4 - danapple0
@@ -1478,9 +1478,9 @@ Release notes for earlier versions of K-9 Mail can be found below.
     * Issue 761 - baolongnt
     * Issue 762 - baolongnt
 
-## K-9 Mail 1.x Release Notes
+## Email 1.x Release Notes
 
-## K-9 1.x Release Notes (Cupcake and Donut only) #
+## Email 1.x Release Notes (Cupcake and Donut only) #
 
 * 1.011 (r843) October 19, 2009
   * Switch from left right arrows to down up ones - baolongnt
@@ -1507,7 +1507,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * 1.006 (r728) September 4, 2009
   * Prevent crashes if user attempts to sort while folder is loading. - danapple0
   * Prevent crashes when searching for a suitable intent to dispatch to fails - danapple0
-  * K-9 now uses the correct identity on reply-to (Issue 530) - danapple0
+  * Email now uses the correct identity on reply-to (Issue 530) - danapple0
   * Identity Pages now respect themes (Issue 505 - danapple0
   * Improvements / fixes for "Load more..." behavior (Issue 575) - danapple0 and mpredosin
   * Restore missing "confirm" dialog on "mark all as read" (Issue 503) - danapple0
@@ -1525,16 +1525,16 @@ Release notes for earlier versions of K-9 Mail can be found below.
   * Display both date and time on old messages - baolongnt
   * Support for multiple identities (address/name/signature) for sending email. - danapple0
 * 1.001 (r665) - June 1 2009
-  * First BETA release of the K-9 1.x series - expect instability (but report bugs)
+  * First BETA release of the Email 1.x series - expect instability (but report bugs)
   * Major rework of folder and message lists. (They're now separate)  -jessev
   * Significant performance improvements to message and folder lists -jessev
   * User-selectable theme -jessev
   * Usability/UI Improvements to new-account workflow - jessev
   * Fix for hand-entered email recipients containing non-ascii characters - ludovic.lange.android
 
-## K-9 Mail 0.x Release Notes
+## Email 0.x Release Notes
 
-## K-9 0.x Release Notes
+## Email 0.x Release Notes
 
 * 0.114 (r631) - May 22nd 2009
   * Fixed NullPointerException when trying to send message with to text body (attachment only for example) - baolongnt
@@ -1543,7 +1543,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
   * Exchange updates to fix authentication issues - based on design and counselling from ismarc31 - jessev
   * Added option to have signature before quoted text - baolongnt
   * Proper display of plain text message indentation - baolongnt
-  * Fixed issue 423: Sending to Thunderbird client: double message appearance - baolongnt
+  * Fixed issue 423: Sending to Email client: double message appearance - baolongnt
   * Fixed issue 404: App crashes when trying to download large plain text messages - baolongnt
     * IMAP only: Only messages under 50K are downloaded during background sync. For larger messages, only the header is downloaded. The body is downloaded when the message is opened
   * POP3: Large messages are only downloaded once (vs both during background sync and upong opening the message) - baolongnt
@@ -1560,7 +1560,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
   * Fixed "auto-open" for INBOX - danapple0 (code by jessev)
   * IMAP Protocol reliability fixes - danapple0
 * 0.110 - May 3, 2009
-  * *This release has a database change. K-9 will automatically redownload your synced email*
+  * *This release has a database change. Email will automatically redownload your synced email*
   * Message View and Message List performance improvements by debachedsloth++
   * Performance improvements to message display - jessev
   * Improved background synchronization reliability - danapple0
@@ -1587,7 +1587,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
   * Provide proper relative URL support for authentication, providing support for Exchange 2007. - ismarc31
 * 0.99 (r352)
   * Folder threading (toggle with T hotkey or option menu) - danapple0
-  * Fix for regression on k9mail software update on WebDav(Exchange) accounts - ismarc31
+  * Fix for regression on compat software update on WebDav(Exchange) accounts - ismarc31
   * Per account notification - baolongnt
   * Display the number of new messages on the email notification icon - baolongnt
 * 0.97 & 0.98
@@ -1619,7 +1619,7 @@ Release notes for earlier versions of K-9 Mail can be found below.
 * 0.93
   * Fixed send issue in WebDAV-- messages not being sent.
 * 0.92
-  * DAmail merged into K-9 (Daniel I. Applebaum)
+  * DAmail merged into Email (Daniel I. Applebaum)
     * Ability to sync multiple folders
     * True sync-while-sleeping
     * Better sync indicator

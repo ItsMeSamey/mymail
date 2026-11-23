@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.feature.mail.message.composer"
+    namespace = "app.smallthings.email.feature.mail.message.composer"
 }
 
 dependencies {

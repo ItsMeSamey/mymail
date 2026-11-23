@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 dependencies {
@@ -12,7 +12,7 @@ dependencies {
 }
 
 android {
-    namespace = "app.k9mail.ui.utils.bottomsheet"
+    namespace = "app.smallthings.email.compat.ui.utils.bottomsheet"
 }
 
 codeCoverage {

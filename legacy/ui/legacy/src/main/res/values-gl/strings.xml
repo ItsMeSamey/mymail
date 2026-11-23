@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">Os paseadores de cans K-9</string>
+    <string name="about_app_authors_k9">Os paseadores de cans Email</string>
     <string name="source_code">Código fonte</string>
     <string name="app_license">Licenza Apache, Versión 2.0</string>
     <string name="about_project_title">Proxecto de código aberto</string>
@@ -214,7 +214,7 @@
     <!--Title of the setting to specify the density of the message list-->
     <string name="general_settings_ui_density_default">Predefinido</string>
     <string name="global_settings_privacy_hide_useragent">Ocultar cliente de correo</string>
-    <string name="global_settings_privacy_hide_useragent_detail">Quitar K-9 User-Agent dos cabezallos do correo</string>
+    <string name="global_settings_privacy_hide_useragent_detail">Quitar Email User-Agent dos cabezallos do correo</string>
     <string name="global_settings_privacy_hide_timezone">Ocultar zona horaria</string>
     <string name="global_settings_privacy_hide_timezone_detail">Utilizar UTC no lugar da hora local nos cabezallos do correo e as respostas</string>
     <string name="global_settings_notification_quick_delete_title">Mostar botón \'Eliminar\'</string>
@@ -595,9 +595,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">O fondo diferente amosará que a mensaxe foi lida</string>
     <string name="global_settings_threaded_view_label">Vista en conversa</string>
     <string name="global_settings_threaded_view_summary">Agrupar mensaxes por conversa</string>
-    <string name="upgrade_databases_title">Actualizando bases de datos</string>
     <string name="upgrade_databases_unspecified">Actualizando bases de datos…</string>
-    <string name="upgrade_database_format">Actualizando base de datos da conta \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Amosar pantalla dividida</string>
     <string name="global_settings_splitview_always">Sempre</string>
     <string name="global_settings_splitview_never">Nunca</string>
@@ -719,7 +717,7 @@
     <string name="dialog_autocrypt_mutual_title">Modo autocifrado mutual</string>
     <string name="dialog_autocrypt_mutual_description_1">Normalmente, as mensaxes cifraranse por elección ou ao responder a unha mensaxe cifrada.</string>
     <string name="dialog_autocrypt_mutual_description_2">Se tanto o remitente como os destinatarios activan o modo mutuo, o cifrado estará activado por defecto.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Podes <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">premer aquí</a> para saber máis.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Podes <a href="https://docs.autocrypt.org/">premer aquí</a> para saber máis.</string>
     <string name="general_settings_title">Configuración Xeral</string>
     <string name="dialog_openkeychain_info_title">Non se instalou o aplicativo OpenPGP</string>
     <string name="dialog_openkeychain_info_install">Instalar</string>
@@ -852,7 +850,7 @@
     <string name="message_list_content_description_unread_prefix">sen ler, %s</string>
     <string name="push_notification_grant_alarm_permission">Toque para garantir o permiso.</string>
     <string name="push_notification_state_alarm_permission_missing">Faltan permisos para programar alarmas</string>
-    <string name="about_app_authors_thunderbird">Equipo Thunderbird Mobile</string>
+    <string name="about_app_authors_email">Equipo Email Mobile</string>
     <string name="folder_settings_notifications_label">Notificacións</string>
     <string name="folder_settings_push_label">Activar Push</string>
     <string name="about_title">Acerca de <xliff:g id="app_name">%s</xliff:g></string>
@@ -945,9 +943,6 @@
     <string name="message_compose_encrypting_message">Cifrando a mensaxe…</string>
     <string name="expand_content_description">Expandir</string>
     <string name="error_no_contact_provider">Non se atopou ningunha aplicación de contactos. Instala unha aplicación de contactos para engadir este enderezo.</string>
-    <string name="settings_ui_data_collection">Recollida de datos</string>
-    <string name="settings_ui_telemetry_title">Uso e datos técnicos</string>
-    <string name="settings_ui_telemetry_description">Comparte datos sobre o rendemento, o uso, o hardware e a personalización desta aplicación con Mozilla para axudarnos a mellorar Thunderbird</string>
     <string name="archiving_not_available_for_this_account">O arquivado non está dispoñible para esta conta.</string>
     <string name="debug_invalidate_access_token">Proba: Invalidar o token de acceso</string>
     <string name="debug_invalidate_access_token_unavailable">Non hai ningún token OAuth dispoñible para esta conta.</string>

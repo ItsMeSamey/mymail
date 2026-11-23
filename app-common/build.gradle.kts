@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
     alias(libs.plugins.tb.piisafe)
 }
 
 android {
-    namespace = "net.thunderbird.app.common"
+    namespace = "app.smallthings.email.app.common"
 
     buildFeatures {
         buildConfig = true
@@ -28,6 +28,7 @@ dependencies {
     implementation(projects.core.android.common)
 
     implementation(libs.tb.mobile.components.core.logging.file)
+    implementation(libs.appauth)
     implementation(libs.filekit.core)
     implementation(projects.core.logging.internal)
     implementation(projects.legacy.logging)
@@ -45,10 +46,8 @@ dependencies {
     implementation(projects.feature.account.avatar.impl)
     implementation(projects.feature.account.settings.api)
     implementation(projects.feature.account.setup)
-    implementation(projects.feature.funding.api)
     implementation(projects.feature.mail.account.api)
     implementation(projects.feature.mail.message.composer.internal)
-    implementation(projects.feature.migration.provider)
     implementation(projects.feature.notification.api)
     implementation(projects.feature.widget.messageList)
 
@@ -61,7 +60,6 @@ dependencies {
     implementation(projects.mail.protocols.imap)
     implementation(projects.backend.imap)
 
-    implementation(projects.feature.thundermail.internal.common)
 
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.work.runtime)
@@ -76,6 +74,7 @@ dependencies {
     testImplementation(projects.core.configstore.testing)
     testImplementation(projects.legacy.storage)
 
+    testImplementation(libs.robolectric)
     testImplementation(libs.mockito.kotlin)
 }
 

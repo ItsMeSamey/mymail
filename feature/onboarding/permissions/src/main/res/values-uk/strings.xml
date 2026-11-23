@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_notifications_description">Увімкніть сповіщення, щоб не пропустити жодного листа.</string>
     <string name="onboarding_permissions_allow_button">Дозволити</string>
     <string name="onboarding_permissions_skip_button">Пропустити</string>
+    <string name="onboarding_permissions_next_button">Далі</string>
 </resources>

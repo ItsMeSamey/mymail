@@ -14,7 +14,7 @@ The implementation consists of:
 * Generated per-release changelog JSON resources.
 * JSON schema validation before packaging.
 * Migration from existing `changelog_master.xml` files.
-* K-9 Mail changelog resource migration from `src/main` to app-target source sets.
+* Email changelog resource migration from `src/main` to app-target source sets.
 * A changelog feature data source that reads the index and release resources.
 * Preservation of the existing Changelog screen and Recent Changes behavior.
 * Removal of `ckChangeLog` after all runtime references are gone.
@@ -27,12 +27,12 @@ Relevant areas:
 
 * `scripts/ci/render-notes.py`
 * `scripts/ci/templates/changelog_master.xml`
-* `app-k9mail/src/main/res/raw/changelog_master.xml`
-* `app-thunderbird/src/*/res/raw/changelog_master.xml`
+* `app-compat/src/main/res/raw/changelog_master.xml`
+* `app-email/src/*/res/raw/changelog_master.xml`
 * `feature/changelog/internal`
-* `feature/changelog/internal/src/main/kotlin/net/thunderbird/feature/changelog/internal/ChangeLogManager.kt`
-* `feature/changelog/internal/src/main/kotlin/net/thunderbird/feature/changelog/internal/ChangelogViewModel.kt`
-* `feature/changelog/internal/src/main/kotlin/net/thunderbird/feature/changelog/internal/RecentChangesViewModel.kt`
+* `feature/changelog/internal/src/main/kotlin/app/smallthings/email/feature/changelog/internal/ChangeLogManager.kt`
+* `feature/changelog/internal/src/main/kotlin/app/smallthings/email/feature/changelog/internal/ChangelogViewModel.kt`
+* `feature/changelog/internal/src/main/kotlin/app/smallthings/email/feature/changelog/internal/RecentChangesViewModel.kt`
 * `feature/changelog/internal/build.gradle.kts`
 * `legacy/ui/legacy/build.gradle.kts`
 * `gradle/libs.versions.toml`
@@ -57,14 +57,14 @@ plus one generated JSON file per release:
 Before:
 
 ```text
-app-k9mail/
+app-compat/
 `-- src/
     `-- main/
         `-- res/
             `-- raw/
                 `-- changelog_master.xml
 
-app-thunderbird/
+app-email/
 `-- src/
     |-- daily/
     |   `-- res/
@@ -79,7 +79,7 @@ app-thunderbird/
 After:
 
 ```text
-app-k9mail/
+app-compat/
 `-- src/
     |-- release/
     |   `-- res/
@@ -93,7 +93,7 @@ app-k9mail/
                 |-- changelog_index.json
                 `-- changelog_release_dummy.json
 
-app-thunderbird/
+app-email/
 `-- src/
     |-- release/
     |   `-- res/
@@ -135,30 +135,30 @@ R.raw.changelog_index
 The index points to generated per-release raw resources. Android cannot scan arbitrary files in `res/raw`, so the index
 is the app's discovery mechanism.
 
-The layout matches `thunderbird-notes`, where release notes are maintained as one file per release. Generation can
+The layout matches `email-notes`, where release notes are maintained as one file per release. Generation can
 transform each release source file into one packaged release resource and update the index separately.
 
 Expected generated index files:
 
 ```text
-app-k9mail/src/release/res/raw/changelog_index.json
-app-thunderbird/src/release/res/raw/changelog_index.json
-app-thunderbird/src/beta/res/raw/changelog_index.json
-app-thunderbird/src/daily/res/raw/changelog_index.json
+app-compat/src/release/res/raw/changelog_index.json
+app-email/src/release/res/raw/changelog_index.json
+app-email/src/beta/res/raw/changelog_index.json
+app-email/src/daily/res/raw/changelog_index.json
 ```
 
 Expected debug dummy index files:
 
 ```text
-app-k9mail/src/debug/res/raw/changelog_index.json
-app-thunderbird/src/debug/res/raw/changelog_index.json
+app-compat/src/debug/res/raw/changelog_index.json
+app-email/src/debug/res/raw/changelog_index.json
 ```
 
 Expected debug dummy release files:
 
 ```text
-app-k9mail/src/debug/res/raw/changelog_release_dummy.json
-app-thunderbird/src/debug/res/raw/changelog_release_dummy.json
+app-compat/src/debug/res/raw/changelog_release_dummy.json
+app-email/src/debug/res/raw/changelog_release_dummy.json
 ```
 
 Expected per-release file naming:
@@ -171,10 +171,10 @@ changelog_release_<version>_<date>.json
 Example:
 
 ```text
-app-thunderbird/src/release/res/raw/changelog_release_17_0.json
-app-thunderbird/src/beta/res/raw/changelog_release_10_0_b1.json
-app-thunderbird/src/beta/res/raw/changelog_release_10_0_b2.json
-app-thunderbird/src/daily/res/raw/changelog_release_21_0_a1_2026_05_29.json
+app-email/src/release/res/raw/changelog_release_17_0.json
+app-email/src/beta/res/raw/changelog_release_10_0_b1.json
+app-email/src/beta/res/raw/changelog_release_10_0_b2.json
+app-email/src/daily/res/raw/changelog_release_21_0_a1_2026_05_29.json
 ```
 
 The release filename is derived from the release `version`. Daily release filenames also append the `date` because daily
@@ -183,12 +183,12 @@ Android raw resource naming by lowercasing them, separating trailing prerelease 
 and replacing characters outside `[a-z0-9_]` with `_`. For example, `10.0b1` becomes `10_0_b1` and `2026-05-29` becomes
 `2026_05_29`.
 
-K-9 Mail currently stores `changelog_master.xml` in `app-k9mail/src/main/res/raw`. The JSON replacement should change that
-structure to be consistent with Thunderbird for Android during migration and switch to:
+Email currently stores `changelog_master.xml` in `app-compat/src/main/res/raw`. The JSON replacement should change that
+structure to be consistent with Email for Android during migration and switch to:
 
 ```text
-app-k9mail/src/release/res/raw/changelog_index.json
-app-k9mail/src/debug/res/raw/changelog_index.json
+app-compat/src/release/res/raw/changelog_index.json
+app-compat/src/debug/res/raw/changelog_index.json
 ```
 
 The index must list every packaged release resource. The app must not try to discover changelog files by scanning
@@ -281,7 +281,7 @@ Optional note fields:
 * `issues`: array of positive integers.
 * `pullRequests`: array of positive integers.
 * `featureFlags`: array of non-empty strings.
-* `source`: enum, one of `thunderbird-notes` or `ckchangelog-xml`.
+* `source`: enum, one of `email-notes` or `ckchangelog-xml`.
 
 The schemas must use `additionalProperties: false` for every object.
 
@@ -294,15 +294,15 @@ Release ordering:
 * Releases sort by descending version (numeric version components, followed by prerelease suffixes).
 * Recent Changes matches the full current app version name to the release `version` for beta and release builds.
 * Recent Changes matches both the full current app version name and the current date for daily builds.
-* Per-release resource names are derived from the release `version`, matching `thunderbird-notes`.
+* Per-release resource names are derived from the release `version`, matching `email-notes`.
 * Daily per-release resource names also include the `date` to avoid collisions while the daily version name suffix remains
   `a1`.
 
 Note ordering:
 
 * Notes render in the order they appear in the release file.
-* Generation must preserve source note order from `thunderbird-notes`.
-* For `thunderbird-notes` files with `groups`, generation must preserve source note order within each generated
+* Generation must preserve source note order from `email-notes`.
+* For `email-notes` files with `groups`, generation must preserve source note order within each generated
   release file after filtering by release group.
 * XML migration must preserve source XML note order after classification.
 
@@ -330,17 +330,17 @@ URLs:
 
 Issue and pull request references:
 
-* `issues` maps from `thunderbird-notes` `issues`.
-* `pullRequests` maps from `thunderbird-notes` `pull_requests`.
+* `issues` maps from `email-notes` `issues`.
+* `pullRequests` maps from `email-notes` `pull_requests`.
 * These fields are the canonical link metadata for notes.
 * XML migration must not invent issue or pull request references.
 
 App-specific notes:
 
-* `thunderbird_only: true` notes are emitted only for Thunderbird targets.
-* `k9mail_only: true` notes are emitted only for K-9 Mail targets.
+* `email_only: true` notes are emitted only for Email targets.
+* `compat_only: true` notes are emitted only for Email targets.
 * Notes without app-specific metadata are emitted for both apps, subject to feature flag filtering.
-* If both `thunderbird_only` and `k9mail_only` are true, generation must fail.
+* If both `email_only` and `compat_only` are true, generation must fail.
 
 ### JSON Generation
 
@@ -354,7 +354,7 @@ scripts/ci/render-notes.py
 
 Generation behavior:
 
-1. Read release notes from `thunderbird-notes`.
+1. Read release notes from `email-notes`.
 2. Create one release file for each entry in `release.releases`.
 3. Use the release entry `version` and `release_date` as the generated release `version` and `date`.
 4. For grouped beta notes, include only notes whose `group` belongs to the generated release entry.
@@ -363,7 +363,7 @@ Generation behavior:
    available.
 7. Preserve note text, release summary, release URL, release date, issues, pull requests, source note order, and
    explicit feature flag metadata when available.
-8. Filter app-specific notes for the generated app target using `thunderbird_only` and `k9mail_only`.
+8. Filter app-specific notes for the generated app target using `email_only` and `compat_only`.
 9. Filter feature-gated notes for the generated app target.
 10. Write or replace each per-release changelog file.
 11. Load the existing `changelog_index.json` when present.
@@ -377,17 +377,17 @@ preferred source for the packaged in-app changelog when long-form content exists
 
 ### Feature Flag Handling
 
-Feature-gated changelog notes require explicit metadata in `thunderbird-notes`.
+Feature-gated changelog notes require explicit metadata in `email-notes`.
 
 Relevant feature flag factory locations include:
 
 ```text
-app-thunderbird/src/release/kotlin/net/thunderbird/android/featureflag/TbFeatureFlagFactory.kt
-app-thunderbird/src/beta/kotlin/net/thunderbird/android/featureflag/TbFeatureFlagFactory.kt
-app-thunderbird/src/daily/kotlin/net/thunderbird/android/featureflag/TbFeatureFlagFactory.kt
-app-thunderbird/src/debug/kotlin/net/thunderbird/android/featureflag/TbFeatureFlagFactory.kt
-app-k9mail/src/release/kotlin/app/k9mail/featureflag/K9FeatureFlagFactory.kt
-app-k9mail/src/debug/kotlin/app/k9mail/featureflag/K9FeatureFlagFactory.kt
+app-email/src/release/kotlin/app/smallthings/email/android/featureflag/TbFeatureFlagFactory.kt
+app-email/src/beta/kotlin/app/smallthings/email/android/featureflag/TbFeatureFlagFactory.kt
+app-email/src/daily/kotlin/app/smallthings/email/android/featureflag/TbFeatureFlagFactory.kt
+app-email/src/debug/kotlin/app/smallthings/email/android/featureflag/TbFeatureFlagFactory.kt
+app-compat/src/release/kotlin/app/smallthings/email/compat/featureflag/LegacyMailFeatureFlagFactory.kt
+app-compat/src/debug/kotlin/app/smallthings/email/compat/featureflag/LegacyMailFeatureFlagFactory.kt
 ```
 
 Generation behavior:
@@ -409,7 +409,7 @@ scripts/migrate-changelog-xml-to-json.py
 ```
 
 The migration tool lives under `scripts` because it is repository-level migration tooling. It is separate from
-`scripts/ci/render-notes.py`, which remains responsible for normal release-note generation from `thunderbird-notes`.
+`scripts/ci/render-notes.py`, which remains responsible for normal release-note generation from `email-notes`.
 
 The migration tool must:
 
@@ -425,11 +425,11 @@ Example:
 
 ```bash
 python scripts/migrate-changelog-xml-to-json.py \
-  --input app-k9mail/src/main/res/raw/changelog_master.xml \
-  --output-dir app-k9mail/src/release/res/raw
+  --input app-compat/src/main/res/raw/changelog_master.xml \
+  --output-dir app-compat/src/release/res/raw
 ```
 
-For K-9 Mail, migration reads the legacy `src/main` XML file and writes JSON output to the target source set that will
+For Email, migration reads the legacy `src/main` XML file and writes JSON output to the target source set that will
 package it.
 
 Migration classification should be deterministic and conservative:
@@ -515,9 +515,9 @@ complete and verified, `ckChangeLog` can be removed.
 Schema validation:
 
 ```bash
-python -m jsonschema -i app-k9mail/src/release/res/raw/changelog_index.json scripts/ci/schemas/changelog-index.schema.json
-python -m jsonschema -i app-thunderbird/src/release/res/raw/changelog_index.json scripts/ci/schemas/changelog-index.schema.json
-python -m jsonschema -i app-thunderbird/src/release/res/raw/changelog_release_21_0.json scripts/ci/schemas/changelog-release.schema.json
+python -m jsonschema -i app-compat/src/release/res/raw/changelog_index.json scripts/ci/schemas/changelog-index.schema.json
+python -m jsonschema -i app-email/src/release/res/raw/changelog_index.json scripts/ci/schemas/changelog-index.schema.json
+python -m jsonschema -i app-email/src/release/res/raw/changelog_release_21_0.json scripts/ci/schemas/changelog-release.schema.json
 ```
 
 Schema tests should verify:
@@ -530,22 +530,22 @@ Schema tests should verify:
 
 Generator tests should verify:
 
-* Type mapping from `thunderbird-notes`.
+* Type mapping from `email-notes`.
 * Invalid type rejection.
 * Per-release file insert and replace by `version`.
 * Index insert and replace by `version`.
 * Resource name generation from `version`.
 * Resource name generation from beta versions such as `10.0b1`.
-* Multiple release files generated from one `thunderbird-notes` file with multiple `release.releases` entries.
+* Multiple release files generated from one `email-notes` file with multiple `release.releases` entries.
 * Grouped beta notes are emitted only to the matching generated release file.
 * Descending release ordering by version, including multi-digit prerelease numbers and release candidates.
 * Source note order preservation.
 * `issues` preservation.
 * `pull_requests` to `pullRequests` mapping.
-* Thunderbird-only note inclusion for Thunderbird targets.
-* Thunderbird-only note omission for K-9 Mail targets.
-* K-9 Mail-only note inclusion for K-9 Mail targets.
-* K-9 Mail-only note omission for Thunderbird targets.
+* Email-only note inclusion for Email targets.
+* Email-only note omission for Email targets.
+* Email-only note inclusion for Email targets.
+* Email-only note omission for Email targets.
 * Conflicting app-specific note metadata fails generation.
 * Feature-gated note inclusion.
 * Feature-gated note omission.

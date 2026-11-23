@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_skip_button">Leum seachad air</string>
     <string name="onboarding_permissions_contacts_title">Luchd-aithne</string>
     <string name="onboarding_permissions_notifications_title">Brathan</string>
+    <string name="onboarding_permissions_next_button">Air adhart</string>
 </resources>

@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmpCompose)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.feature.notification.api"
+        namespace = "app.smallthings.email.feature.notification.api"
         androidResources.enable = true
     }
     sourceSets {
@@ -18,10 +18,10 @@ kotlin {
             implementation(projects.feature.notification.testing)
         }
         androidMain.dependencies {
-            implementation(projects.core.ui.compose.common)
-        }
-        androidHostTest.dependencies {
-            implementation(projects.core.ui.compose.testing)
+            implementation(project(":native-ui"))
+            implementation(projects.core.ui.theme.api)
+            implementation(libs.androidx.lifecycle.runtime.ktx)
+            implementation(libs.androidx.fragment)
         }
         jvmTest.dependencies {
             implementation(libs.mockito.kotlin)
@@ -29,10 +29,6 @@ kotlin {
     }
 }
 
-compose.resources {
-    publicResClass = false
-    packageOfResClass = "net.thunderbird.feature.notification.resources.api"
-}
 
 codeCoverage {
     branchCoverage = 46

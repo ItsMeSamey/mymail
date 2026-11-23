@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Danh bạ</string>
     <string name="onboarding_permissions_allow_button">Cho phép</string>
     <string name="onboarding_permissions_skip_button">Bỏ qua</string>
+    <string name="onboarding_permissions_next_button">Kế tiếp</string>
 </resources>

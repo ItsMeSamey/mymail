@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document describes the foldable device support implementation for Thunderbird Android. The feature automatically switches between single-pane and split-view layouts based on the device's fold state.
+This document describes the foldable device support implementation for Email Android. The feature automatically switches between single-pane and split-view layouts based on the device's fold state.
 
 ## Motivation
 
@@ -10,7 +10,7 @@ Foldable devices like Samsung Galaxy Fold and Google Pixel Fold offer different 
 - **Folded**: Smaller outer display (typically 6-7 inches)
 - **Unfolded**: Large inner display (typically 7-8 inches)
 
-Thunderbird already supports split-screen views, but these are static (Always/Never) or orientation-based (When in Landscape). Users of foldable devices must manually change the setting when switching between folded and unfolded states.
+Email already supports split-screen views, but these are static (Always/Never) or orientation-based (When in Landscape). Users of foldable devices must manually change the setting when switching between folded and unfolded states.
 
 ## Implementation
 
@@ -18,7 +18,7 @@ Thunderbird already supports split-screen views, but these are static (Always/Ne
 
 #### 1. SplitViewMode Enum Extension
 
-**File**: `core/preference/api/src/commonMain/kotlin/net/thunderbird/core/preference/GeneralSettings.kt`
+**File**: `core/preference/api/src/commonMain/kotlin/app/smallthings/email/core/preference/GeneralSettings.kt`
 
 Added new option:
 
@@ -33,7 +33,7 @@ enum class SplitViewMode {
 
 #### 2. FoldableStateObserver
 
-**File**: `legacy/ui/legacy/src/main/java/com/fsck/k9/ui/foldable/FoldableStateObserver.kt`
+**File**: `legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/foldable/FoldableStateObserver.kt`
 
 Responsibilities:
 - Observes `WindowInfoTracker` from Jetpack WindowManager
@@ -58,7 +58,7 @@ enum class FoldableState {
 
 #### 3. MainActivity Integration
 
-**File**: `legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MainActivity.kt`
+**File**: `legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/MainActivity.kt`
 
 Changes:
 1. Injection of `FoldableStateObserver` via Koin
@@ -155,7 +155,7 @@ implementation(libs.androidx.window)
 
 ### Unit Tests
 
-**File**: `core/ui/compose/common/src/test/kotlin/app/k9mail/core/ui/compose/common/window/FoldableStateObserverTest.kt`
+**File**: `core/ui/native/common/src/test/kotlin/app/smallthings/email/compat/core/ui/nativeui/common/window/FoldableStateObserverTest.kt`
 
 Tests:
 - FoldableState mapping from WindowLayoutInfo

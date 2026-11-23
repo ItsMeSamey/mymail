@@ -7,7 +7,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    tools:context="com.fsck.k9.activity.EditIdentity"
+    tools:context="app.smallthings.email.legacy.activity.EditIdentity"
     >
 
     <com.google.android.material.appbar.AppBarLayout
@@ -167,7 +167,7 @@
                     android:textAppearance="?attr/textAppearanceBodyMedium"
                     />
 
-                <com.fsck.k9.view.MessageWebView
+                <app.smallthings.email.legacy.view.MessageWebView
                     android:id="@+id/signature_html_preview"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

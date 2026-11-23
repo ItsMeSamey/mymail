@@ -1,7 +1,11 @@
-# Create K-9 Mail releases
+> Archived upstream process. Do not follow its version changes or automation for
+> this fork. The current [version policy](RELEASE.md) pins version `0.1.0`, code `4`,
+> until explicitly changed by the user.
+
+# Create Email releases
 
 <div class="warning">
-This document contains the historical manual release process for K-9 Mail. Please use the <a href="AUTOMATION.md">automated process</a> instead.
+This document contains the historical manual release process for Email. Please use the <a href="AUTOMATION.md">automated process</a> instead.
 We're keeping this around in case we need to do a manual release.
 </div>
 
@@ -13,7 +17,7 @@ We're keeping this around in case we need to do a manual release.
 Example `<app>.<releaseType>.signing.properties` file:
 
 ```properties
-<app>.<releaseType>.storeFile=<path to keystore "../.signing/k9mail.jks">
+<app>.<releaseType>.storeFile=<path to keystore "../.signing/compat.jks">
 <app>.<releaseType>.storePassword=<storePassword>
 <app>.<releaseType>.keyAlias=<keyAlias>
 <app>.<releaseType>.keyPassword=<keyPassword>
@@ -55,24 +59,24 @@ Example `<app>.<releaseType>.signing.properties` file:
 
 ## Release a beta version
 
-1. Update versionCode and versionName in `app-k9mail/build.gradle.kts`
+1. Update versionCode and versionName in `app-compat/build.gradle.kts`
 2. Create change log entries in
-   - `app-k9mail/src/main/res/raw/changelog_master.xml`
-   - `app-metadata/com.fsck.k9/en-US/changelogs/${versionCode}.txt`
+   - `app-compat/src/main/res/raw/changelog_master.xml`
+   - `app-metadata/app.smallthings.email.legacy/en-US/changelogs/${versionCode}.txt`
      Use past tense. Try to keep them high level. Focus on the user (experience).
-3. Update the metadata link to point to K-9 Mail's data:
-   `ln --symbolic --no-dereference --force app-metadata/com.fsck.k9 metadata`
+3. Update the metadata link to point to Email's data:
+   `ln --symbolic --no-dereference --force app-metadata/app.smallthings.email.legacy metadata`
 4. Commit the changes. Message: "Version $versionName"
-5. Run `./gradlew clean :app-k9mail:assembleRelease --no-build-cache --no-configuration-cache`
+5. Run `./gradlew clean :app-compat:assembleRelease --no-build-cache --no-configuration-cache`
 6. Update an existing installation to make sure the app is signed with the proper key and runs on a real device.
 
    ```shell
-   adb install -r app-k9mail/build/outputs/apk/release/app-k9mail-release.apk
+   adb install -r app-compat/build/outputs/apk/release/app-compat-release.apk
    ```
 7. Tag as $versionName, e.g. `6.508`
-8. Copy `app-k9mail/build/outputs/apk/release/app-k9mail-release.apk` as `k9-${versionName}.apk` to Google Drive (MZLA
-   Team > K9 > APKs)
-9. Change versionName in `app-k9mail/build.gradle.kts` to next version name followed by `-SNAPSHOT`
+8. Copy `app-compat/build/outputs/apk/release/app-compat-release.apk` as `k9-${versionName}.apk` to Google Drive (MZLA
+   Team > LegacyMail > APKs)
+9. Change versionName in `app-compat/build.gradle.kts` to next version name followed by `-SNAPSHOT`
 10. Commit the changes. Message: "Prepare for version $newVersionName"
 11. Update `gh-pages` branch with the new change log
 12. Push `main` branch
@@ -97,7 +101,7 @@ Example `<app>.<releaseType>.signing.properties` file:
 
 1. Fetch the latest changes from the _fdroiddata_ repository.
 2. Switch to a new branch in your copy of the _fdroiddata_ repository.
-3. Edit `metadata/com.fsck.k9.yml` to create a new entry for the version you want to release. Usually it's copy & paste
+3. Edit `metadata/app.smallthings.email.legacy.yml` to create a new entry for the version you want to release. Usually it's copy & paste
    of the previous entry and adjusting `versionName`, `versionCode`, and `commit` (use the tag name).
    Leave `CurrentVersion` and `CurrentVersionCode` unchanged. Those specify which version is the stable/recommended
    build.
@@ -108,13 +112,13 @@ Example `<app>.<releaseType>.signing.properties` file:
    - versionName: "${versionName}"
      versionCode: ${versionCode}
      commit: "${tagName}"
-     subdir: app-k9mail
+     subdir: app-compat
      gradle:
        - yes
      scandelete:
        - build-plugin/build
    ```
-4. Commit the changes. Message: "Update K-9 Mail to $newVersionName (beta)"
+4. Commit the changes. Message: "Update Email to $newVersionName (beta)"
 5. Run `fdroid build --latest com.fsck.k9` to build the project using F-Droid's toolchain.
 6. Push the changes to your fork of the _fdroiddata_ repository.
 7. Open a merge request on Gitlab. (The message from the server after the push in the previous step should contain a
@@ -125,12 +129,12 @@ Example `<app>.<releaseType>.signing.properties` file:
 ### Create release on Google Play
 
 1. Go to the [Google Play Console](https://play.google.com/console/)
-2. Select the _K-9 Mail_ app
+2. Select the _Email_ app
 3. Click on _Open testing_ in the left sidebar
 4. Click on _Create new release_
 5. Upload the APK to _App bundles_
 6. Fill out Release name (e.g. "$versionCode ($versionName)")
-7. Fill out Release notes (copy from `app-metadata/com.fsck.k9/en-US/changelogs/${versionCode}.txt`)
+7. Fill out Release notes (copy from `app-metadata/app.smallthings.email.legacy/en-US/changelogs/${versionCode}.txt`)
 8. Click _Next_
 9. Review the release
 10. Configure a full rollout for beta versions
@@ -142,30 +146,30 @@ Example `<app>.<releaseType>.signing.properties` file:
 
 When the team decides the `main` branch is stable enough and it's time to release a new stable version, create a new
 maintenance branch (off `main`) using the desired version number with the last two digits dropped followed by `-MAINT`.
-Example: `6.8-MAINT` when the first stable release is K-9 Mail 6.800.
+Example: `6.8-MAINT` when the first stable release is Email 6.800.
 
 Ideally the first stable release contains no code changes when compared to the last beta version built from `main`.
 That way the new release won't contain any changes that weren't exposed to user testing in a beta version before.
 
 1. Switch to the appropriate maintenance branch, e.g. `6.8-MAINT`
-2. Update versionCode and versionName in `app-k9mail/build.gradle.kts` (stable releases use an even digit after the
+2. Update versionCode and versionName in `app-compat/build.gradle.kts` (stable releases use an even digit after the
    dot, e.g. `5.400`, `6.603`)
 3. Create change log entries in
-   - `app-k9mail/src/main/res/raw/changelog_master.xml`
-   - `app-k9mail/fastlane/metadata/android/en-US/changelogs/${versionCode}.txt`
+   - `app-compat/src/main/res/raw/changelog_master.xml`
+   - `app-compat/fastlane/metadata/android/en-US/changelogs/${versionCode}.txt`
      Use past tense. Try to keep them high level. Focus on the user (experience).
-4. Update the metadata link to point to K-9 Mail's data:
-   `ln --symbolic --no-dereference --force app-metadata/com.fsck.k9 metadata`
+4. Update the metadata link to point to Email's data:
+   `ln --symbolic --no-dereference --force app-metadata/app.smallthings.email.legacy metadata`
 5. Commit the changes. Message: "Version $versionName"
-6. Run `./gradlew clean :app-k9mail:assembleRelease --no-build-cache --no-configuration-cache`
+6. Run `./gradlew clean :app-compat:assembleRelease --no-build-cache --no-configuration-cache`
 7. Update an existing installation to make sure the app is signed with the proper key and runs on a real device.
 
    ```shell
-   adb install -r app-k9mail/build/outputs/apk/release/app-k9mail-release.apk
+   adb install -r app-compat/build/outputs/apk/release/app-compat-release.apk
    ```
 8. Tag as $versionName, e.g. `6.800`
-9. Copy `app-k9mail/build/outputs/apk/release/app-k9mail-release.apk` as `k9-${versionName}.apk` to Google Drive (MZLA
-   Team > K9 > APKs)
+9. Copy `app-compat/build/outputs/apk/release/app-compat-release.apk` as `k9-${versionName}.apk` to Google Drive (MZLA
+   Team > LegacyMail > APKs)
 10. Update `gh-pages` branch with the new change log. Create a new file if it's the first stable release in a series.
 11. Push maintenance branch
 12. Push tags
@@ -189,7 +193,7 @@ That way the new release won't contain any changes that weren't exposed to user 
 
 1. Fetch the latest changes from the _fdroiddata_ repository.
 2. Switch to a new branch in your copy of the _fdroiddata_ repository.
-3. Edit `metadata/com.fsck.k9.yml` to create a new entry for the version you want to release. Usually it's copy & paste
+3. Edit `metadata/app.smallthings.email.legacy.yml` to create a new entry for the version you want to release. Usually it's copy & paste
    of the previous entry and adjusting `versionName`, `versionCode`, and `commit` (use the tag name).
    Change `CurrentVersion` and `CurrentVersionCode` to the new values, making this the new stable/recommended build.
 
@@ -199,13 +203,13 @@ That way the new release won't contain any changes that weren't exposed to user 
    - versionName: "${versionName}"
      versionCode: ${versionCode}
      commit: "${tagName}"
-     subdir: app-k9mail
+     subdir: app-compat
      gradle:
        - yes
      scandelete:
        - build-plugin/build
    ```
-4. Commit the changes. Message: "Update K-9 Mail to $newVersionName"
+4. Commit the changes. Message: "Update Email to $newVersionName"
 5. Run `fdroid build --latest com.fsck.k9` to build the project using F-Droid's toolchain.
 6. Push the changes to your fork of the _fdroiddata_ repository.
 7. Open a merge request on Gitlab. (The message from the server after the push in the previous step should contain a
@@ -216,12 +220,12 @@ That way the new release won't contain any changes that weren't exposed to user 
 ### Create release on Google Play
 
 1. Go to the [Google Play Console](https://play.google.com/console/)
-2. Select the _K-9 Mail_ app
+2. Select the _Email_ app
 3. Click on _Production_ in the left sidebar
 4. Click on _Create new release_
 5. Upload the APK to _App bundles_
 6. Fill out Release name (e.g. "$versionCode ($versionName)")
-7. Fill out Release notes (copy from `app-k9mail/fastlane/metadata/android/en-US/changelogs/${versionCode}.txt`)
+7. Fill out Release notes (copy from `app-compat/fastlane/metadata/android/en-US/changelogs/${versionCode}.txt`)
 8. Click _Next_
 9. Review the release
 10. Start with a staged rollout (usually 20%)

@@ -5,5 +5,5 @@
     <string name="migration_qrcode_go_to_settings_button_text">Перайсці ў налады</string>
     <string name="migration_qrcode_done_button_text">Завершана</string>
     <string name="migration_qrcode_scanning_progress">Прасканавана %1$s з %2$s</string>
-    <string name="migration_qrcode_scanning_instructions">Адскануйце QR-код з Thunderbird для камп\'ютараў</string>
+    <string name="migration_qrcode_scanning_instructions">Сканаваць QR-код</string>
 </resources>

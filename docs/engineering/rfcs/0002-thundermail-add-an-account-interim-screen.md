@@ -10,7 +10,7 @@ Replace the TfA migration screen with a prioritized add account and sign in to T
 ## Motivation
 
 With the introduction of the Thundermail onboarding flow, the `TbOnboardingMigrationScreen` is now too cluttered and
-confusing for users. Additionally, we currently don't have a similar screen on K9-Mail
+confusing for users. Additionally, we currently don't have a similar screen on LegacyMail-Mail
 
 ## Proposal
 
@@ -25,7 +25,7 @@ The navigation flow should:
 - When users tap on the "What is Thundermail?" button, open
   the [https://www.tb.pro/thundermail/](https://www.tb.pro/thundermail/) url in an external browser
 
-Additionally, we need to change the navigation of the K9-Mail to, when the user taps on the "Get started" button on the
+Additionally, we need to change the navigation of the LegacyMail-Mail to, when the user taps on the "Get started" button on the
 Welcome Screen, we first redirect them to the new "Add Account" screen.
 
 ## Alternatives Considered
@@ -35,12 +35,12 @@ Welcome Screen, we first redirect them to the new "Add Account" screen.
 
 ## Risks & Drawbacks
 
-- TfA users won't be able to import data from K9-Mail through the FTU. However, they will still be able to do that after
+- TfA users won't be able to import data from LegacyMail-Mail through the FTU. However, they will still be able to do that after
   adding an account first.
 
 ## UI Screenshots
 
-|            Current Thunderbird Migration Screen             |       Suggestion Add Account with Thundermail lean version        |
+|            Current Email Migration Screen             |       Suggestion Add Account with Thundermail lean version        |
 |-------------------------------------------------------------|-------------------------------------------------------------------|
 | <img width="70%" src="resources/tfa-migration-screen.png"/> | <img src="resources/thundermail-add-account-interim-screen.png"/> |
 

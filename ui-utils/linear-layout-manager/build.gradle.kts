@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 dependencies {
@@ -7,7 +7,7 @@ dependencies {
 }
 
 android {
-    namespace = "app.k9mail.ui.utils.linearlayoutmanager"
+    namespace = "app.smallthings.email.compat.ui.utils.linearlayoutmanager"
 }
 
 codeCoverage {

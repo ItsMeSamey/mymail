@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_notifications_title">Notifiche</string>
     <string name="onboarding_permissions_allow_button">Consenti</string>
     <string name="onboarding_permissions_skip_button">Salta</string>
+    <string name="onboarding_permissions_next_button">Successivo</string>
 </resources>

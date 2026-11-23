@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">آشنایان</string>
     <string name="onboarding_permissions_allow_button">اجازه</string>
     <string name="onboarding_permissions_skip_button">پرش</string>
+    <string name="onboarding_permissions_next_button">بعدی</string>
 </resources>

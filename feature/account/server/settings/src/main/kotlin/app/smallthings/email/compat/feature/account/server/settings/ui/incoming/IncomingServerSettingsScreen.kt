@@ -1,0 +1,127 @@
+package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
+
+import android.content.Context
+import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
+import android.text.InputType
+import android.view.View
+import androidx.lifecycle.LifecycleOwner
+import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
+import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
+import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
+import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
+import app.smallthings.email.compat.feature.account.server.settings.R
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.NativeServerForm
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.mapper.toResourceString
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Event
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Effect
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+
+fun IncomingServerSettingsScreen(
+    context: Context,
+    lifecycleOwner: LifecycleOwner,
+    onNext: (IncomingServerSettingsContract.State) -> Unit,
+    onBack: () -> Unit,
+    viewModel: IncomingServerSettingsContract.ViewModel,
+): View {
+    val resources = context.resources
+    val form = NativeServerForm(context, context.getString(R.string.account_server_settings_incoming_top_bar_title),
+        lifecycleOwner, { viewModel.event(Event.OnBackClicked) }, { viewModel.event(Event.OnNextClicked) })
+    val protocol = form.selector(R.string.account_server_settings_protocol_type_label,
+        { IncomingProtocolType.all() }, { it.toString() }, { viewModel.state.value.protocolType }, { viewModel.event(Event.ProtocolTypeChanged(it)) })
+    val hint = form.text(context.getString(R.string.account_server_settings_pop3_hint_title) + "\n" +
+        context.getString(R.string.account_server_settings_pop3_hint_text))
+    val server = form.field(R.string.account_server_settings_server_label) { viewModel.event(Event.ServerChanged(it)) }
+    val security = form.selector(R.string.account_server_settings_security_label,
+        { ConnectionSecurity.all() }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
+    val port = form.field(R.string.account_server_settings_port_label, InputType.TYPE_CLASS_NUMBER) {
+        viewModel.event(Event.PortChanged(it.toLongOrNull()))
+    }
+    val authentication = form.selector(R.string.account_server_settings_authentication_label,
+        { viewModel.state.value.allowedAuthenticationTypes }, { it.toResourceString(resources) },
+        { viewModel.state.value.authenticationType },
+        { viewModel.event(Event.AuthenticationTypeChanged(it)) })
+    val username = form.field(R.string.account_server_settings_username_label) { viewModel.event(Event.UsernameChanged(it)) }
+    username.editor.setAutofillHints(View.AUTOFILL_HINT_USERNAME, View.AUTOFILL_HINT_EMAIL_ADDRESS)
+    val password = form.password(viewModel.mode) { viewModel.event(Event.PasswordChanged(it)) }
+    val certificate = form.certificate({ viewModel.state.value.clientCertificateAlias }) {
+        viewModel.event(Event.ClientCertificateChanged(it))
+    }
+    val autoNamespace = form.toggle(R.string.account_server_settings_incoming_imap_namespace_label) {
+        viewModel.event(Event.ImapAutoDetectNamespaceChanged(it))
+    }
+    val prefix = form.field(R.string.account_server_settings_incoming_imap_prefix_label) { viewModel.event(Event.ImapPrefixChanged(it)) }
+    val compression = form.toggle(R.string.account_server_settings_incoming_imap_compression_label) {
+        viewModel.event(Event.ImapUseCompressionChanged(it))
+    }
+    val clientInfo = form.toggle(R.string.account_server_settings_incoming_imap_send_client_info_label) {
+        viewModel.event(Event.ImapSendClientInfoChanged(it))
+    }
+    fun profileLabel(key: String): String = context.getString(when (key) {
+        ClientIdPresets.EMAIL_MOBILE.key -> R.string.account_server_settings_client_mobile
+        ClientIdPresets.EMAIL_DESKTOP.key -> R.string.account_server_settings_client_desktop
+        ClientIdPresets.CUSTOM_KEY -> R.string.account_server_settings_client_custom
+        else -> R.string.account_server_settings_client_default
+    })
+    val profile = form.selector(R.string.account_server_settings_client_profile, {
+        val keys = listOf(ClientIdPresets.DEFAULT_KEY, ClientIdPresets.EMAIL_MOBILE.key,
+            ClientIdPresets.EMAIL_DESKTOP.key, ClientIdPresets.CUSTOM_KEY)
+        val host = viewModel.state.value.server.value.trim().lowercase()
+        // AOL's desktop OAuth registration requires an unsupported TLS loopback callback.
+        if (host == "aol.com" || host.endsWith(".aol.com")) keys - ClientIdPresets.EMAIL_DESKTOP.key else keys
+    }, ::profileLabel, { viewModel.state.value.imapClientIdPresetKey }) { viewModel.event(Event.ImapClientIdPresetChanged(it)) }
+    val clientName = form.field(R.string.account_server_settings_client_name) {
+        viewModel.event(Event.ImapClientIdCustomNameChanged(it))
+    }
+    val clientVersion = form.field(R.string.account_server_settings_client_version) {
+        viewModel.event(Event.ImapClientIdCustomVersionChanged(it))
+    }
+    val oauthClient = form.field(R.string.account_server_settings_oauth_client) {
+        viewModel.event(Event.ImapClientIdOauthClientIdChanged(it))
+    }
+    val oauthRedirect = form.field(R.string.account_server_settings_oauth_redirect,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) {
+        viewModel.event(Event.ImapClientIdOauthRedirectUriChanged(it))
+    }
+    var loaded = false
+    form.collect {
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            viewModel.collectEffects { effect ->
+                when (effect) { Effect.NavigateNext -> onNext(viewModel.state.value); Effect.NavigateBack -> onBack() }
+            }
+        }
+        if (!form.isAttachedToWindow) return@collect
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            viewModel.state.collect { state -> form.bind {
+                protocol.bind(visible = viewModel.mode == InteractionMode.Create)
+                hint.visibility = if (viewModel.mode == InteractionMode.Create && state.protocolType == IncomingProtocolType.POP3) View.VISIBLE else View.GONE
+                server.bind(state.server.value, state.server.error?.toResourceString(resources))
+                security.bind()
+                port.bind(state.port.value?.toString().orEmpty(), state.port.error?.toResourceString(resources))
+                authentication.bind()
+                username.bind(state.username.value, state.username.error?.toResourceString(resources))
+                password.bind(state.password.value, state.password.error?.toResourceString(resources), state.isPasswordFieldVisible)
+                certificate.bind(state.clientCertificateAlias ?: context.getString(R.string.account_server_settings_client_certificate_none_selected))
+                val imap = state.protocolType == IncomingProtocolType.IMAP
+                autoNamespace.visibility = if (imap) View.VISIBLE else View.GONE
+                autoNamespace.isChecked = state.imapAutodetectNamespaceEnabled
+                prefix.bind(if (state.imapAutodetectNamespaceEnabled) "" else state.imapPrefix.value,
+                    state.imapPrefix.error?.toResourceString(resources), imap, !state.imapAutodetectNamespaceEnabled)
+                compression.visibility = if (imap) View.VISIBLE else View.GONE
+                compression.isChecked = state.imapUseCompression
+                clientInfo.visibility = if (imap) View.VISIBLE else View.GONE
+                clientInfo.isChecked = state.imapSendClientInfo
+                profile.bind(visible = imap)
+                val custom = imap && state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY
+                clientName.bind(state.imapClientIdCustomName.value, visible = custom)
+                clientVersion.bind(state.imapClientIdCustomVersion.value, visible = custom)
+                val customOAuth = custom && state.authenticationType == AuthenticationType.OAuth2
+                oauthClient.bind(state.imapClientIdOauthClientId.value, visible = customOAuth)
+                oauthRedirect.bind(state.imapClientIdOauthRedirectUri.value, visible = customOAuth)
+            } }
+        }
+        if (!loaded) { loaded = true; viewModel.event(Event.LoadAccountState) }
+    }
+    return form
+}

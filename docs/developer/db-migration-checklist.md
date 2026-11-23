@@ -10,11 +10,11 @@ The developer implementing the migration is responsible for completing these ste
 
 ### 1. Schema and Versioning:
 
-- **Bump the Database Version:** The `DB_VERSION` constant in `legacy/storage/src/main/java/com/fsck/k9/storage/StoreSchemaDefinition.java` has been incremented by exactly **1**.
+- **Bump the Database Version:** The `DB_VERSION` constant in `legacy/storage/src/main/java/app/smallthings/email/legacy/storage/StoreSchemaDefinition.java` has been incremented by exactly **1**.
 - **Update the database schema definition:** Any changes to the database schema have been reflected in the `dbCreateDatabaseFromScratch` within the `StoreSchemaDefinition.java` file.
-- **Create a New Migration Class:** A new `MigrationToXX.kt` class file within the `legacy/storage/src/main/java/com/fsck/k9/storage/migrations` folder has been created, where `XX` is the new database version number.
+- **Create a New Migration Class:** A new `MigrationToXX.kt` class file within the `legacy/storage/src/main/java/app/smallthings/email/legacy/storage/migrations` folder has been created, where `XX` is the new database version number.
 - **Migration Logic Implemented:** The new migration class contains the necessary SQL statements to transition the database from the previous version to the new version.
-- **Register the Migration:** The new migration class has been registered in the `Migrations.kt` file in the `legacy/storage/src/main/java/com/fsck/k9/storage/migrations` folder.
+- **Register the Migration:** The new migration class has been registered in the `Migrations.kt` file in the `legacy/storage/src/main/java/app/smallthings/email/legacy/storage/migrations` folder.
 
 ### 2. Migration Logic:
 

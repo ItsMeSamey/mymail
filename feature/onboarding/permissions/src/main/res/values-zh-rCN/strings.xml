@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">联系人</string>
     <string name="onboarding_permissions_allow_button">允许</string>
     <string name="onboarding_permissions_skip_button">跳过</string>
+    <string name="onboarding_permissions_next_button">继续</string>
 </resources>

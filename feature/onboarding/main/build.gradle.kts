@@ -1,21 +1,25 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.onboarding.main"
+    namespace = "app.smallthings.email.compat.feature.onboarding.main"
     resourcePrefix = "onboarding_main_"
 }
 
 dependencies {
+    implementation(libs.androidx.fragment)
+
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel)
+
     implementation(projects.core.common)
     implementation(projects.core.ui.navigation)
     implementation(projects.feature.onboarding.welcome)
     implementation(projects.feature.account.setup)
     implementation(projects.feature.settings.import)
     implementation(projects.feature.onboarding.permissions)
-    implementation(projects.feature.onboarding.migration.api)
-    implementation(projects.feature.thundermail.api)
 }
 
 codeCoverage {

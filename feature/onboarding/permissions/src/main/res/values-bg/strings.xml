@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Контакти</string>
     <string name="onboarding_permissions_allow_button">Разрешаване</string>
     <string name="onboarding_permissions_skip_button">Пропускане</string>
+    <string name="onboarding_permissions_next_button">Напред</string>
 </resources>

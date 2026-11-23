@@ -42,7 +42,4 @@
     <string name="settings_import_oauth_error_browser_not_found">Methodd yr ap ddod o hyd i borwr i\'w ddefnyddio i roi mynediad at eich cyfrif.</string>
     <string name="settings_import_general_settings_item">Gosodiadau cyffredinol</string>
     <string name="settings_import_scan_qr_code_button">Sganiwch y cod QR</string>
-    <string name="settings_import_pick_app_button">Mewnforio o\'r ap</string>
-    <string name="settings_import_pick_app_dialog_title">Mewnforio o\'r ap</string>
-    <string name="settings_import_app_version_not_supported">Dyw\'r fersiwn yma o\'r ap ddim yn cael ei gefnogi.</string>
 </resources>

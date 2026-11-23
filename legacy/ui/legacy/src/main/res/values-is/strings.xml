@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">K-9 hundatemjararnir</string>
+    <string name="about_app_authors_k9">Email hundatemjararnir</string>
     <string name="source_code">Grunnkóði</string>
     <string name="app_license">Apache notkunarleyfi, útgáfa 2.0</string>
     <string name="about_project_title">Verkefni með opnum grunnkóða</string>
@@ -634,9 +634,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Öðruvísi bakgrunnur gefur til kynna að skilaboðin hafi verið lesin</string>
     <string name="global_settings_threaded_view_label">Hópuð sýn</string>
     <string name="global_settings_threaded_view_summary">Hópa skilaboð eftir samtölum</string>
-    <string name="upgrade_databases_title">Uppfæri gagnagrunna</string>
     <string name="upgrade_databases_unspecified">Uppfæri gagnagrunna…</string>
-    <string name="upgrade_database_format">Uppfæri gagnagrunn \"<xliff:g id="account">%s</xliff:g>\" aðgangsins</string>
     <string name="global_settings_splitview_mode_label">Birta klofinn skjá</string>
     <string name="global_settings_splitview_always">Alltaf</string>
     <string name="global_settings_splitview_never">Aldrei</string>
@@ -758,7 +756,7 @@
     <string name="dialog_autocrypt_mutual_title">Autocrypt gagnkvæmni</string>
     <string name="dialog_autocrypt_mutual_description_1">Venjulega eru skilaboð dulrituð þegar það er sérstaklega valið, eða þegar dulrituðum skilaboðum er svarað.</string>
     <string name="dialog_autocrypt_mutual_description_2">Ef bæði sendandi og viðtakandi virkja gagnkvæman ham, er dulritun sjálfgefin.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Þú getur <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">smellt hér</a> til að fræðast betur um þetta.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Þú getur <a href="https://docs.autocrypt.org/">smellt hér</a> til að fræðast betur um þetta.</string>
     <string name="general_settings_title">Almennar stillingar</string>
     <string name="dialog_openkeychain_info_title">Ekkert OpenPGP-forrit er uppsett</string>
     <string name="dialog_openkeychain_info_install">Setja upp</string>
@@ -856,12 +854,9 @@
     <string name="dialog_openkeychain_info_text">Forritið OpenKeychain er nauðsynlegt til að virkja stuðning við enda-í-enda dulritun.</string>
     <string name="account_delete_dlg_instructions_fmt">Reikningurinn \"<xliff:g id="account">%1$s</xliff:g>\" verður fjarlægður úr <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="push_info_notification_explanation_text">Þegar ýti-tilkynningar eru notaðar, viðheldur <xliff:g id="app_name">%1$s</xliff:g> tengingu við póstþjóninn. Android krefst þess að birta tilkynningu um það á meðan forritið er enn virkt í bakgrunni. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
-    <string name="about_app_authors_thunderbird">Thunderbird Mobile teymið</string>
-    <string name="settings_ui_telemetry_description">Deilir með Mozilla gögnum um afköst, notkun, vélbúnað og sérsníðingu þessa forrits til að hjálpa okkur að gera Thunderbird betra</string>
+    <string name="about_app_authors_email">Email Mobile teymið</string>
     <string name="folder_settings_notifications_label">Tilkynningar</string>
     <string name="folder_settings_push_label">Virkja ýti-samstillingu (push)</string>
-    <string name="settings_ui_telemetry_title">Notkun og tæknileg gögn</string>
-    <string name="settings_ui_data_collection">Gagnasöfnun</string>
     <string name="folder_settings_sync_label">Virkja samstillingu</string>
     <string name="folder_settings_visible_label">Sýna möppu</string>
     <string name="folder_list_show_hidden_folders">Sýna faldar möppur</string>

@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Kapcsolatok</string>
     <string name="onboarding_permissions_allow_button">Engedélyezés</string>
     <string name="onboarding_permissions_skip_button">Kihagyás</string>
+    <string name="onboarding_permissions_next_button">Következő</string>
 </resources>

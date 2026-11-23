@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <declare-styleable name="K9Styles">
+    <declare-styleable name="LegacyMailStyles">
         <!-- For legacy support. should be removed later-->
         <attr name="messageListSwipeSelectColor" format="reference|color" />
         <attr name="messageListSwipeToggleReadColor" format="reference|color" />

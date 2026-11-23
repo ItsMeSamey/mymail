@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_screen_title">Amendà l’esperienza</string>
     <string name="onboarding_permissions_notifications_title">Nutificazioni</string>
     <string name="onboarding_permissions_allow_button">Permette</string>
+    <string name="onboarding_permissions_next_button">Seguente</string>
 </resources>

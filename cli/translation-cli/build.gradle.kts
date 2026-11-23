@@ -1,12 +1,12 @@
 plugins {
-    id(ThunderbirdPlugins.App.jvm)
+    id(EmailPlugins.App.jvm)
     alias(libs.plugins.kotlin.serialization)
 }
 
 version = "unspecified"
 
 application {
-    mainClass.set("net.thunderbird.cli.translation.MainKt")
+    mainClass.set("app.smallthings.email.cli.translation.MainKt")
 }
 
 dependencies {

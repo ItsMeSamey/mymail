@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers (la programistoj de K-9)</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers (la programistoj de Email)</string>
     <string name="source_code">Fontkodo</string>
     <string name="app_license">Apache License, versio 2.0</string>
     <string name="about_project_title">Malfermkoda projekto</string>
@@ -591,9 +591,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Alia fona koloro estos montrata, se mesaĝo estos legita</string>
     <string name="global_settings_threaded_view_label">Fadena vido</string>
     <string name="global_settings_threaded_view_summary">Grupigas mesaĝojn laŭ interparoladoj</string>
-    <string name="upgrade_databases_title">Ĝisdatigado de datumbazoj</string>
     <string name="upgrade_databases_unspecified">Ĝisdatigado de datumbazoj…</string>
-    <string name="upgrade_database_format">Ĝisdatigado de datumbazo de konto \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Dividi ekranon</string>
     <string name="global_settings_splitview_always">Ĉiam</string>
     <string name="global_settings_splitview_never">Neniam</string>
@@ -715,7 +713,7 @@
     <string name="dialog_autocrypt_mutual_title">Reciproke aŭtomata ĉifrado</string>
     <string name="dialog_autocrypt_mutual_description_1">Mesaĝoj norme estos ĉifritaj laŭ elekto aŭ kiam respondi al ĉifrita mesaĝo.</string>
     <string name="dialog_autocrypt_mutual_description_2">Se ambaŭ sendanto kaj ricevanto aktivigas tiun ĉi reĝimon, ĉifrado estos implicite aktivigita.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Vi povas <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">klaki tien ĉi</a> por sciiĝi pli (en la angla).</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Vi povas <a href="https://docs.autocrypt.org/">klaki tien ĉi</a> por sciiĝi pli (en la angla).</string>
     <string name="general_settings_title">Ĝeneralaj agordoj</string>
     <string name="dialog_openkeychain_info_title">Neniu OpenPGP-aplikaĵo instalita</string>
     <string name="dialog_openkeychain_info_install">Instali</string>
@@ -837,13 +835,11 @@
     <string name="message_list_error_folder_not_found">Mesaĝujo ne trovita</string>
     <string name="message_details_missing_date">La dato mankas en la mesaĝkapo</string>
     <string name="message_list_content_description_unread_prefix">nelegita, %s</string>
-    <string name="settings_ui_telemetry_title">Uzada kaj teknika datumoj</string>
     <string name="general_settings_ui_density_compact">Kompakta</string>
     <string name="account_settings_notification_light_magenta">Maĝenta</string>
     <string name="general_settings_show_compose_button_title">Montri ŝveban ‘ekskribi’ butonon</string>
     <string name="general_settings_ui_density_relaxed">Malkompakta</string>
     <string name="general_settings_message_list_density_title">Denseco</string>
-    <string name="settings_ui_telemetry_description">Kunhavigi kun Mozilla datumoj pri tiun apon efikeco, uzado, aparataro kaj agordo por helpi nin plibonigi Thunderbird</string>
     <string name="action_copy_name_and_email_address">Kopii nomon kaj retpoŝtadreson</string>
     <string name="message_details_loading_error">Eraro okazis dum ŝargado de la mesaĝon detaloj.</string>
     <string name="background_work_notification_remove_account">Konton forigado…</string>
@@ -857,7 +853,6 @@
     <string name="action_copy_email_address">Kopii retpoŝtadreson</string>
     <string name="settings_list_action_support">Subteni <xliff:g id="app_name">%s</xliff:g></string>
     <string name="clipboard_label_name_and_email_address">Nomo kaj retpoŝtadreso</string>
-    <string name="settings_ui_data_collection">Datumojn kolekto</string>
     <string name="message_details_toolbar_title">Mesaĝon detaloj</string>
     <string name="push_info_notification_explanation_text">Dum la uzo de puŝ-sciigoj, <xliff:g id="app_name">%1$s</xliff:g> daŭrigas konekton al la retpoŝta servilo. Android postulas montri daŭran sciigon kiam la apo estas fone aktiva. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="account_settings_vibrate_pattern_5">Ritmo 5</string>
@@ -871,7 +866,7 @@
     <string name="dialog_confirm_empty_spam_message">Ĉu vi volas malplenigi la trudmesaĝujon?</string>
     <string name="empty_spam_action">Malplenigi trudmesaĝujon</string>
     <string name="expand_content_description">Etendi</string>
-    <string name="about_app_authors_thunderbird">Teamo Thunderbird por Poŝaparatoj</string>
+    <string name="about_app_authors_email">Teamo Email por Poŝaparatoj</string>
     <string name="debug_export_logs_success">Eksportado sukcesis. Protokoloj eble enhavas malpublikendajn informojn. Atentu kiun vi sendos ilin.</string>
     <string name="open_camera">Malfermi kameraon</string>
     <string name="attach_file">Alkroĉi dosieron</string>

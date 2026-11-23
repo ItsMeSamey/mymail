@@ -1,0 +1,385 @@
+plugins {
+    id(EmailPlugins.App.android)
+    alias(libs.plugins.dependency.guard)
+    alias(libs.plugins.tb.app.badging)
+    alias(libs.plugins.tb.app.versioning)
+}
+
+val testCoverageEnabled = providers
+    .gradleProperty("testCoverageEnabled")
+    .isPresent
+
+android {
+    namespace = "app.smallthings.email.android"
+
+    defaultConfig {
+        applicationId = "app.smallthings.email"
+        buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android\"")
+        manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android"
+        testApplicationId = "app.smallthings.email.tests"
+
+        // Pinned fork version. Change only after explicit user instruction.
+        // Keep code 4 so existing debug installs can update without losing data.
+        versionCode = 4
+        versionName = "0.1.0"
+
+        buildConfigField("String", "CLIENT_INFO_APP_NAME", "\"Email\"")
+    }
+
+    androidResources {
+        // Keep in sync with the resource string array "supported_languages"
+        localeFilters += listOf(
+            "ar",
+            "be",
+            "bg",
+            "br",
+            "ca",
+            "co",
+            "cs",
+            "cy",
+            "da",
+            "de",
+            "el",
+            "en",
+            "en-rGB",
+            "eo",
+            "es",
+            "et",
+            "eu",
+            "fa",
+            "fi",
+            "fr",
+            "fy",
+            "ga",
+            "gd",
+            "gl",
+            "hr",
+            "hu",
+            "in",
+            "is",
+            "it",
+            "iw",
+            "ja",
+            "ko",
+            "lt",
+            "lv",
+            "nb",
+            "nl",
+            "nn",
+            "pl",
+            "pt-rBR",
+            "pt-rPT",
+            "ro",
+            "ru",
+            "sk",
+            "sl",
+            "sq",
+            "sr",
+            "sv",
+            "ta-rIN",
+            "tr",
+            "uk",
+            "vi",
+            "zh-rCN",
+            "zh-rTW",
+        )
+    }
+
+    signingConfigs {
+        val useUploadKey = providers.gradleProperty("tb.useUploadKey")
+            .map(String::toBoolean)
+            .orElse(true)
+            .get()
+
+        createSigningConfig(project, SigningType.TB_RELEASE, isUpload = useUploadKey)
+        createSigningConfig(project, SigningType.TB_BETA, isUpload = useUploadKey)
+        createSigningConfig(project, SigningType.TB_DAILY, isUpload = useUploadKey)
+    }
+
+    buildTypes {
+        val minify = providers.gradleProperty("minify")
+            .map(String::toBoolean)
+            .orElse(true)
+        release {
+            signingConfig = signingConfigs.getByType(SigningType.TB_RELEASE)
+
+            isMinifyEnabled = minify.get()
+            isShrinkResources = minify.get()
+            isDebuggable = false
+
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+
+        }
+
+        create("beta") {
+            initWith(getByName("release"))
+
+            signingConfig = signingConfigs.getByType(SigningType.TB_BETA)
+
+            applicationIdSuffix = ".beta"
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android.beta\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android.beta"
+
+            isMinifyEnabled = minify.get()
+            isShrinkResources = minify.get()
+            isDebuggable = false
+
+            matchingFallbacks += listOf("release")
+
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+
+        }
+
+        create("daily") {
+            initWith(getByName("release"))
+
+            signingConfig = signingConfigs.getByType(SigningType.TB_DAILY)
+
+            applicationIdSuffix = ".daily"
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android.daily\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android.daily"
+
+            isMinifyEnabled = minify.get()
+            isShrinkResources = minify.get()
+            isDebuggable = false
+
+            matchingFallbacks += listOf("release")
+
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+
+        }
+
+        debug {
+            applicationIdSuffix = ".debug"
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android.debug\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android.debug"
+
+            enableUnitTestCoverage = testCoverageEnabled
+            enableAndroidTestCoverage = testCoverageEnabled
+
+            isMinifyEnabled = false
+            isShrinkResources = false
+            isDebuggable = true
+
+        }
+    }
+
+    flavorDimensions += listOf("app")
+    productFlavors {
+        create("foss") {
+            dimension = "app"
+            buildConfigField("String", "PRODUCT_FLAVOR_APP", "\"foss\"")
+        }
+
+        create("full") {
+            dimension = "app"
+            buildConfigField("String", "PRODUCT_FLAVOR_APP", "\"full\"")
+        }
+    }
+
+    bundle {
+        language {
+            // Don't split by language. Otherwise our in-app language switcher won't work.
+            enableSplit = false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            excludes += listOf("kotlin/**")
+        }
+
+        resources {
+            excludes += listOf(
+                "META-INF/*.kotlin_module",
+                "kotlin/**",
+                "DebugProbesKt.bin",
+            )
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.resources.excludes.addAll(
+            "META-INF/*.version",
+        )
+    }
+}
+
+dependencies {
+    implementation(projects.appCommon)
+    implementation(projects.core.ui.legacy.theme2.email)
+    implementation(projects.feature.launcher)
+
+    implementation(projects.legacy.core)
+    implementation(projects.legacy.ui.legacy)
+
+    implementation(projects.core.featureflag)
+
+    implementation(projects.feature.account.settings.impl)
+    implementation(projects.feature.mcp.impl)
+    implementation(projects.feature.mail.message.list.api)
+    implementation(projects.feature.mail.message.list.internal)
+    implementation(projects.feature.mail.message.reader.api)
+
+    implementation(projects.feature.widget.messageList)
+    implementation(projects.feature.widget.messageListNative)
+    implementation(projects.feature.widget.shortcut)
+    implementation(projects.feature.widget.unread)
+
+
+    implementation(libs.androidx.work.runtime)
+
+    implementation(projects.feature.autodiscovery.api)
+    debugImplementation(projects.backend.demo)
+    "dailyImplementation"(projects.backend.demo)
+    debugImplementation(projects.feature.autodiscovery.demo)
+    "dailyImplementation"(projects.feature.autodiscovery.demo)
+
+
+    implementation(projects.feature.migration.qrcode)
+    implementation(projects.feature.settings.import)
+
+    // TODO remove once OAuth ids have been moved from TBD to TBA
+    releaseImplementation(libs.appauth)
+
+    // Required for DependencyInjectionTest
+    testImplementation(projects.core.ui.native.common)
+    testImplementation(projects.feature.account.api)
+    testImplementation(projects.feature.account.common)
+    testImplementation(projects.plugins.openpgpApiLib.openpgpApi)
+
+    testImplementation(libs.appauth)
+
+}
+
+dependencyGuard {
+    configuration("fossDailyRuntimeClasspath")
+    configuration("fossBetaRuntimeClasspath")
+    configuration("fossReleaseRuntimeClasspath")
+
+    configuration("fullDailyRuntimeClasspath")
+    configuration("fullBetaRuntimeClasspath")
+    configuration("fullReleaseRuntimeClasspath")
+}
+
+tasks.register("printConfigurations") {
+    doLast {
+        configurations.forEach { configuration ->
+            println("Configuration: ${configuration.name}")
+            configuration.dependencies.forEach { dependency ->
+                println("  - ${dependency.group}:${dependency.name}:${dependency.version}")
+            }
+        }
+    }
+}
+
+codeCoverage {
+    branchCoverage = 0
+    lineCoverage = 25
+}
+
+// NavigationEvent only uses binary-retained annotations from these modules.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        configurations.matching { it.name == "${variant.name}RuntimeClasspath" }.configureEach {
+            exclude(group = "androidx.compose.runtime", module = "runtime-annotation")
+            exclude(group = "androidx.compose.runtime", module = "runtime-annotation-android")
+        }
+    }
+}
+
+// Instrumentation has a separate UID, storage and APK. Personal debug is never a test target.
+android {
+    testBuildType = "visual"
+    defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testApplicationId = "app.smallthings.email.visual.tests"
+    }
+    buildTypes.create("visual") {
+        initWith(buildTypes.getByName("debug"))
+        applicationIdSuffix = ".visual"
+        matchingFallbacks += listOf("debug")
+        manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email.visual.disabled"
+    }
+}
+androidComponents {
+    beforeVariants(selector().all()) { builder ->
+        val isolated = builder.buildType == "visual" &&
+            builder.productFlavors.any { it.first == "app" && it.second == "foss" }
+        if (builder.buildType == "visual" && !isolated) builder.enable = false
+        builder.enableAndroidTest = isolated
+        // JVM host tests must retain coverage of the real debug application graph.
+        if (builder.buildType == "debug") {
+            checkNotNull(builder.hostTests["UnitTest"]) {
+                "The debug variant must provide its JVM UnitTest component"
+            }.enable = true
+        }
+    }
+}
+// initWith copies build-type options, not dependency configurations.
+listOf("Implementation", "RuntimeOnly", "CompileOnly").forEach { suffix ->
+    configurations.named("visual$suffix") {
+        extendsFrom(configurations.getByName("debug$suffix"))
+    }
+}
+dependencies {
+    "visualImplementation"(project(":legacy:ui:base"))
+    "visualImplementation"(libs.androidx.appcompat)
+    "visualImplementation"(project(":core:ui:theme:api"))
+    "visualImplementation"(libs.koin.core)
+    androidTestImplementation(project(":app-common"))
+    androidTestImplementation(project(":backend:api"))
+    androidTestImplementation(project(":backend:demo"))
+    androidTestImplementation(project(":core:featureflag"))
+    androidTestImplementation(project(":feature:search:impl-legacy"))
+    androidTestImplementation(project(":core:android:account"))
+    androidTestImplementation(project(":core:common"))
+    androidTestImplementation(project(":core:validation"))
+    androidTestImplementation(project(":core:preference:api"))
+    androidTestImplementation(project(":core:ui:contract"))
+    androidTestImplementation(project(":core:ui:theme:api"))
+    androidTestImplementation(project(":core:ui:theme:manager"))
+    androidTestImplementation(project(":feature:account:api"))
+    androidTestImplementation(project(":feature:account:common"))
+    androidTestImplementation(project(":feature:account:server:settings"))
+    androidTestImplementation(project(":feature:account:oauth"))
+    androidTestImplementation(project(":feature:mail:message:list:api"))
+    androidTestImplementation(project(":feature:mail:message:list:internal"))
+    androidTestImplementation(project(":feature:mail:message:reader:api"))
+    androidTestImplementation(project(":feature:mail:message:reader:impl"))
+    androidTestImplementation(project(":feature:notification:api"))
+    androidTestImplementation(project(":legacy:ui:legacy"))
+    androidTestImplementation(project(":legacy:core"))
+    androidTestImplementation(project(":mail:common"))
+    androidTestImplementation(project(":core:android:common"))
+    androidTestImplementation(project(":core:android:webkit"))
+    androidTestImplementation(project(":feature:account:storage:api"))
+    androidTestImplementation(project(":core:ui:native:common"))
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit.ktx)
+    androidTestImplementation(libs.androidx.fragment)
+    androidTestImplementation(libs.androidx.preference)
+    androidTestImplementation(libs.androidx.core.ktx)
+    androidTestImplementation(libs.androidx.recyclerview)
+    androidTestImplementation(libs.fastadapter.extensions.drag)
+    androidTestImplementation("androidx.drawerlayout:drawerlayout:1.1.1")
+    androidTestImplementation(platform(libs.koin.bom))
+    androidTestImplementation(libs.koin.core)
+    androidTestImplementation(libs.kotlinx.coroutines.core)
+    androidTestImplementation(libs.kotlinx.collections.immutable)
+    androidTestImplementation(libs.kotlinx.datetime)
+    androidTestImplementation(libs.tb.mobile.components.core.logging.core)
+
+}

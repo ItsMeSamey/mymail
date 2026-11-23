@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.feature.account.settings"
+    namespace = "app.smallthings.email.feature.account.settings"
     resourcePrefix = "account_settings_"
 
     testOptions {
@@ -14,6 +14,15 @@ android {
 }
 
 dependencies {
+    testImplementation(projects.core.testing)
+    testImplementation(projects.core.android.testing)
+    implementation(projects.core.ui.theme.api)
+    testImplementation(libs.robolectric)
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.viewmodel)
+    implementation(libs.kotlinx.collections.immutable)
     api(projects.feature.account.api)
     api(projects.feature.account.settings.api)
     implementation(projects.feature.account.core)
@@ -41,7 +50,6 @@ dependencies {
 
     debugImplementation(projects.core.ui.setting.implDialog)
 
-    testImplementation(projects.core.ui.compose.testing)
 }
 
 codeCoverage {

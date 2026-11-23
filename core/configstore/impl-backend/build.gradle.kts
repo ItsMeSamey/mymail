@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmp)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.core.configstore.backend"
+        namespace = "app.smallthings.email.core.configstore.backend"
     }
     sourceSets {
         commonMain.dependencies {

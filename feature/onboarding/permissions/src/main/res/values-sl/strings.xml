@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_skip_button">Preskoči</string>
     <string name="onboarding_permissions_contacts_title">Stiki</string>
     <string name="onboarding_permissions_allow_button">Dovoli</string>
+    <string name="onboarding_permissions_next_button">Naslednji</string>
 </resources>

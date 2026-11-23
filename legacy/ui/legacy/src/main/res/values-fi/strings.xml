@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Lähdekoodi</string>
     <string name="app_license">Apache-lisenssi, versio 2.0</string>
     <string name="about_project_title">Avoimen lähdekoodin projekti</string>
@@ -634,9 +634,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Eri tausta osoittaa viestin olevan luettu</string>
     <string name="global_settings_threaded_view_label">Ketjunäkymä</string>
     <string name="global_settings_threaded_view_summary">Kutista samaan ketjuun kuuluvat viestit</string>
-    <string name="upgrade_databases_title">Päivitetään tietokantoja</string>
     <string name="upgrade_databases_unspecified">Päivitetään tietokantoja…</string>
-    <string name="upgrade_database_format">Päivitetään tilin \"<xliff:g id="account">%s</xliff:g>\" tietokantaa</string>
     <string name="global_settings_splitview_mode_label">Näytä jaettu näyttö</string>
     <string name="global_settings_splitview_always">Aina</string>
     <string name="global_settings_splitview_never">Ei koskaan</string>
@@ -758,7 +756,7 @@
     <string name="dialog_autocrypt_mutual_title">Automattisen salauksen kahdenkeskeinen tila</string>
     <string name="dialog_autocrypt_mutual_description_1">Viestit salataan normaalisti valinnan mukaan, tai kun vastataan salattuun viestiin.</string>
     <string name="dialog_autocrypt_mutual_description_2">Jos sekä lähettäjä että vastaanottaja ottavat käyttöön kahdenkeskeisen tilan, salaus otetaan käyttöön oletusarvoisesti.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Voit <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">napauttaa tästä</a> saadaksesi lisätietoja.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Voit <a href="https://docs.autocrypt.org/">napauttaa tästä</a> saadaksesi lisätietoja.</string>
     <string name="general_settings_title">Yleiset asetukset</string>
     <string name="dialog_openkeychain_info_title">OpenPGP-sovellusta ei ole asennettu</string>
     <string name="dialog_openkeychain_info_install">Asenna</string>
@@ -850,7 +848,7 @@
     <string name="general_settings_post_mark_as_unread_action_stay">Pysy nykyisessä viestissä</string>
     <string name="general_settings_post_mark_as_unread_action_title">Kun viesti on merkitty lukemattomaksi</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">Palaa viestiluetteloon</string>
-    <string name="about_app_authors_thunderbird">Sovelluksen mobiilitiimi</string>
+    <string name="about_app_authors_email">Sovelluksen mobiilitiimi</string>
     <string name="save_attachment_action">Tallenna liite</string>
     <string name="folder_settings_notifications_label">Ilmoitukset</string>
     <string name="empty_spam_action">Tyhjennä roskaposti</string>
@@ -858,7 +856,6 @@
     <string name="volume_navigation_summary">Voit siirtyä viestien välillä käyttämällä äänenvoimakkuusnäppäimiä viestinäkymässä</string>
     <string name="dialog_confirm_empty_spam_title">Vahvista roskapostin tyhjentäminen</string>
     <string name="settings_list_action_support">Tue <xliff:g id="app_name">%s</xliff:g></string>
-    <string name="settings_ui_data_collection">Tietojen keruu</string>
     <string name="about_title">Tietoja <xliff:g id="app_name">%s</xliff:g>:sta</string>
     <string name="folder_settings_push_label">Ota työntö käyttöön</string>
     <string name="account_delete_dlg_instructions_fmt">Tili \\<xliff:g id="account">%1$s</xliff:g>\" poistetaan <xliff:g id="app_name">%2$s</xliff:g>:sta.</string>
@@ -870,7 +867,5 @@
     <string name="push_notification_grant_alarm_permission">Napauta myöntääksesi luvan.</string>
     <string name="folder_settings_visible_label">Näytä kansio</string>
     <string name="folder_settings_sync_label">Ota synkronointi käyttöön</string>
-    <string name="settings_ui_telemetry_title">Käyttö- ja tekniset tiedot</string>
-    <string name="settings_ui_telemetry_description">Jakaa tämän sovelluksen suorituskyky-, käyttö-, laitteisto- ja mukautustiedot Mozillan kanssa auttaakseen meitä parantamaan Thunderbirdia</string>
     <string name="folder_list_show_hidden_folders">Näytä piilotetut kansiot</string>
 </resources>

@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Código-fonte</string>
     <string name="app_license">Licença Apache, versão 2.0</string>
     <string name="about_project_title">Projeto de código aberto</string>
@@ -640,9 +640,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Um fundo diferente indicará que a mensagem foi lida</string>
     <string name="global_settings_threaded_view_label">Vista de conversação</string>
     <string name="global_settings_threaded_view_summary">Agrupar mensagens por conversação</string>
-    <string name="upgrade_databases_title">A atualizar bases de dados</string>
     <string name="upgrade_databases_unspecified">A atualizar bases de dados…</string>
-    <string name="upgrade_database_format">A atualizar base de dados da conta \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Mostrar ecrã dividido</string>
     <string name="global_settings_splitview_always">Sempre</string>
     <string name="global_settings_splitview_never">Nunca</string>
@@ -764,7 +762,7 @@
     <string name="dialog_autocrypt_mutual_title">Modo de auto-encriptação mútua</string>
     <string name="dialog_autocrypt_mutual_description_1">As mensagens serão normalmente encriptadas por opção ou em resposta a uma mensagem encriptada.</string>
     <string name="dialog_autocrypt_mutual_description_2">Se tanto o remetente como o destinatário ativarem o modo mútuo, a encriptação será ativada por padrão.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Pode <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">clicar aqui</a> para saber mais.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Pode <a href="https://docs.autocrypt.org/">clicar aqui</a> para saber mais.</string>
     <string name="general_settings_title">Configurações gerais</string>
     <string name="dialog_openkeychain_info_title">Nenhuma aplicação OpenPGP instalada</string>
     <string name="dialog_openkeychain_info_install">instalar</string>
@@ -856,7 +854,7 @@
     <string name="general_settings_post_remove_action_show_next_message">Mostra próxima mensagem</string>
     <string name="general_settings_post_remove_action_title">Depois de apagar ou mover mensagem</string>
     <string name="background_work_notification_remove_account">A remover conta…</string>
-    <string name="about_app_authors_thunderbird">Equipa do Thunderbird Mobile</string>
+    <string name="about_app_authors_email">Equipa do Email Mobile</string>
     <string name="account_delete_dlg_instructions_fmt">A conta \"<xliff:g id="account">%1$s</xliff:g>\"será removida de <xliff:g id="app_name">%2$s</xliff:g>.</string>
     <string name="push_notification_state_alarm_permission_missing">Falta a permissão para agendar alarmes</string>
     <string name="push_notification_grant_alarm_permission">Toque para conceder a permissão.</string>
@@ -870,10 +868,7 @@
     <string name="folder_settings_visible_label">Mostrar pasta</string>
     <string name="volume_navigation_title_short">Navegação com o botão de volume</string>
     <string name="folder_settings_sync_label">Ativar sincronização</string>
-    <string name="settings_ui_data_collection">Coleta de dados</string>
-    <string name="settings_ui_telemetry_title">Dados de uso e técnicos</string>
     <string name="folder_list_show_hidden_folders">Mostrar pastas escondidas</string>
-    <string name="settings_ui_telemetry_description">Partilha dados de desempenho, uso, hardware e personalização desta app com a Mozilla, para nos ajudar a melhorar o Thunderbird</string>
     <string name="settings_list_action_support">Apoie o <xliff:g id="app_name">%s</xliff:g></string>
     <string name="volume_navigation_summary">Navegue entre as mensagens usando os botões de volume</string>
     <string name="dialog_confirm_empty_spam_title">Confirmar esvaziamento do spam</string>

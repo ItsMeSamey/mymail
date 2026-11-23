@@ -34,7 +34,4 @@
     <string name="settings_import_oauth_error_browser_not_found">تعذر على التطبيق العثور على متصفح لاستخدامه لمنح حق الوصول إلى حسابك.</string>
     <string name="settings_import_general_settings_item">الإعدادات العامة</string>
     <string name="settings_import_scan_qr_code_button">مسح رمز الاستجابة السريعة</string>
-    <string name="settings_import_pick_app_button">الاستيراد من تطبيق</string>
-    <string name="settings_import_pick_app_dialog_title">الاستيراد من التطبيق</string>
-    <string name="settings_import_app_version_not_supported">إصدار التطبيق غير مدعوم.</string>
 </resources>

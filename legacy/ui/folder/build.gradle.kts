@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.legacy.ui.folder"
+    namespace = "app.smallthings.email.compat.legacy.ui.folder"
 }
 
 dependencies {

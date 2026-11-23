@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">K-9 개발자들</string>
+    <string name="about_app_authors_k9">Email 개발자들</string>
     <string name="source_code">소스 코드</string>
     <string name="app_license">아파치 라이선스, 버전 2.0</string>
     <string name="about_project_title">오픈 소스 프로젝트</string>
@@ -535,9 +535,7 @@
     <string name="remote_search_unavailable_no_network">네트워크 연결이 없어 서버 검색을 할 수 없습니다.</string>
     <string name="global_settings_threaded_view_label">대화형 보기</string>
     <string name="global_settings_threaded_view_summary">같은 대화에 속하는 메시지들 접기</string>
-    <string name="upgrade_databases_title">데이터베이스 업그레이드</string>
     <string name="upgrade_databases_unspecified">데이터베이스를 업그레이드하는 중…</string>
-    <string name="upgrade_database_format">계정 \"<xliff:g id="account">%s</xliff:g>\"의 데이터베이스 업그레이드 중</string>
     <string name="global_settings_splitview_mode_label">분할된 화면 보기</string>
     <string name="global_settings_splitview_always">항상</string>
     <string name="global_settings_splitview_never">하지 않음</string>
@@ -738,7 +736,7 @@
     <string name="message_view_show_remote_images_action">외부 이미지 표시</string>
     <string name="general_settings_post_remove_action_show_previous_message">이전 메시지 보기</string>
     <string name="general_settings_post_mark_as_unread_action_stay">현재 메시지에 머무르기</string>
-    <string name="about_app_authors_thunderbird">Thunderbird 모바일 팀</string>
+    <string name="about_app_authors_email">Email 모바일 팀</string>
     <string name="general_settings_post_remove_action_return_to_list">메시지 목록으로 가기</string>
     <string name="general_settings_post_mark_as_unread_action_title">메시지를 읽지 않음으로 표시한 후에</string>
     <string name="general_settings_post_mark_as_unread_action_return_to_list">메시지 목록으로 가기</string>
@@ -826,7 +824,7 @@
     <string name="ac_transfer_setting_title">자동 암호화 설정 메시지 보내기</string>
     <string name="error_sign_only_no_encryption">서명 전용 모드에서는 암호화를 사용할 수 없습니다!</string>
     <string name="openpgp_description_text2">이 아이콘을 클릭하면 암호화가 전환됩니다.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">자세한 내용은 <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">여기를 클릭</a>하십시오.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">자세한 내용은 <a href="https://docs.autocrypt.org/">여기를 클릭</a>하십시오.</string>
     <string name="ac_transfer_setting_summary">종단간 설정을 다른 장치와 안전하게 공유</string>
     <string name="push_notification_state_initializing">초기화 중…</string>
     <string name="push_notification_state_listening">새 이메일 기다리는 중</string>
@@ -876,7 +874,6 @@
     <string name="action_copy_name_and_email_address">이름과 이메일 주소 복사</string>
     <string name="clipboard_label_name_and_email_address">이름과 이메일 주소</string>
     <string name="background_work_notification_remove_account">계정 제거 중…</string>
-    <string name="settings_ui_data_collection">데이터 수집</string>
     <string name="push_info_title">푸시 정보</string>
     <string name="push_info_learn_more_text">더 알아보기</string>
     <string name="push_info_configure_notification_action">알림 설정</string>
@@ -886,7 +883,6 @@
     <string name="debug_force_auth_failure">테스트: 지금 강제로 인증 실패</string>
     <string name="ac_transfer_finish">마치려면, 다른 기기에서 메시지를 열고 설정 코드를 입력합니다.</string>
     <string name="ac_transfer_error_send">메시지를 보내는 중 오류가 발생했습니다. 네트워크 연결과 발신 서버 설정을 확인해 주십시오.</string>
-    <string name="settings_ui_telemetry_description">이 앱의 성능, 사용 정보, 하드웨어, 사용자 지정 데이터를 Mozilla에 공유하여 Thunderbird를 더 좋게 만드는 데 도움을 줍니다</string>
     <string name="push_info_disable_push_text">새 메시지의 알림을 즉시 받지 않아도 된다면 푸시를 끄고 폴링 방식을 사용하십시오. 폴링 방식은 정기적으로 새 메일을 확인하므로 알림이 필요하지 않습니다.</string>
     <string name="push_info_notification_explanation_text">푸시 알림을 사용할 때, <xliff:g id="app_name">%1$s</xliff:g>는 메일 서버와의 연결을 유지합니다. Android에서는 앱이 백그라운드에서 실행 중일 때 지속적인 알림을 표시해야 합니다. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="ac_transfer_msg_body">이 메시지에는 기존 기기에서 새 기기로 Autocrypt 설정과 비밀 키를 안전하게 전송하는 데 필요한 모든 정보가 들어 있습니다. 새 기기에서 Autocrypt를 설정하려면 새 기기에 표시되는 지침을 따르십시오. 이 메시지를 보관하여 비밀 키의 백업으로 사용할 수 있습니다. 백업으로 사용하려면 비밀번호를 입력해 안전하게 보관하십시오.</string>
@@ -896,7 +892,6 @@
     <string name="action_add_to_contacts">연락처에 추가</string>
     <string name="debug_feature_flags">디버그: 기능 플래그</string>
     <string name="general_settings_show_compose_button_title">떠다니는 작성 버튼 표시</string>
-    <string name="settings_ui_telemetry_title">사용 정보 및 기술적 데이터</string>
     <string name="debug_invalidate_access_token_already_modified">저장한 접근 토큰이 이미 수정되었습니다.</string>
     <string name="generic_loading_error">데이터를 불러오는 중 오류 발생</string>
     <string name="archiving_not_available_for_this_account">이 계정에서는 보관할 수 없습니다.</string>

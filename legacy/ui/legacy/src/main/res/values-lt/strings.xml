@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">„K-9“ šunų vedžiotojai</string>
+    <string name="about_app_authors_k9">„Email“ šunų vedžiotojai</string>
     <string name="source_code">Pirminiai tekstai</string>
     <string name="app_license">Apache licencija, versija 2.0</string>
     <string name="about_project_title">Atvirojo kodo projektas</string>
@@ -636,9 +636,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Kitoks fonas rodys, kad pranešimas buvo perskaitytas</string>
     <string name="global_settings_threaded_view_label">Teminis rodinys</string>
     <string name="global_settings_threaded_view_summary">Grupuoti laiškus pagal pokalbį</string>
-    <string name="upgrade_databases_title">Atnaujinamos duomenų bazės</string>
     <string name="upgrade_databases_unspecified">Atnaujinamos duomenų bazės…</string>
-    <string name="upgrade_database_format">Atnaujinama \"<xliff:g id="account">%s</xliff:g>\" paskyros duomenų bazė</string>
     <string name="global_settings_splitview_mode_label">Rodyti perskirtą ekraną</string>
     <string name="global_settings_splitview_always">Visada</string>
     <string name="global_settings_splitview_never">Niekada</string>
@@ -760,7 +758,7 @@
     <string name="dialog_autocrypt_mutual_title">Automatinio šifravimo abipusis režimas</string>
     <string name="dialog_autocrypt_mutual_description_1">Paprastai laiškai šifruojami pasirinktinai arba atsakant į užšifruotą laišką.</string>
     <string name="dialog_autocrypt_mutual_description_2">Jei ir siuntėjas, ir gavėjai įjungia abipusį režimą, šifravimas bus įjungtas pagal numatytuosius nustatymus.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Jūs galite <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">spausti čia</a> kad sužinoti daugiau.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Jūs galite <a href="https://docs.autocrypt.org/">spausti čia</a> kad sužinoti daugiau.</string>
     <string name="general_settings_title">Bendri nustatymai</string>
     <string name="dialog_openkeychain_info_title">Neįdiegta OpenPGP programa</string>
     <string name="dialog_openkeychain_info_install">Įdiegti</string>
@@ -862,8 +860,7 @@
     <string name="background_work_notification_remove_account">Šalinama paskyra…</string>
     <string name="message_list_content_description_unread_prefix">neskaityti, %s</string>
     <string name="changelog_snackbar_button_text">Peržiūrėti</string>
-    <string name="about_app_authors_thunderbird">„Thunderbird Mobile“ komanda</string>
-    <string name="settings_ui_telemetry_description">Bendrina su „Mozilla“ šios programos veikimo, naudojimo, aparatinės įrangos ir tinkinimo duomenis, kad padėtų mums tobulinti „Thunderbird“</string>
+    <string name="about_app_authors_email">„Email Mobile“ komanda</string>
     <string name="account_delete_dlg_instructions_fmt">Paskyra \"<xliff:g id="account">%1$s</xliff:g>\" bus pašalinta iš „<xliff:g id="app_name">%2$s</xliff:g>“.</string>
     <string name="about_title">Apie „<xliff:g id="app_name">%s</xliff:g>“</string>
     <string name="folder_list_show_hidden_folders">Rodyti paslėptus aplankus</string>
@@ -883,8 +880,6 @@
     <string name="push_info_notification_explanation_text">Naudojant \"Push\", <xliff:g id="app_name">%1$s</xliff:g> palaiko ryšį su pašto serveriu. Android sistemai turi būti rodomas pranešimas kol programa veikia fone. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="push_notification_state_alarm_permission_missing">Trūksta leidimo nustatyti pranešimus</string>
     <string name="push_notification_grant_alarm_permission">Paspauskite norėdami suteikti leidimą.</string>
-    <string name="settings_ui_data_collection">Duomenų rinkimas</string>
-    <string name="settings_ui_telemetry_title">Naudojimas ir techniniai duomenys</string>
     <string name="folder_settings_push_label">Įjungti \"Push\"</string>
     <string name="settings_list_action_support">Palaikyti <xliff:g id="app_name">%s</xliff:g></string>
     <string name="expand_content_description">Išplėsti</string>

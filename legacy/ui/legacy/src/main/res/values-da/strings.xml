@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
     <string name="source_code">Kildekode</string>
     <string name="app_license">Apache licens, version 2.0</string>
     <string name="about_project_title">Opensource Projekt</string>
@@ -232,7 +232,7 @@
     <string name="general_settings_ui_density_default">Standard</string>
     <string name="general_settings_ui_density_relaxed">Afslappet</string>
     <string name="global_settings_privacy_hide_useragent">Skjul mail klient</string>
-    <string name="global_settings_privacy_hide_useragent_detail">Fjern K-9 Bruger-Agent fra mail headers</string>
+    <string name="global_settings_privacy_hide_useragent_detail">Fjern Email Bruger-Agent fra mail headers</string>
     <string name="global_settings_privacy_hide_timezone">Skjul tidszone</string>
     <string name="global_settings_privacy_hide_timezone_detail">Brug UTC som tidszone i mail headers og svar header</string>
     <string name="global_settings_notification_quick_delete_title">Vis \'Slet\' knap</string>
@@ -630,9 +630,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">En anden baggrund vil vise at meddelelsen er læst</string>
     <string name="global_settings_threaded_view_label">Visning i tråd</string>
     <string name="global_settings_threaded_view_summary">Grupper meddelelser i tråde</string>
-    <string name="upgrade_databases_title">Opdaterer databaser</string>
     <string name="upgrade_databases_unspecified">Opdaterer databaser…</string>
-    <string name="upgrade_database_format">Opdaterer databaser for konto \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Vis delt skærm</string>
     <string name="global_settings_splitview_always">Altid</string>
     <string name="global_settings_splitview_never">Aldrig</string>
@@ -754,7 +752,7 @@
     <string name="dialog_autocrypt_mutual_title">Autokrypter gensidig tilstand</string>
     <string name="dialog_autocrypt_mutual_description_1">Meddelelser bliver normalt krypteret efter eget valg, eller når der besvares en krypteret meddelelse.</string>
     <string name="dialog_autocrypt_mutual_description_2">Hvis både afsender og modtagere aktiverer gensidig tilstand, vil kryptering som standard blive aktiveret.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Du kan <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">klikke her</a> for at lære mere.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Du kan <a href="https://docs.autocrypt.org/">klikke her</a> for at lære mere.</string>
     <string name="general_settings_title">Generelt</string>
     <string name="dialog_openkeychain_info_title">Intet OpenPGP program installeret</string>
     <string name="dialog_openkeychain_info_install">Installere</string>
@@ -838,7 +836,6 @@
     <string name="general_settings_post_remove_action_show_previous_message">Vis forrige meddelelse</string>
     <string name="about_title">Om <xliff:g id="app_name">%s</xliff:g></string>
     <string name="archiving_not_available_for_this_account">Arkivering er ikke tilgængelig for denne konto.</string>
-    <string name="settings_ui_data_collection">Dataindsamling</string>
     <string name="message_list_content_description_unread_prefix">ulæst, %s</string>
     <string name="background_work_notification_remove_account">Fjerner konto…</string>
     <string name="expand_content_description">Udvid</string>

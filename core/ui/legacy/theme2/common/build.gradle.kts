@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.core.ui.legacy.theme2.common"
+    namespace = "app.smallthings.email.compat.core.ui.legacy.theme2.common"
 
     testOptions {
         unitTests {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Converts Thunderbird/K-9 Mail release notes into JSON changelog resources.
+# Converts Email/Email release notes into JSON changelog resources.
 #
 # The script:
 # - Loads release notes from https://github.com/thunderbird/thunderbird-notes.
@@ -9,15 +9,15 @@
 # - Validates all generated files against the project's JSON schemas.
 #
 # Supported application IDs:
-#   - com.fsck.k9
-#   - net.thunderbird.android
-#   - net.thunderbird.android.beta
+#   - app.smallthings.email.legacy
+#   - app.smallthings.email.android
+#   - app.smallthings.email.android.beta
 #
 # Usage:
 #   python scripts/changelog/generate_changelog_json.py <applicationid> <version> <versioncode>
 #
 # Example:
-#   python scripts/changelog/generate_changelog_json.py net.thunderbird.android 11.0 3320
+#   python scripts/changelog/generate_changelog_json.py app.smallthings.email.android 11.0 3320
 
 import argparse
 import json
@@ -29,9 +29,9 @@ import yaml
 from jsonschema import Draft202012Validator
 
 APP_CONFIG = {
-    "com.fsck.k9": {"app_dir": "app-k9mail", "build_type": "release"},
-    "net.thunderbird.android": {"app_dir": "app-thunderbird", "build_type": "release"},
-    "net.thunderbird.android.beta": {"app_dir": "app-thunderbird", "build_type": "beta"},
+    "com.fsck.k9": {"app_dir": "app-compat", "build_type": "release"},
+    "net.thunderbird.android": {"app_dir": "app-email", "build_type": "release"},
+    "net.thunderbird.android.beta": {"app_dir": "app-email", "build_type": "beta"},
 }
 
 def to_resource_name(version: str) -> str:
@@ -125,9 +125,9 @@ def extract_release(version: str, versioncode: int, application: str, yaml_conte
     for note in yaml_content["notes"]:
         if beta_group is not None and note.get("group") != beta_group:
             continue
-        if note.get("thunderbird_only", False) and application == "k9mail":
+        if note.get("email_only", False) and application == "k9mail":
             continue
-        if note.get("k9mail_only", False) and application == "thunderbird":
+        if note.get("compat_only", False) and application == "thunderbird":
             continue
 
         text = note.get("note", "").strip()
@@ -138,7 +138,7 @@ def extract_release(version: str, versioncode: int, application: str, yaml_conte
         entry = {
             "type": change_type,
             "text": text,
-            "source": "thunderbird-notes",
+            "source": "email-notes",
         }
         if "issues" in note:
             entry["issues"] = note["issues"]
@@ -230,22 +230,22 @@ def main():
     parser.add_argument(
         "applicationid",
         choices=[
-            "net.thunderbird.android",
-            "net.thunderbird.android.beta",
-            "com.fsck.k9",
+            "app.smallthings.email.android",
+            "app.smallthings.email.android.beta",
+            "app.smallthings.email.legacy",
         ],
     )
     parser.add_argument("version")
     parser.add_argument("versioncode", type=int)
     parser.add_argument(
         "--repository", "-r",
-        default="thunderbird/thunderbird-notes",
+        default="email/email-notes",
     )
     parser.add_argument("--branch", "-b", default="master")
     args = parser.parse_args()
 
     config = APP_CONFIG[args.applicationid]
-    application = "k9mail" if args.applicationid == "com.fsck.k9" else "thunderbird"
+    application = "compat" if args.applicationid == "app.smallthings.email.legacy" else "email"
 
     repo_root = Path(__file__).resolve().parents[2]
 

@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">Os cuidadores do K-9</string>
+    <string name="about_app_authors_k9">Os cuidadores do Email</string>
     <string name="source_code">Código-fonte</string>
     <string name="app_license">Licença Apache, Versão 2.0</string>
     <string name="about_project_title">Projeto de código aberto</string>
@@ -640,9 +640,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">A cor de fundo mudará para indicar que a mensagem já foi lida</string>
     <string name="global_settings_threaded_view_label">Agrupar mensagens</string>
     <string name="global_settings_threaded_view_summary">Agrupa as mensagens por conversa</string>
-    <string name="upgrade_databases_title">Atualizando bancos de dados</string>
     <string name="upgrade_databases_unspecified">Atualizando bancos de dados…</string>
-    <string name="upgrade_database_format">Atualizando banco de dados da conta \"<xliff:g id="account">%s</xliff:g>\"</string>
     <string name="global_settings_splitview_mode_label">Exibir tela dividida</string>
     <string name="global_settings_splitview_always">Sempre</string>
     <string name="global_settings_splitview_never">Nunca</string>
@@ -764,7 +762,7 @@
     <string name="dialog_autocrypt_mutual_title">Modo de criptografia automática mútua</string>
     <string name="dialog_autocrypt_mutual_description_1">As mensagens serão criptografadas normalmente, por opção ou ao responder a uma mensagem criptografada.</string>
     <string name="dialog_autocrypt_mutual_description_2">Se tanto o remetente quanto os destinatários ativarem o modo mútuo, a criptografia é ativada por padrão.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Você pode <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">clicar aqui</a> para saber mais.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Você pode <a href="https://docs.autocrypt.org/">clicar aqui</a> para saber mais.</string>
     <string name="general_settings_title">Configurações gerais</string>
     <string name="dialog_openkeychain_info_title">Nenhum app OpenPGP instalado</string>
     <string name="dialog_openkeychain_info_install">Instalar</string>
@@ -862,11 +860,8 @@
     <string name="push_info_notification_explanation_text">Ao usar Push, o <xliff:g id="app_name">%1$s</xliff:g> mantém uma conexão com o servidor de email. O Android requer que uma notificação seja mostrada enquanto o aplicativo está ativo em segundo plano. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="dialog_openkeychain_info_text">O app OpenKeychain é necessário para ativar o suporte à criptografia de ponta a ponta.</string>
     <string name="account_delete_dlg_instructions_fmt">A conta \"<xliff:g id="account">%1$s</xliff:g>\" será removida de <xliff:g id="app_name">%2$s</xliff:g>.</string>
-    <string name="about_app_authors_thunderbird">Equipe do Thunderbird Mobile</string>
+    <string name="about_app_authors_email">Equipe do Email Mobile</string>
     <string name="folder_settings_notifications_label">Notificações</string>
-    <string name="settings_ui_data_collection">Coleta de dados</string>
-    <string name="settings_ui_telemetry_title">Dados de uso e técnicos</string>
-    <string name="settings_ui_telemetry_description">Compartilha dados de desempenho, uso, hardware e personalização deste aplicativo com a Mozilla, para nos ajudar a melhorar o Thunderbird</string>
     <string name="folder_settings_push_label">Ativar Push</string>
     <string name="folder_settings_sync_label">Ativar sincronização</string>
     <string name="folder_list_show_hidden_folders">Mostrar pastas escondidas</string>

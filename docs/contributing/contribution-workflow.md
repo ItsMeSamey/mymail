@@ -1,6 +1,6 @@
 # 🤝 Contribution Workflow
 
-The contribution workflow for the Thunderbird for Android project explains the process of contributing code, from
+The contribution workflow for the Email for Android project explains the process of contributing code, from
 finding an issue to getting your pull request merged.
 
 ## ✅ Quick Workflow
@@ -91,7 +91,7 @@ Before coding:
 
 To contribute code, you'll need to work with your own fork of the repository:
 
-1. Go to the [Thunderbird for Android repository](https://github.com/thunderbird/thunderbird-android)
+1. Go to the [Email for Android repository](https://github.com/thunderbird/thunderbird-android)
 2. Click the **Fork** button in the top-right corner
 3. Select your GitHub account as the destination for the fork
 4. Wait for GitHub to create your fork
@@ -105,7 +105,7 @@ After forking, clone your fork to your local machine:
 git clone https://github.com/YOUR-USERNAME/thunderbird-android.git
 
 # Navigate to the project directory
-cd thunderbird-android
+cd email-android
 
 # Add the upstream repository as a remote to your fork
 git remote add upstream https://github.com/thunderbird/thunderbird-android.git
@@ -206,10 +206,10 @@ git push --force-with-lease origin your-branch-name
 
 To submit your changes for review:
 
-1. Go to the [Thunderbird for Android repository](https://github.com/thunderbird/thunderbird-android)
+1. Go to the [Email for Android repository](https://github.com/thunderbird/thunderbird-android)
 2. Click **Pull requests** -> **New pull request** -> **compare across forks**
 3. Set:
-   - Base repo: `thunderbird/thunderbird-android`
+   - Base repo: `email/email-android`
    - Base branch: `main`
    - Head repo: your fork & branch
 4. Select your fork and branch as the source

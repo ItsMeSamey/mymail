@@ -39,8 +39,5 @@
     <string name="settings_import_oauth_error_oauth_not_supported">На дадзены момант OAuth 2.0 не падтрымліваецца гэтай службай.</string>
     <string name="settings_import_oauth_error_browser_not_found">Праграме не ўдалося знайсці браўзер, каб даць доступ да вашага акаўнта.</string>
     <string name="settings_import_general_settings_item">Асноўныя налады</string>
-    <string name="settings_import_pick_app_button">Імпартаваць з праграмы</string>
-    <string name="settings_import_pick_app_dialog_title">Імпартаваць з праграмы</string>
     <string name="settings_import_scan_qr_code_button">Сканаваць QR-код</string>
-    <string name="settings_import_app_version_not_supported">Версія праграмы не падтрымліваецца.</string>
 </resources>

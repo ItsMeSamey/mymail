@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_contacts_title">Contacts</string>
     <string name="onboarding_permissions_allow_button">Autoriser</string>
     <string name="onboarding_permissions_skip_button">Ignorer</string>
+    <string name="onboarding_permissions_next_button">Suivant</string>
 </resources>

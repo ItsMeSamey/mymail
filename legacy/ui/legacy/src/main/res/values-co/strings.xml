@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-    <string name="about_app_authors_k9">Quelle è quelli di u K-9 storicu</string>
+    <string name="about_app_authors_k9">Quelle è quelli di u Email storicu</string>
     <string name="about_project_title">Prughjettu à codice di fonte apertu</string>
     <string name="about_website_title">Situ web</string>
     <string name="get_help_title">Ottene aiutu</string>
@@ -520,7 +520,6 @@
     <string name="action_remote_search">Ricercà i messaghji nant’à u servitore</string>
     <string name="global_settings_background_as_unread_indicator_label">Cambià u culore d’un messaghju lettu</string>
     <string name="global_settings_threaded_view_summary">Gruppà i messaghji da discursata</string>
-    <string name="upgrade_databases_title">Messa à livellu di e base di dati</string>
     <string name="settings_message_theme_selection_label">Tema di messaghju fissu</string>
     <string name="settings_message_theme_selection_summary_off">Selezziunà u tema di vista di i messaghji quandu u messaghju hè affissatu</string>
     <string name="account_setup_push_limit_250">250 cartulari</string>
@@ -565,7 +564,6 @@
     <string name="webview_contextmenu_phone_clipboard_label">Numeru di telefonu</string>
     <string name="remote_search_unavailable_no_network">Una cunnessione à a reta hè richiesta per una ricerca nant’à u servitore.</string>
     <string name="global_settings_background_as_unread_indicator_summary">Un sfondulu sfarente indicherà chì u messaghju hè statu lettu</string>
-    <string name="upgrade_database_format">Messa à livellu di a basa di dati di u contu « <xliff:g id="account">%s</xliff:g> »</string>
     <string name="interaction_preferences">Interazzione</string>
     <string name="accountlist_preferences">Lista di i conti</string>
     <string name="messageview_preferences">Messaghji</string>
@@ -679,7 +677,7 @@
     <string name="openpgp_enabled_error_disable">Disattivà a cifratura</string>
     <string name="openpgp_encryption">Cifratura OpenPGP</string>
     <string name="dialog_autocrypt_mutual_title">Modu mutuale di cifratura autumatica</string>
-    <string name="dialog_autocrypt_mutual_learn_more">Pudete <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">tuccà quì</a> per sapene di più.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">Pudete <a href="https://docs.autocrypt.org/">tuccà quì</a> per sapene di più.</string>
     <string name="general_settings_title">Parametri generali</string>
     <string name="dialog_openkeychain_info_install">Installà</string>
     <string name="account_settings_crypto_encrypt_subject">Cifrà u sughjettu di i messaghji</string>
@@ -794,13 +792,10 @@
     <string name="push_info_notification_explanation_text">Quandu s’impiegheghja a catapughjata, <xliff:g id="app_name">%1$s</xliff:g> mantene una cunnessione à u servitore di messaghjeria. Android richiede l’affissera d’una nutificazione quandu l’appiecazione hè attiva in tacca di sfondulu. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
     <string name="dialog_openkeychain_info_text">L’appiecazione OpenKeychain hè richiesta per permette l’adopru di a cifratura da un capu à l’altru.</string>
     <string name="about_title">Apprupositu di <xliff:g id="app_name">%s</xliff:g></string>
-    <string name="about_app_authors_thunderbird">A squadra Thunderbird Mobile</string>
+    <string name="about_app_authors_email">A squadra Email Mobile</string>
     <string name="folder_settings_push_label">Attivà a catapughjata</string>
     <string name="folder_settings_sync_label">Attivà a sincrunizazione</string>
     <string name="folder_settings_notifications_label">Nutificazioni</string>
-    <string name="settings_ui_telemetry_description">Sparte cù Mozilla i dati di perfurmenza, d’impiegu, di materiale è di persunalizazione di st’appiecazione per aiutacci à amendà Thunderbird</string>
-    <string name="settings_ui_data_collection">Culletta di dati</string>
-    <string name="settings_ui_telemetry_title">Dati d’impiegu è tecnichi</string>
     <string name="folder_settings_visible_label">Affissà u cartulare</string>
     <string name="folder_list_show_hidden_folders">Affissà i cartulari piattati</string>
     <string name="settings_list_action_support">Sustene <xliff:g id="app_name">%s</xliff:g></string>

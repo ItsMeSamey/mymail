@@ -7,4 +7,5 @@
     <string name="onboarding_permissions_notifications_description">Uključite obavijesti kako ne biste propustili nijednu email poruku.</string>
     <string name="onboarding_permissions_allow_button">Dopusti</string>
     <string name="onboarding_permissions_skip_button">Preskoči</string>
+    <string name="onboarding_permissions_next_button">Sljedeće</string>
 </resources>

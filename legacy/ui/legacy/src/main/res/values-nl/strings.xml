@@ -4,7 +4,7 @@
     <!--This should make it easier for forks to change the branding-->
     <!--Used in AndroidManifest.xml-->
     <!--Used in the about dialog-->
-    <string name="about_app_authors_k9">Het K-9-ontwikkelteam</string>
+    <string name="about_app_authors_k9">Het Email-ontwikkelteam</string>
     <string name="source_code">Broncode</string>
     <string name="app_license">Apache-licentie, versie 2.0</string>
     <string name="about_project_title">Openbroncodeproject</string>
@@ -634,9 +634,7 @@
     <string name="global_settings_background_as_unread_indicator_summary">Een andere achtergrond tonen als het e-mailbericht is gelezen</string>
     <string name="global_settings_threaded_view_label">Gespreksoverzicht</string>
     <string name="global_settings_threaded_view_summary">Berichten per gesprek groeperen</string>
-    <string name="upgrade_databases_title">Databases bijwerken</string>
     <string name="upgrade_databases_unspecified">Databases bijwerken…</string>
-    <string name="upgrade_database_format">Databases van account ‘<xliff:g id="account">%s</xliff:g>’ bijwerken</string>
     <string name="global_settings_splitview_mode_label">Gesplitst scherm tonen</string>
     <string name="global_settings_splitview_always">Altijd</string>
     <string name="global_settings_splitview_never">Nooit</string>
@@ -758,7 +756,7 @@
     <string name="dialog_autocrypt_mutual_title">Autocrypt wederzijdse modus</string>
     <string name="dialog_autocrypt_mutual_description_1">Berichten worden op verzoek versleuteld, of bij beantwoorden van een versleuteld bericht.</string>
     <string name="dialog_autocrypt_mutual_description_2">Als afzender en ontvanger de wederzijdse modus inschakelen, dan wordt standaard versleuteling ingesteld.</string>
-    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">Klik hier</a> voor meer informatie.</string>
+    <string name="dialog_autocrypt_mutual_learn_more"><a href="https://docs.autocrypt.org/">Klik hier</a> voor meer informatie.</string>
     <string name="general_settings_title">Algemene instellingen</string>
     <string name="dialog_openkeychain_info_title">Geen OpenPGP-app geïnstalleerd</string>
     <string name="dialog_openkeychain_info_install">Installeren</string>
@@ -856,11 +854,8 @@
     <string name="account_delete_dlg_instructions_fmt">De account ‘<xliff:g id="account">%1$s</xliff:g>’ zal uit <xliff:g id="app_name">%2$s</xliff:g> worden verwijderd.</string>
     <string name="about_title">Over <xliff:g id="app_name">%s</xliff:g></string>
     <string name="push_info_notification_explanation_text">Bij gebruik van Push onderhoudt <xliff:g id="app_name">%1$s</xliff:g> een verbinding met de mailserver. Android vereist het doorlopend tonen van een melding als de app actief is op de achtergrond. <xliff:g id="optional_extended_explanation">%2$s</xliff:g></string>
-    <string name="about_app_authors_thunderbird">Thunderbird Mobile-team</string>
+    <string name="about_app_authors_email">Email Mobile-team</string>
     <string name="folder_settings_notifications_label">Meldingen</string>
-    <string name="settings_ui_telemetry_title">Gebruik en technische gegevens</string>
-    <string name="settings_ui_data_collection">Gegevensverzameling</string>
-    <string name="settings_ui_telemetry_description">Om te helpen Thunderbird te verbeteren, worden gegevens over prestaties, hardware en gebruik, gedeeld met Mozilla</string>
     <string name="folder_settings_push_label">Push activeren</string>
     <string name="folder_settings_sync_label">Synchronisatie inschakelen</string>
     <string name="folder_list_show_hidden_folders">Verborgen mappen tonen</string>
