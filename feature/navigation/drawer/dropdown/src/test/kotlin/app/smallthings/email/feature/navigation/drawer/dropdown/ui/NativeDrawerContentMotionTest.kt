@@ -7,14 +7,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
 import app.smallthings.email.feature.navigation.drawer.dropdown.R
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
@@ -24,6 +27,8 @@ import java.time.Duration
 @Config(sdk = [28], manifest = Config.NONE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeDrawerContentMotionTest {
+    @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
+
     @Test fun `opening and closing use opposite full-height vertical trajectories`() = withClock(1f) {
         withHost { host ->
             val motion = NativeDrawerContentMotion(host)
@@ -101,11 +106,13 @@ class NativeDrawerContentMotionTest {
     }
 
     @Test fun `actual drawer revokes outgoing actions and accessibility while new scene works`() = withClock(1f) {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Activity::class.java).use { controller ->
+            bootstrapWindow(controller)
             val events = mutableListOf<DrawerContract.Event>()
             val drawer = NativeDrawerView(controller.get(), events::add)
             controller.get().setContentView(drawer, ViewGroup.LayoutParams(320, 800))
             controller.windowFocusChanged(true)
+            assertWindowReady(drawer)
             val initial = DrawerContract.State()
             drawer.render(initial)
             layout(drawer, 320, 800)
@@ -135,6 +142,25 @@ class NativeDrawerContentMotionTest {
         }
     }
 
+    private fun bootstrapWindow(controller: ActivityController<Activity>) {
+        val paused = ShadowChoreographer.isPaused()
+        try {
+            // Finish ordinary window startup before creating any motion actors.
+            ShadowChoreographer.setPaused(false)
+            controller.setup().visible().windowFocusChanged(true)
+        } finally {
+            ShadowChoreographer.setPaused(paused)
+        }
+        assertWindowReady(controller.get().window.decorView)
+    }
+
+    private fun assertWindowReady(view: View) {
+        assertTrue("window content must attach", view.isAttachedToWindow)
+        assertTrue("window content and ancestors must be shown", view.isShown)
+        assertEquals("window must be visible", View.VISIBLE, view.windowVisibility)
+        assertTrue("window must have real focus", view.hasWindowFocus())
+    }
+
     private fun pane(parent: FrameLayout) = View(parent.context).also {
         parent.addView(it, FrameLayout.LayoutParams(-1, -1))
     }
@@ -151,15 +177,30 @@ class NativeDrawerContentMotionTest {
         view.layout(0, 0, width, height)
     }
     private fun withHost(block: (FrameLayout) -> Unit) {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Activity::class.java).use { controller ->
+            bootstrapWindow(controller)
             val host = FrameLayout(controller.get())
             controller.get().setContentView(host, ViewGroup.LayoutParams(320, 600))
             controller.windowFocusChanged(true)
+            assertWindowReady(host)
             layout(host, 320, 600)
             block(host)
         }
     }
-    private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+    private fun idle(millis: Long) {
+        require(millis >= 0)
+        val looper = shadowOf(Looper.getMainLooper())
+        val start = android.os.SystemClock.uptimeMillis()
+        var remaining = millis
+        if (remaining == 0L) looper.idleFor(Duration.ZERO)
+        // Paused vsync needs each frame, while the total requested duration stays unchanged.
+        while (remaining > 0) {
+            val step = minOf(16L, remaining)
+            looper.idleFor(Duration.ofMillis(step))
+            remaining -= step
+        }
+        assertEquals("frame stepping must not change elapsed time", start + millis, android.os.SystemClock.uptimeMillis())
+    }
     private fun withClock(scale: Float, block: () -> Unit) {
         val type = android.animation.ValueAnimator::class.java
         val originalScale = type.getDeclaredMethod("getDurationScale").invoke(null) as Float
