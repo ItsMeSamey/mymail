@@ -15,7 +15,7 @@
         tools:visibility="visible"
         >
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/message_source"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -41,7 +41,7 @@
         tools:visibility="gone"
         />
 
-    <com.google.android.material.textview.MaterialTextView
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
         android:id="@+id/message_headers_error"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

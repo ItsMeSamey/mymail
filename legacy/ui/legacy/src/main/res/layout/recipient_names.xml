@@ -6,7 +6,7 @@
     tools:orientation="horizontal"
     >
 
-    <com.google.android.material.textview.MaterialTextView
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
         android:id="@+id/recipient_names"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -17,7 +17,7 @@
         tools:text="to me"
         />
 
-    <com.google.android.material.textview.MaterialTextView
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
         android:id="@+id/recipient_count"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

@@ -8,6 +8,13 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
 import app.smallthings.email.legacy.mail.Part
+import app.smallthings.email.legacy.mail.internet.MimeBodyPart
+import app.smallthings.email.legacy.mailstore.DefaultAttachmentViewInfoMapper
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertNotSame
+import kotlin.test.assertTrue
 import kotlin.test.Test
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.test.runTest
@@ -297,6 +304,189 @@ class MessageReaderViewModelTest {
         }
     }
 
+    @Test
+    fun `completed image becomes a native preview without replacing sibling identities or action state`() = runTest {
+        val part = MimeBodyPart()
+        val subject = imageTestSubject()
+        val pending = imageMetadata(part = part, available = false)
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(
+            nonInlineAttachments = listOf(fakeAttachment("left", "left.pdf")),
+            extraNonInlineAttachments = listOf(pending, fakeAttachment("right", "right.pdf")),
+        ))
+        subject.event(MessageReaderViewContract.Event.OpenMessageReaderBottomSheet())
+        val before = subject.state.value
+        assertTrue(before.attachments[1] is AttachmentUiItem.File)
+
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(imageMetadata(part = part, available = true)))
+
+        val after = subject.state.value
+        val image = after.attachments[1] as AttachmentUiItem.RemoteImage<Part>
+        assertSame(before.attachments[0], after.attachments[0])
+        assertSame(before.attachments[2], after.attachments[2])
+        assertEquals(before.copy(attachments = after.attachments), after)
+        assertEquals(before.attachments[1].id, image.id)
+        assertEquals("content://fixture/image", image.url)
+        assertEquals("preview.png", image.filename)
+        assertEquals("42 bytes", image.formattedSize)
+        assertEquals(42L, image.size)
+        assertEquals("image/png", image.mimeType)
+        assertSame(part, image.part)
+        assertTrue(image.downloaded)
+        assertTrue(image.encrypted)
+    }
+
+    @Test
+    fun `failed or incomplete download cannot change attachment availability`() = runTest {
+        val part = MimeBodyPart()
+        val subject = imageTestSubject()
+        val pending = imageMetadata(part = part, available = false)
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(listOf(pending), emptyList()))
+        val before = subject.state.value
+
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(pending))
+
+        assertSame(before, subject.state.value)
+        assertFalse(subject.state.value.attachments.single().downloaded)
+        assertTrue(subject.state.value.attachments.single() is AttachmentUiItem.File)
+    }
+
+    @Test
+    fun `completion for another URI or part cannot refresh the current attachment`() = runTest {
+        val currentPart = EqualPart()
+        val differentPart = EqualPart()
+        assertEquals(currentPart, differentPart)
+        assertNotSame(currentPart, differentPart)
+        val subject = imageTestSubject()
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(
+            listOf(imageMetadata(part = currentPart, available = false)), emptyList(),
+        ))
+        val before = subject.state.value
+
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(
+            imageMetadata(part = currentPart, available = true, uri = "content://fixture/other"),
+        ))
+        assertSame(before, subject.state.value)
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(
+            imageMetadata(part = differentPart, available = true),
+        ))
+        assertSame(before, subject.state.value)
+    }
+
+    @Test
+    fun `late completion from a replaced message with the same URI is ignored`() = runTest {
+        val oldPart = MimeBodyPart()
+        val currentPart = MimeBodyPart()
+        val subject = imageTestSubject()
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(
+            listOf(imageMetadata(part = oldPart, available = false)), emptyList(),
+        ))
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(
+            listOf(imageMetadata(part = currentPart, available = false)), emptyList(),
+        ))
+        val current = subject.state.value
+
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(imageMetadata(part = oldPart, available = true)))
+
+        assertSame(current, subject.state.value)
+        assertSame(currentPart, subject.state.value.attachments.single().part)
+    }
+
+    @Test
+    fun `completion after attachments are cleared does not resurrect the old message`() = runTest {
+        val part = MimeBodyPart()
+        val subject = imageTestSubject()
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(
+            listOf(imageMetadata(part = part, available = false)), emptyList(),
+        ))
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(emptyList(), emptyList()))
+        val cleared = subject.state.value
+
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(imageMetadata(part = part, available = true)))
+
+        assertSame(cleared, subject.state.value)
+        assertTrue(subject.state.value.attachments.isEmpty())
+    }
+
+    @Test
+    fun `current-generation metadata with a nullable part can refresh its matching URI`() = runTest {
+        // Admission of the actual current metadata instance belongs to the caller. The generic
+        // reader API retains nullable Part support; it cannot identify null-part generations.
+        val subject = imageTestSubject()
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(
+            listOf(imageMetadata(part = null, available = false), fakeAttachment("other", "other.pdf")),
+            emptyList(),
+        ))
+        val sibling = subject.state.value.attachments[1]
+
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(imageMetadata(part = null, available = true)))
+
+        val image = subject.state.value.attachments.first() as AttachmentUiItem.RemoteImage<Part>
+        assertEquals(null, image.part)
+        assertTrue(image.downloaded)
+        assertFalse(image.encrypted)
+        assertSame(sibling, subject.state.value.attachments[1])
+    }
+
+    @Test
+    fun `duplicate URI selects the matching part without changing another attachment`() = runTest {
+        val firstPart = MimeBodyPart()
+        val secondPart = MimeBodyPart()
+        val subject = imageTestSubject()
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(
+            listOf(imageMetadata(part = firstPart, available = false)),
+            listOf(imageMetadata(part = secondPart, available = false)),
+        ))
+        val untouched = subject.state.value.attachments.first()
+
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(imageMetadata(part = secondPart, available = true)))
+
+        assertSame(untouched, subject.state.value.attachments.first())
+        val image = subject.state.value.attachments[1] as AttachmentUiItem.RemoteImage<Part>
+        assertSame(secondPart, image.part)
+        assertTrue(image.encrypted)
+        assertTrue(image.downloaded)
+    }
+
+    @Test
+    fun `completed non-image keeps its file presentation with available content`() = runTest {
+        val part = MimeBodyPart()
+        val subject = imageTestSubject()
+        fun document(available: Boolean) = FakeAttachment(
+            uri = "content://fixture/document", filename = "document.pdf", sizeValue = 15L,
+            mimeTypeValue = "application/pdf", partValue = part, isContentAvailable = available,
+        )
+        subject.event(MessageReaderViewContract.Event.UpdateAttachments(listOf(document(false)), emptyList()))
+
+        subject.event(MessageReaderViewContract.Event.RefreshAttachment(document(true)))
+
+        val file = subject.state.value.attachments.single() as AttachmentUiItem.File<Part>
+        assertEquals(AttachmentUri("content://fixture/document"), file.id)
+        assertEquals("document.pdf", file.filename)
+        assertEquals("15 bytes", file.formattedSize)
+        assertEquals("application/pdf", file.mimeType)
+        assertSame(part, file.part)
+        assertTrue(file.downloaded)
+        assertFalse(file.encrypted)
+    }
+
+    private fun imageTestSubject() = MessageReaderViewModel(
+        attachmentViewInfoMapper = DefaultAttachmentViewInfoMapper { "$it bytes" },
+    )
+
+    private fun imageMetadata(
+        part: Part?,
+        available: Boolean,
+        uri: String = "content://fixture/image",
+    ) = FakeAttachment(
+        uri = uri,
+        filename = "preview.png",
+        isSupportedImage = true,
+        isContentAvailable = available,
+        sizeValue = 42L,
+        mimeTypeValue = "image/png",
+        partValue = part,
+    )
+
     private fun createTestSubject(
         initialState: MessageReaderViewContract.State<Part> = MessageReaderViewContract.State(),
     ): MessageReaderViewModel =
@@ -377,4 +567,10 @@ private class FakeAttachment(
     override fun isInlineAttachment(): Boolean = inline
     override fun getMimeType(): String? = mimeTypeValue
     override fun getPart(): Part? = partValue
+}
+
+/** Equal values must still not authorize a different message-part instance. */
+private class EqualPart : MimeBodyPart() {
+    override fun equals(other: Any?) = other is EqualPart
+    override fun hashCode() = 1
 }

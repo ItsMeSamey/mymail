@@ -12,6 +12,7 @@ class MessageReaderViewModel(
     override fun event(event: MessageReaderViewContract.Event<MailPart>) {
         when (event) {
             is MessageReaderViewContract.Event.UpdateAttachments -> updateAttachments(event)
+            is MessageReaderViewContract.Event.RefreshAttachment -> refreshAttachment(event)
 
             is MessageReaderViewContract.Event.CloseMessageReaderBottomSheet<*> -> updateState {
                 it.copy(showReaderActionsBottomSheet = false)
@@ -34,6 +35,21 @@ class MessageReaderViewModel(
         when (action) {
             MessageReaderAction.Reply -> emitEffect(MessageReaderViewContract.Effect.TriggerOnReplyListener)
             MessageReaderAction.ReplyAll -> emitEffect(MessageReaderViewContract.Effect.TriggerOnReplyAllListener)
+        }
+    }
+
+    private fun refreshAttachment(event: MessageReaderViewContract.Event.RefreshAttachment<MailPart>) {
+        val attachment = event.attachment
+        if (!attachment.isContentAvailable) return
+        updateState { state ->
+            val index = state.attachments.indexOfFirst {
+                it.id.uri == attachment.uri && it.part === attachment.getPart()
+            }
+            if (index < 0) return@updateState state
+            val refreshed = with(attachmentViewInfoMapper) {
+                attachment.toUiItem(encrypted = state.attachments[index].encrypted)
+            }
+            state.copy(attachments = state.attachments.toPersistentList().set(index, refreshed))
         }
     }
 

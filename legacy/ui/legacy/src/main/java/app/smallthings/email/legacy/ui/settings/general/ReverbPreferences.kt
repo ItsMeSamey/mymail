@@ -62,7 +62,7 @@ class ReverbActionPreference @JvmOverloads constructor(
     override fun onBindViewHolder(holder: PreferenceViewHolder) { super.onBindViewHolder(holder); bindNative(holder, this) }
 }
 
-internal fun bindNative(holder: PreferenceViewHolder, preference: Preference) {
+internal fun bindNative(holder: PreferenceViewHolder, preference: Preference, forceAction: Boolean = false) {
     holder.isDividerAllowedAbove = false
     holder.isDividerAllowedBelow = false
     holder.itemView.isClickable = false
@@ -73,7 +73,7 @@ internal fun bindNative(holder: PreferenceViewHolder, preference: Preference) {
         container.removeAllViews()
         container.addView(it, FrameLayout.LayoutParams(-1, -2))
     }
-    content.bind(preference)
+    content.bind(preference, forceAction)
 }
 
 internal fun bindNativePreferenceEdges(holder: PreferenceViewHolder, first: Boolean, last: Boolean) {
@@ -84,22 +84,26 @@ internal fun bindNativePreferenceEdges(holder: PreferenceViewHolder, first: Bool
 private class ReverbPreferenceContent(context: Context) : FrameLayout(context), ReverbPanelContent {
     private var preference: Preference? = null
     private var currentKind: String? = null
+    private var actionOnly = false
+    private var colorSample: ColorSwatchDrawable? = null
     private var edges = NativeGroupEdges(first = true, last = true)
     private var group: NativeGroupLayout? = null
     private var action: NativeSettingsRow? = null
     private var toggle: NativeToggleRow? = null
-    private var title: NativeText? = null
-    private var detail: NativeText? = null
+    private var title: ParagraphView? = null
+    private var detail: ParagraphView? = null
     private var segments: NativeSegmentedControl? = null
     private var target: ReverbSegmentedTouchTarget? = null
     private var dropdown: NativeDropdown<String>? = null
 
     init { filterTouchesWhenObscured = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-    fun bind(next: Preference) {
+    fun bind(next: Preference, forceAction: Boolean = false) {
         preference = next
+        actionOnly = forceAction
         val kind = when {
-            next is com.takisoft.preferencex.ColorPickerPreference -> "color"
+            forceAction -> "action"
+            next is ReverbColorPreference -> "color"
             next is TwoStatePreference -> if (next.summary.isNullOrEmpty()) "toggle" else "toggle_detail"
             next is ListPreference && next.entryValues.size in 2..4 -> "segments"
             next is ListPreference && next.entryValues.size > 4 -> "dropdown"
@@ -123,15 +127,16 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
         group = container
         val control: View = when (kind) {
             "toggle", "toggle_detail" -> {
-                val label = NativeText(context, ui.colors.settingsControls).also { title = it }
+                val label = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
+                    ui.textDensity, ui.fontResolver, ui.colors.ink).also { title = it }
                 val summary = if (kind == "toggle_detail") {
-                    NativeText(context, ui.colors.settingsControls).also { detail = it }
+                    ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
+                        ui.textDensity, ui.fontResolver, ui.colors.muted).also { detail = it }
                 } else null
                 NativeToggleRow(context, label, summary, NativeMaterialSwitchView(context, ui.colors.switchPalette),
-                    onChanged = { value ->
-                        (preference as? TwoStatePreference)?.let {
-                            if (it.isEnabled && it.callChangeListener(value)) it.isChecked = value
-                        }
+                    onChanged = {
+                        // The Preference owns toggle order, change veto and specialized click listeners.
+                        preference?.takeIf { it.isEnabled }?.performClick()
                         paint()
                     }).also { toggle = it }
             }
@@ -149,9 +154,13 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
             else -> NativeSettingsRow(context, ui.colors.settingsControls).also { row ->
                 action = row
                 if (kind == "color") {
-                    row.setAccessory(android.view.LayoutInflater.from(context).inflate(
-                        com.takisoft.preferencex.colorpicker.R.layout.preference_widget_color_swatch, row, false,
-                    ))
+                    val glyph = ColorSwatchDrawable(0, ui.colors.border).also { colorSample = it }
+                    val sample = ImageView(context).apply {
+                        setImageDrawable(glyph)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                    val size = (24f * ui.textDensity.density).toInt()
+                    row.setAccessory(sample, FrameLayout.LayoutParams(size, size))
                 }
                 if (kind == "segments") {
                     val selector = ui.appearance.settingsSelectors.createSegmentedControl(
@@ -188,11 +197,19 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
             it.setJoinedSeparatorColor(ui.colors.border)
         }
         isEnabled = selected.isEnabled
-        title?.apply { text = selected.title; setTextColor(ui.colors.ink) }
+        title?.apply {
+            setText(selected.title?.toString().orEmpty())
+            setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
+            animateTextColor(ui.colors.ink)
+        }
         detail?.apply {
-            text = selected.summary
+            setText(selected.summary?.toString().orEmpty())
             visibility = if (selected.summary.isNullOrEmpty()) View.GONE else View.VISIBLE
-            setTextColor(ui.colors.muted)
+            setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
+            animateTextColor(ui.colors.muted)
+        }
+        (selected as? ReverbColorPreference)?.let { color ->
+            colorSample?.apply { this.color = color.color; border = ui.colors.border }
         }
         if (selected is TwoStatePreference) toggle?.bindToggle(selected.isChecked, selected.isEnabled,
             ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
@@ -203,7 +220,7 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
                 selected.performClick()
             } else bind(selected.title ?: "", icon = selected.icon)
         }
-        if (selected is ListPreference) {
+        if (selected is ListPreference && !actionOnly) {
             val ids = selected.entryValues.map(CharSequence::toString)
             val labels = selected.entries.map(CharSequence::toString)
             val current = selected.value?.takeIf { it in ids } ?: ids.firstOrNull()
@@ -217,7 +234,7 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
                     bindTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
                         ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
                     bindDescription(selected.title)
-                    bind(NativeDropdownContent(selected.title.toString(), current, ids) { labels[ids.indexOf(it)] },
+                    bind(NativeDropdownContent(selected.title?.toString().orEmpty(), current, ids) { labels[ids.indexOf(it)] },
                         expanded = (selected as? ReverbListPreference)?.isChoiceSheetOpen == true, palette = dropdownColors())
                     // NativeDropdown.bind publishes its activation state; dependency state wins last.
                     isEnabled = selected.isEnabled
@@ -229,7 +246,7 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
     private fun dropdownColors(): NativeDropdownColors = context.reverbUiEnvironment().colors.let {
         NativeDropdownColors(it.field, it.raised, it.muted, it.ink, it.border)
     }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); preference?.let(::bind) }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); preference?.let { bind(it, actionOnly) } }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); paint() }
     override fun onDetachedFromWindow() { retire(); super.onDetachedFromWindow() }
     private fun retire() {
@@ -237,7 +254,7 @@ private class ReverbPreferenceContent(context: Context) : FrameLayout(context), 
         dropdown?.close()
         toggle?.close()
         target = null; segments = null; dropdown = null; toggle = null
-        title = null; detail = null; action = null; group = null
+        title = null; detail = null; action = null; group = null; colorSample = null
         removeAllViews()
     }
 }

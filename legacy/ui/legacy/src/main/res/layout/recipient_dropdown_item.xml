@@ -25,7 +25,7 @@
         android:orientation="vertical"
         >
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/text1"
             android:textColor="?attr/textColorPrimaryRecipientDropdown"
             android:textAppearance="?attr/textAppearanceTitleMedium"
@@ -38,7 +38,7 @@
             tools:text="Mr. Firstname Lastname"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/text2"
             android:textColor="?attr/textColorSecondaryRecipientDropdown"
             android:textAppearance="?attr/textAppearanceBodyMedium"

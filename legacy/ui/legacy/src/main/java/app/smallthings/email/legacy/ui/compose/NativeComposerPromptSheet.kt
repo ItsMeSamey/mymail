@@ -266,7 +266,7 @@ internal class NativeComposerPromptSheet private constructor(
             NativeComposerPromptSheet(anchor, title, listOf(Part(message.orEmpty())), emptyList(),
                 true, canCancel, onCancel)
 
-        fun crypto(anchor: View, layout: Int, positiveLabel: Int,
+        fun crypto(anchor: View, prompt: NativeCryptoPrompt, positiveLabel: Int,
             positive: DialogInterface.OnClickListener?, negativeLabel: Int,
             negative: DialogInterface.OnClickListener?, canCancel: () -> Boolean,
             onCancel: (Dialog) -> Unit): NativeComposerPromptSheet {
@@ -276,18 +276,18 @@ internal class NativeComposerPromptSheet private constructor(
                 R.attr.tintColorBulletPointPositive)
             fun negativeBullet(id: Int) = Part(context.getString(id), DesignSystemR.drawable.ic_do_not_disturb_on,
                 R.attr.tintColorBulletPointNegative)
-            val (title, parts) = when (layout) {
-                R.layout.openpgp_enabled_error_dialog -> R.string.openpgp_enabled_error_title to
+            val (title, parts) = when (prompt) {
+                NativeCryptoPrompt.ENABLED_ERROR -> R.string.openpgp_enabled_error_title to
                     listOf(text(R.string.openpgp_enabled_error_msg))
-                R.layout.openpgp_encrypt_description_dialog -> R.string.openpgp_encryption to listOf(
+                NativeCryptoPrompt.ENCRYPTION_DESCRIPTION -> R.string.openpgp_encryption to listOf(
                     text(R.string.openpgp_description_text1), Part(diagram = true),
                     text(R.string.openpgp_description_text2), text(R.string.openpgp_description_text3),
                 )
-                R.layout.openpgp_inline_dialog -> R.string.openpgp_inline_title to listOf(
+                NativeCryptoPrompt.INLINE -> R.string.openpgp_inline_title to listOf(
                     text(R.string.openpgp_inline_text), positiveBullet(R.string.openpgp_inline_plus_compat),
                     negativeBullet(R.string.openpgp_inline_minus_transit), negativeBullet(R.string.openpgp_inline_minus_attach),
                 )
-                R.layout.openpgp_sign_only_dialog -> R.string.openpgp_dialog_sign_only_title to listOf(
+                NativeCryptoPrompt.SIGN_ONLY -> R.string.openpgp_dialog_sign_only_title to listOf(
                     text(R.string.openpgp_dialog_sign_only_text),
                     positiveBullet(R.string.openpgp_dialog_sign_only_plus_verified),
                     negativeBullet(R.string.openpgp_dialog_sign_only_minus_break),
@@ -295,7 +295,6 @@ internal class NativeComposerPromptSheet private constructor(
                     Part(context.getString(R.string.openpgp_dialog_sign_only_neutral_encsigned),
                         DesignSystemR.drawable.ic_adjust, R.attr.tintColorBulletPointNeutral),
                 )
-                else -> error("Unsupported composer crypto prompt")
             }
             val actions = buildList {
                 if (negativeLabel != 0) add(Action(negativeLabel, DialogInterface.BUTTON_NEGATIVE, negative))

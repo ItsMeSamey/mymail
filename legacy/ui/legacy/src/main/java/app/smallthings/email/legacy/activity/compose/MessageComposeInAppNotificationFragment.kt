@@ -6,9 +6,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
-import com.google.android.material.snackbar.Snackbar
 import kotlinx.collections.immutable.persistentSetOf
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.feature.account.AccountId
@@ -25,6 +26,7 @@ private const val TAG = "MessageComposeInAppNotificationFragment"
 class MessageComposeInAppNotificationFragment : Fragment() {
     private val logger: Logger by inject()
     private var parentView: View? = null
+    private var nativeNotice: NativeNotice? = null
     private var accountIds: Set<AccountId> = emptySet()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,29 +67,45 @@ class MessageComposeInAppNotificationFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        super.onDestroyView()
+        val notice = nativeNotice
+        nativeNotice = null
         parentView = null
+        notice?.dismiss()
+        super.onDestroyView()
     }
 
     private suspend fun onSnackbarInAppNotificationEvent(visual: SnackbarVisual) {
-        parentView?.let { view ->
-            val (message, action, duration) = visual
-            Snackbar.make(
-                view,
-                message,
-                when (duration) {
-                    SnackbarDuration.Short -> Snackbar.LENGTH_SHORT
-                    SnackbarDuration.Long -> Snackbar.LENGTH_LONG
-                    SnackbarDuration.Indefinite -> Snackbar.LENGTH_INDEFINITE
-                },
-            ).apply {
-                if (action != null) {
-                    setAction(action.resolveTitle()) {
-                        onNotificationActionClick(action)
-                    }
+        val anchor = parentView ?: return
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val previous = nativeNotice
+        nativeNotice = null
+        previous?.dismiss()
+        val (message, action, duration) = visual
+        val notice = NativeNotice.make(
+            anchor,
+            message,
+            when (duration) {
+                SnackbarDuration.Short -> NativeNotice.LENGTH_SHORT
+                SnackbarDuration.Long -> NativeNotice.LENGTH_LONG
+                SnackbarDuration.Indefinite -> NativeNotice.LENGTH_INDEFINITE
+            },
+        )
+        nativeNotice = notice
+        if (action != null) {
+            notice.setAction(action.resolveTitle()) {
+                if (nativeNotice === notice && parentView === anchor &&
+                    viewLifecycleOwnerLiveData.value === owner &&
+                    owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                    this@MessageComposeInAppNotificationFragment.view?.isShown == true
+                ) {
+                    onNotificationActionClick(action)
                 }
-            }.show()
+            }
         }
+        // The notification holder acknowledges this visual when this callback returns. The shared
+        // native host owns the visible notice afterward, matching the previous nonblocking show.
+        notice.show()
     }
 
     private fun onNotificationActionClick(action: NotificationAction) {

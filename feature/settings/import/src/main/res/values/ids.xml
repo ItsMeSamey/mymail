@@ -3,4 +3,36 @@
     <item name="settings_import_list_general_item" type="id" />
     <item name="settings_import_list_account_item" type="id" />
     <item name="settings_import_content_host" type="id" />
+    <item name="accountDisplayName" type="id" />
+    <item name="app_bar_layout" type="id" />
+    <item name="bottomBar" type="id" />
+    <item name="buttonBarrier" type="id" />
+    <item name="checkBox" type="id" />
+    <item name="closeButton" type="id" />
+    <item name="content_container" type="id" />
+    <item name="coordinator_layout" type="id" />
+    <item name="error_text" type="id" />
+    <item name="google_sign_in_button" type="id" />
+    <item name="guideline" type="id" />
+    <item name="importButton" type="id" />
+    <item name="importProgressBar" type="id" />
+    <item name="incomingServerGroup" type="id" />
+    <item name="incomingServerName" type="id" />
+    <item name="incomingServerPassword" type="id" />
+    <item name="incomingServerPasswordLayout" type="id" />
+    <item name="loadingProgressBar" type="id" />
+    <item name="oauth_sign_in_button" type="id" />
+    <item name="outgoingServerGroup" type="id" />
+    <item name="outgoingServerName" type="id" />
+    <item name="outgoingServerPassword" type="id" />
+    <item name="outgoingServerPasswordLayout" type="id" />
+    <item name="passwordPromptIntro" type="id" />
+    <item name="pickDocumentButton" type="id" />
+    <item name="scanQrCodeButton" type="id" />
+    <item name="settingsImportList" type="id" />
+    <item name="sign_in_progress" type="id" />
+    <item name="statusIcon" type="id" />
+    <item name="statusText" type="id" />
+    <item name="title" type="id" />
+    <item name="useSamePasswordCheckbox" type="id" />
 </resources>

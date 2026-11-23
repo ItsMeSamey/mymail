@@ -20,7 +20,7 @@ import app.smallthings.email.legacy.activity.misc.ContactPicture;
 import app.smallthings.email.legacy.ui.R;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
 import app.smallthings.email.legacy.view.RecipientSelectView.RecipientCryptoStatus;
-import com.google.android.material.textview.MaterialTextView;
+import android.widget.TextView;
 
 
 public class RecipientAdapter extends BaseAdapter implements Filterable {
@@ -136,8 +136,8 @@ public class RecipientAdapter extends BaseAdapter implements Filterable {
 
 
     private static class RecipientTokenHolder {
-        public final MaterialTextView name;
-        public final MaterialTextView email;
+        public final TextView name;
+        public final TextView email;
         final ImageView photo;
         final ImageView cryptoStatus;
 

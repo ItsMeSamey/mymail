@@ -7,7 +7,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.isGone
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.textview.MaterialTextView
+import android.widget.TextView
 
 private const val MAX_NUMBER_OF_RECIPIENT_NAMES = 5
 
@@ -30,8 +30,8 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
 
     private val recipientLayoutCreator: RecipientLayoutCreator
 
-    private val recipientNameTextView: MaterialTextView
-    private val recipientCountTextView: MaterialTextView
+    private val recipientNameTextView: TextView
+    private val recipientCountTextView: TextView
     private val additionRecipientSpacing: Int
 
     init {
@@ -53,7 +53,7 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
             return measureWidth(recipientCountTextView, text)
         }
 
-        private fun measureWidth(textView: MaterialTextView, text: CharSequence): Int {
+        private fun measureWidth(textView: TextView, text: CharSequence): Int {
             textView.text = text
 
             val widthMeasureSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)

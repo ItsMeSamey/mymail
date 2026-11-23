@@ -41,14 +41,13 @@ the 'message view theme' setting).
                 tools:visibility="visible"
                 >
 
-                <com.google.android.material.button.MaterialButton
+                <app.smallthings.email.core.ui.nativeui.NativeXmlButton
                     android:id="@+id/show_pictures"
-                    style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_horizontal"
                     android:text="@string/message_view_show_remote_images_action"
-                    app:icon="@drawable/ic_image"
+                    android:drawableStart="@drawable/ic_image"
                     />
 
             </FrameLayout>
@@ -91,7 +90,7 @@ the 'message view theme' setting).
                         style="@android:style/Widget.Holo.ProgressBar.Horizontal"
                         />
 
-                    <com.google.android.material.textview.MaterialTextView
+                    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_below="@id/message_progress"
@@ -115,9 +114,8 @@ the 'message view theme' setting).
 
     </app.smallthings.email.legacy.view.NonLockingScrollView>
 
-    <com.google.android.material.button.MaterialButton
+    <app.smallthings.email.core.ui.nativeui.NativeXmlButton
         android:id="@+id/download_remainder"
-        style="?attr/materialButtonOutlinedStyle"
         android:layout_marginHorizontal="16dp"
         android:text="@string/message_view_download_remainder"
         android:layout_height="wrap_content"

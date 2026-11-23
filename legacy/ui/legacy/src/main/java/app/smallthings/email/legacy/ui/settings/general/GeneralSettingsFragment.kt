@@ -26,8 +26,8 @@ import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.observe
 import app.smallthings.email.legacy.ui.settings.notificationactions.NotificationActionsSettingsActivity
 import app.smallthings.email.legacy.ui.settings.remove
-import com.google.android.material.snackbar.Snackbar
-import com.takisoft.preferencex.PreferenceFragmentCompat
+import app.smallthings.email.core.ui.nativeui.NativeNotice
+import androidx.preference.PreferenceFragmentCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -44,7 +44,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
 
     private var rootKey: String? = null
     private var currentUiState: GeneralSettingsUiState? = null
-    private var snackbar: Snackbar? = null
+    private var snackbar: NativeNotice? = null
     private var choiceSheet: ReverbPreferenceSheet? = null
     private var choiceKey: String? = null
     private var choiceDraft: Set<String>? = null
@@ -84,7 +84,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             }
         }
 
-    override fun onCreatePreferencesFix(savedInstanceState: Bundle?, rootKey: String?) {
+    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         choiceKey = savedInstanceState?.getString(CHOICE_KEY)
         choiceDraft = savedInstanceState?.getStringArrayList(CHOICE_DRAFT)?.toSet()
         choiceMultiChanged = savedInstanceState?.getBoolean(CHOICE_MULTI_CHANGED) ?: false
@@ -328,7 +328,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     }
 
     private fun showSnackbar(message: Int) {
-        Snackbar.make(requireView(), message, Snackbar.LENGTH_INDEFINITE)
+        NativeNotice.make(requireView(), message, NativeNotice.LENGTH_INDEFINITE)
             .also { snackbar = it }
             .show()
     }

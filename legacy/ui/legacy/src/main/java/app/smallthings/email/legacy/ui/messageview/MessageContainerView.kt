@@ -46,10 +46,10 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.MessageWebView.OnPageFinishedListener
 import app.smallthings.email.legacy.view.WebViewConfigProvider
-import com.google.android.material.textview.MaterialTextView
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.android.contact.ContactIntentHelper
-import app.smallthings.email.feature.mail.message.reader.api.domain.mapper.AttachmentViewInfoMapper
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
+import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
 import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.AttachmentCard
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -64,7 +64,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private val webViewConfigProvider: WebViewConfigProvider by inject()
     private val clipboardManager: ClipboardManager by inject()
     private val linkTextHandler: LinkTextHandler by inject()
-    private val attachmentViewInfoMapper: AttachmentViewInfoMapper<Part> by inject()
 
     private lateinit var layoutInflater: LayoutInflater
 
@@ -72,12 +71,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private lateinit var attachmentsContainer: ViewGroup
     private lateinit var unsignedTextContainer: View
     private lateinit var unsignedTextDivider: View
-    private lateinit var unsignedText: MaterialTextView
+    private lateinit var unsignedText: NativeXmlTextView
 
     private var isShowingPictures = false
     private var currentHtmlText: String? = null
-    private val attachmentViewMap = mutableMapOf<AttachmentViewInfo, AttachmentView>()
+    private var attachmentReaderViewModel: MessageReaderViewContract.ViewModel<Part>? = null
+    private var attachmentOwnerLifecycle: Lifecycle? = null
     private val attachments = mutableMapOf<Uri, AttachmentViewInfo>()
+    private val readerAttachments = mutableListOf<AttachmentViewInfo>()
     private var attachmentCallback: AttachmentViewCallback? = null
     private var currentAttachmentResolver: AttachmentResolver? = null
 
@@ -444,8 +445,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         }
 
         // Register attachments so inline images (CIDs) can be resolved
-        messageViewInfo.attachments?.forEach { attachments[it.internalUri] = it }
-        messageViewInfo.extraAttachments?.forEach { attachments[it.internalUri] = it }
+        messageViewInfo.attachments?.forEach {
+            attachments[it.internalUri] = it
+            readerAttachments += it
+        }
+        messageViewInfo.extraAttachments?.forEach {
+            attachments[it.internalUri] = it
+            readerAttachments += it
+        }
         renderAttachments(messageReaderViewModel, messageViewInfo)
 
         if (messageText != null && !isShowingPictures && !renderPlainFormat) {
@@ -498,6 +505,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         viewModel: MessageReaderViewContract.ViewModel<Part>,
         messageViewInfo: MessageViewInfo,
     ) {
+        attachmentReaderViewModel = viewModel
         viewModel.event(
             MessageReaderViewContract.Event.UpdateAttachments(
                 nonInlineAttachments = messageViewInfo.attachments,
@@ -506,6 +514,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         )
         attachmentsContainer.addView(object : LinearLayout(context) {
             private var collection: Job? = null
+            private var renderedBindings = emptyList<Pair<AttachmentUiItem<Part>, AttachmentViewInfo>>()
 
             init {
                 orientation = VERTICAL
@@ -517,32 +526,49 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             override fun onAttachedToWindow() {
                 super.onAttachedToWindow()
                 val owner = findViewTreeLifecycleOwner() ?: return
-                val cards = this
+                attachmentOwnerLifecycle = owner.lifecycle
                 collection = owner.lifecycleScope.launch {
                     owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                         viewModel.state.map { it.attachments }.distinctUntilChanged().collect { items ->
-                            retireAttachmentChildren(cards)
-                            removeAllViews()
-                            items.forEachIndexed { index, attachment ->
-                                val info = with(attachmentViewInfoMapper) {
-                                    attachment.toDomainItem() as AttachmentViewInfo
+                            // Resolve originals before changing views; duplicate URIs may have distinct Parts.
+                            val bindings = items.mapNotNull { attachment ->
+                                readerAttachments.firstOrNull {
+                                    it.uri == attachment.id.uri && it.part === attachment.part
+                                }?.let { attachment to it }
+                            }
+                            bindings.forEachIndexed { index, (attachment, info) ->
+                                val previous = renderedBindings.getOrNull(index)
+                                if (index < childCount && previous != null && previous.first == attachment && previous.second === info) {
+                                    return@forEachIndexed
                                 }
+                                if (index < childCount) {
+                                    retireAttachmentChild(getChildAt(index))
+                                    removeViewAt(index)
+                                }
+                                // Capture this original and callback; retired cards cannot redirect to a new render.
+                                val callback = attachmentCallback
                                 val card = AttachmentCard(
                                     context = context,
                                     attachment = attachment,
-                                    onClick = { attachmentCallback?.onViewAttachment(info) },
+                                    onClick = {
+                                        if (readerAttachments.any { it === info }) callback?.onViewAttachment(info)
+                                    },
                                     onDownloadClick = {
-                                        if (attachment.encrypted) {
-                                            attachmentCallback?.onViewAttachment(info)
-                                        } else {
-                                            attachmentCallback?.onSaveAttachment(info)
+                                        if (readerAttachments.any { it === info }) {
+                                            if (attachment.encrypted) callback?.onViewAttachment(info)
+                                            else callback?.onSaveAttachment(info)
                                         }
                                     },
                                 )
-                                addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                                addView(card, index, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                                     if (index > 0) topMargin = (8 * resources.displayMetrics.density).toInt()
                                 })
                             }
+                            while (childCount > bindings.size) {
+                                retireAttachmentChild(getChildAt(childCount - 1))
+                                removeViewAt(childCount - 1)
+                            }
+                            renderedBindings = bindings
                         }
                     }
                 }
@@ -559,13 +585,13 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     /** Retire native attachment controls when their logical item is removed, not on transient detach. */
     private fun retireAttachmentChildren(parent: ViewGroup) {
         for (index in 0 until parent.childCount) {
-            val child = parent.getChildAt(index)
-            if (child is AutoCloseable) {
-                child.close()
-            } else if (child is ViewGroup) {
-                retireAttachmentChildren(child)
-            }
+            retireAttachmentChild(parent.getChildAt(index))
         }
+    }
+
+    private fun retireAttachmentChild(child: View) {
+        if (child is AutoCloseable) child.close()
+        else if (child is ViewGroup) retireAttachmentChildren(child)
     }
 
     private fun clearDisplayedContent() {
@@ -580,6 +606,10 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     private fun resetView() {
+        attachmentReaderViewModel = null
+        attachmentOwnerLifecycle = null
+        attachments.clear()
+        readerAttachments.clear()
         setLoadPictures(false)
         retireAttachmentChildren(attachmentsContainer)
         attachmentsContainer.removeAllViews()
@@ -598,11 +628,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     fun refreshAttachmentThumbnail(attachment: AttachmentViewInfo) {
-        getAttachmentView(attachment)?.refreshThumbnail()
-    }
-
-    private fun getAttachmentView(attachment: AttachmentViewInfo): AttachmentView? {
-        return attachmentViewMap[attachment]
+        // A late download must not update a later render, even if its URI or nullable Part matches.
+        if (readerAttachments.none { it === attachment } || !attachment.isContentAvailable) return
+        val lifecycle = attachmentOwnerLifecycle ?: findViewTreeLifecycleOwner()?.lifecycle
+        if (lifecycle?.currentState == Lifecycle.State.DESTROYED) return
+        attachmentReaderViewModel?.event(MessageReaderViewContract.Event.RefreshAttachment(attachment))
     }
 
     private fun WebView.getLinkUrl(): String? {

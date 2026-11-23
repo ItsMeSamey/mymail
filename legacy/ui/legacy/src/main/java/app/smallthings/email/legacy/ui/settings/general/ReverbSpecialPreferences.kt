@@ -9,8 +9,6 @@ import androidx.preference.PreferenceViewHolder
 import androidx.preference.SeekBarPreference
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
-import com.takisoft.preferencex.ColorPickerPreference
-import com.takisoft.preferencex.TimePickerPreference
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeSettingsRow
@@ -19,30 +17,6 @@ import smallthingz.ui.components.NativeSliderKeyboardPolicy
 
 internal interface ReverbPanelContent {
     fun bindEdges(first: Boolean, last: Boolean)
-}
-
-class ReverbTimePreference @JvmOverloads constructor(
-    context: Context, attrs: AttributeSet? = null,
-    defStyleAttr: Int = androidx.preference.R.attr.dialogPreferenceStyle, defStyleRes: Int = 0,
-) : TimePickerPreference(context, attrs, defStyleAttr, defStyleRes) {
-    init { layoutResource = R.layout.preference_reverb }
-    override fun onBindViewHolder(holder: PreferenceViewHolder) {
-        super.onBindViewHolder(holder)
-        bindNative(holder, this)
-    }
-}
-
-class ReverbColorPreference @JvmOverloads constructor(
-    context: Context, attrs: AttributeSet? = null,
-    defStyleAttr: Int = androidx.preference.R.attr.dialogPreferenceStyle, defStyleRes: Int = 0,
-) : ColorPickerPreference(context, attrs, defStyleAttr, defStyleRes) {
-    init { layoutResource = R.layout.preference_reverb; widgetLayoutResource = 0 }
-    override fun onBindViewHolder(holder: PreferenceViewHolder) {
-        // The original swatch renderer must exist before its library owner binds the current color.
-        bindNative(holder, this)
-        super.onBindViewHolder(holder)
-        bindNative(holder, this)
-    }
 }
 
 /** AndroidX retains min/max, increment, cancellation and commit timing; NativeSlider supplies the control. */

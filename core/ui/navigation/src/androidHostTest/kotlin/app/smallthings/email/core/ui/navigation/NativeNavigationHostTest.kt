@@ -156,5 +156,88 @@ class NativeNavigationHostTest {
         }
     }
 
+
+    @Test
+    fun `forward and back move in opposite directions without retaining old active content`() = withMotionScale(1f) {
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val first = activity.host.getChildAt(0)
+            activity.host.navigate(NavigationHostTestActivity.DETAILS)
+            val second = activity.host.getChildAt(0)
+            assertTrue(second.translationX > 0f)
+            assertEquals(1, activity.host.childCount)
+            assertEquals(Lifecycle.State.CREATED, activity.owners.getValue(NavigationHostTestActivity.FORM).lifecycle.currentState)
+            assertTrue(activity.host.popBackStack())
+            assertSame(first, activity.host.getChildAt(0))
+            assertTrue(first.translationX < 0f)
+            assertEquals(1f, second.alpha, 0f)
+            assertEquals(0f, second.translationX, 0f)
+            assertEquals(1, activity.models.getValue(NavigationHostTestActivity.DETAILS).clearCount)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            assertEquals(1f, first.alpha, 0f)
+            assertEquals(0f, first.translationX, 0f)
+        }
+    }
+
+    @Test
+    fun `reduced motion still navigates and clears the removed model immediately`() = withMotionScale(0f) {
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            activity.host.navigate(NavigationHostTestActivity.DETAILS)
+            assertEquals(1f, activity.host.getChildAt(0).alpha, 0f)
+            assertEquals(0f, activity.host.getChildAt(0).translationX, 0f)
+            assertTrue(activity.host.popBackStack())
+            assertEquals(1f, activity.host.getChildAt(0).alpha, 0f)
+            assertEquals(0f, activity.host.getChildAt(0).translationX, 0f)
+            assertEquals(1, activity.models.getValue(NavigationHostTestActivity.DETAILS).clearCount)
+        }
+    }
+
+    @Test
+    fun `RTL reverses route travel and pausing settles the current editor`() = withMotionScale(1f) {
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            activity.host.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+            activity.host.navigate(NavigationHostTestActivity.DETAILS)
+            val editor = activity.host.getChildAt(0)
+            assertTrue(editor.translationX < 0f)
+            controller.pause()
+            assertEquals(1f, editor.alpha, 0f)
+            assertEquals(0f, editor.translationX, 0f)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            assertEquals(1f, editor.alpha, 0f)
+            assertEquals(0f, editor.translationX, 0f)
+        }
+    }
+
+    @Test
+    fun `saving and detaching settle motion without losing draft or replaying a retired frame`() = withMotionScale(1f) {
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            activity.host.navigate(NavigationHostTestActivity.DETAILS)
+            activity.editors.getValue(NavigationHostTestActivity.DETAILS).setText("motion draft")
+            val editor = activity.host.getChildAt(0)
+            activity.host.saveState()
+            assertEquals(1f, editor.alpha, 0f)
+            assertEquals(0f, editor.translationX, 0f)
+            activity.host.popBackStack()
+            val restored = activity.host.getChildAt(0)
+            (activity.host.parent as android.view.ViewGroup).removeView(activity.host)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            assertEquals(1f, restored.alpha, 0f)
+            assertEquals(0f, restored.translationX, 0f)
+            assertEquals("motion draft", activity.models.getValue(NavigationHostTestActivity.DETAILS).draft)
+        }
+    }
+
+    // JVM fixture only. Restore the process setting even if an assertion fails.
+    private fun withMotionScale(scale: Float, block: () -> Unit) {
+        val type = android.animation.ValueAnimator::class.java
+        val original = type.getDeclaredMethod("getDurationScale").invoke(null) as Float
+        val setter = type.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE)
+        setter.invoke(null, scale)
+        try { block() } finally { setter.invoke(null, original) }
+    }
+
     private fun idleMain() { shadowOf(Looper.getMainLooper()).idle() }
 }

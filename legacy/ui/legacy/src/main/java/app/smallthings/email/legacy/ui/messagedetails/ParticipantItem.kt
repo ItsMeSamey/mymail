@@ -6,7 +6,7 @@ import androidx.appcompat.widget.TooltipCompat
 import androidx.core.view.isVisible
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.textview.MaterialTextView
+import android.widget.TextView
 import com.mikepenz.fastadapter.FastAdapter
 import com.mikepenz.fastadapter.items.AbstractItem
 
@@ -26,8 +26,8 @@ internal class ParticipantItem(
         val menuOverflow: View = view.findViewById(R.id.menu_overflow)
 
         private val contactPicture: ImageView = view.findViewById(R.id.contact_picture)
-        private val name = view.findViewById<MaterialTextView>(R.id.name)
-        private val email = view.findViewById<MaterialTextView>(R.id.email)
+        private val name = view.findViewById<TextView>(R.id.name)
+        private val email = view.findViewById<TextView>(R.id.email)
         private val originalBackground = view.background
 
         init {

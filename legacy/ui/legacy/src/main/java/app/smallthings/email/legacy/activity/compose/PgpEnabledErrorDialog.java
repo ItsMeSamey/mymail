@@ -7,6 +7,7 @@ import android.os.Bundle;
 
 import androidx.annotation.IdRes;
 import app.smallthings.email.legacy.ui.R;
+import app.smallthings.email.legacy.ui.compose.NativeCryptoPrompt;
 
 
 public class PgpEnabledErrorDialog extends NativeCryptoDialogFragment {
@@ -26,7 +27,7 @@ public class PgpEnabledErrorDialog extends NativeCryptoDialogFragment {
     @Override
     public Dialog onCreateDialog(Bundle savedInstanceState) {
         boolean isGotItDialog = getArguments().getBoolean(ARG_IS_GOTIT);
-        return createNativeCryptoDialog(R.layout.openpgp_enabled_error_dialog,
+        return createNativeCryptoDialog(NativeCryptoPrompt.ENABLED_ERROR,
                 R.string.openpgp_enabled_error_disable, (dialog, which) -> {
                     Activity activity = getActivity();
                     if (activity == null) return;

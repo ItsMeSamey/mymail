@@ -2,7 +2,7 @@ package app.smallthings.email.legacy.ui.helper
 
 import android.content.Context
 import android.util.AttributeSet
-import com.google.android.material.textview.MaterialTextView
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 
 /**
  * Return the baseline of the last line of text, instead of TextView's default of the first line.
@@ -11,7 +11,7 @@ import com.google.android.material.textview.MaterialTextView
 class BottomBaselineTextView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : MaterialTextView(context, attrs) {
+) : NativeXmlTextView(context, attrs) {
 
     override fun getBaseline(): Int {
         val layout = layout ?: return super.getBaseline()

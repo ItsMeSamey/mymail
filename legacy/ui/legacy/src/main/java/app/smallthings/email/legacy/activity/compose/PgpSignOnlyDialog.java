@@ -7,6 +7,7 @@ import android.os.Bundle;
 
 import androidx.annotation.IdRes;
 import app.smallthings.email.legacy.ui.R;
+import app.smallthings.email.legacy.ui.compose.NativeCryptoPrompt;
 
 
 public class PgpSignOnlyDialog extends NativeCryptoDialogFragment {
@@ -27,10 +28,10 @@ public class PgpSignOnlyDialog extends NativeCryptoDialogFragment {
     @Override
     public Dialog onCreateDialog(Bundle savedInstanceState) {
         if (getArguments().getInt(ARG_FIRST_TIME) != 0) {
-            return createNativeCryptoDialog(R.layout.openpgp_sign_only_dialog,
+            return createNativeCryptoDialog(NativeCryptoPrompt.SIGN_ONLY,
                     R.string.openpgp_sign_only_ok, (dialog, which) -> dialog.dismiss(), 0, null);
         }
-        return createNativeCryptoDialog(R.layout.openpgp_sign_only_dialog,
+        return createNativeCryptoDialog(NativeCryptoPrompt.SIGN_ONLY,
                 R.string.openpgp_sign_only_disable, (dialog, which) -> {
                     Activity activity = getActivity();
                     if (activity == null) return;

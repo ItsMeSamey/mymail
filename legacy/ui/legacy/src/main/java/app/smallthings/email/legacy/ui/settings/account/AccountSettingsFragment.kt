@@ -5,11 +5,14 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import android.widget.Toast
+import app.smallthings.email.core.ui.nativeui.NativeNotice
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
@@ -19,7 +22,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
-import androidx.preference.SwitchPreference
+import androidx.preference.TwoStatePreference
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceGroupAdapter
+import androidx.preference.PreferenceScreen
+import androidx.preference.PreferenceViewHolder
+import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+import app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceSheet
+import app.smallthings.email.legacy.ui.settings.general.bindNative
+import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.legacy.controller.MessagingController
@@ -36,7 +48,6 @@ import app.smallthings.email.legacy.ui.settings.onClick
 import app.smallthings.email.legacy.ui.settings.oneTimeClickListener
 import app.smallthings.email.legacy.ui.settings.remove
 import app.smallthings.email.legacy.ui.settings.removeEntry
-import com.takisoft.preferencex.PreferenceFragmentCompat
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -72,6 +83,9 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     private var notificationSoundPreference: NotificationSoundPreference? = null
     private var notificationLightPreference: ListPreference? = null
     private var notificationVibrationPreference: VibrationPreference? = null
+    private var choiceSheet: ReverbPreferenceSheet? = null
+    private var choiceKey: String? = null
+    private var pendingMissingProviderNotice = false
 
     private val launcherForActivityResult: ActivityResultLauncher<Intent> = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -90,7 +104,8 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
     private var title: CharSequence? = null
 
-    override fun onCreatePreferencesFix(savedInstanceState: Bundle?, rootKey: String?) {
+    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        choiceKey = savedInstanceState?.getString(STATE_CHOICE_KEY)
         val account = getAccount()
         dataStore = dataStoreFactory.create(account)
 
@@ -115,6 +130,111 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         initializeNotifications(account)
     }
 
+    @Suppress("RestrictedApi")
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
+        object : PreferenceGroupAdapter(preferenceScreen) {
+            private val edgePayload = Any()
+            private val mainHandler = Handler(Looper.getMainLooper())
+            private var edgeRefreshPending = false
+
+            init {
+                registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+                    override fun onChanged() = refreshPanelEdges()
+                    override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = refreshPanelEdges()
+                    override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) = refreshPanelEdges()
+                    override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) = refreshPanelEdges()
+                    override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
+                        if (payload !== edgePayload) refreshPanelEdges()
+                    }
+                })
+            }
+
+            private fun refreshPanelEdges() {
+                if (edgeRefreshPending) return
+                edgeRefreshPending = true
+                mainHandler.post {
+                    edgeRefreshPending = false
+                    choiceSheet?.refresh()
+                    if (itemCount > 0) notifyItemRangeChanged(0, itemCount, edgePayload)
+                }
+            }
+
+            override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+                super.onBindViewHolder(holder, position)
+                val current = getItem(position) ?: return
+                if (current is PreferenceScreen) bindNative(holder, current)
+                fun samePanel(other: Preference?): Boolean =
+                    other != null && other.parent === current.parent &&
+                        other.layoutResource == R.layout.preference_reverb && other !is PreferenceCategory
+                val previous = if (position > 0) getItem(position - 1) else null
+                val next = if (position + 1 < itemCount) getItem(position + 1) else null
+                bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
+            }
+
+            override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+                mainHandler.removeCallbacksAndMessages(null)
+                edgeRefreshPending = false
+                super.onDetachedFromRecyclerView(recyclerView)
+            }
+        }
+
+    override fun onPreferenceTreeClick(preference: Preference): Boolean {
+        if (preference is NotificationSoundPreference) {
+            preference.onPreferenceClick(this, preference)
+            return true
+        }
+        return super.onPreferenceTreeClick(preference)
+    }
+
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        val fragment = when (preference) {
+            is AutocryptPreferEncryptPreference -> AutocryptPreferEncryptDialogFragment()
+            is VibrationPreference -> VibrationDialogFragment()
+            else -> null
+        }
+        if (fragment != null) {
+            if (parentFragmentManager.findFragmentByTag(PREFERENCE_DIALOG_TAG) != null) return
+            fragment.arguments = Bundle().apply { putString("key", preference.key) }
+            fragment.setTargetFragment(this, 0)
+            fragment.show(parentFragmentManager, PREFERENCE_DIALOG_TAG)
+        } else if (preference is ListPreference) {
+            showChoiceSheet(preference)
+        } else {
+            super.onDisplayPreferenceDialog(preference)
+        }
+    }
+
+    private fun showChoiceSheet(preference: ListPreference) {
+        if (!preference.isEnabled || choiceSheet != null) return
+        choiceKey = preference.key
+        (preference as? ReverbListPreference)?.isChoiceSheetOpen = true
+        choiceSheet = ReverbPreferenceSheet(
+            anchor = requireView(),
+            preference = preference,
+            restoredDraft = null,
+            restoredMultiChanged = false,
+            onMultiChanged = {},
+            restoredPickerState = null,
+            onDraftChanged = {},
+            onClosed = {
+                (preference as? ReverbListPreference)?.isChoiceSheetOpen = false
+                choiceSheet = null
+                choiceKey = null
+            },
+        ).also { it.show() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_CHOICE_KEY, choiceKey)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroyView() {
+        choiceSheet?.close()
+        choiceSheet = null
+        super.onDestroyView()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         super.onActivityCreated(savedInstanceState)
@@ -123,6 +243,17 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val ui = requireContext().reverbUiEnvironment()
+        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        setDivider(null)
+        showMissingProviderNotice(view)
+        choiceKey?.let { key ->
+            view.post {
+                if (view.isAttachedToWindow && choiceSheet == null) {
+                    findPreference<ListPreference>(key)?.let(::showChoiceSheet)
+                }
+            }
+        }
 
         val menuHost: MenuHost = requireActivity()
         menuHost.addMenuProvider(
@@ -358,11 +489,8 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         if (isPgpConfigured) {
             pgpProviderName = getOpenPgpProviderName(pgpProvider)
             if (pgpProviderName == null) {
-                Toast.makeText(
-                    requireContext(),
-                    R.string.account_settings_openpgp_missing,
-                    Toast.LENGTH_LONG,
-                ).show()
+                pendingMissingProviderNotice = true
+                view?.let(::showMissingProviderNotice)
 
                 pgpProvider = null
                 removeOpenPgpProvider(account.id)
@@ -372,6 +500,16 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         configureEnablePgpSupport(account, isPgpConfigured, pgpProviderName)
         configurePgpKey(account, pgpProvider)
         configureAutocryptTransfer(account.id)
+    }
+
+    private fun showMissingProviderNotice(anchor: View) {
+        if (!pendingMissingProviderNotice) return
+        anchor.post {
+            if (anchor.isAttachedToWindow && pendingMissingProviderNotice) {
+                pendingMissingProviderNotice = false
+                NativeNotice.make(anchor, R.string.account_settings_openpgp_missing, NativeNotice.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun getOpenPgpProviderName(pgpProvider: String?): String? {
@@ -384,7 +522,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         isPgpConfigured: Boolean,
         pgpProviderName: String?,
     ) {
-        (findPreference<Preference>(PREFERENCE_OPENPGP_ENABLE) as SwitchPreference).apply {
+        (findPreference<Preference>(PREFERENCE_OPENPGP_ENABLE) as TwoStatePreference).apply {
             if (!isPgpConfigured) {
                 isChecked = false
                 setSummary(R.string.account_settings_crypto_summary_off)
@@ -475,6 +613,12 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         if (openPgpKeyPreference?.handleOnActivityResult(requestCode, resultCode, data) == true) {
             return
         }
+        if (requestCode == REQUEST_CODE_RINGTONE) {
+            findPreference<NotificationSoundPreference>(PREFERENCE_NOTIFICATION_SOUND)?.let {
+                it.onActivityResult(requestCode, resultCode, data)
+                return
+            }
+        }
         super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -557,13 +701,10 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         private const val DIALOG_DELETE_ACCOUNT = 1
         private const val REQUEST_DELETE_ACCOUNT = 1
         private const val TAG_DELETE_ACCOUNT_CONFIRMATION = "delete_account_confirmation"
+        private const val PREFERENCE_DIALOG_TAG = "account_preference_dialog"
+        private const val STATE_CHOICE_KEY = "account_choice_key"
 
-        /* TODO:
-            External access required for new notifications, will change over as we migrate
-            As part of #9301, including tickets #11722, #11723, and #11724, these will be migrated
-            to Jetpack compose and MVI. They're public here as a temporary measure to allow launching
-            of these legacy settings via newer settings pages.
-         */
+        // Public destinations retained for native notification and folder settings routes.
         const val PREFERENCE_NOTIFICATION_STYLE = "notifications"
         const val PREFERENCE_FOLDERS = "folders"
 

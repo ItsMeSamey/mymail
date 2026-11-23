@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.Parcelable
-import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -13,9 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -27,6 +24,10 @@ import app.smallthings.email.core.ui.setting.Settings
 import app.smallthings.email.core.ui.theme.api.nativeBackIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeCenteredTopBarLayout
+import smallthingz.ui.components.NativeChip
+import smallthingz.ui.components.NativeChoiceStyle
+import smallthingz.ui.components.NativeChoiceSemantics
+import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeToggleRow
 import smallthingz.ui.components.NativeDropdown
@@ -54,7 +55,6 @@ import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.components.NativeMaterialSwitchView
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeText
-import smallthingz.ui.controls.ControlStyle
 import smallthingz.ui.controls.ControlPalette
 
 /** Renders the shared setting models with retained Android Views. */
@@ -100,7 +100,6 @@ private class NativeSettingScreen(
     private var ui = context.reverbUiEnvironment()
     private val labelPresentations = java.util.WeakHashMap<ParagraphView, Pair<NativeTypographyRole, Boolean>>()
     private val palette get() = ui.colors.settingsControls
-    private var paint = ControlStyle(context, palette)
     private val backdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
     private lateinit var toolbar: NativeCenteredTopBarLayout
     private val backButton = NativeMaterialButtonView(context, ui.appearance.buttons.raisedIcon,
@@ -184,7 +183,6 @@ private class NativeSettingScreen(
         this.onChange = onChange
         this.onBack = onBack
         ui = context.reverbUiEnvironment()
-        paint = ControlStyle(context, palette)
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbar.background = NoiseDrawable(ui.appearance.toolbars.backgroundColor(ui.colors), ui.appearance.toolbars.grainSeed)
         toolbar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
@@ -448,14 +446,19 @@ private class NativeSettingScreen(
             val initial = setting
             var current: SettingValue.Color = initial
             val view = row("")
-            val chip = colorChip(initial.value, true) { showColor(current) }
-            view.setAccessory(chip, FrameLayout.LayoutParams(context.settingDp(40), context.settingDp(40)))
+            // The row owns the action and accessible label; the swatch is passive content.
+            val swatch = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(initial.value) }
+            val preview = ImageView(context).apply {
+                setImageDrawable(swatch)
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            view.setAccessory(preview, FrameLayout.LayoutParams(context.settingDp(24), context.settingDp(24)))
             binding(setting, view) {
                 current = it
                 view.applyPalette(palette)
                 view.bind(title = current.title(), detail = current.description(), icon = current.icon(),
                     onClick = { showColor(current) })
-                bindColorChip(chip, current.value, true)
+                swatch.setColor(current.value)
             }
         }
         is SettingValue.Switch -> switchContent(setting)
@@ -525,39 +528,46 @@ private class NativeSettingScreen(
 
     private fun iconContent(initial: SettingValue.IconList): BoundContent {
         var current = initial
-        val choices = ChoiceFlow(context, context.settingDp(48), context.settingDp(8))
+        val choices = ChoiceFlow(context, 48, 8)
         val content = SettingGroup(choices, 8)
-        val buttons = linkedMapOf<String, ImageButton>()
+        val buttons = linkedMapOf<String, NativeChip>()
         return binding(initial, content) {
             current = it
             content.bind(current.title(), current.description())
             val ids = current.icons.map { option -> option.id }.toSet()
             buttons.keys.filter { key -> key !in ids }.forEach { key ->
-                buttons.remove(key)?.let(choices::removeView)
+                buttons.remove(key)?.let { button ->
+                    button.close()
+                    choices.removeView(button)
+                }
             }
-            current.icons.forEachIndexed { index, option ->
+            current.icons.forEach { option ->
                 val button = buttons.getOrPut(option.id) {
-                    ImageButton(context).apply {
-                        setPadding(context.settingDp(8), context.settingDp(8), context.settingDp(8), context.settingDp(8))
-                        setOnClickListener {
-                            current.icons.find { it.id == option.id }?.let { latest ->
+                    choiceChip().apply {
+                        onActivationRequest = {
+                            val latest = current.icons.find { it.id == option.id }
+                            if (latest == null) false else {
                                 onChange(current.copy(value = latest))
+                                true
                             }
                         }
                     }
                 }
-                button.setImageDrawable(option.icon())
+                button.applyPalette(palette.copy(content = current.color))
+                button.setIcons(option.icon())
                 button.contentDescription = option.id
-                button.imageTintList = ColorStateList.valueOf(current.color)
-                button.background = paint.background(outlined = option.id == current.value.id, radius = 24)
-                button.isSelected = option.id == current.value.id
-                if (choices.indexOfChild(button) != index) {
-                    choices.removeView(button)
-                    choices.addView(button, index)
-                }
+                button.bind("", option.id == current.value.id)
+                if (button.parent == null) choices.addView(button)
             }
+            // Reorder without detach so keyboard and accessibility focus remain on retained IDs.
+            current.icons.forEach { option -> choices.bringChildToFront(buttons.getValue(option.id)) }
         }
     }
+
+    private fun choiceChip(): NativeChip = NativeChip(context, palette,
+        NativeChoiceStyle(iconSizeDp = 24f, iconGapDp = 0f,
+            normalIconRole = NativeTextRole.CONTENT, selectedIconRole = NativeTextRole.CONTENT),
+        NativeChoiceSemantics.RADIO)
 
     private inner class SettingGroup(child: View, spacing: Int) : LinearLayout(context) {
         private val titleView = label("", weight = 500)
@@ -763,15 +773,18 @@ private class NativeSettingScreen(
         var selection = if (activeSettingId == setting.id) draftValue?.toIntOrNull() ?: setting.value else setting.value
         activeSettingId = setting.id
         draftValue = selection.toString()
-        val choices = ChoiceFlow(context, context.settingDp(48), context.settingDp(8))
-        val chips = linkedMapOf<Int, Button>()
+        val choices = ChoiceFlow(context, 48, 8)
+        val chips = linkedMapOf<Int, NativeChip>()
         var acceptState: ((Boolean) -> Unit)? = null
         fun bindChoices() {
             val options = current().colors
             chips.keys.filter { it !in options }.forEach { color ->
-                chips.remove(color)?.let(choices::removeView)
+                chips.remove(color)?.let { chip ->
+                    chip.close()
+                    choices.removeView(chip)
+                }
             }
-            options.forEachIndexed { index, color ->
+            options.forEach { color ->
                 val chip = chips.getOrPut(color) {
                     colorChip(color, color == selection) {
                         if (color in current().colors) {
@@ -782,11 +795,9 @@ private class NativeSettingScreen(
                     }
                 }
                 bindColorChip(chip, color, color == selection)
-                if (choices.indexOfChild(chip) != index) {
-                    choices.removeView(chip)
-                    choices.addView(chip, index)
-                }
+                if (chip.parent == null) choices.addView(chip)
             }
+            options.forEach { color -> choices.bringChildToFront(chips.getValue(color)) }
             acceptState?.invoke(selection in options)
         }
         bindChoices()
@@ -796,28 +807,21 @@ private class NativeSettingScreen(
                 commit(latest.copy(value = selection))
                 true
             }
-        }, onPalette = ::bindChoices)
+        }, onDispose = { chips.values.forEach(NativeChip::close) }, onPalette = ::bindChoices)
         bindChoices()
     }
 
-    private fun colorChip(color: Int, checked: Boolean, action: () -> Unit): Button = Button(context).apply {
-        setPadding(0, 0, 0, 0)
-        minWidth = 0
-        minHeight = 0
-        setOnClickListener { action() }
+    private fun colorChip(color: Int, checked: Boolean, action: () -> Unit): NativeChip = choiceChip().apply {
+        // NativeChip applies the actual ARGB tint once; an opaque mask avoids multiplying alpha.
+        setIcons(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(android.graphics.Color.WHITE) })
+        onActivationRequest = { action(); true }
         bindColorChip(this, color, checked)
     }
 
-    private fun bindColorChip(button: Button, color: Int, checked: Boolean) {
-        button.text = if (checked) "\u2713" else ""
-        button.contentDescription = String.format("#%06X", color and 0x00ffffff)
-        button.isSelected = checked
-        button.setTextColor(if (Color.luminance(color) > 0.5) Color.BLACK else Color.WHITE)
-        button.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(color)
-            if (checked) setStroke(context.settingDp(2), palette.content)
-        }
+    private fun bindColorChip(chip: NativeChip, color: Int, checked: Boolean) {
+        chip.contentDescription = String.format("#%08X", color)
+        chip.applyPalette(palette.copy(content = color))
+        chip.bind("", checked)
     }
 
     private fun showEditor(
@@ -917,7 +921,9 @@ private class NativeSettingScreen(
 }
 
 /** Intrinsic-height wrapping grid, avoiding nested scroll containers for option palettes. */
-private class ChoiceFlow(context: Context, private val cell: Int, private val gap: Int) : ViewGroup(context) {
+private class ChoiceFlow(context: Context, private val cellDp: Int, private val gapDp: Int) : ViewGroup(context) {
+    private val cell get() = context.settingDp(cellDp)
+    private val gap get() = context.settingDp(gapDp)
     private var columns = 1
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)

@@ -26,6 +26,15 @@ interface MessageReaderViewContract {
             val extraNonInlineAttachments: List<AttachmentViewInfoMapper.AttachmentMetadata<TPart>>,
         ) : Event<TPart>
 
+        /**
+         * Refresh a completed attachment from the currently displayed message. The caller admits
+         * its current metadata instance before dispatch; URI/part matching alone cannot identify
+         * a rendering generation, particularly when the nullable part is absent.
+         */
+        data class RefreshAttachment<TPart>(
+            val attachment: AttachmentViewInfoMapper.AttachmentMetadata<TPart>,
+        ) : Event<TPart>
+
         class OpenMessageReaderBottomSheet<TPart> : Event<TPart>
         class CloseMessageReaderBottomSheet<TPart> : Event<TPart>
 

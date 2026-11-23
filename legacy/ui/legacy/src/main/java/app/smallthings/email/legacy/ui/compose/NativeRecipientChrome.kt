@@ -8,7 +8,7 @@ import android.util.TypedValue
 import androidx.core.graphics.ColorUtils
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import com.google.android.material.R as MaterialR
+import app.smallthings.email.core.ui.theme.api.R as NativeThemeR
 
 /** Shared paint cache for retained rows and off-hierarchy token snapshots; never owns editor state. */
 internal class RecipientChromePalette(private val context: Context) {
@@ -27,7 +27,7 @@ internal class RecipientChromePalette(private val context: Context) {
     /** A token does not receive hierarchy configuration callbacks; sample only paint identity at draw time. */
     fun refresh(): Boolean {
         val currentConfiguration = context.resources.configuration.hashCode()
-        val resolved = context.theme.resolveAttribute(MaterialR.attr.colorSurface, surfaceValue, true)
+        val resolved = context.theme.resolveAttribute(NativeThemeR.attr.colorSurface, surfaceValue, true)
         val currentSurface = if (resolved &&
             surfaceValue.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) {
             surfaceValue.data

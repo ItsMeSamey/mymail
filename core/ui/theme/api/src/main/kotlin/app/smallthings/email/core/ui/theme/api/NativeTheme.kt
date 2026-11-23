@@ -12,24 +12,23 @@ import smallthingz.ui.components.NativeMaterialSwitchPalette
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.controls.ControlPalette
 import androidx.appcompat.R as AppCompatR
-import com.google.android.material.R as MaterialR
 
 /**
  * Maps the active application theme to the shared native controls.
  *
  * Resolve this from the screen's themed context, rather than the application context.
- * The XML theme remains the source of truth for light/dark, account and message overrides.
+ * App-owned semantic attributes retain the effective application theme in every native window.
  */
 fun Context.nativePalette(): ControlPalette {
     val attributes = intArrayOf(
-        MaterialR.attr.colorSurface,
-        MaterialR.attr.colorSurfaceContainer,
-        MaterialR.attr.colorOnSurface,
-        MaterialR.attr.colorOnSurfaceVariant,
+        R.attr.colorSurface,
+        R.attr.colorSurfaceContainer,
+        R.attr.colorOnSurface,
+        R.attr.colorOnSurfaceVariant,
         AppCompatR.attr.colorPrimary,
-        MaterialR.attr.colorOnPrimary,
-        MaterialR.attr.colorSecondaryContainer,
-        MaterialR.attr.colorOutline,
+        R.attr.colorOnPrimary,
+        R.attr.colorSecondaryContainer,
+        R.attr.colorOutline,
     )
     val values = obtainStyledAttributes(attributes)
     return try {
@@ -73,7 +72,7 @@ fun Context.nativeTextStyle(@StyleRes textAppearance: Int): NativeTextStyle =
 
 /** Tint for icons drawn on a source-theme secondary surface, such as account avatars. */
 fun Context.nativeOnSecondaryColor(): Int {
-    val values = obtainStyledAttributes(intArrayOf(MaterialR.attr.colorOnSecondary))
+    val values = obtainStyledAttributes(intArrayOf(R.attr.colorOnSecondary))
     return try {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -91,12 +90,12 @@ fun Context.nativeButtonPalette(): NativeButtonPalette {
     val controls = nativePalette()
     val values = obtainStyledAttributes(
         intArrayOf(
-            MaterialR.attr.colorSurfaceContainerLow,
-            MaterialR.attr.colorSecondaryContainer,
-            MaterialR.attr.colorOnSecondaryContainer,
-            MaterialR.attr.colorErrorContainer,
-            MaterialR.attr.colorOnErrorContainer,
-            MaterialR.attr.colorSurfaceContainerHigh,
+            R.attr.colorSurfaceContainerLow,
+            R.attr.colorSecondaryContainer,
+            R.attr.colorOnSecondaryContainer,
+            R.attr.colorErrorContainer,
+            R.attr.colorOnErrorContainer,
+            R.attr.colorSurfaceContainerHigh,
         ),
     )
     return try {
@@ -120,7 +119,7 @@ fun Context.nativeButtonPalette(): NativeButtonPalette {
 /** Keeps enabled, disabled and checked switch colors tied to the active source theme. */
 fun Context.nativeSwitchPalette(): NativeMaterialSwitchPalette {
     val controls = nativePalette()
-    val values = obtainStyledAttributes(intArrayOf(MaterialR.attr.colorSurfaceContainerHighest))
+    val values = obtainStyledAttributes(intArrayOf(R.attr.colorSurfaceContainerHighest))
     return try {
         NativeMaterialSwitchPalette(
             surface = controls.surface,
@@ -159,51 +158,51 @@ fun Context.nativeColorScheme(): NativeColorScheme {
     val values = obtainStyledAttributes(
         intArrayOf(
             AppCompatR.attr.colorPrimary,
-            MaterialR.attr.colorOnPrimary,
-            MaterialR.attr.colorPrimaryContainer,
-            MaterialR.attr.colorOnPrimaryContainer,
-            MaterialR.attr.colorPrimaryInverse,
-            MaterialR.attr.colorSecondary,
-            MaterialR.attr.colorOnSecondary,
-            MaterialR.attr.colorSecondaryContainer,
-            MaterialR.attr.colorOnSecondaryContainer,
-            MaterialR.attr.colorTertiary,
-            MaterialR.attr.colorOnTertiary,
-            MaterialR.attr.colorTertiaryContainer,
-            MaterialR.attr.colorOnTertiaryContainer,
+            R.attr.colorOnPrimary,
+            R.attr.colorPrimaryContainer,
+            R.attr.colorOnPrimaryContainer,
+            R.attr.colorPrimaryInverse,
+            R.attr.colorSecondary,
+            R.attr.colorOnSecondary,
+            R.attr.colorSecondaryContainer,
+            R.attr.colorOnSecondaryContainer,
+            R.attr.colorTertiary,
+            R.attr.colorOnTertiary,
+            R.attr.colorTertiaryContainer,
+            R.attr.colorOnTertiaryContainer,
             android.R.attr.colorBackground,
-            MaterialR.attr.colorOnBackground,
-            MaterialR.attr.colorSurface,
-            MaterialR.attr.colorOnSurface,
-            MaterialR.attr.colorSurfaceVariant,
-            MaterialR.attr.colorOnSurfaceVariant,
-            MaterialR.attr.colorSurfaceInverse,
-            MaterialR.attr.colorOnSurfaceInverse,
+            R.attr.colorOnBackground,
+            R.attr.colorSurface,
+            R.attr.colorOnSurface,
+            R.attr.colorSurfaceVariant,
+            R.attr.colorOnSurfaceVariant,
+            R.attr.colorSurfaceInverse,
+            R.attr.colorOnSurfaceInverse,
             AppCompatR.attr.colorError,
-            MaterialR.attr.colorOnError,
-            MaterialR.attr.colorErrorContainer,
-            MaterialR.attr.colorOnErrorContainer,
-            MaterialR.attr.colorOutline,
-            MaterialR.attr.colorOutlineVariant,
-            MaterialR.attr.colorSurfaceBright,
-            MaterialR.attr.colorSurfaceDim,
-            MaterialR.attr.colorSurfaceContainer,
-            MaterialR.attr.colorSurfaceContainerHigh,
-            MaterialR.attr.colorSurfaceContainerHighest,
-            MaterialR.attr.colorSurfaceContainerLow,
-            MaterialR.attr.colorSurfaceContainerLowest,
-            MaterialR.attr.colorPrimaryFixed,
-            MaterialR.attr.colorPrimaryFixedDim,
-            MaterialR.attr.colorOnPrimaryFixed,
-            MaterialR.attr.colorOnPrimaryFixedVariant,
-            MaterialR.attr.colorSecondaryFixed,
-            MaterialR.attr.colorSecondaryFixedDim,
-            MaterialR.attr.colorOnSecondaryFixed,
-            MaterialR.attr.colorOnSecondaryFixedVariant,
-            MaterialR.attr.colorTertiaryFixed,
-            MaterialR.attr.colorTertiaryFixedDim,
-            MaterialR.attr.colorOnTertiaryFixed,
-            MaterialR.attr.colorOnTertiaryFixedVariant,
+            R.attr.colorOnError,
+            R.attr.colorErrorContainer,
+            R.attr.colorOnErrorContainer,
+            R.attr.colorOutline,
+            R.attr.colorOutlineVariant,
+            R.attr.colorSurfaceBright,
+            R.attr.colorSurfaceDim,
+            R.attr.colorSurfaceContainer,
+            R.attr.colorSurfaceContainerHigh,
+            R.attr.colorSurfaceContainerHighest,
+            R.attr.colorSurfaceContainerLow,
+            R.attr.colorSurfaceContainerLowest,
+            R.attr.colorPrimaryFixed,
+            R.attr.colorPrimaryFixedDim,
+            R.attr.colorOnPrimaryFixed,
+            R.attr.colorOnPrimaryFixedVariant,
+            R.attr.colorSecondaryFixed,
+            R.attr.colorSecondaryFixedDim,
+            R.attr.colorOnSecondaryFixed,
+            R.attr.colorOnSecondaryFixedVariant,
+            R.attr.colorTertiaryFixed,
+            R.attr.colorTertiaryFixedDim,
+            R.attr.colorOnTertiaryFixed,
+            R.attr.colorOnTertiaryFixedVariant,
         ),
     )
     return try {

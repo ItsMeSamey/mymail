@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         >
 
-        <com.google.android.material.chip.Chip
+        <app.smallthings.email.legacy.view.NativeReaderAccountBadge
             android:id="@+id/account_name"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -23,13 +23,12 @@
             android:clickable="false"
             android:paddingVertical="4sp"
             android:textColor="@android:color/white"
-            app:chipMinHeight="0dp"
-            app:ensureMinTouchTargetSize="false"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            android:singleLine="true"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:textEndPadding="6sp"
-            app:textStartPadding="8sp"
-            tools:chipBackgroundColor="#1976D2"
+            android:paddingEnd="6sp"
+            android:paddingStart="8sp"
             tools:text="Account name"
             />
 
@@ -92,7 +91,7 @@
             tools:src="@drawable/ic_account_circle"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/from"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -112,7 +111,7 @@
             tools:text="Sender name"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/date"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -209,7 +208,7 @@
             android:contentDescription="@null"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/attachment_summary_text"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -222,7 +221,7 @@
             tools:text="3 Attachments (1.5 MB)"
             />
 
-        <com.google.android.material.textview.MaterialTextView
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:id="@+id/view_all_attachments"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

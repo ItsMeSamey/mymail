@@ -8,7 +8,7 @@ import androidx.core.view.isVisible
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import app.smallthings.email.legacy.ui.R
-import com.google.android.material.textview.MaterialTextView
+import android.widget.TextView
 import app.smallthings.email.core.android.testing.RobolectricTest
 import org.junit.Before
 import org.junit.Test
@@ -133,7 +133,7 @@ private val RecipientTokenLayout.backgroundView: View
 private val RecipientTokenLayout.contactPictureView: View
     get() = findViewById(R.id.contact_photo)
 
-private val RecipientTokenLayout.recipientNameView: MaterialTextView
+private val RecipientTokenLayout.recipientNameView: TextView
     get() = findViewById(android.R.id.text1)
 
 private val RecipientTokenLayout.cryptoStatusView: ViewGroup
