@@ -86,7 +86,7 @@
             app:barrierDirection="left"
             />
 
-        <ProgressBar
+        <app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
             android:id="@+id/progressBar"
             style="?android:attr/progressBarStyleSmall"
             android:layout_width="32dp"

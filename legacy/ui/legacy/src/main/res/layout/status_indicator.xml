@@ -11,7 +11,7 @@
         app:tint="@color/status_todo_chevron"
         />
 
-    <ProgressBar
+    <app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:indeterminate="true"

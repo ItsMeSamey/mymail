@@ -6,19 +6,20 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.compat.feature.account.edit.R
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 
 /** Retained loading/error content. Updating state does not recreate the screen or restart saving. */
-internal class SaveServerSettingsContent(context: Context) : FrameLayout(context) {
+internal class SaveServerSettingsContent(context: Context, lifecycleOwner: LifecycleOwner) : FrameLayout(context) {
     private val message = TextView(context).apply {
         gravity = Gravity.CENTER
         textSize = 16f
         setTypeface(typeface, Typeface.BOLD)
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val progress = ProgressBar(context).apply { isIndeterminate = true }
+    private val progress = NativeIndeterminateProgressView(context).apply { bindOwner(lifecycleOwner) }
 
     init {
         val density = resources.displayMetrics.density

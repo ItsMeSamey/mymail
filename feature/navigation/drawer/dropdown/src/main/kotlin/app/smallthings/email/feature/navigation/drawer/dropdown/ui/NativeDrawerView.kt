@@ -18,6 +18,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import androidx.appcompat.R as AppCompatR
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -29,12 +30,15 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.core.ui.theme.api.nativeHarmonize
+import app.smallthings.email.core.ui.theme.api.nativeOnSecondaryColor
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeColor
 import app.smallthings.email.core.ui.theme.api.R as NativeThemeR
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.Avatar as NativeAvatar
+import app.smallthings.email.feature.account.avatar.ui.AvatarColors
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
+import app.smallthings.email.feature.account.avatar.ui.accountAvatarIconTint
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.navigation.drawer.dropdown.R
 import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
@@ -507,7 +511,11 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             row.background = ripple(if (item.selected) palette.selection else Color.TRANSPARENT, 28)
             row.isSelected = item.selected
             row.setOnClickListener { if (acceptsContentAction(row)) item.action() }
-            row.addView(item.account?.let { avatar(it) } ?: icon(item.icon),
+            row.addView(item.account?.let {
+                avatar(it, surfaceColor = if (item.selected) {
+                    ColorUtils.compositeColors(palette.selection, palette.surface)
+                } else palette.surface)
+            } ?: icon(item.icon),
                 LayoutParams(dp(if (item.account != null) 48 else 24), dp(if (item.account != null) 48 else 24))
                     .apply { marginEnd = dp(16) })
             val labels = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
@@ -548,15 +556,28 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
     }
 
-    private fun avatar(account: DisplayAccount, harmonize: Boolean = false): View {
+    private fun avatar(
+        account: DisplayAccount,
+        harmonize: Boolean = false,
+        surfaceColor: Int = palette.surface,
+    ): View {
         val mail = account as? MailDisplayAccount
+        val avatarColor = (mail?.color ?: palette.muted).let {
+            if (harmonize) nativeHarmonize(it, color(NativeThemeR.attr.colorSurface, palette.surface)) else it
+        }
         return NativeAvatar(
             context = context,
             avatar = mail?.avatar ?: Avatar.Icon(account.id, "group"),
-            color = (mail?.color ?: palette.muted).let {
-                if (harmonize) nativeHarmonize(it, color(NativeThemeR.attr.colorSurface, palette.surface)) else it
-            },
+            color = avatarColor,
             size = AvatarSize.MEDIUM,
+            colors = AvatarColors(
+                monogramSurface = context.nativePalette().raised,
+                iconTint = accountAvatarIconTint(
+                    accountColor = avatarColor,
+                    surfaceColor = surfaceColor,
+                    preferredColor = context.nativeOnSecondaryColor(),
+                ),
+            ),
         )
     }
 

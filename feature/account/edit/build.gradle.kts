@@ -26,6 +26,7 @@ dependencies {
     implementation(projects.core.common)
     implementation(projects.core.validation)
     implementation(projects.core.ui.contract)
+    implementation(projects.core.ui.theme.api)
     implementation(projects.core.ui.navigation)
 
     implementation(projects.mail.common)

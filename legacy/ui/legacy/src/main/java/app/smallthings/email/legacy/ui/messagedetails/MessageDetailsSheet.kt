@@ -14,7 +14,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.ProgressBar
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.RecyclerView
@@ -108,8 +108,7 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
         val recipe = ui.appearance.groupSurfaces.settingsGroup
         // Android labels publish ink immediately, so the native surface changes in that same frame.
         group.setPaletteImmediately(recipe.fillColor(ui.colors), recipe.borderColor(ui.colors))
-        content.findViewById<ProgressBar>(R.id.message_details_progress).indeterminateTintList =
-            ColorStateList.valueOf(ui.colors.primary)
+        content.findViewById<NativeIndeterminateProgressView>(R.id.message_details_progress).setProgressColor(ui.colors.primary)
         bindRow(content.findViewById(R.id.message_details_error), ui)
         for (index in 0 until recyclerView.childCount) bindRow(recyclerView.getChildAt(index), ui)
     }
