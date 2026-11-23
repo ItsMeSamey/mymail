@@ -30,8 +30,8 @@ class WeightAwareTypefaceShadow : ShadowLegacyTypeface() {
 
     companion object {
         @JvmStatic
-        @Implementation(minSdk = 28)
-        protected fun create(family: Typeface?, weight: Int, italic: Boolean): Typeface {
+        @Implementation(minSdk = 28, methodName = "create")
+        protected fun createWithWeight(family: Typeface?, weight: Int, italic: Boolean): Typeface {
             require(weight in 1..1000)
             val style = (if (weight >= 600) Typeface.BOLD else Typeface.NORMAL) or
                 (if (italic) Typeface.ITALIC else Typeface.NORMAL)
