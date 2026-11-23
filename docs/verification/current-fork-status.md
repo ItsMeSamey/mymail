@@ -1,21 +1,34 @@
 # Current fork status
 
-The [latest increment](latest-increment.md) records the Google/settings update,
-48 actual unit-test passes and installed `08e6098` debug APK. At `8817db8`,
-release and corrected test APK assemblies succeeded; explicit full release lint
-failed with **132 errors, 4,249 warnings and two hints**. The reviewed corrections
-are committed as `462010de`; their next actual build/full-lint result is pending.
-The first isolated MCP install attempt stopped before starting due CM queue delay
-exceeding an overly strict 20-second freshness threshold. The corrected `8817db8`
-fixture installed as UID10679; its first instrumentation command exited 0 with
-empty output and no JUnit result, so validation failed. The cause is not yet
-established. Primary-display/IME boundaries stayed unchanged. QA was stopped,
-then all QA packages were uninstalled and verified absent. A targeted read-only
-Google callback resolver check found exactly one handler, the debug app's
-AppAuth receiver. No UI qualification or live-authentication success follows;
-actual physical UI checks and live-provider completion remain unverified.
-Version remains **0.1.0/code 4**. The historical baseline below retains its
-original artifact and test labels.
+Source `0c48b9bc` is committed and pushed. Its five AndroidTest corrections
+leave production at `058929ec`. The earlier prepared run never launched;
+compilation and the eight-case toolbar rerun remain pending.
+The latest completed `54f10a7e` build produced all five APKs and passed full
+release lint (zero errors, 4,088 warnings, two hints). Its 13 focused bodies
+completed normally: 11 passed, two failed. Both original popup assertions and
+all five menu-contract cases passed. The remaining search-focus defect and
+Back test-selector failure have source corrections; eight toolbar tests await
+rerun before the next APK build.
+
+The signed `54f10a7e` release is **7,627,183 bytes**; optimized debug is
+**13,148,056 bytes**. These are candidates. The personal app remains
+`08e6098`, **0.1.0/code 4**, at 13,160,344 signed bytes.
+
+Actual isolated captures passed for the DBF MCP preview and the `54f10a7e`
+Home and standalone light/dark theme selectors; root and council reviewed the
+retained images. Display capture failed because UiAutomation excludes the private display;
+Motion stopped on a known read-only fixture label before animation. Neither
+produced a PNG or establishes a product defect. Reviewed AndroidTest fixes and
+a distinct initial Google-button fixture are committed but uncompiled.
+A main-settings preflight stopped before instrumentation on unavailable
+foreground-window metadata; it supplies no Settings result. The visual QA pair
+remains installed and was last observed stopped, pending fresh reconciliation;
+the MCP fixture was removed.
+
+The [latest increment](latest-increment.md) gives the exact scope. Settings,
+initial Google entry, complete UI parity and live Google completion remain
+unverified. The [settings ledger](settings-simplification.md) lists removed and
+retained controls. Historical evidence below keeps its original labels.
 
 ## Historical qualified baseline
 
@@ -51,7 +64,7 @@ SHA-256 `fdcb02174d047ec51644c9159410f87b7f9916731aa91770a054ea25e63b4682`.
 Debug proof:
 `build/release-serialization-compatibility-stage/b174-debug-proof-1/final-summary.json`,
 SHA-256 `05f084304949e056535df8c210bb74ab5792efe57a4eb5f84f3e744ebdd63720`.
-At that baseline, visual and MCP APKs were signed and their plans source-cleared but uninstalled. No fresh physical captures or personal-app update had occurred then. The latest increment records subsequent app installation; it still does not claim a visual pass. The unexplained historical process -9 is not a
+At that baseline, visual and MCP APKs were signed and their plans source-cleared but uninstalled. No fresh physical captures or personal-app update had occurred then. The latest increment records subsequent app installation; later bounded visual results are recorded above. The unexplained historical process -9 is not a
 new confirmed product defect. Earlier `27633fb` proofs remain historical evidence.
 
 ## Applied source and licensing
@@ -133,12 +146,12 @@ passes.
 
 ## Size, source scope and remaining comparison
 
-[APK_SIZE.md](APK_SIZE.md) records artifact measurements. The latest unsigned
+[APK_SIZE.md](APK_SIZE.md) records artifact measurements. That historical unsigned
 release's largest compressed contributors are resources (3,711,821 bytes,
 48.49%) and DEX (3,455,581 bytes, 45.14%). All four ABIs and locales remain.
 Its total unsigned and signed sizes equal the earlier `27633fb` release despite
 2,224 more payload bytes and less ZIP overhead; no size improvement is inferred.
-The original 27 reference is prepared/queued but unbuilt. A same-source optimized
+The original 27 reference has not produced a qualified comparison artifact. A same-source optimized
 upstream/fork comparison and speed/memory measurements remain unavailable.
 
 The [bf2c77b source report](source-footprint-bf2c77b.json) counts 2,236 tracked

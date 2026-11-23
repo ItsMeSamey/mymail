@@ -29,27 +29,26 @@ stay on CM.
 
 ## Status and verification
 
-Current source is `462010de`, containing reviewed corrections for the 132 errors
-reported by full release lint at `8817db8`. The next build/full-lint result is
-pending. The `8817db8` release and corrected test APK assemblies succeeded,
-but explicit `lintFossRelease` failed with 132 errors, 4,249 warnings and two hints.
+Current source `0c48b9bc` adds reviewed AndroidTest capture corrections to the
+`058929ec` search-focus and Back-test fixes. Compilation and the eight-case
+toolbar rerun are pending. The latest completed build,
+`54f10a7e`, produced all five APKs and passed full release lint with zero
+errors, 4,088 warnings and two hints. Its 13 focused tests finished
+11 passed/two failed; the affected eight toolbar cases await rerun.
 
-The installed optimized debug remains `08e6098`, version 0.1.0/code 4, at
-13,160,344 signed bytes. Its 48 selected unit-test bodies and artifact-specific
-old-producer Java/nested-Bundle proof passed. The historical `bf2c77b` release
-measured 7,654,895 unsigned or 7,664,047 signed bytes and passed assembly/
-`lintVital`; that was not a full release lint pass. Its separate 193-case
-qualification remains revision-bound evidence, not a current full-suite result.
+The signed release candidate is **7,627,183 bytes** and optimized debug is
+**13,148,056 bytes**. The personal app still runs `08e6098`, version
+**0.1.0/code 4**, at 13,160,344 signed bytes.
 
-The first isolated MCP attempt stopped before installation after a queue/freshness
-timeout. The corrected fixture installed, but instrumentation returned no JUnit
-result; validation failed and QA packages were removed. A targeted Google
-callback lookup found only the debug app's AppAuth receiver. Actual physical UI
-and live-provider completion remain unverified. No speed, memory or complete visual-parity
-improvement is claimed.
+Isolated MCP preview, Home and light/dark theme-selector captures passed and
+received visual review. Settings and motion checks encountered capture-harness
+failures and remain incomplete. The visual QA pair remains installed and was last observed stopped;
+fresh device reconciliation is pending. Live Google completion, full UI parity and performance gains
+are not established.
 
-See [current fork status](docs/verification/current-fork-status.md) for artifact
-identities, exact test scope and remaining checks.
+See [current fork status](docs/verification/current-fork-status.md) for evidence
+and [settings changes](docs/verification/settings-simplification.md) for the
+complete removal/relocation list.
 
 - [Visual comparison record](docs/VISUAL_PARITY.md)
 - [Upstream bug ledger](docs/UPSTREAM_BUGS.md)

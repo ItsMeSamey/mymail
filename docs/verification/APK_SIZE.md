@@ -1,5 +1,78 @@
 # APK size evidence
 
+## Latest completed candidate: 54f10a7e
+
+The optimized release is **7,620,475 bytes unsigned**, **7,627,183 bytes signed**.
+Signed optimized debug is **13,148,056 bytes**. Version remains **0.1.0/code 4**.
+These candidates were signed on CM with the existing certificate and unchanged
+ZIP payloads; neither is installed over the personal app. The `0c48b9bc`
+source (production `058929ec`, plus AndroidTest corrections) awaits a new build.
+
+| Compressed release contributor | Bytes | Unsigned APK share |
+| --- | ---: | ---: |
+| Resources | 3,693,795 | 48.47% |
+| DEX | 3,451,907 | 45.30% |
+| Native libraries | 194,836 | 2.56% |
+| Assets | 75,082 | 0.99% |
+
+Resources and DEX remain the main contributors. All four ABIs, existing locales
+and required legal assets remain. Signed release/debug totals equal the DBF
+candidates below, while release payloads grew by 264 bytes (DEX 263; other
+entries one). Archive layout balances that growth; equal totals are not a new
+code-size reduction.
+
+All five assemblies and full release lint passed; the focused test batch
+finished 11 passed/two failed. Its search-focus and Back-selector corrections
+await rerun. Artifact existence is not complete product qualification.
+Exact build/signing/size evidence is in
+`build/termux/evidence/rd-qualification-54f10a7/`, particularly
+`signing-index.json`, `extracted/completed-receipt.json` and
+`extracted/audit/size.json`. Live-provider, full UI and performance claims
+remain outside these measurements.
+
+## Previous candidate: dbf749c5
+
+The optimized release is **7,620,475 bytes unsigned**, **7,627,183 bytes signed**
+(7.63 MB decimal). The optimized debug is **13,584,380 bytes unsigned** and
+**13,148,056 bytes signed**. All are actual `dbf749c5` artifacts, version
+**0.1.0/code 4**, signed on CM with the existing certificate. They are not
+installed in the personal app. The completed successor is recorded above.
+
+| Compressed release contributor | Bytes | Unsigned APK share |
+| --- | ---: | ---: |
+| Resources | 3,693,795 | 48.47% |
+| DEX | 3,451,644 | 45.29% |
+| Native libraries | 194,836 | 2.56% |
+| Assets | 75,082 | 0.99% |
+
+Resources and DEX account for nearly 94% of the unsigned APK.
+`resources.arsc` alone is 3,380,400 bytes; `classes.dex` contributes
+3,448,406 compressed bytes. Existing locales and all four ABIs remain.
+
+Against the same-variant `2ddff45` unsigned release, the total falls by
+16,384 bytes, while compressed entry payloads fall by only 1,295 bytes
+(DEX: 1,298 fewer; other entries: one fewer; assets: four more).
+Most of the total change is ZIP metadata/alignment, not removed code.
+DBF's unsigned debug has 455,348 bytes of unreferenced ZIP gaps;
+normal alignment/signing removes those gaps without changing entry payloads.
+Its compressed DEX is 4,373 bytes smaller than the prior candidate.
+Neither normalization nor source-line deletion measures faster startup or
+lower memory use.
+
+All five APK assemblies and full release lint passed at DBF, but its focused
+test batch finished 17 passed/two failed. The popup assertions passed in the successor; its separate remaining failures
+are recorded above. Artifact existence is not complete qualification.
+The release audit retains 20 required legal assets, excludes five retired notices,
+and finds none of the checked Compose, Material, Glance or NavigationUI families
+in DEX/original mapping. A fresh release dependency inventory supports that
+audit; no fresh debug inventory is claimed.
+
+Exact artifacts and receipts:
+`build/termux/evidence/rd-qualification-dbf749c/signing-index.json`,
+`extracted/audit/size.json`, `extracted/audit/zip-size-comparison.json` and
+`extracted/audit/final-qualification.json`.
+A same-source optimized upstream/fork comparison remains unavailable.
+
 ## Recorded release: bf2c77b
 
 The optimized unsigned release is **7,654,895 bytes** (7.65 MB decimal,
@@ -35,7 +108,7 @@ overhead, with no orphan gaps. Equal totals are not a new size-reduction result.
 The older unsigned report remains in its original artifact evidence directory;
 its hash and source must not be overwritten with current results.
 
-## Current debug: 08e6098
+## Installed debug: 08e6098
 
 The signed optimized debug is **13,160,344 bytes**, SHA-256
 `cf121333939b85c34d8ff52978a43391a6966595ff408c5e0264584797735fdd`.
@@ -47,10 +120,8 @@ fell by 16,022 bytes (resources 13,770; DEX 2,251; other 1). Standard alignment
 and signing determine the delivered size; this is not a 432 KB code saving.
 All four ABIs, locales, legal assets and the existing signer remain.
 See [the latest increment](latest-increment.md) for actual installation and
-verification limits. A release and corrected test APKs subsequently assembled
-at `8817db8`, but full `lintFossRelease` failed with 132 errors, 4,249 warnings
-and two hints. The reviewed `462010de` corrections await a new build/full-lint
-result. Keep these measured artifact sizes tied to their actual revisions.
+verification limits. Later full-lint and artifact results are recorded above; keep these older
+measurements tied to their actual revision.
 
 ## Historical debug and signing comparison
 
@@ -161,7 +232,7 @@ from `build/reference-visual/repo` alongside the fork, using
 `:app-email:assembleFossRelease -Pminify=true`. The current fork release is
 available. Only the original 27 visual fixture tasks
 `:app-thunderbird:assembleFossVisual` and
-`:app-thunderbird:assembleFossVisualAndroidTest` are currently queued. The
+`:app-thunderbird:assembleFossVisualAndroidTest` remain held. The
 optimized reference release comparison is future work; its release task is
 neither queued nor built. Preserve the reference production UI and dependency graph;
 only documented test harness and environment adaptations are allowed.
