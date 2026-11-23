@@ -81,7 +81,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     private var folderHierarchyRestored = true
     private var pendingSavedFolderAnchor: SavedFolderAnchor? = null
 
-    private fun canAnimateNativeRows(): Boolean = nativeMotionVisible && isShown && canAnimateDrawer()
+    private fun canAnimateNativeRows(): Boolean = canAnimateDrawer()
 
     private fun nativeMotionScope(): CoroutineScope? = nativeMotionRuntime?.scope
 
@@ -225,7 +225,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         if (selectorChanged) {
             list.layoutManager?.onRestoreInstanceState(previousScroll)
             contentMotion.start(previousPane, contentPane, opening = next.showAccountSelection,
-                startOffset = previousOffset, animate = motionLifecycle?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false)
+                startOffset = previousOffset, animate = canAnimateDrawer())
         }
         hasRendered = true
     }
@@ -352,7 +352,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         override fun dispatchKeyEvent(event: KeyEvent): Boolean = if (retired) true else super.dispatchKeyEvent(event)
     }
 
-    private fun canAnimateDrawer(): Boolean = isAttachedToWindow && hasWindowFocus() &&
+    private fun canAnimateDrawer(): Boolean = nativeMotionVisible && isShown && windowVisibility == VISIBLE &&
+        isAttachedToWindow && hasWindowFocus() &&
         (motionLifecycle?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false)
 
     private fun acceptsHeaderAction(view: View): Boolean {
