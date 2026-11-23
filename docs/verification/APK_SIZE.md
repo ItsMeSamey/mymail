@@ -25,7 +25,7 @@ counted as an optimization already performed.
 [Exact unsigned report](apk-size-fork-bf2c77b.json) is copied byte-for-byte from
 the artifact audit. Package/version, exact callback registrations, required legal
 texts and the checked Compose/Glance/Material/NavigationUI graph, DEX and original
-mapping exclusions passed. Release assembly/lint and 193 distinct targeted cases
+mapping exclusions passed. Release assembly/`lintVital` and 193 distinct targeted cases
 are qualified; this does not establish complete UI or live-provider behavior.
 The signed release passed its own old-producer Java/nested-Bundle proof.
 
@@ -35,9 +35,23 @@ overhead, with no orphan gaps. Equal totals are not a new size-reduction result.
 The older unsigned report remains in its original artifact evidence directory;
 its hash and source must not be overwritten with current results.
 
-## Current debug and signing comparison
+## Current debug: 08e6098
 
-The newest signed optimized **debug** is from `b174a3c`: **13,172,632 bytes**,
+The signed optimized debug is **13,160,344 bytes**, SHA-256
+`cf121333939b85c34d8ff52978a43391a6966595ff408c5e0264584797735fdd`.
+It is **12,288 bytes smaller** than the preceding signed `b174a3c` debug.
+The original unsigned APK is 13,592,672 bytes, SHA-256
+`a6fbec34ed963b7e7a33db28298faa770b77afc7e22f2d5934fd6045d017e778`.
+It contains 455,132 bytes of unreferenced ZIP gaps. Actual packaged payload
+fell by 16,022 bytes (resources 13,770; DEX 2,251; other 1). Standard alignment
+and signing determine the delivered size; this is not a 432 KB code saving.
+All four ABIs, locales, legal assets and the existing signer remain.
+See [the latest increment](latest-increment.md) for actual installation and
+verification limits. A new release build and explicit full release lint remain pending.
+
+## Historical debug and signing comparison
+
+The preceding signed optimized **debug** is from `b174a3c`: **13,172,632 bytes**,
 SHA-256 `f142f59c9723cc814fc161957c73c2379adf3745935195d1f9311acb2db83796`.
 It is 4,096 bytes larger than the preceding signed debug. An approximately
 3.92 MB orphan ZIP gap in its unsigned intermediate disappeared during standard

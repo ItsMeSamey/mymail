@@ -1,6 +1,10 @@
 # Current fork status
 
-Snapshot: 2026-11-23. Current source is
+The [latest increment](latest-increment.md) records the Google/settings update, 48 actual unit-test passes, installed `08e6098` debug APK and the pending `8817db8` test-helper build. Version remains **0.1.0/code 4**. The historical baseline below retains its original artifact and test labels.
+
+## Historical qualified baseline
+
+Baseline snapshot: 2026-11-23. Its source is
 `bf2c77bca2e0d1b5764d167477920b64526a3c02`. Email remains **0.1.0**, version
 code **4**, application ID `app.smallthings.email` (`.debug` for the debug app).
 
@@ -11,7 +15,7 @@ code **4**, application ID `app.smallthings.email` (`.debug` for the debug app).
 | Optimized release, `bf2c77b` | 7,664,047 | `aa4d1fa9431bf122c248db0a123c0b1e9846f90646a7ffec017a9a669b6eeb31` |
 | Optimized debug, `b174a3c` | 13,172,632 | `f142f59c9723cc814fc161957c73c2379adf3745935195d1f9311acb2db83796` |
 
-The release assembled with lint successfully. Its unsigned APK is 7,654,895
+The release assembled with `lintVital` successfully; this was not an explicit full `lintFossRelease` run. Its unsigned APK is 7,654,895
 bytes, SHA-256 `63597e2e5331e6b58e23b7a48661adc3f01513bde86e210f31f4a307a00d0830`.
 Package/version, exact registered callbacks, required legal assets and dependency/
 DEX/mapping checks passed. Signing retained the existing certificate and every
@@ -32,9 +36,7 @@ SHA-256 `fdcb02174d047ec51644c9159410f87b7f9916731aa91770a054ea25e63b4682`.
 Debug proof:
 `build/release-serialization-compatibility-stage/b174-debug-proof-1/final-summary.json`,
 SHA-256 `05f084304949e056535df8c210bb74ab5792efe57a4eb5f84f3e744ebdd63720`.
-New visual and MCP APKs are signed and their plans source-cleared, but remain
-uninstalled. No fresh physical captures or personal-app update occurred; device
-availability remains pending. The unexplained historical process -9 is not a
+At that baseline, visual and MCP APKs were signed and their plans source-cleared but uninstalled. No fresh physical captures or personal-app update had occurred then. The latest increment records subsequent app installation; it still does not claim a visual pass. The unexplained historical process -9 is not a
 new confirmed product defect. Earlier `27633fb` proofs remain historical evidence.
 
 ## Applied source and licensing
@@ -75,7 +77,7 @@ inputs, not three full-suite runs or an inferred pass for absent tests:
 | --- | --- |
 | `b174a3c` Phase B | All four APK assemblies passed; command exit 1. XML: 157 passes plus one initialization failure. 36 intended bodies were blocked. |
 | `9e054b4` affected retry | 36 cases: 35 passed, one failed. Unit-fixture follow-up retained production equivalence. |
-| `bf2c77b` A2 | Release assembly/lint and the exact remaining test passed; overall exit 0. Deduplicated qualification now covers all 193 intended cases. |
+| `bf2c77b` A2 | Release assembly/`lintVital` and the exact remaining test passed; overall exit 0. Deduplicated qualification now covers all 193 intended cases. |
 
 The first batch's passes include 48 motion, 19 OAuth, 20 account-setup,
 32 validation, one DI and 37 MCP executor/runner cases. The 36 blocked bodies
