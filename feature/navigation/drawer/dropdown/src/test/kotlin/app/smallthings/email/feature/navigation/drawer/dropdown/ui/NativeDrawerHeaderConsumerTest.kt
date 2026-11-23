@@ -1,0 +1,253 @@
+package app.smallthings.email.feature.navigation.drawer.dropdown.ui
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.feature.mail.folder.FolderRole
+import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
+import kotlinx.collections.immutable.persistentListOf
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class NativeDrawerHeaderConsumerTest {
+    private val first = account("First")
+    private val second = account("Second")
+    private val initial = DrawerContract.State(accounts = persistentListOf(first, second), selectedAccountId = first.id)
+
+    @Test fun `actual account replacement animates and revokes retained avatar callbacks`() = withClock {
+        withDrawer { drawer, events ->
+            val body = body(drawer)
+            val old = body.getChildAt(0) as ViewGroup
+            val oldAvatar = old.getChildAt(0)
+            oldAvatar.performClick()
+            assertEquals(listOf(DrawerContract.Event.OnAccountViewClick(first)), events)
+            events.clear()
+            drawer.render(initial.copy(selectedAccountId = second.id))
+            assertEquals(2, body.childCount)
+            val next = body.getChildAt(1) as ViewGroup
+            assertEquals(body.width.toFloat(), next.translationX, 0f)
+            assertEquals(0f, next.alpha, 0f)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, old.importantForAccessibility)
+            oldAvatar.performClick()
+            assertTrue(events.isEmpty())
+            next.getChildAt(0).performClick()
+            assertEquals(listOf(DrawerContract.Event.OnAccountViewClick(second)), events)
+            idle(80)
+            assertTrue(next.translationX > 0f && next.translationX < body.width)
+            assertTrue(next.alpha > 0f && next.alpha < 1f)
+            idle(2000)
+            assertNull(old.parent)
+            assertSame(next, body.getChildAt(0))
+            assertEquals(0f, next.translationX, 0f)
+            assertEquals(1f, next.alpha, 0f)
+        }
+    }
+
+    @Test fun `same account updates retain active pane motion and revoke replaced avatar`() = withClock {
+        withDrawer { drawer, events ->
+            val body = body(drawer)
+            drawer.render(initial.copy(selectedAccountId = second.id))
+            val active = body.getChildAt(1) as ViewGroup
+            idle(64)
+            val x = active.translationX
+            val alpha = active.alpha
+            assertTrue(x > 0f && x < body.width)
+            val staleAvatar = active.getChildAt(0)
+            val updated = second.copy(unreadMessageCount = 7)
+            drawer.render(initial.copy(accounts = persistentListOf(first, updated), selectedAccountId = second.id))
+            assertSame(active, body.getChildAt(1))
+            assertEquals(2, body.childCount)
+            assertEquals(x, active.translationX, 0f)
+            assertEquals(alpha, active.alpha, 0f)
+            staleAvatar.performClick()
+            assertTrue(events.isEmpty())
+            active.getChildAt(0).performClick()
+            assertEquals(listOf(DrawerContract.Event.OnAccountViewClick(updated)), events)
+            idle(2000)
+            assertEquals(1, body.childCount)
+            assertSame(active, body.getChildAt(0))
+            assertEquals(0f, active.translationX, 0f)
+        }
+    }
+
+    @Test fun `selector title branch is immediate while retained chevron reverses smoothly`() = withClock {
+        withDrawer { drawer, _ ->
+            val body = body(drawer)
+            val header = drawer.getChildAt(0) as ViewGroup
+            val chevron = header.getChildAt(1)
+            val original = body.getChildAt(0)
+            drawer.render(initial.copy(showAccountSelection = true))
+            assertEquals(1, body.childCount)
+            assertNull(original.parent)
+            val title = body.getChildAt(0) as ViewGroup
+            assertEquals(1, title.childCount)
+            assertEquals(0f, title.translationX, 0f)
+            assertEquals(1f, title.alpha, 0f)
+            assertSame(chevron, header.getChildAt(1))
+            idle(48)
+            val rotation = chevron.rotation
+            assertTrue(rotation > 0f && rotation < 180f)
+            drawer.render(initial)
+            assertSame(chevron, header.getChildAt(1))
+            assertEquals(rotation, chevron.rotation, 0.001f)
+            assertEquals(1, body.childCount)
+            assertNull(title.parent)
+            assertEquals(2, (body.getChildAt(0) as ViewGroup).childCount)
+            idle(2000)
+            assertEquals(0f, chevron.rotation, 0f)
+        }
+    }
+
+    @Test fun `actual drawer detach settles header and rejects current and retiring callbacks`() = withClock {
+        withDrawer { drawer, events ->
+            val body = body(drawer)
+            val old = body.getChildAt(0) as ViewGroup
+            val oldAvatar = old.getChildAt(0)
+            drawer.render(initial.copy(selectedAccountId = second.id))
+            val next = body.getChildAt(1) as ViewGroup
+            val currentAvatar = next.getChildAt(0)
+            idle(64)
+            assertTrue(next.translationX > 0f)
+            (drawer.parent as ViewGroup).removeView(drawer)
+            assertEquals(1, body.childCount)
+            assertNull(old.parent)
+            assertEquals(0f, next.translationX, 0f)
+            assertEquals(1f, next.alpha, 0f)
+            oldAvatar.performClick()
+            currentAvatar.performClick()
+            assertTrue(events.isEmpty())
+            idle(2000)
+            assertSame(next, body.getChildAt(0))
+            assertEquals(0f, next.translationX, 0f)
+        }
+    }
+
+    @Test fun `actual drawer detach settles active header chevron to selected target`() = withClock {
+        withDrawer { drawer, _ ->
+            val chevron = (drawer.getChildAt(0) as ViewGroup).getChildAt(1)
+            drawer.render(initial.copy(showAccountSelection = true))
+            idle(48)
+            assertTrue(chevron.rotation > 0f && chevron.rotation < 180f)
+            (drawer.parent as ViewGroup).removeView(drawer)
+            assertEquals(180f, chevron.rotation, 0f)
+            idle(2000)
+            assertEquals(180f, chevron.rotation, 0f)
+        }
+    }
+
+    @Test fun `recycler rebuild preserves same folder chevron through rapid second toggle`() = withClock {
+        withDrawer { drawer, _ ->
+            val child = DisplayTreeFolder(
+                displayFolder = UnifiedDisplayFolder(role = FolderRole.DRAFTS, unreadMessageCount = 0, starredMessageCount = 0),
+                displayName = null, totalUnreadCount = 0, totalStarredCount = 0,
+                children = persistentListOf(),
+            )
+            val parent = child.copy(
+                displayFolder = UnifiedDisplayFolder(role = FolderRole.INBOX, unreadMessageCount = 0, starredMessageCount = 0),
+                children = persistentListOf(child),
+            )
+            drawer.render(initial.copy(rootFolder = initial.rootFolder.copy(children = persistentListOf(parent))))
+            fun layoutRows() {
+                drawer.requestLayout()
+                drawer.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+                drawer.layout(0, 0, 320, 800)
+            }
+            layoutRows()
+            val list = drawer.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
+            fun arrow(): View {
+                val row = requireNotNull(list.findViewHolderForAdapterPosition(0)).itemView
+                fun find(view: View): View? {
+                    if (view is ImageView && (view.parent as? FrameLayout)?.isClickable == true) return view
+                    if (view is ViewGroup) for (index in 0 until view.childCount) {
+                        find(view.getChildAt(index))?.let { return it }
+                    }
+                    return null
+                }
+                return requireNotNull(find(row))
+            }
+            assertEquals(1, list.adapter!!.itemCount)
+            val original = arrow()
+            assertEquals(0f, original.rotation, 0f)
+            assertTrue((original.parent as View).performClick())
+            assertEquals(2, list.adapter!!.itemCount)
+            layoutRows()
+            val expanded = arrow()
+            assertNotSame(original, expanded)
+            idle(48)
+            val presented = expanded.rotation
+            assertTrue(presented > 0f && presented < 180f)
+            assertTrue((expanded.parent as View).performClick())
+            assertEquals(1, list.adapter!!.itemCount)
+            layoutRows()
+            val collapsed = arrow()
+            assertNotSame(expanded, collapsed)
+            assertEquals(presented, collapsed.rotation, 0.001f)
+            idle(2000)
+            assertEquals(0f, arrow().rotation, 0f)
+            assertEquals(1, list.adapter!!.itemCount)
+        }
+    }
+
+    private fun account(name: String) = MailDisplayAccount(
+        id = AccountIdFactory.create(), name = name, email = "${name.lowercase()}@example.invalid",
+        color = 0xff0060df.toInt(), hasAutoExpandFolder = false,
+        unreadMessageCount = 0, starredMessageCount = 0, hasError = false,
+    )
+
+    private fun body(drawer: NativeDrawerView) = (drawer.getChildAt(0) as ViewGroup).getChildAt(0) as FrameLayout
+
+    private fun withDrawer(block: (NativeDrawerView, MutableList<DrawerContract.Event>) -> Unit) {
+        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+            val events = mutableListOf<DrawerContract.Event>()
+            val drawer = NativeDrawerView(controller.get(), events::add)
+            controller.get().setContentView(drawer, ViewGroup.LayoutParams(320, 800))
+            controller.windowFocusChanged(true)
+            drawer.render(initial)
+            drawer.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+            drawer.layout(0, 0, 320, 800)
+            assertTrue(drawer.isAttachedToWindow && drawer.hasWindowFocus())
+            assertTrue(body(drawer).width > 0)
+            block(drawer, events)
+        }
+    }
+
+    private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+
+    private fun withClock(block: () -> Unit) {
+        val originalScale = ValueAnimator::class.java.getDeclaredMethod("getDurationScale").invoke(null) as Float
+        val setter = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE)
+        val paused = ShadowChoreographer.isPaused()
+        val delay = ShadowChoreographer.getFrameDelay()
+        try {
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            setter.invoke(null, 1f)
+            block()
+        } finally {
+            try { setter.invoke(null, originalScale) } finally {
+                ShadowChoreographer.setFrameDelay(delay)
+                ShadowChoreographer.setPaused(paused)
+            }
+        }
+    }
+}

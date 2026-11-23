@@ -2,7 +2,6 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Parcelable
@@ -30,6 +29,7 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.core.ui.theme.api.nativeHarmonize
+import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeColor
 import app.smallthings.email.core.ui.theme.api.R as NativeThemeR
 import app.smallthings.email.feature.account.avatar.Avatar
@@ -48,27 +48,24 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Un
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.common.labelForCount
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.controls.ControlPalette
 import kotlin.math.roundToInt
 
 /** Native rendering of the existing drawer state; all mailbox operations remain in DrawerViewModel. */
 internal class NativeDrawerView(context: Context, private val dispatch: (DrawerContract.Event) -> Unit) : LinearLayout(context) {
-    private val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private fun color(attribute: Int, fallback: Int) = nativeThemeColor(context, attribute, fallback)
-    private val palette = ControlPalette(
-        surface = color(NativeThemeR.attr.colorSurfaceContainerLow, if (dark) 0xff1b1b1f.toInt() else 0xfff3f3fa.toInt()),
-        raised = color(NativeThemeR.attr.colorSurfaceContainer, if (dark) 0xff202024.toInt() else 0xffededf4.toInt()),
-        content = color(NativeThemeR.attr.colorOnSurface, if (dark) Color.WHITE else 0xff1b1b1f.toInt()),
-        muted = color(NativeThemeR.attr.colorOnSurfaceVariant, if (dark) 0xffc4c6d0.toInt() else 0xff45464f.toInt()),
-        accent = color(AppCompatR.attr.colorPrimary, 0xff0060df.toInt()),
-        onAccent = color(NativeThemeR.attr.colorOnPrimary, Color.WHITE),
-        selection = color(NativeThemeR.attr.colorSecondaryContainer, if (dark) 0xff434659.toInt() else 0xffdfe2f9.toInt()),
-        outline = color(NativeThemeR.attr.colorOutlineVariant, if (dark) 0xff45464f.toInt() else 0xffc5c6d0.toInt()),
-    )
+    private val palette = context.nativePalette()
     private val header = LinearLayout(context).apply {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPaddingRelative(dp(24), dp(8), dp(16), dp(8))
     }
+    private val headerBody = FrameLayout(context)
+    private var headerPane: HeaderPane? = null
+    private var headerAccountId: String? = null
+    private var headerSelection: Boolean? = null
+    private val headerMotion = NativeDrawerHeaderMotion(headerBody)
+    private val expandIcon = icon(Icons.Outlined.ExpandMore)
+    private val expandMotion = NativeDrawerChevronMotion(expandIcon)
+
     private inner class ContentPane : LinearLayout(context) {
         var retired = false
             private set
@@ -84,6 +81,10 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             itemAnimator = null
         }
         val footer = LinearLayout(context)
+        override fun onDetachedFromWindow() {
+            rows.finishMotions()
+            super.onDetachedFromWindow()
+        }
         init {
             orientation = VERTICAL
             setBackgroundColor(palette.surface)
@@ -118,7 +119,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     private var motionLifecycle: LifecycleOwner? = null
     private val motionObserver = LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP ||
-            event == Lifecycle.Event.ON_DESTROY) contentMotion.finish()
+            event == Lifecycle.Event.ON_DESTROY) finishMotions()
     }
     private var state = DrawerContract.State()
     private val expandedFolders = mutableMapOf<String, Boolean>()
@@ -130,12 +131,17 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         id = DrawerApiR.id.navigation_drawer_native_content
         orientation = VERTICAL
         setBackgroundColor(palette.surface)
+        header.addView(headerBody, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        header.addView(expandIcon, LayoutParams(dp(24), dp(24)))
+        headerBody.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) headerMotion.finish()
+        }
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(80)))
         addView(divider())
         contentHost.addView(contentPane, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(contentHost, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         contentHost.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) contentMotion.finish()
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) finishMotions()
         }
         ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -184,7 +190,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     }
 
     override fun onDetachedFromWindow() {
-        contentMotion.finish()
+        finishMotions()
         motionLifecycle?.lifecycle?.removeObserver(motionObserver)
         motionLifecycle = null
         super.onDetachedFromWindow()
@@ -192,12 +198,12 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) contentMotion.finish()
+        if (!hasWindowFocus) finishMotions()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) contentMotion.finish()
+        if (visibility != VISIBLE) finishMotions()
     }
 
     private fun acceptsContentAction(view: View): Boolean {
@@ -209,7 +215,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     }
 
     override fun onSaveInstanceState(): Parcelable = Bundle().apply {
-        contentMotion.finish()
+        finishMotions()
         putParcelable("super", super.onSaveInstanceState())
         putString("account", displayedAccount)
         putBoolean("expandDefault", expandByDefault)
@@ -219,7 +225,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
     @Suppress("DEPRECATION")
     override fun onRestoreInstanceState(savedState: Parcelable?) {
-        contentMotion.finish()
+        finishMotions()
         if (savedState !is Bundle) {
             super.onRestoreInstanceState(savedState)
             return
@@ -245,28 +251,102 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         renderRows()
     }
 
-    private fun renderHeader() {
-        header.removeAllViews()
-        val account = state.accounts.firstOrNull { it.id == state.selectedAccountId }
-        header.visibility = if (account == null) GONE else VISIBLE
-        if (account == null) return
-        if (!state.showAccountSelection) {
-            header.addView(avatar(account, harmonize = true).apply {
-                setOnClickListener { dispatch(DrawerContract.Event.OnAccountViewClick(account)) }
+    private inner class HeaderPane : LinearLayout(context) {
+        var retired = false
+            private set
+        init { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun bind(account: DisplayAccount, selection: Boolean) {
+            removeAllViews()
+            if (!selection) addView(avatar(account, harmonize = true).apply {
+                setOnClickListener { if (acceptsHeaderAction(this)) dispatch(DrawerContract.Event.OnAccountViewClick(account)) }
             }, LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(16) })
+            val labels = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+            labels.addView(text(if (selection)
+                context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title) else accountName(account),
+                16f, 700, 24f).apply { maxLines = 2 })
+            if (!selection && account is MailDisplayAccount && account.name != account.email) {
+                labels.addView(text(account.email, 14f, 400, 20f).apply { maxLines = 1 })
+            }
+            addView(labels, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
-        val labels = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        labels.addView(text(if (state.showAccountSelection)
-            context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title) else accountName(account),
-            16f, 700, 24f).apply { maxLines = 2 })
-        if (!state.showAccountSelection && account is MailDisplayAccount && account.name != account.email) {
-            labels.addView(text(account.email, 14f, 400, 20f).apply { maxLines = 1 })
+        fun retire() {
+            if (retired) return
+            retired = true
+            val now = android.os.SystemClock.uptimeMillis()
+            val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+            clearFocus()
+            cancelPendingInputEvents()
         }
-        header.addView(labels, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        header.addView(icon(if (state.showAccountSelection) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore),
-            LayoutParams(dp(24), dp(24)))
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean = if (retired) true else super.dispatchTouchEvent(event)
+        override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+            if (retired) true else super.dispatchGenericMotionEvent(event)
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean = if (retired) true else super.dispatchKeyEvent(event)
+    }
+
+    private fun canAnimateDrawer(): Boolean = isAttachedToWindow && hasWindowFocus() &&
+        (motionLifecycle?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false)
+
+    private fun acceptsHeaderAction(view: View): Boolean {
+        val pane = headerPane ?: return false
+        if (!isAttachedToWindow || !hasWindowFocus() || pane.retired ||
+            motionLifecycle?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return false
+        var current: View? = view
+        while (current != null && current !== pane) current = current.parent as? View
+        return current === pane
+    }
+
+    private fun finishMotions() {
+        contentMotion.finish()
+        headerMotion.finish()
+        expandMotion.finish()
+        rows.finishMotions()
+    }
+
+    private fun renderHeader() {
+        val account = state.accounts.firstOrNull { it.id == state.selectedAccountId }
+        val selection = state.showAccountSelection
+        if (account == null) {
+            headerMotion.finish()
+            headerPane?.retire()
+            headerBody.removeAllViews()
+            headerPane = null
+            headerAccountId = null
+            headerSelection = null
+            expandMotion.bind(selection, animate = false)
+            header.visibility = GONE
+            return
+        }
+        header.visibility = VISIBLE
+        val accountId = account.id.toString()
+        val prior = headerPane
+        if (prior != null && headerAccountId == accountId && headerSelection == selection) {
+            // Content updates retain the active scene and its in-flight pose.
+            prior.bind(account, selection)
+        } else {
+            val pose = prior?.let(headerMotion::capture)
+            headerMotion.finish()
+            prior?.retire()
+            val next = HeaderPane().apply { bind(account, selection) }
+            headerPane = next
+            headerBody.addView(next, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            // Upstream animates selected account identity. Selector-title branch changes are immediate.
+            if (prior != null && pose != null && headerSelection == false && !selection &&
+                headerAccountId != accountId) {
+                headerMotion.start(prior, next, pose, animate = canAnimateDrawer())
+            } else {
+                prior?.let(headerBody::removeView)
+            }
+        }
+        expandMotion.bind(selection, animate = headerSelection != null && canAnimateDrawer())
+        headerAccountId = accountId
+        headerSelection = selection
         header.background = ripple(Color.TRANSPARENT, 0)
-        header.setOnClickListener { dispatch(DrawerContract.Event.OnAccountSelectorClick) }
+        header.setOnClickListener {
+            if (headerPane?.let(::acceptsHeaderAction) == true) dispatch(DrawerContract.Event.OnAccountSelectorClick)
+        }
     }
 
     private fun renderRows() {
@@ -356,6 +436,28 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     )
     private inner class DrawerAdapter : RecyclerView.Adapter<RowHolder>() {
         private var items = emptyList<DrawerRow>()
+        private val attachedHolders = mutableSetOf<RowHolder>()
+        fun finishMotions() { attachedHolders.toList().forEach { it.finishMotion() } }
+        override fun onViewAttachedToWindow(holder: RowHolder) {
+            super.onViewAttachedToWindow(holder)
+            attachedHolders += holder
+            holder.startMotion()
+        }
+        override fun onViewDetachedFromWindow(holder: RowHolder) {
+            holder.detachMotion()
+            attachedHolders -= holder
+            super.onViewDetachedFromWindow(holder)
+        }
+        override fun onViewRecycled(holder: RowHolder) {
+            holder.finishMotion()
+            attachedHolders -= holder
+            super.onViewRecycled(holder)
+        }
+        override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+            finishMotions()
+            attachedHolders.clear()
+            super.onDetachedFromRecyclerView(recyclerView)
+        }
         init {
             setHasStableIds(true)
             stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
@@ -369,7 +471,36 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     }
 
     private inner class RowHolder(private val row: LinearLayout) : RecyclerView.ViewHolder(row) {
+        private var boundKey: String? = null
+        private var arrowMotion: NativeDrawerChevronMotion? = null
+        private var pendingExpanded: Boolean? = null
+        private var pendingPose: NativeDrawerChevronPose? = null
+        private var retainedPose: NativeDrawerChevronPose? = null
+        fun finishMotion() {
+            pendingExpanded?.let { arrowMotion?.bind(it, animate = false) }
+            pendingExpanded = null
+            pendingPose = null
+            retainedPose = null
+            arrowMotion?.finish()
+        }
+        fun detachMotion() {
+            val pose = pendingPose ?: arrowMotion?.snapshot()
+            finishMotion()
+            retainedPose = pose
+        }
+        fun startMotion() {
+            val expanded = pendingExpanded
+            val pose = pendingPose
+            pendingExpanded = null
+            pendingPose = null
+            retainedPose = null
+            if (expanded != null) arrowMotion?.bind(expanded, animate = canAnimateDrawer(), initial = pose)
+        }
         fun bind(item: DrawerRow) {
+            val pose = if (boundKey == item.key) retainedPose ?: pendingPose ?: arrowMotion?.snapshot() else null
+            finishMotion()
+            arrowMotion = null
+            boundKey = item.key
             row.removeAllViews()
             row.layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, dp(if (item.account != null) 64 else 56))
             row.setPaddingRelative(dp(28 + item.depth * 16), 0, dp(28), 0)
@@ -385,14 +516,22 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             item.secondary?.let { labels.addView(text(it, 14f, 400, 20f).apply { maxLines = 1 }) }
             row.addView(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             item.expanded?.let { expanded ->
+                val arrow = icon(Icons.Outlined.ExpandMore)
                 row.addView(FrameLayout(context).apply {
-                    addView(icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore),
+                    addView(arrow,
                         FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
                     background = ripple(Color.TRANSPARENT, 24)
                     contentDescription = item.label
                     isSelected = expanded
                     setOnClickListener { if (acceptsContentAction(this)) item.expand?.invoke() }
                 }, LayoutParams(dp(40), dp(48)))
+                arrowMotion = NativeDrawerChevronMotion(arrow).also {
+                    if (pose != null && !row.isAttachedToWindow) {
+                        arrow.rotation = pose.value
+                        pendingExpanded = expanded
+                        pendingPose = pose
+                    } else it.bind(expanded, animate = pose != null && canAnimateDrawer(), initial = pose)
+                }
             }
             if (item.error) row.addView(icon(Icons.Outlined.Warning).apply {
                 imageTintList = ColorStateList.valueOf(color(AppCompatR.attr.colorError, Color.RED))

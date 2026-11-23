@@ -2,13 +2,10 @@ package app.smallthings.email.feature.notification.api.ui
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.TouchDelegate
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import kotlinx.collections.immutable.persistentListOf
@@ -25,6 +22,7 @@ import app.smallthings.email.feature.notification.resources.api.notificationStri
 import app.smallthings.email.feature.notification.resources.api.banner_inline_notification_learn_more
 import smallthingz.ui.components.NativeMaterialButtonStyle
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.text.Paragraph
@@ -79,26 +77,8 @@ internal class NativeNotificationCards(private val context: Context) {
         if (action is NotificationAction.ViewSupportArticle) {
             button.setLeadingIcon(context.getDrawable(R.drawable.email_notification_open_in_new))
         }
-        // Match the source TextButton: 40dp visual surface inside a 48dp interactive slot.
-        return object : FrameLayout(context) {
-            override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-                // Match the source interactive-size modifier at fractional display densities.
-                val childLeft = ((width - button.measuredWidth) / 2f).roundToInt()
-                val childTop = ((height - button.measuredHeight) / 2f).roundToInt()
-                button.layout(childLeft, childTop,
-                    childLeft + button.measuredWidth, childTop + button.measuredHeight)
-                touchDelegate = TouchDelegate(Rect(0, 0, width, height), button)
-            }
-        }.apply {
-            minimumWidth = dp(48)
-            minimumHeight = dp(48)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            addView(button, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER,
-            ))
-        }
+        // Keep the same intrinsic button and callback inside the library's 48dp target.
+        return NativeButtonTouchTarget(button)
     }
 
     fun global(visual: BannerGlobalVisual, onAction: (NotificationAction) -> Unit): View {
