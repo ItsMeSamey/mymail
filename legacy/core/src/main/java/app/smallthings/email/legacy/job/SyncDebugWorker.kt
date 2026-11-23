@@ -20,10 +20,14 @@ class SyncDebugWorker(
     private val debugLogConfigurator: DebugLogConfigurator,
     parameters: WorkerParameters,
     val generalSettingsManager: GeneralSettingsManager,
+    private val isDebugBuild: Boolean,
 ) : CoroutineWorker(context, parameters) {
 
     override suspend fun doWork(): Result {
         val result = try {
+            // Enforce the build restriction when queued work executes, not only in the settings UI.
+            if (!isDebugBuild) return Result.failure()
+
             val uriString = inputData.getString("exportUriString")
             if (uriString == null) {
                 Result.failure()
