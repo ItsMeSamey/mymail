@@ -2,30 +2,21 @@ package app.smallthings.email.legacy.ui.settings.general
 
 import androidx.preference.PreferenceDataStore
 import app.smallthings.email.legacy.LegacyMail
-import app.smallthings.email.legacy.job.LegacyMailJobManager
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.common.action.SwipeActions
-import app.smallthings.email.core.preference.AnimationPreference
 import app.smallthings.email.core.preference.AppTheme
-import app.smallthings.email.core.preference.BackgroundOps
 import app.smallthings.email.core.preference.BodyContentType
-import app.smallthings.email.core.preference.clientid.ClientIdPreferenceManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.LockScreenNotificationVisibility
 import app.smallthings.email.core.preference.SplitViewMode
-import app.smallthings.email.core.preference.SubTheme
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
-import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
 import app.smallthings.email.core.preference.update
 
 @Suppress("LargeClass")
 class GeneralSettingsDataStore(
-    private val jobManager: LegacyMailJobManager,
     private val appLanguageManager: AppLanguageManager,
     private val generalSettingsManager: GeneralSettingsManager,
-    private val clientIdPreferenceManager: ClientIdPreferenceManager,
 ) : PreferenceDataStore() {
 
     private var skipSaveSettings = false
@@ -33,16 +24,12 @@ class GeneralSettingsDataStore(
     @Suppress("CyclomaticComplexMethod")
     override fun getBoolean(key: String, defValue: Boolean): Boolean {
         val config = generalSettingsManager.getConfig()
-        val coreSettings = config.display.coreSettings
         val debuggingSettings = config.debugging
         val inboxSettings = config.display.inboxSettings
-        val interactionSettings = config.interaction
-        val notificationSettings = config.notification
         val privacySettings = config.privacy
         val visualSettings = config.display.visualSettings
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
-            "fixed_message_view_theme" -> coreSettings.fixedMessageViewTheme
             "show_unified_inbox" -> inboxSettings.isShowUnifiedInbox
             "show_starred_count" -> inboxSettings.isShowStarredCount
             "messagelist_stars" -> inboxSettings.isShowMessageListStars
@@ -56,24 +43,16 @@ class GeneralSettingsDataStore(
             "messageview_fixedwidth_font" -> visualSettings.isUseMessageViewFixedWidthFont
             "messageview_autofit_width" -> visualSettings.isAutoFitWidth
             "drawerExpandAllFolder" -> visualSettings.drawerExpandAllFolder
-            "quiet_time_enabled" -> notificationSettings.isQuietTimeEnabled
-            "disable_notifications_during_quiet_time" -> !notificationSettings.isNotificationDuringQuietTimeEnabled
-            "notification_summary_delete" -> notificationSettings.isSummaryDeleteActionEnabled
-            "notification_show_contact_picture" -> notificationSettings.isShowContactPictureInNotification
-            "privacy_hide_useragent" -> privacySettings.isHideUserAgent
-            "privacy_hide_timezone" -> privacySettings.isHideTimeZone
             "privacy_incognito_keyboard" -> privacySettings.isIncognitoKeyboardEnabled
             "debug_logging" -> debuggingSettings.isDebugLoggingEnabled
             "sync_debug_logging" -> debuggingSettings.isSyncLoggingEnabled
             "sensitive_logging" -> debuggingSettings.isSensitiveLoggingEnabled
-            "volume_navigation" -> interactionSettings.useVolumeKeysForNavigation
             else -> defValue
         }
     }
 
     override fun putBoolean(key: String, value: Boolean) {
         when (key) {
-            "fixed_message_view_theme" -> setFixedMessageViewTheme(value)
             "drawerExpandAllFolder" -> setDrawerExpandAllFolder(drawerExpandAllFolder = value)
             "show_unified_inbox" -> setIsShowUnifiedInbox(value)
             "show_starred_count" -> setIsShowStarredCount(isShowStarredCount = value)
@@ -96,20 +75,11 @@ class GeneralSettingsDataStore(
             "threaded_view" -> setIsThreadedViewEnabled(isThreadedViewEnabled = value)
             "messageview_fixedwidth_font" -> setIsUseMessageViewFixedWidthFont(isUseMessageViewFixedWidthFont = value)
             "messageview_autofit_width" -> setIsAutoFitWidth(isAutoFitWidth = value)
-            "quiet_time_enabled" -> setIsQuietTimeEnabled(isQuietTimeEnabled = value)
-            "disable_notifications_during_quiet_time" -> setIsNotificationDuringQuietTimeEnabled(!value)
-            "notification_summary_delete" -> setIsSummaryDeleteActionEnabled(isSummaryDeleteActionEnabled = value)
-            "notification_show_contact_picture" -> setIsShowContactPictureInNotification(
-                isShowContactPictureInNotification = value,
-            )
 
-            "privacy_hide_useragent" -> setIsHideUserAgent(isHideUserAgent = value)
-            "privacy_hide_timezone" -> setIsHideTimeZone(isHideTimeZone = value)
             "privacy_incognito_keyboard" -> setIsIncognitoKeyboardEnabled(isIncognitoKeyboardEnabled = value)
             "debug_logging" -> setIsDebugLoggingEnabled(isDebugLoggingEnabled = value)
             "sync_debug_logging" -> setIsSyncLoggingEnabled(isSyncLoggingEnabled = value)
             "sensitive_logging" -> setIsSensitiveLoggingEnabled(isSensitiveLoggingEnabled = value)
-            "volume_navigation" -> setUseVolumeKeysForNavigation(value)
             else -> return
         }
 
@@ -136,24 +106,14 @@ class GeneralSettingsDataStore(
         val config = generalSettingsManager.getConfig()
         val coreSettings = config.display.coreSettings
         val interactionSettings = config.interaction
-        val notificationSettings = config.notification
-        val networkSettings = config.network
         val visualSettings = config.display.visualSettings
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
             "language" -> appLanguageManager.getAppLanguage()
             "theme" -> appThemeToString(coreSettings.appTheme)
-            "animations" -> animationPreferenceToString(visualSettings.animationPreference)
-            "message_compose_theme" -> subThemeToString(coreSettings.messageComposeTheme)
-            "messageViewTheme" -> subThemeToString(coreSettings.messageViewTheme)
             "messagelist_preview_lines" -> messageListSettings.previewLines.toString()
             "message_list_date_time_format" -> messageListSettings.dateTimeFormat.toString()
             "splitview_mode" -> coreSettings.splitViewMode.name
-            "notification_quick_delete" -> notificationSettings.notificationQuickDeleteBehaviour.name
-            "lock_screen_notification_visibility" -> notificationSettings.lockScreenNotificationVisibility.name
-            "background_ops" -> networkSettings.backgroundOps.name
-            "quiet_time_starts" -> notificationSettings.quietTimeStarts
-            "quiet_time_ends" -> notificationSettings.quietTimeEnds
             "messageview_body_content_type" -> visualSettings.bodyContentType.name
             "message_list_subject_font" -> LegacyMail.fontSizes.messageListSubject.toString()
             "message_list_sender_font" -> LegacyMail.fontSizes.messageListSender.toString()
@@ -167,10 +127,8 @@ class GeneralSettingsDataStore(
             "message_compose_input_font" -> LegacyMail.fontSizes.messageComposeInput.toString()
             "swipe_action_right" -> swipeActionToString(interactionSettings.swipeActions.rightAction)
             "swipe_action_left" -> swipeActionToString(interactionSettings.swipeActions.leftAction)
-            "message_list_density" -> messageListSettings.uiDensity.toString()
             "post_remove_navigation" -> interactionSettings.messageViewPostRemoveNavigation
             "post_mark_as_unread_navigation" -> interactionSettings.messageViewPostMarkAsUnreadNavigation.name
-            "client_id_preset_key" -> clientIdPreferenceManager.getConfig().presetKey
             else -> defValue
         }
     }
@@ -185,20 +143,11 @@ class GeneralSettingsDataStore(
             }
 
             "theme" -> setTheme(value)
-            "animations" -> setAnimationPreference(stringToAnimationPreference(value))
-            "message_compose_theme" -> setMessageComposeTheme(value)
-            "messageViewTheme" -> setMessageViewTheme(value)
             "messagelist_preview_lines" -> setMessageListPreviewLines(value.toInt())
             "message_list_date_time_format" -> updateMessageListDateTimeFormat(value)
             "splitview_mode" -> setSplitViewModel(SplitViewMode.valueOf(value.uppercase()))
-            "lock_screen_notification_visibility" -> {
-                setLockScreenNotificationVisibility(LockScreenNotificationVisibility.valueOf(value))
-            }
 
-            "background_ops" -> setBackgroundOps(value)
             "messageview_body_content_type" -> setBodyContentType(value)
-            "quiet_time_starts" -> setQuietTimeStarts(quietTimeStarts = value)
-            "quiet_time_ends" -> setQuietTimeEnds(quietTimeEnds = value)
             "message_list_subject_font" -> LegacyMail.fontSizes.messageListSubject = value.toInt()
             "message_list_sender_font" -> LegacyMail.fontSizes.messageListSender = value.toInt()
             "message_list_date_font" -> LegacyMail.fontSizes.messageListDate = value.toInt()
@@ -211,13 +160,8 @@ class GeneralSettingsDataStore(
             "message_compose_input_font" -> LegacyMail.fontSizes.messageComposeInput = value.toInt()
             "swipe_action_right" -> updateSwipeAction(value) { swipeAction -> copy(rightAction = swipeAction) }
             "swipe_action_left" -> updateSwipeAction(value) { swipeAction -> copy(leftAction = swipeAction) }
-            "message_list_density" -> updateMessageListDensity(value)
             "post_remove_navigation" -> setMessageViewPostRemoveNavigation(value)
             "post_mark_as_unread_navigation" -> setMessageViewPostMarkAsUnreadNavigation(value)
-            "client_id_preset_key" -> {
-                clientIdPreferenceManager.save(clientIdPreferenceManager.getConfig().copy(presetKey = value))
-                return
-            }
             else -> return
         }
 
@@ -316,36 +260,6 @@ class GeneralSettingsDataStore(
         }
     }
 
-    private fun setMessageComposeTheme(subThemeString: String) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    coreSettings = settings.display.coreSettings.copy(
-                        messageComposeTheme = stringToSubTheme(
-                            subThemeString,
-                        ),
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setMessageViewTheme(subThemeString: String) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    coreSettings = settings.display.coreSettings.copy(
-                        messageViewTheme = stringToSubTheme(
-                            subThemeString,
-                        ),
-                    ),
-                ),
-            )
-        }
-    }
-
     private fun setMessageListPreviewLines(previewLines: Int) {
         skipSaveSettings = true
         generalSettingsManager.update { settings ->
@@ -369,19 +283,6 @@ class GeneralSettingsDataStore(
                 display = settings.display.copy(
                     coreSettings = settings.display.coreSettings.copy(
                         splitViewMode = mode,
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setFixedMessageViewTheme(fixedMessageViewTheme: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    coreSettings = settings.display.coreSettings.copy(
-                        fixedMessageViewTheme = fixedMessageViewTheme,
                     ),
                 ),
             )
@@ -421,19 +322,6 @@ class GeneralSettingsDataStore(
                 display = settings.display.copy(
                     inboxSettings = settings.display.inboxSettings.copy(
                         isShowMessageListStars = isShowMessageListStars,
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setAnimationPreference(animationPreference: AnimationPreference) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    visualSettings = settings.display.visualSettings.copy(
-                        animationPreference = animationPreference,
                     ),
                 ),
             )
@@ -572,28 +460,6 @@ class GeneralSettingsDataStore(
         }
     }
 
-    private fun setQuietTimeStarts(quietTimeStarts: String) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                notification = settings.notification.copy(
-                    quietTimeStarts = quietTimeStarts,
-                ),
-            )
-        }
-    }
-
-    private fun setQuietTimeEnds(quietTimeEnds: String) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                notification = settings.notification.copy(
-                    quietTimeEnds = quietTimeEnds,
-                ),
-            )
-        }
-    }
-
     private fun setIsAutoFitWidth(isAutoFitWidth: Boolean) {
         skipSaveSettings = true
         generalSettingsManager.update { settings ->
@@ -602,61 +468,6 @@ class GeneralSettingsDataStore(
                     visualSettings = settings.display.visualSettings.copy(
                         isAutoFitWidth = isAutoFitWidth,
                     ),
-                ),
-            )
-        }
-    }
-
-    private fun setIsQuietTimeEnabled(isQuietTimeEnabled: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                notification = settings.notification.copy(
-                    isQuietTimeEnabled = isQuietTimeEnabled,
-                ),
-            )
-        }
-    }
-
-    private fun setIsNotificationDuringQuietTimeEnabled(isNotificationDuringQuietTimeEnabled: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                notification = settings.notification.copy(
-                    isNotificationDuringQuietTimeEnabled = isNotificationDuringQuietTimeEnabled,
-                ),
-            )
-        }
-    }
-
-    private fun setIsSummaryDeleteActionEnabled(isSummaryDeleteActionEnabled: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                notification = settings.notification.copy(
-                    isSummaryDeleteActionEnabled = isSummaryDeleteActionEnabled,
-                ),
-            )
-        }
-    }
-
-    private fun setIsShowContactPictureInNotification(isShowContactPictureInNotification: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                notification = settings.notification.copy(
-                    isShowContactPictureInNotification = isShowContactPictureInNotification,
-                ),
-            )
-        }
-    }
-
-    private fun setIsHideTimeZone(isHideTimeZone: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                privacy = settings.privacy.copy(
-                    isHideTimeZone = isHideTimeZone,
                 ),
             )
         }
@@ -690,28 +501,6 @@ class GeneralSettingsDataStore(
             settings.copy(
                 debugging = settings.debugging.copy(
                     isSensitiveLoggingEnabled = isSensitiveLoggingEnabled,
-                ),
-            )
-        }
-    }
-
-    private fun setUseVolumeKeysForNavigation(useVolumeKeysForNavigation: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                interaction = settings.interaction.copy(
-                    useVolumeKeysForNavigation = useVolumeKeysForNavigation,
-                ),
-            )
-        }
-    }
-
-    private fun setIsHideUserAgent(isHideUserAgent: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                privacy = settings.privacy.copy(
-                    isHideUserAgent = isHideUserAgent,
                 ),
             )
         }
@@ -756,48 +545,11 @@ class GeneralSettingsDataStore(
         AppTheme.FOLLOW_SYSTEM -> "follow_system"
     }
 
-    private fun subThemeToString(theme: SubTheme) = when (theme) {
-        SubTheme.LIGHT -> "light"
-        SubTheme.DARK -> "dark"
-        SubTheme.USE_GLOBAL -> "global"
-    }
-
     private fun stringToAppTheme(theme: String?) = when (theme) {
         "light" -> AppTheme.LIGHT
         "dark" -> AppTheme.DARK
         "follow_system" -> AppTheme.FOLLOW_SYSTEM
         else -> throw AssertionError()
-    }
-
-    private fun stringToSubTheme(theme: String?) = when (theme) {
-        "light" -> SubTheme.LIGHT
-        "dark" -> SubTheme.DARK
-        "global" -> SubTheme.USE_GLOBAL
-        else -> throw AssertionError()
-    }
-
-    private fun animationPreferenceToString(pref: AnimationPreference) = when (pref) {
-        AnimationPreference.ON -> "ON"
-        AnimationPreference.OFF -> "OFF"
-        AnimationPreference.FOLLOW_SYSTEM -> "FOLLOW_SYSTEM"
-    }
-
-    private fun stringToAnimationPreference(value: String) = when (value) {
-        "ON" -> AnimationPreference.ON
-        "OFF" -> AnimationPreference.OFF
-        "FOLLOW_SYSTEM" -> AnimationPreference.FOLLOW_SYSTEM
-        else -> throw AssertionError()
-    }
-
-    private fun setBackgroundOps(value: String) {
-        val newBackgroundOps = BackgroundOps.valueOf(value)
-        if (newBackgroundOps != generalSettingsManager.getConfig().network.backgroundOps) {
-            skipSaveSettings = true
-            generalSettingsManager.update { settings ->
-                settings.copy(network = settings.network.copy(backgroundOps = newBackgroundOps))
-            }
-            jobManager.scheduleAllMailJobs()
-        }
     }
 
     private fun swipeActionToString(action: SwipeAction) = when (action) {
@@ -848,21 +600,6 @@ class GeneralSettingsDataStore(
         }
     }
 
-    private fun updateMessageListDensity(value: String) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    visualSettings = settings.display.visualSettings.copy(
-                        messageListSettings = settings.display.visualSettings.messageListSettings.copy(
-                            uiDensity = UiDensity.valueOf(value),
-                        ),
-                    ),
-                ),
-            )
-        }
-    }
-
     private fun updateMessageListDateTimeFormat(value: String) {
         skipSaveSettings = true
         generalSettingsManager.update { settings ->
@@ -878,14 +615,4 @@ class GeneralSettingsDataStore(
         }
     }
 
-    private fun setLockScreenNotificationVisibility(value: LockScreenNotificationVisibility) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                notification = settings.notification.copy(
-                    lockScreenNotificationVisibility = value,
-                ),
-            )
-        }
-    }
 }

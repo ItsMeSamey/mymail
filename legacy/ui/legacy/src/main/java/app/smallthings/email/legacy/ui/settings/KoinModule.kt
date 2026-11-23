@@ -25,10 +25,8 @@ val settingsUiModule = module {
     }
     factory {
         GeneralSettingsDataStore(
-            jobManager = get(),
             appLanguageManager = get(),
             generalSettingsManager = get(),
-            clientIdPreferenceManager = get(),
         )
     }
     single(named("SaveSettingsExecutorService")) {
