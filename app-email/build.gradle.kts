@@ -210,6 +210,8 @@ android {
 
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
+        // Compress standalone release APK code; app-bundle delivery is configured separately.
+        variant.packaging.dex.useLegacyPackaging.set(true)
         variant.packaging.resources.excludes.addAll(
             "META-INF/*.version",
         )
