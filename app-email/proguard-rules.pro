@@ -81,8 +81,8 @@
 }
 
 # Saved recipient tokens cross unminified-to-optimized app updates.
-# Recipient has an implicit serialVersionUID: preserve its complete UID-relevant
-# class/member shape and descriptor identities, not just its private hooks.
+# Recipient pins the UID measured from prior-build ART serialization. Preserve
+# its stored member shape, explicit UID and descriptor identities.
 -keep,includedescriptorclasses class app.smallthings.email.legacy.view.RecipientSelectView$Recipient { *; }
 
 # Address already declares serialVersionUID = 1L. Preserve only the serialized

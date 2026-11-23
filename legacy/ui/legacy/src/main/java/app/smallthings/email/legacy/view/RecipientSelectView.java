@@ -657,6 +657,9 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
     }
 
     public static class Recipient implements Serializable {
+        // Preserve the UID of recipients serialized by the prior unminified app.
+        private static final long serialVersionUID = 292286503460938408L;
+
         @Nullable // null means the address is not associated with a contact
         public final Long contactId;
         public final String contactLookupKey;
