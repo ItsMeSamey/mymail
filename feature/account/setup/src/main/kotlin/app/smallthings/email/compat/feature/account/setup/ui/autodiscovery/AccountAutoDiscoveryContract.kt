@@ -47,6 +47,7 @@ interface AccountAutoDiscoveryContract {
         data class OnOAuthResult(val result: OAuthResult) : Event
 
         data object OnNextClicked : Event
+        data object OnGoogleSignInClicked : Event
         data object OnBackClicked : Event
         data object OnRetryClicked : Event
         data object OnEditConfigurationClicked : Event

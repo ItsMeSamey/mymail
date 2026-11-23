@@ -72,6 +72,12 @@ internal class AccountAutoDiscoveryViewModel(
 
             Event.OnNextClicked -> onNext()
 
+            Event.OnGoogleSignInClicked -> {
+                if (state.value.configStep == ConfigStep.EMAIL_ADDRESS && !state.value.isLoading) {
+                    submitEmail(startGoogleSignIn = true)
+                }
+            }
+
             Event.OnBackClicked -> onBack()
 
             Event.OnRetryClicked -> onRetry()
@@ -139,7 +145,7 @@ internal class AccountAutoDiscoveryViewModel(
         loadAutoDiscovery()
     }
 
-    private fun submitEmail() {
+    private fun submitEmail(startGoogleSignIn: Boolean = false) {
         with(state.value) {
             val emailValidationResult = validator.validateEmailAddress(emailAddress.value)
             val hasError = emailValidationResult is Outcome.Failure
@@ -151,12 +157,12 @@ internal class AccountAutoDiscoveryViewModel(
             }
 
             if (!hasError) {
-                loadAutoDiscovery()
+                loadAutoDiscovery(startGoogleSignIn)
             }
         }
     }
 
-    private fun loadAutoDiscovery() {
+    private fun loadAutoDiscovery(startGoogleSignIn: Boolean = false) {
         val generation = invalidateConfiguration()
         val emailAddress = state.value.emailAddress.value
         discoveryJob = viewModelScope.launch {
@@ -171,7 +177,7 @@ internal class AccountAutoDiscoveryViewModel(
             if (generation != configurationGeneration) return@launch
             when (result) {
                 AutoDiscoveryResult.NoUsableSettingsFound -> updateNoSettingsFound()
-                is AutoDiscoveryResult.Settings -> updateAutoDiscoverySettings(result)
+                is AutoDiscoveryResult.Settings -> updateAutoDiscoverySettings(result, startGoogleSignIn, generation)
                 is AutoDiscoveryResult.NetworkError -> updateError(Error.NetworkError)
                 is AutoDiscoveryResult.UnexpectedException -> updateError(Error.UnknownError)
             }
@@ -188,7 +194,11 @@ internal class AccountAutoDiscoveryViewModel(
         }
     }
 
-    private fun updateAutoDiscoverySettings(settings: AutoDiscoveryResult.Settings) {
+    private fun updateAutoDiscoverySettings(
+        settings: AutoDiscoveryResult.Settings,
+        startGoogleSignIn: Boolean,
+        generation: Long,
+    ) {
         if (settings.incomingServerSettings is DemoServerSettings) {
             updateState {
                 it.copy(
@@ -220,6 +230,14 @@ internal class AccountAutoDiscoveryViewModel(
                 configStep = if (isOAuth) ConfigStep.OAUTH else ConfigStep.PASSWORD,
                 isNextButtonVisible = !isOAuth,
             )
+        }
+
+        // This one-shot choice belongs to this discovery generation, not the rendered screen.
+        // Google-hosted custom domains are identified by their discovered server, not their email suffix.
+        if (startGoogleSignIn && generation == configurationGeneration && isOAuth && settings.isTrusted &&
+            oAuthViewModel.state.value.isGoogleSignIn
+        ) {
+            oAuthViewModel.event(AccountOAuthContract.Event.SignInClicked)
         }
     }
 
