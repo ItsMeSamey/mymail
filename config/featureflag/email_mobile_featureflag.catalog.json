@@ -52,22 +52,17 @@
   "overrides": {
     "thunderbird": {
       "debug": {
-        "display_in_app_notifications": true,
         "use_notification_sender_for_system_notifications": true,
         "message_view_action_export_eml": true
       },
       "daily": {
-        "display_in_app_notifications": true,
         "message_view_action_export_eml": true
       },
-      "beta": {
-        "display_in_app_notifications": true
-      },
+      "beta": {},
       "release": {}
     },
     "k9": {
       "debug": {
-        "display_in_app_notifications": true,
         "use_notification_sender_for_system_notifications": true,
         "message_view_action_export_eml": true
       },
