@@ -231,15 +231,28 @@ class NativeDrawerHeaderConsumerTest {
     private fun body(drawer: NativeDrawerView) = (drawer.getChildAt(0) as ViewGroup).getChildAt(0) as FrameLayout
 
     private fun withDrawer(block: (NativeDrawerView, MutableList<DrawerContract.Event>) -> Unit) {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Activity::class.java).use { controller ->
+            // Complete ordinary window startup while there are no native motion actors.
+            val bootstrapPaused = ShadowChoreographer.isPaused()
+            try {
+                ShadowChoreographer.setPaused(false)
+                controller.setup().visible().windowFocusChanged(true)
+            } finally {
+                ShadowChoreographer.setPaused(bootstrapPaused)
+            }
+            val decor = controller.get().window.decorView
+            assertTrue("Activity window must attach", decor.isAttachedToWindow)
+            assertTrue("Activity window must be shown", decor.isShown)
+            assertEquals("Activity window must be visible", View.VISIBLE, decor.windowVisibility)
+            assertTrue("Activity window must have real focus", decor.hasWindowFocus())
             val events = mutableListOf<DrawerContract.Event>()
             val drawer = NativeDrawerView(controller.get(), events::add)
             controller.get().setContentView(drawer, ViewGroup.LayoutParams(320, 800))
-            // Deliver attachment before the first render can start native motion.
-            idle(16)
             assertTrue("Drawer must attach before focus dispatch", drawer.isAttachedToWindow)
             controller.windowFocusChanged(true)
-            assertTrue(drawer.isShown && drawer.hasWindowFocus())
+            assertTrue("Drawer and ancestors must be shown", drawer.isShown)
+            assertEquals("Drawer window must be visible", View.VISIBLE, drawer.windowVisibility)
+            assertTrue("Drawer must have real window focus", drawer.hasWindowFocus())
             drawer.render(initial)
             drawer.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
             drawer.layout(0, 0, 320, 800)
@@ -249,7 +262,21 @@ class NativeDrawerHeaderConsumerTest {
         }
     }
 
-    private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+    private fun idle(millis: Long) {
+        require(millis >= 0)
+        val before = android.os.SystemClock.uptimeMillis()
+        val looper = shadowOf(Looper.getMainLooper())
+        var remaining = millis
+        if (remaining == 0L) looper.idleFor(Duration.ZERO)
+        // Paused vsync needs each frame opportunity, not one jump to the final timestamp.
+        while (remaining > 0) {
+            val step = minOf(16L, remaining)
+            looper.idleFor(Duration.ofMillis(step))
+            remaining -= step
+        }
+        assertEquals("Frame stepping must preserve requested elapsed time",
+            millis, android.os.SystemClock.uptimeMillis() - before)
+    }
 
     private fun withClock(block: () -> Unit) {
         val originalScale = ValueAnimator::class.java.getDeclaredMethod("getDurationScale").invoke(null) as Float

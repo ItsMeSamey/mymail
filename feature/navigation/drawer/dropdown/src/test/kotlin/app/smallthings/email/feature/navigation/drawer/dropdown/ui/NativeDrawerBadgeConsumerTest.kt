@@ -215,17 +215,30 @@ class NativeDrawerBadgeConsumerTest {
     }
 
     private fun withDrawer(scale: Float = 1f, block: (Rig) -> Unit) = withClock(scale) {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Activity::class.java).use { controller ->
+            // Complete ordinary window startup while there are no native motion actors.
+            val bootstrapPaused = ShadowChoreographer.isPaused()
+            try {
+                ShadowChoreographer.setPaused(false)
+                controller.setup().visible().windowFocusChanged(true)
+            } finally {
+                ShadowChoreographer.setPaused(bootstrapPaused)
+            }
+            val decor = controller.get().window.decorView
+            assertTrue("Activity window must attach", decor.isAttachedToWindow)
+            assertTrue("Activity window must be shown", decor.isShown)
+            assertEquals("Activity window must be visible", View.VISIBLE, decor.windowVisibility)
+            assertTrue("Activity window must have real focus", decor.hasWindowFocus())
             val owner = Owner()
             val events = mutableListOf<DrawerContract.Event>()
             val drawer = NativeDrawerView(controller.get(), events::add)
             drawer.setViewTreeLifecycleOwner(owner)
             controller.get().setContentView(drawer, ViewGroup.LayoutParams(320, 800))
-            // Deliver attachment before the first render can start native motion.
-            idle(16)
             assertTrue("Drawer must attach before focus dispatch", drawer.isAttachedToWindow)
             controller.windowFocusChanged(true)
-            assertTrue(drawer.isShown && drawer.hasWindowFocus())
+            assertTrue("Drawer and ancestors must be shown", drawer.isShown)
+            assertEquals("Drawer window must be visible", View.VISIBLE, drawer.windowVisibility)
+            assertTrue("Drawer must have real window focus", drawer.hasWindowFocus())
             drawer.render(initial)
             val rig = Rig(drawer, events, owner, drawer.parent as ViewGroup)
             try {
@@ -278,7 +291,21 @@ class NativeDrawerBadgeConsumerTest {
         unreadMessageCount = unread, starredMessageCount = 0, hasError = false,
     )
 
-    private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+    private fun idle(millis: Long) {
+        require(millis >= 0)
+        val before = android.os.SystemClock.uptimeMillis()
+        val looper = shadowOf(Looper.getMainLooper())
+        var remaining = millis
+        if (remaining == 0L) looper.idleFor(Duration.ZERO)
+        // Paused vsync needs each frame opportunity, not one jump to the final timestamp.
+        while (remaining > 0) {
+            val step = minOf(16L, remaining)
+            looper.idleFor(Duration.ofMillis(step))
+            remaining -= step
+        }
+        assertEquals("Frame stepping must preserve requested elapsed time",
+            millis, android.os.SystemClock.uptimeMillis() - before)
+    }
 
     private fun withClock(scale: Float, block: () -> Unit) {
         val context = RuntimeEnvironment.getApplication()

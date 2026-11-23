@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.messagelist
 
 import android.animation.ValueAnimator
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Menu
 import android.view.MenuItem
@@ -26,6 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowPausedLooper
 
 @Config(sdk = [28])
@@ -40,6 +42,7 @@ class NativeMailActionModeMotionTest : RobolectricTest() {
     private lateinit var host: Host
     private var previousScale = 1f
     private var stopped = false
+    private var previousChoreographerState: Pair<Boolean, Duration>? = null
 
     @Before
     fun setUp() {
@@ -61,6 +64,10 @@ class NativeMailActionModeMotionTest : RobolectricTest() {
         previousScale = Settings.Global.getFloat(
             host.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         )
+        // Looper PAUSED does not stop Choreographer from advancing the clock itself.
+        previousChoreographerState = ShadowChoreographer.isPaused() to ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME_STEP_MILLIS))
+        ShadowChoreographer.setPaused(true)
     }
 
     @After
@@ -69,7 +76,14 @@ class NativeMailActionModeMotionTest : RobolectricTest() {
             if (!stopped) controller.pause().stop()
             controller.destroy()
         } finally {
-            Settings.Global.putFloat(host.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, previousScale)
+            try {
+                Settings.Global.putFloat(host.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, previousScale)
+            } finally {
+                previousChoreographerState?.let { (paused, frameDelay) ->
+                    try { ShadowChoreographer.setFrameDelay(frameDelay) }
+                    finally { ShadowChoreographer.setPaused(paused) }
+                }
+            }
         }
     }
 
@@ -92,8 +106,10 @@ class NativeMailActionModeMotionTest : RobolectricTest() {
         val entering = incoming()
         assertEquals(0f, entering.alpha, 0f)
         idle(40)
-        assertTrue(entering.alpha > 0f && entering.alpha < 1f)
-        idle(70)
+        assertTrue("Expected partial fade at 40ms, alpha=${entering.alpha}", entering.alpha > 0f && entering.alpha < 1f)
+        idle(30)
+        assertTrue("Expected partial fade at 70ms, alpha=${entering.alpha}", entering.alpha > 0f && entering.alpha < 1f)
+        idle(40)
         assertEquals(1f, entering.alpha, 0f)
         mode.finish()
     }
@@ -165,7 +181,19 @@ class NativeMailActionModeMotionTest : RobolectricTest() {
         .map(host.content::getChildAt).single { it !== host.toolbar }
 
     private fun idle(millis: Long) {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+        require(millis >= 0L)
+        val start = SystemClock.uptimeMillis()
+        var remaining = millis
+        while (remaining > 0L) {
+            val step = minOf(FRAME_STEP_MILLIS, remaining)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(step))
+            remaining -= step
+        }
+        assertEquals("Frame stepping must not advance extra time", millis, SystemClock.uptimeMillis() - start)
+    }
+
+    private companion object {
+        const val FRAME_STEP_MILLIS = 16L
     }
 
     private class SelectionCallback : ActionMode.Callback {
