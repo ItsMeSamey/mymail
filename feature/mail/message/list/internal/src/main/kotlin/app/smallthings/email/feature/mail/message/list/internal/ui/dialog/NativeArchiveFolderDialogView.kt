@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 
 import android.content.Context
+import android.content.res.Configuration
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -14,6 +15,7 @@ import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
 import kotlinx.coroutines.CoroutineScope
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.message.list.internal.R
 import app.smallthings.email.feature.mail.message.list.internal.ui.component.listButton
@@ -300,10 +302,28 @@ internal class NativeArchiveFolderDialogView(
         doNotShow.isEnabled = false
     }
 
-    private fun errorText(message: String): NativeText = context.listText(message).apply {
-        setTextColor(0xffba1a1a.toInt())
-        ViewCompat.setAccessibilityLiveRegion(this, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
-    }
+    private fun errorText(message: String): NativeText =
+        object : NativeText(context, context.listPalette(), NativeTextStyle(14f, 20f)) {
+            init {
+                text = message
+                bindErrorInk()
+                ViewCompat.setAccessibilityLiveRegion(this, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+            }
+
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                super.onConfigurationChanged(newConfig)
+                bindErrorInk()
+            }
+
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                bindErrorInk()
+            }
+
+            private fun bindErrorInk() {
+                setTextColor(context.reverbUiEnvironment().colors.error)
+            }
+        }
     private fun fullWidth() = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     private fun space(height: Int) = View(context).apply { layoutParams = LayoutParams(1, context.listDp(height)) }
 }

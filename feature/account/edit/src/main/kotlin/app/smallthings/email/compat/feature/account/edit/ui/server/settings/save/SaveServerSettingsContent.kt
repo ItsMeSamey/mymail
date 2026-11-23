@@ -21,6 +21,8 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
     }
     private val progress = NativeIndeterminateProgressView(context).apply { bindOwner(lifecycleOwner) }
 
+    private val stateContent: NativeSaveStateContent
+
     init {
         val density = resources.displayMetrics.density
         val column = LinearLayout(context).apply {
@@ -34,17 +36,20 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
                 topMargin = (16 * density).toInt()
             })
         }
-        addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        stateContent = NativeSaveStateContent(context, column).apply { bindOwner(lifecycleOwner) }
+        addView(stateContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
 
     fun bind(state: SaveServerSettingsContract.State) {
+        stateContent.begin(saveStatusContentKey(state))
         message.setText(
             when {
-                state.error != null -> R.string.account_edit_save_server_settings_error_message
                 state.isLoading -> R.string.account_edit_save_server_settings_loading_message
+                state.error != null -> R.string.account_edit_save_server_settings_error_message
                 else -> R.string.account_edit_save_server_settings_success_message
             },
         )
-        progress.visibility = if (state.error == null) View.VISIBLE else View.GONE
+        progress.visibility = if (state.isLoading || state.error == null) View.VISIBLE else View.GONE
+        stateContent.rendered()
     }
 }
