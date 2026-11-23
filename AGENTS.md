@@ -116,23 +116,34 @@ User instructions take precedence over inherited upstream conventions.
 
 ## Current state
 
-Current source is 462010de. The reviewed full-lint error fixes are committed;
-their next build/full-lint result is pending. At 8817db8, release and corrected
-test APK assemblies succeeded, but explicit lintFossRelease failed with 132
-errors, 4,249 warnings and two hints. Assembly/lintVital is not full lint success.
-The installed optimized debug remains 08e6098, version 0.1.0/code 4, at 13,160,344
-signed bytes; its 48 actual selected unit-test bodies and bounded old-producer
-Java/nested-Bundle proof passed. Keep the historical bf2c77b release metrics and
-193-case qualification bound to their original revisions; do not add overlapping
-case counts or relabel old APKs as current source. The first isolated MCP attempt
-stopped before installation due queue/freshness timeout. The corrected fixture
-installed, but instrumentation exited 0 with empty output/no JUnit result and
-was correctly marked failed. QA was stopped and all QA packages verified absent
-after uninstall; primary-display/IME boundaries were unchanged. A targeted
-read-only Google callback lookup found only the debug app's AppAuth receiver.
-The instrumentation cause is undetermined; actual UI/lifecycle and live-provider
-completion remain unverified. No full-UI, all-bugs-fixed or performance claim follows from these
-bounded results. See docs/verification/current-fork-status.md.
+Current source is 0c48b9bc, committed and pushed. Production remains 058929ec;
+the five-file successor changes AndroidTests only. Neither revision has a new
+build result; the prepared 058929ec run was superseded before launch. Latest completed 54f10a7e produced five APKs and passed full release
+lint (zero errors, 4,088 warnings, two hints). Its 13 selected bodies completed:
+11 passed, two failed, none skipped; normal exit 1. Both original popup
+assertions and all five menu-contract cases passed. The search-focus production
+fix and Back test-selector correction are in 058929ec; eight toolbar cases
+await rerun. First run those eight cases and app FossVisualAndroidTest Kotlin
+compilation, then assemble five APKs and run full lint if that phase passes.
+
+54f10a7e signed candidates are release 7,627,183 bytes and optimized debug
+13,148,056 bytes; neither is installed over the personal app. Installed debug
+remains 08e6098, version 0.1.0/code 4, 13,160,344 signed bytes. Keep historical
+48-case, 193-case and saved-state results bound to their actual artifacts.
+
+Actual retained captures passed for the DBF private-display MCP preview and
+54f10a7e Home/standalone light/dark theme selectors; root and council reviewed
+the images. Display capture failed because UiAutomation excludes the private display;
+Motion stopped on a known read-only fixture label before animation. Neither
+produced a PNG or established a product defect. The reviewed AndroidTest
+corrections now validate retained windows for named fixtures and permit only
+the known localized no-certificate placeholder. A distinct google-signin-entry
+fixture renders the initial email-address screen with inert blank input.
+Compilation/runtime verification remain pending. A main-settings preflight
+stopped before instrumentation on unavailable foreground-window metadata;
+it supplies no Settings result. The visual QA pair remains installed and was
+last observed stopped; fresh reconciliation is pending. MCP QA was removed. No full settings/UI, live Google, real-send or performance pass follows.
+See docs/verification/latest-increment.md and current-fork-status.md.
 
 ## Commit attribution
 

@@ -18,4 +18,22 @@ Browser authorization remains the available path on devices with or without Goog
 
 This entry shortcut is separate from the reported failure to return from Google's browser page. It does not change or prove that callback fix. Existing callback routing work is recorded in [oauth-callback-routing.md](../bugs/oauth-callback-routing.md); the current source also retains attempt-scoped browser registration, durable one-time results, and discovery/storage generation checks. There is no new live-provider sign-in proof here.
 
-Five focused regression methods cover Google-hosted domains and owner replacement, other-provider/untrusted discovery, non-cooperative stale discovery, Back invalidating a queued launch, and cancellation followed by explicit retry. They use synthetic intents and actual setup/OAuth view models; no browser, credentials, or account data are accessed. At source revision `08e6098`, all five passed within 48 selected unit-test bodies across ten classes, with zero failures or skips and independent XML verification. The optimized app compiled, was signed on CM and was installed over the existing app without clearing data. The two separate androidTest APKs failed compilation in their isolated-display helper; the test-only correction is committed as `8817db8` and awaits compilation. Physical visual verification and live Google completion remain unverified. See [the recorded increment](latest-increment.md).
+Five focused regression methods cover Google-hosted domains and owner
+replacement, other-provider/untrusted discovery, stale discovery, Back
+invalidating a queued launch, and cancellation followed by explicit retry.
+They use synthetic intents and actual setup/OAuth view models; no browser,
+credentials or personal account data are accessed. All five passed within
+48 selected bodies at `08e6098`, whose optimized debug remains installed.
+
+The isolated APKs compile at `54f10a7e`. The existing
+`oauth-google-signin` fixture renders a later OAuth screen, so it cannot
+verify the initial **Sign in with Google** button. A separate `google-signin-entry`
+fixture is committed at `0c48b9bc`: it renders the actual initial email-address
+screen with inert blank input. It is source-reviewed but uncompiled and has no
+capture result. No capture pass is claimed for either Google screen.
+
+A read-only package-manager lookup found one matching callback handler,
+the debug app's AppAuth receiver. That verifies registration only. It neither
+proves browser return nor explains why the user's Google page stayed open.
+Live Google completion and native Play Services authorization remain
+unverified. See [the recorded increment](latest-increment.md).

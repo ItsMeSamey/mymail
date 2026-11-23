@@ -1,6 +1,6 @@
 # Settings simplification ledger
 
-This ledger records settings removed or made automatic, including the latest Compose, contact-color and duplicate Notifications simplifications. Hidden controls are distinguished from removed capabilities.
+This ledger records settings removed or made automatic, including the latest compose-button, contact-color and duplicate Notifications simplifications. Hidden controls are distinguished from removed capabilities.
 
 ## Latest simplifications
 
@@ -55,4 +55,30 @@ Further blanket flattening was rejected: Fonts contains11 accessibility controls
 
 ## Validation boundary
 
-The latest eight-file implementation passed independent source review, hash guards, XML parsing and whitespace checks. Four behavior regressions were added and the existing resource/search regression was extended. RD app compilation and all 48 selected unit-test bodies passed at `08e6098`, including the fixed-policy, import/export, search and native preference regressions. The signed update is installed on CM. The original separate androidTest APK builds failed on nullable task-info access; the two-file correction compiled at `8817db8`, where release and corrected test APK assemblies succeeded. However, explicit full `lintFossRelease` failed with 132 errors, 4,249 warnings and two hints. The reviewed fixes are committed at `462010de`; the next build/full-lint result is pending. These source corrections add no new test or UI pass. The first isolated MCP install attempt stopped before starting because CM queue delay exceeded an overly strict 20-second lease-freshness threshold; no QA app was installed in that attempt. The corrected `8817db8` MCP fixture then installed successfully, but its instrumentation returned empty output with no JUnit result despite exit 0, so validation failed. Primary-display/IME boundaries stayed unchanged; QA was stopped and all QA packages were uninstalled and verified absent. The cause remains undetermined, and no actual UI qualification is claimed. Physical UI checks remain pending. See [the recorded increment](latest-increment.md); earlier qualified results are not substituted for these executions. The separate source-reviewed cleanup removes two unused color-picker files, their UI handlers, 219 translated label nodes and two editor resource nodes (35,604 source/resource bytes). Backup keys and inactive stored colors remain compatible. This is not an APK-size measurement.
+The installed `08e6098` implementation passed 48 selected unit-test bodies,
+including fixed-policy, import/export, search and native-preference cases.
+At `dbf749c5`, all seven selected native-settings cases passed.
+The later `54f10a7e` build produced all five APKs and passed full release lint;
+its focused test batch was 11 passed/two failed. The `058929ec`
+search-focus and Back-selector corrections await the eight-case rerun.
+
+Actual standalone light/dark native theme-selector captures passed and were
+visually reviewed. The Display screen capture failed because Android excludes private displays
+from UiAutomation, before producing a PNG. The reviewed named-fixture retained-
+window correction is committed in `0c48b9bc` but awaits compilation and runtime
+checks. A separate main-settings preflight stopped before instrumentation;
+it supplies no Settings result. Interaction remains pending.
+These results do not establish complete settings rendering or behavior.
+
+A bounded Display/Interaction audit found no further dead or duplicated visible
+control. Interaction has seven rows without a nested preference screen; Fonts
+retains 11 independent accessibility/typography choices. The `f5225893`
+cleanup removed 275 obsolete adapter lines (11,614 source bytes), including
+retired theme, animation, quiet-time and sync branches. It removed no additional
+visible setting. Compatible stored/export keys, fixed-policy enforcement and
+per-mailbox replacements remain.
+
+The earlier picker cleanup removed two source files, handlers, 219 translated
+labels and two editor resources (35,604 source/resource bytes). These source
+counts are not APK savings. See [the latest increment](latest-increment.md)
+for exact build, artifact and installation boundaries.
