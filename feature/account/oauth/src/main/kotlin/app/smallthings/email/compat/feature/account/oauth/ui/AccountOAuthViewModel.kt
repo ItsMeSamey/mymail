@@ -49,7 +49,7 @@ class AccountOAuthViewModel(
     }
 
     override suspend fun collectEffects(onEffect: (Effect) -> Unit) {
-        super.collectEffects { effect ->
+        super<BaseViewModel>.collectEffects { effect ->
             if (effect.attemptId == attemptId) onEffect(effect)
         }
     }
