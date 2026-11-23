@@ -35,7 +35,10 @@ internal class McpVisualFixture private constructor(
     val host: McpApprovalTestActivity,
     val fixtureId: String,
 ) : AutoCloseable {
-    val isSend = fixtureId == SEND_PREVIEW
+    private val expectedNightMode = nightMode(fixtureId)
+    private val darkTheme = expectedNightMode == Configuration.UI_MODE_NIGHT_YES
+    private val layoutId = if (darkTheme) fixtureId.removeSuffix("-dark") + "-light" else fixtureId
+    val isSend = layoutId == SEND_PREVIEW
     val renderer: String get() = if (isSend) "McpOperationReviewSheet/McpNativeSheet"
         else "McpConnectionFormView"
     val window: Window get() = nativeSheet?.dialog?.window ?: host.window
@@ -64,13 +67,13 @@ internal class McpVisualFixture private constructor(
     private fun install() {
         requireMain()
         check(fixtureId in IDS)
-        check(!environment.darkTheme) { "These fixtures intentionally capture native light appearance." }
+        check(environment.darkTheme == darkTheme) { "Native palette must match the requested fixture theme." }
         check((host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_NO) { "The fixture Activity must own a local light configuration." }
+            expectedNightMode) { "The fixture Activity must own its local night configuration." }
         host.enableEdgeToEdge()
         WindowCompat.getInsetsController(host.window, host.window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
         }
         root = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
@@ -135,7 +138,7 @@ internal class McpVisualFixture private constructor(
     fun preparePositionOrPreview() {
         requireMain()
         check(activityReady())
-        if (fixtureId == POLICY_BOTTOM) {
+        if (layoutId == POLICY_BOTTOM) {
             scroll.scrollTo(0, scroll.getChildAt(0).height)
         }
         if (isSend) {
@@ -160,7 +163,14 @@ internal class McpVisualFixture private constructor(
         requireMain()
         check(!closed)
         check((host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_NO)
+            expectedNightMode)
+        check(host.reverbUiEnvironment().darkTheme == darkTheme)
+        if (openedPreview) {
+            val actual = checkNotNull(nativeSheet)
+            check((actual.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                expectedNightMode) { "The production sheet must inherit the fixture theme." }
+            check(actual.context.reverbUiEnvironment().darkTheme == darkTheme)
+        }
         controller.assertUnchanged(if (openedPreview) 1 else 0)
         val state = vm.state.value
         check(!state.loading && state.busy.isEmpty() && state.notice == null && !state.bodyLoading)
@@ -202,7 +212,12 @@ internal class McpVisualFixture private constructor(
             .put("intentionalRedesign", true)
             .put("productionRenderer", renderer)
             .put("activityShell", "synthetic native shell; production content renderer")
-            .put("effectiveRendererTheme", "light")
+            .put("effectiveRendererTheme", if (environment.darkTheme) "dark" else "light")
+            .put("layoutFixture", layoutId)
+            .put("activityNightMode", host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+            .put("windowNightMode", window.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+            .put("windowLightStatusBars", WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars)
+            .put("windowLightNavigationBars", WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars)
             .put("themeOverrideScope", "fixture-activity")
             .put("storedSettingsModified", false)
             .put("backendReads", 0)
@@ -249,7 +264,13 @@ internal class McpVisualFixture private constructor(
         const val POLICY_TOP = "mcp-policy-top-light"
         const val POLICY_BOTTOM = "mcp-policy-bottom-light"
         const val SEND_PREVIEW = "mcp-send-preview-light"
-        val IDS = setOf(POLICY_TOP, POLICY_BOTTOM, SEND_PREVIEW)
+        private val LIGHT_IDS = setOf(POLICY_TOP, POLICY_BOTTOM, SEND_PREVIEW)
+        val IDS = LIGHT_IDS + LIGHT_IDS.map { it.removeSuffix("-light") + "-dark" }
+
+        fun nightMode(fixtureId: String): Int {
+            require(fixtureId in IDS)
+            return if (fixtureId.endsWith("-dark")) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        }
 
         fun create(host: McpApprovalTestActivity, fixtureId: String): McpVisualFixture {
             val value = McpVisualFixture(host, fixtureId)

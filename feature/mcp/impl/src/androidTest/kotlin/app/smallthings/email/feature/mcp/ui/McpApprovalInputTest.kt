@@ -184,16 +184,23 @@ class McpApprovalInputTest {
 class McpApprovalTestActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
-        // A framework light theme does not override uiMode used by native palette fallbacks.
-        // Set only this Activity's night qualifier, before its resources/theme/window are read.
-        // A partial Configuration preserves the current locale, font scale and display metrics.
-        applyOverrideConfiguration(Configuration().apply { uiMode = Configuration.UI_MODE_NIGHT_NO })
+        // Apply only this Activity's qualifier before native palette/theme/window resolution.
+        // Other input tests retain their original light fixture; locale/font/display metrics are preserved.
+        val args = InstrumentationRegistry.getArguments()
+        val fixtureNightMode = if (args.getString("visualCapture") == "true") {
+            check(args.getString("visualFixtureScope") == "synthetic-mcp-ui")
+            McpVisualFixture.nightMode(checkNotNull(args.getString("visualFixture")))
+        } else {
+            Configuration.UI_MODE_NIGHT_NO
+        }
+        applyOverrideConfiguration(Configuration().apply { uiMode = fixtureNightMode })
     }
 
     lateinit var anchor: FrameLayout
         private set
     override fun onCreate(savedInstanceState: Bundle?) {
-        setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        setTheme(if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(savedInstanceState)
         anchor = FrameLayout(this)
         setContentView(anchor)
