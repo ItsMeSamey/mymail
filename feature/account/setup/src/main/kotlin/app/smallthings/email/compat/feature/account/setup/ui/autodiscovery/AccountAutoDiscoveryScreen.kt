@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.compat.autodiscovery.api.ImapServerSettings
 import app.smallthings.email.compat.autodiscovery.api.SmtpServerSettings
+import app.smallthings.email.compat.feature.account.oauth.R as OAuthR
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthView
 import app.smallthings.email.compat.feature.account.setup.R
 import app.smallthings.email.compat.feature.account.setup.ui.NativeSetupScreen
@@ -107,6 +108,12 @@ internal fun AccountAutoDiscoveryScreen(
         viewModel.event(Event.EmailAddressChanged(it))
     }
     email.view.editor.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS)
+    val googleSignIn = screen.button(context.getString(OAuthR.string.account_oauth_sign_in_with_google_button)) {
+        viewModel.event(Event.OnGoogleSignInClicked)
+    }.also {
+        it.tag = "GoogleSignInEntry"
+        screen.add(it)
+    }
     val password = screen.field(context.getString(R.string.account_setup_native_password),
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) {
         viewModel.event(Event.PasswordChanged(it))
@@ -152,6 +159,7 @@ internal fun AccountAutoDiscoveryScreen(
         retry.visibility = if (state.error != null) View.VISIBLE else View.GONE
         qrReveal.visible(ready && state.emailAddress.value.isBlank())
         email.view.visibility = if (ready) View.VISIBLE else View.GONE
+        googleSignIn.visibility = if (ready && state.configStep == ConfigStep.EMAIL_ADDRESS) View.VISIBLE else View.GONE
         email.bind(state.emailAddress.value, state.emailAddress.error?.toAutoDiscoveryValidationErrorString(context.resources))
         password.view.visibility = if (ready && state.configStep == ConfigStep.PASSWORD) View.VISIBLE else View.GONE
         password.bind(state.password.value, state.password.error?.toAutoDiscoveryValidationErrorString(context.resources))
