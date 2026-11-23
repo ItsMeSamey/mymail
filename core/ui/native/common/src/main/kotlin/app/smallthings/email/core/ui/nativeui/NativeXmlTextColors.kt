@@ -163,15 +163,23 @@ internal class NativeXmlColorSource(
 
     init {
         val values = context.obtainStyledAttributes(attrs, intArrayOf(attribute, android.R.attr.textAppearance), defStyleAttr, 0)
+        val raw = attrs?.let { context.resources.obtainAttributes(it, intArrayOf(attribute)) }
         try {
             appearance = values.getResourceId(1, 0)
-            val name = context.resources.getResourceEntryName(attribute)
-            val raw = attrs?.getAttributeValue("http://schemas.android.com/apk/res/android", name)
-            val reference = attrs?.getAttributeResourceValue("http://schemas.android.com/apk/res/android", name, 0) ?: 0
-            directAttribute = if (raw?.startsWith("?") == true) reference else 0
-            directResource = if (raw?.startsWith("@") == true) reference else 0
-            literal = if (raw != null && directAttribute == 0 && directResource == 0) values.getColorStateList(0) else null
+            // XmlBlock.getAttributeResourceValue excludes TYPE_ATTRIBUTE. Read without a theme
+            // so ?attr identity survives instead of freezing its currently resolved RGB value.
+            val value = raw?.peekValue(0)
+            directAttribute = if (value?.type == TypedValue.TYPE_ATTRIBUTE) value.data else 0
+            directResource = when {
+                directAttribute != 0 -> 0
+                value == null -> 0
+                value.resourceId != 0 -> value.resourceId
+                value.type == TypedValue.TYPE_REFERENCE -> value.data
+                else -> 0
+            }
+            literal = if (value != null && directAttribute == 0 && directResource == 0) values.getColorStateList(0) else null
         } finally {
+            raw?.recycle()
             values.recycle()
         }
     }
