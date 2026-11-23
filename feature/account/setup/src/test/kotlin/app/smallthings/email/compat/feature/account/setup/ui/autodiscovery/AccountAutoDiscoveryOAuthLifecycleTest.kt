@@ -106,6 +106,53 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
         }
     }
 
+    @Test
+    fun `old browser cancellation cannot target a later attempt for the same email`() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val registry = RecordingRegistry()
+        val oauth = OAuthModel()
+        val setup = SetupModel(oauth)
+        try {
+            setup.showOAuth("a@example.test")
+            val root = screen(RegistryContext(activity, registry), activity, setup)
+            activity.setContentView(root)
+            idle()
+            root.findViewWithTag<View>("AccountOAuthContent").buttons().single { it.isShown }.performClick()
+            idle()
+            val oldRequest = registry.launches.single()
+
+            setup.initState(AccountAutoDiscoveryContract.State())
+            idle()
+            setup.showOAuth("b@example.test")
+            idle()
+            setup.initState(AccountAutoDiscoveryContract.State())
+            idle()
+            setup.showOAuth("a@example.test")
+            idle()
+            assertThat(registry.dispatchResult(
+                oldRequest, Activity.RESULT_CANCELED,
+                Intent("test.synthetic.old").putExtra("marker", "obsolete"),
+            )).isTrue()
+            idle()
+            assertThat(oauth.deliveries).isEqualTo(emptyList<String>())
+
+            root.findViewWithTag<View>("AccountOAuthContent").buttons().single { it.isShown }.performClick()
+            idle()
+            val currentRequest = registry.launches.last()
+            assertThat(currentRequest != oldRequest).isTrue()
+            assertThat(registry.dispatchResult(
+                currentRequest, Activity.RESULT_OK,
+                Intent("test.synthetic.current").putExtra("marker", "current"),
+            )).isTrue()
+            idle()
+            assertThat(oauth.deliveries).isEqualTo(listOf("a@example.test:current"))
+        } finally {
+            activity.setContentView(FrameLayout(activity))
+            controller.pause().stop().destroy()
+        }
+    }
+
     private fun screen(context: Context, owner: ComponentActivity, model: SetupModel): View =
         AccountAutoDiscoveryScreen(
             context, owner, onNext = {}, onBack = {}, onScanQrCodeClick = {},
@@ -153,13 +200,20 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
         AccountOAuthContract.Effect>(AccountOAuthContract.State(), durableEffects = true),
         AccountOAuthContract.ViewModel {
         val deliveries = mutableListOf<String>()
-        override fun initState(state: AccountOAuthContract.State) = updateState { state }
+        override var attemptId = java.util.UUID.randomUUID().toString()
+            private set
+        override fun invalidate() { attemptId = java.util.UUID.randomUUID().toString() }
+        override fun initState(state: AccountOAuthContract.State) {
+            invalidate()
+            updateState { state }
+        }
         override fun event(event: AccountOAuthContract.Event) {
             when (event) {
                 AccountOAuthContract.Event.SignInClicked ->
-                    emitEffect(AccountOAuthContract.Effect.LaunchOAuth(Intent("test.synthetic.oauth.request")))
-                is AccountOAuthContract.Event.OnOAuthResult ->
+                    emitEffect(AccountOAuthContract.Effect.LaunchOAuth(Intent("test.synthetic.oauth.request"), attemptId))
+                is AccountOAuthContract.Event.OnOAuthResult -> if (event.attemptId == attemptId) {
                     deliveries.add(state.value.emailAddress + ":" + event.data?.getStringExtra("marker"))
+                }
                 else -> Unit
             }
         }

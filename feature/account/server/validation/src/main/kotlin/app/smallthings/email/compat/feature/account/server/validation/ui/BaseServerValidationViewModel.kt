@@ -55,6 +55,7 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun loadAccountStateAndValidate() {
+        oAuthViewModel.invalidate()
         updateState {
             accountStateRepository.getState().toServerValidationState(isIncomingValidation)
         }
@@ -114,6 +115,7 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun onOAuthResult(result: OAuthResult) {
+        if (!state.value.needsAuthorization || result.attemptId != oAuthViewModel.attemptId) return
         if (result is OAuthResult.Success) {
             accountStateRepository.setAuthorizationState(result.authorizationState)
             updateState {
@@ -251,11 +253,13 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun navigateBack() {
+        oAuthViewModel.invalidate()
         viewModelScope.coroutineContext.cancelChildren()
         emitEffect(Effect.NavigateBack)
     }
 
     private fun navigateNext() {
+        oAuthViewModel.invalidate()
         viewModelScope.coroutineContext.cancelChildren()
         emitEffect(Effect.NavigateNext)
     }

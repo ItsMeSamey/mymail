@@ -53,11 +53,13 @@ interface AccountAutoDiscoveryContract {
     }
 
     sealed class Effect {
+        abstract val configurationGeneration: Long
         data class NavigateNext(
             val result: AutoDiscoveryUiResult,
+            override val configurationGeneration: Long = 0,
         ) : Effect()
 
-        data object NavigateBack : Effect()
+        data class NavigateBack(override val configurationGeneration: Long = 0) : Effect()
     }
 
     interface Validator {

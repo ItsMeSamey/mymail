@@ -8,6 +8,8 @@ import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 interface AccountOAuthContract {
 
     interface ViewModel : UnidirectionalViewModel<State, Event, Effect> {
+        val attemptId: String
+        fun invalidate()
         fun initState(state: State)
     }
 
@@ -29,23 +31,27 @@ interface AccountOAuthContract {
         data class OnOAuthResult(
             val resultCode: Int,
             val data: Intent?,
+            val attemptId: String,
         ) : Event
 
-        object OnBrowserUnavailable : Event
+        data class OnBrowserUnavailable(val attemptId: String) : Event
         object SignInClicked : Event
         object OnBackClicked : Event
         object OnRetryClicked : Event
     }
 
     sealed interface Effect {
+        val attemptId: String
         data class LaunchOAuth(
             val intent: Intent,
+            override val attemptId: String,
         ) : Effect
 
         data class NavigateNext(
             val state: AuthorizationState,
+            override val attemptId: String,
         ) : Effect
-        object NavigateBack : Effect
+        data class NavigateBack(override val attemptId: String) : Effect
     }
 
     sealed interface Error {

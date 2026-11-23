@@ -88,7 +88,7 @@ class AccountOAuthViewModelTest {
         testSubject.event(Event.SignInClicked)
 
         assertThat(turbines.effectTurbine.awaitItem()).isEqualTo(
-            Effect.LaunchOAuth(intent),
+            Effect.LaunchOAuth(intent, testSubject.attemptId),
         )
     }
 
@@ -123,7 +123,7 @@ class AccountOAuthViewModelTest {
         )
 
         assertThat(turbines.effectTurbine.awaitItem()).isEqualTo(
-            Effect.LaunchOAuth(intent),
+            Effect.LaunchOAuth(intent, testSubject.attemptId),
         )
     }
 
@@ -137,7 +137,7 @@ class AccountOAuthViewModelTest {
         )
         val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
 
-        testSubject.event(Event.OnOAuthResult(resultCode = Activity.RESULT_OK, data = intent))
+        testSubject.event(Event.OnOAuthResult(resultCode = Activity.RESULT_OK, data = intent, attemptId = testSubject.attemptId))
 
         val loadingState = initialState.copy(isLoading = true)
 
@@ -149,7 +149,7 @@ class AccountOAuthViewModelTest {
 
         assertThat(turbines.stateTurbine.awaitItem()).isEqualTo(successState)
         assertThat(turbines.effectTurbine.awaitItem()).isEqualTo(
-            Effect.NavigateNext(authorizationState),
+            Effect.NavigateNext(authorizationState, testSubject.attemptId),
         )
     }
 
@@ -162,7 +162,7 @@ class AccountOAuthViewModelTest {
         )
         val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
 
-        testSubject.event(Event.OnOAuthResult(resultCode = Activity.RESULT_CANCELED, data = intent))
+        testSubject.event(Event.OnOAuthResult(resultCode = Activity.RESULT_CANCELED, data = intent, attemptId = testSubject.attemptId))
 
         assertThat(turbines.stateTurbine.awaitItem()).isEqualTo(
             initialState.copy(
@@ -199,7 +199,7 @@ class AccountOAuthViewModelTest {
             )
             val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
 
-            testSubject.event(Event.OnOAuthResult(resultCode = Activity.RESULT_OK, data = intent))
+            testSubject.event(Event.OnOAuthResult(resultCode = Activity.RESULT_OK, data = intent, attemptId = testSubject.attemptId))
 
             val loadingState = initialState.copy(isLoading = true)
 
@@ -224,7 +224,7 @@ class AccountOAuthViewModelTest {
             )
             val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
 
-            testSubject.event(Event.OnOAuthResult(resultCode = Activity.RESULT_OK, data = intent))
+            testSubject.event(Event.OnOAuthResult(resultCode = Activity.RESULT_OK, data = intent, attemptId = testSubject.attemptId))
 
             val loadingState = initialState.copy(isLoading = true)
 
@@ -245,7 +245,7 @@ class AccountOAuthViewModelTest {
 
         viewModel.event(Event.OnBackClicked)
 
-        assertThat(turbines.effectTurbine.awaitItem()).isEqualTo(Effect.NavigateBack)
+        assertThat(turbines.effectTurbine.awaitItem()).isEqualTo(Effect.NavigateBack(viewModel.attemptId))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -265,7 +265,7 @@ class AccountOAuthViewModelTest {
         }
 
         // The browser can finish while the activity is stopped.
-        testSubject.event(Event.OnOAuthResult(Activity.RESULT_OK, intent))
+        testSubject.event(Event.OnOAuthResult(Activity.RESULT_OK, intent, testSubject.attemptId))
         advanceUntilIdle()
         assertThat(delivered).isEqualTo(emptyList<Effect>())
 
@@ -279,7 +279,7 @@ class AccountOAuthViewModelTest {
         }
         resumedOwner.lifecycle.currentState = Lifecycle.State.STARTED
         runCurrent()
-        assertThat(delivered).isEqualTo(listOf(Effect.NavigateNext(authorization)))
+        assertThat(delivered).isEqualTo(listOf(Effect.NavigateNext(authorization, testSubject.attemptId)))
         resumedOwner.lifecycle.currentState = Lifecycle.State.DESTROYED
         runCurrent()
 
@@ -291,7 +291,7 @@ class AccountOAuthViewModelTest {
         }
         replacementOwner.lifecycle.currentState = Lifecycle.State.STARTED
         runCurrent()
-        assertThat(delivered).isEqualTo(listOf(Effect.NavigateNext(authorization)))
+        assertThat(delivered).isEqualTo(listOf(Effect.NavigateNext(authorization, testSubject.attemptId)))
         replacementOwner.lifecycle.currentState = Lifecycle.State.DESTROYED
     }
 

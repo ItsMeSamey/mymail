@@ -13,6 +13,10 @@ import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContrac
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.Event
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.State
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.ViewModel
+import java.util.UUID
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
@@ -27,7 +31,31 @@ class AccountOAuthViewModel(
     private val logger: Logger,
 ) : BaseViewModel<State, Event, Effect>(initialState, durableEffects = true), ViewModel {
 
+    override var attemptId: String = UUID.randomUUID().toString()
+        private set
+    private var exchangeJob: Job? = null
+    private var resultReceived = false
+
+    private fun nextAttempt() {
+        attemptId = UUID.randomUUID().toString()
+        exchangeJob?.cancel()
+        exchangeJob = null
+        resultReceived = false
+    }
+
+    override fun invalidate() {
+        nextAttempt()
+        updateState { it.copy(isLoading = false, error = null) }
+    }
+
+    override suspend fun collectEffects(onEffect: (Effect) -> Unit) {
+        super.collectEffects { effect ->
+            if (effect.attemptId == attemptId) onEffect(effect)
+        }
+    }
+
     override fun initState(state: State) {
+        nextAttempt()
         val isGoogleSignIn = checkIsGoogleSignIn.execute(state.hostname)
 
         updateState {
@@ -39,8 +67,11 @@ class AccountOAuthViewModel(
 
     override fun event(event: Event) {
         when (event) {
-            is Event.OnOAuthResult -> onOAuthResult(event.resultCode, event.data)
-            Event.OnBrowserUnavailable -> updateErrorState(Error.BrowserNotAvailable)
+            is Event.OnOAuthResult -> onOAuthResult(event)
+            is Event.OnBrowserUnavailable -> if (event.attemptId == attemptId && !resultReceived) {
+                resultReceived = true
+                updateErrorState(Error.BrowserNotAvailable)
+            }
             Event.SignInClicked -> onSignIn()
             Event.OnBackClicked -> navigateBack()
             Event.OnRetryClicked -> onRetry()
@@ -48,6 +79,8 @@ class AccountOAuthViewModel(
     }
 
     private fun onSignIn() {
+        nextAttempt()
+        updateState { it.copy(isLoading = false, error = null) }
         val result = try {
             getOAuthRequestIntent.execute(
                 hostname = state.value.hostname,
@@ -74,7 +107,7 @@ class AccountOAuthViewModel(
                 updateErrorState(Error.BrowserNotAvailable)
 
             is AuthorizationIntentResult.Success -> {
-                emitEffect(Effect.LaunchOAuth(result.intent))
+                emitEffect(Effect.LaunchOAuth(result.intent, attemptId))
             }
         }
     }
@@ -88,13 +121,13 @@ class AccountOAuthViewModel(
         onSignIn()
     }
 
-    private fun onOAuthResult(resultCode: Int, data: Intent?) {
-        if (resultCode == Activity.RESULT_OK && data != null) {
-            finishSignIn(data)
+    private fun onOAuthResult(event: Event.OnOAuthResult) {
+        if (event.attemptId != attemptId || resultReceived) return
+        resultReceived = true
+        if (event.resultCode == Activity.RESULT_OK && event.data != null) {
+            finishSignIn(event.data)
         } else {
-            updateState { state ->
-                state.copy(error = Error.Canceled)
-            }
+            updateErrorState(Error.Canceled)
         }
     }
 
@@ -104,8 +137,12 @@ class AccountOAuthViewModel(
                 isLoading = true,
             )
         }
-        viewModelScope.launch {
-            when (val result = finishOAuthSignIn.execute(data)) {
+        val capturedAttempt = attemptId
+        exchangeJob = viewModelScope.launch {
+            val result = finishOAuthSignIn.execute(data)
+            currentCoroutineContext().ensureActive()
+            if (capturedAttempt != attemptId) return@launch
+            when (result) {
                 AuthorizationResult.BrowserNotAvailable -> updateErrorState(Error.BrowserNotAvailable)
 
                 AuthorizationResult.Canceled -> updateErrorState(Error.Canceled)
@@ -129,9 +166,12 @@ class AccountOAuthViewModel(
         )
     }
 
-    private fun navigateBack() = emitEffect(Effect.NavigateBack)
+    private fun navigateBack() {
+        invalidate()
+        emitEffect(Effect.NavigateBack(attemptId))
+    }
 
     private fun navigateNext(authorizationState: AuthorizationState) {
-        emitEffect(Effect.NavigateNext(authorizationState))
+        emitEffect(Effect.NavigateNext(authorizationState, attemptId))
     }
 }

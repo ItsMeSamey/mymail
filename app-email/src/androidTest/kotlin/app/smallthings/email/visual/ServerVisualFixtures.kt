@@ -85,6 +85,8 @@ internal object ServerVisualFixtures {
     }
 
     private class OAuthFixtureVm(initial: OAuth.State) : OAuth.ViewModel {
+        override val attemptId = "visual-fixture"
+        override fun invalidate() = Unit
         override val state = MutableStateFlow(initial)
         override val effect = MutableSharedFlow<OAuth.Effect>()
         override fun event(event: OAuth.Event) = Unit

@@ -12,6 +12,11 @@ class FakeAccountOAuthViewModel :
     ),
     AccountOAuthContract.ViewModel {
 
-    override fun initState(state: AccountOAuthContract.State) = Unit
+    override var attemptId: String = java.util.UUID.randomUUID().toString()
+        private set
+
+    override fun invalidate() { attemptId = java.util.UUID.randomUUID().toString() }
+
+    override fun initState(state: AccountOAuthContract.State) = invalidate()
     override fun event(event: AccountOAuthContract.Event) = Unit
 }
