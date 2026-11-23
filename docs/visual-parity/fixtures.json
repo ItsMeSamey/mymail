@@ -844,7 +844,7 @@
     "authority": "Latest user steering supersedes blanket original-screen pixel identity",
     "homeAndEmailList": "Prioritize paired same-source layout familiarity: hierarchy, row density, sender/subject/preview ordering, navigation and action placement. Exact zero differing pixels is not required.",
     "otherScreens": "Reverb/native library consistency, meaningful state presentation, interaction/lifecycle and accessibility. Original screenshots are historical/reference data, not acceptance goldens.",
-    "nativeLibraryCommit": "8e61fca8434598620ab77cf04e91ee0e4a5733f3",
+    "nativeLibraryCommit": "c04ff12765a2c4962fda94a207bb877111846c5d",
     "nativeLibraryGuide": "/data/data/com.termux/files/home/projects/email/build/termux/gradle-home/caches/rc-kotlin-ui/8e61fca8434598620ab77cf04e91ee0e4a5733f3/docs/appearance-controls.md",
     "nativeLibraryProvenance": "/data/data/com.termux/files/home/projects/email/build/termux/gradle-home/caches/rc-kotlin-ui/8e61fca8434598620ab77cf04e91ee0e4a5733f3/SOURCE-appearance-controls.md",
     "reverbSourceSnapshot": "88446459ac2ce5e43ad224eb27af18fa80208e98",

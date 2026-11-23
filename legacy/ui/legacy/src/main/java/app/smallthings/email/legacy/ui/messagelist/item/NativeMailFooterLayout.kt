@@ -48,7 +48,7 @@ class NativeMailFooterLayout @JvmOverloads constructor(
                 background = recipe
             } else {
                 check(existing.numberOfLayers == recipe.numberOfLayers)
-                existing.setColor(recipe.color)
+                existing.setColor(style.rippleColors())
                 for (index in 0 until recipe.numberOfLayers) {
                     existing.setDrawable(index, recipe.getDrawable(index))
                 }
