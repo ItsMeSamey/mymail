@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.core.ui.account"
+    namespace = "app.smallthings.email.core.ui.account"
 }
 
 dependencies {

@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmp)
+    id(EmailPlugins.Library.kmp)
 }
 
 description = "Public constants (plugin id, CLI option names) shared between the PII-safe compiler plugin " +
@@ -8,6 +8,6 @@ description = "Public constants (plugin id, CLI option names) shared between the
 kotlin {
     explicitApi()
     android {
-        namespace = "net.thunderbird.piisafe.annotation"
+        namespace = "app.smallthings.email.piisafe.annotation"
     }
 }

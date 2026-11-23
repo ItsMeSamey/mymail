@@ -9,7 +9,7 @@
     android:paddingRight="24dp"
     android:paddingTop="24dp"
     android:paddingBottom="24dp"
-    tools:context="com.fsck.k9.activity.compose.PgpEnabledErrorDialog"
+    tools:context="app.smallthings.email.legacy.activity.compose.PgpEnabledErrorDialog"
     >
 
     <com.google.android.material.textview.MaterialTextView

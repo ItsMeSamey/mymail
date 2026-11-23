@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.feature.navigation.drawer.api"
+    namespace = "app.smallthings.email.feature.navigation.drawer.api"
     resourcePrefix = "navigation_drawer_"
 }
 
@@ -12,6 +12,7 @@ codeCoverage {
 }
 
 dependencies {
+    api(libs.androidx.appcompat)
     api(projects.feature.account.api)
     api(projects.feature.mail.folder.api)
 }

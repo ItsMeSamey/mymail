@@ -5,7 +5,7 @@ import org.gradle.api.Project
  *
  * Use this for modules whose unit tests depend on code that is only available for the debug build type,
  * e.g. fakes in `src/debug` or `debugImplementation` dependencies. The release unit test variant itself stays
- * enabled, because AGP's Compose Preview task (since AGP 9.5) requires it.
+ * enabled so the variant remains available to other Android tooling.
  */
 fun Project.disableReleaseUnitTests() {
     tasks.matching { task ->

@@ -55,8 +55,8 @@ jobs:
       - name: Show disk usage
         uses: ./.github/actions/disk-usage
 
-  build-k9:
-    name: Build - K9 application
+  build-email:
+    name: Build - Email application
     runs-on: ubuntu-latest
     timeout-minutes: 90
     needs: [build-common]
@@ -69,11 +69,11 @@ jobs:
       - name: Setup Gradle environment
         uses: ./.github/actions/setup-gradle
 
-      - name: Build K9 application
-        run: ./gradlew :app-k9mail:assemble -Pminify=false
+      - name: Build Email application
+        run: ./gradlew :app-email:assemble :app-email:assembleFossVisualAndroidTest -Pminify=false
 
-  check-badging-k9:
-    name: Check - K9 badging
+  check-badging-email:
+    name: Check - Email badging
     runs-on: ubuntu-latest
     timeout-minutes: 90
     needs: [ build-common ]
@@ -86,71 +86,16 @@ jobs:
       - name: Setup Gradle environment
         uses: ./.github/actions/setup-gradle
 
-      - name: Check K9 Badging
+      - name: Check Email Badging
         run: |
-          ./gradlew :app-k9mail:checkFossReleaseBadging \
-                    :app-k9mail:checkFullReleaseBadging \
+          ./gradlew :app-email:checkFossBetaBadging \
+                    :app-email:checkFossDailyBadging \
+                    :app-email:checkFossReleaseBadging \
+                    :app-email:checkFullBetaBadging \
+                    :app-email:checkFullDailyBadging \
+                    :app-email:checkFullReleaseBadging \
                     -x assemble \
                     -x build
-
-  build-thunderbird:
-    name: Build - Thunderbird application
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    needs: [build-common]
-    steps:
-      - name: Checkout the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-
-      - name: Setup Gradle environment
-        uses: ./.github/actions/setup-gradle
-
-      - name: Build Thunderbird application
-        run: ./gradlew :app-thunderbird:assemble -Pminify=false
-
-  check-badging-thunderbird:
-    name: Check - Thunderbird badging
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    needs: [ build-common ]
-    steps:
-      - name: Checkout the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-
-      - name: Setup Gradle environment
-        uses: ./.github/actions/setup-gradle
-
-      - name: Check Thunderbird Badging
-        run: |
-          ./gradlew :app-thunderbird:checkFossBetaBadging \
-                    :app-thunderbird:checkFossDailyBadging \
-                    :app-thunderbird:checkFossReleaseBadging \
-                    :app-thunderbird:checkFullBetaBadging \
-                    :app-thunderbird:checkFullDailyBadging \
-                    :app-thunderbird:checkFullReleaseBadging \
-                    -x assemble \
-                    -x build
-
-  build-ui-catalog:
-    name: Build - UI-catalog application
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    needs: [build-common]
-    steps:
-      - name: Checkout the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-
-      - name: Setup Gradle environment
-        uses: ./.github/actions/setup-gradle
-
-      - name: Build App UI-catalog application in Debug mode
-        run: ./gradlew -p components :ui:catalog:assembleDebug
 
   quality-unit-test:
     name: Quality - Unit tests

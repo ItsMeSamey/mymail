@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_setup_native_retry">Retry</string>
+    <string name="account_setup_native_email_address">Email address</string>
+    <string name="account_setup_native_password">Password</string>
+    <string name="account_setup_native_import_qr">Import QR code</string>
+    <string name="account_setup_native_show_password">Show password</string>
+    <string name="account_setup_native_hide_password">Hide password</string>
+</resources>

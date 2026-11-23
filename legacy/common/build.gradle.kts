@@ -1,8 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 dependencies {
+    implementation(projects.core.preference.api)
     implementation(projects.legacy.core)
     implementation(projects.legacy.cryptoOpenpgp)
     implementation(projects.legacy.logging)
@@ -30,12 +31,13 @@ dependencies {
     annotationProcessor(libs.glide.compiler)
 
     testImplementation(projects.core.android.account.fake)
+    testImplementation(libs.mockito.kotlin)
     testImplementation(libs.robolectric)
     testImplementation(projects.feature.account.fake)
 }
 
 android {
-    namespace = "com.fsck.k9.common"
+    namespace = "app.smallthings.email.legacy.common"
 }
 
 codeCoverage {

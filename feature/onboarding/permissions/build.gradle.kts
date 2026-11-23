@@ -1,17 +1,19 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.onboarding.permissions"
+    namespace = "app.smallthings.email.compat.feature.onboarding.permissions"
     resourcePrefix = "onboarding_permissions_"
 }
 
 dependencies {
     implementation(projects.core.common)
     implementation(projects.core.android.permissions)
-    implementation(projects.core.ui.contract)
-    implementation(projects.feature.account.common)
+    api(projects.core.ui.contract)
+    implementation(projects.core.ui.theme.api)
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
 }
 
 codeCoverage {

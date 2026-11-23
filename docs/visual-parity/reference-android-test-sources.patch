@@ -1,0 +1,2236 @@
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/ExportVisualFixtures.kt
+@@ -0,0 +1,39 @@
++package app.smallthings.email.visual
++
++import android.view.View
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.ViewCompositionStrategy
++import androidx.fragment.app.FragmentActivity
++import com.fsck.k9.ui.settings.export.SettingsExportContract
++import com.fsck.k9.ui.settings.export.SettingsExportScreen
++import com.fsck.k9.ui.settings.export.SettingsListItem
++import net.thunderbird.core.ui.theme.api.FeatureThemeProvider
++import org.koin.core.context.GlobalContext
++
++/** Actual untouched-source export composable with immutable synthetic values and inert callbacks. */
++internal object ExportVisualFixtures {
++    val ids = setOf("export-selection-populated")
++
++    fun create(host: FragmentActivity, id: String): View {
++        require(id in ids)
++        val state = SettingsExportContract.State(settingsList = listOf(
++            SettingsListItem.GeneralSettings(selected = true),
++            SettingsListItem.Account(0, "Personal preview", "alex@example.invalid", selected = true),
++            SettingsListItem.Account(1, "Work preview", "alex@work.example.invalid", selected = false),
++        ))
++        val theme = GlobalContext.get().get<FeatureThemeProvider>()
++        return ComposeView(host).apply {
++            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
++            setContent {
++                theme.WithTheme {
++                    SettingsExportScreen(
++                        state = state,
++                        onExportClick = {},
++                        onShareClick = {},
++                        onSettingsListItemSelect = { _, _ -> },
++                    )
++                }
++            }
++        }
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/ImportResultsFixture.kt
+@@ -0,0 +1,95 @@
++package app.smallthings.email.visual
++
++import android.app.Activity
++import android.view.KeyEvent
++import android.view.MotionEvent
++import android.view.View
++import android.view.ViewGroup
++import android.view.Window
++import android.widget.TextView
++import androidx.fragment.app.Fragment
++import androidx.fragment.app.FragmentActivity
++import androidx.fragment.app.FragmentManager
++import androidx.recyclerview.widget.RecyclerView
++
++/**
++ * Binds synthetic result values through the real import fragment's existing private UI binder.
++ * Reflection stays in instrumentation: production visibility and workflow code remain unchanged.
++ * No import ViewModel event, document read, authorization action or account write is invoked.
++ */
++internal object ImportResultsFixture {
++    private val labels = listOf(
++        "Imported preview", "Password required preview", "Sign-in required preview", "Skipped preview", "Failed preview",
++    )
++
++    /** Must be called on the main thread after the real empty import overview is visible. */
++    fun bind(activity: Activity): AutoCloseable {
++        val fragment = importFragment(activity)
++        val prefix = if (VisualFixtureAdapter.sourceKind == "fork") {
++            "app.smallthings.email.compat.feature.settings.import.ui"
++        } else {
++            "app.k9mail.feature.settings.import.ui"
++        }
++        val modelClass = Class.forName("$prefix.SettingsImportUiModel")
++        val statusClass = Class.forName("$prefix.ImportStatus")
++        val generalClass = Class.forName("$prefix.SettingsListItem\$GeneralSettings")
++        val accountClass = Class.forName("$prefix.SettingsListItem\$Account")
++        val model = modelClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
++        val rows = mutableListOf<Any>(generalClass.getDeclaredConstructor().newInstance())
++        labels.forEachIndexed { index, label ->
++            rows += accountClass.getDeclaredConstructor(Integer.TYPE, String::class.java).newInstance(index, label)
++        }
++        modelClass.getDeclaredMethod("initializeSettingsList", List::class.java).invoke(model, rows)
++        val statuses = listOf(
++            "IMPORT_SUCCESS", "IMPORT_SUCCESS", "IMPORT_SUCCESS_PASSWORD_REQUIRED",
++            "IMPORT_SUCCESS_AUTHORIZATION_REQUIRED", "NOT_SELECTED", "IMPORT_FAILURE",
++        )
++        statuses.forEachIndexed { index, status ->
++            val value = checkNotNull(statusClass.enumConstants.firstOrNull { (it as Enum<*>).name == status })
++            modelClass.getDeclaredMethod("setSettingsListState", Integer.TYPE, statusClass).invoke(model, index, value)
++        }
++        modelClass.getDeclaredMethod("updateCloseButtonAndImportStatusText").invoke(model)
++        // Production creates its ViewHolder locally; the private extension is a Fragment method.
++        val update = fragment.javaClass.declaredMethods.single {
++            it.name == "updateUi" && it.parameterTypes.size == 2 && it.parameterTypes[1] == modelClass
++        }.apply { isAccessible = true }
++        val holder = update.parameterTypes[0].getDeclaredConstructor(View::class.java)
++            .apply { isAccessible = true }.newInstance(fragment.requireView())
++        update.invoke(fragment, holder, model)
++
++        // Keep this render-only result fixture from dispatching user input into the real workflow.
++        val window = activity.window
++        val original = checkNotNull(window.callback)
++        val blocked = object : Window.Callback by original {
++            override fun dispatchTouchEvent(event: MotionEvent): Boolean = true
++            override fun dispatchKeyEvent(event: KeyEvent): Boolean = true
++            override fun dispatchKeyShortcutEvent(event: KeyEvent): Boolean = true
++        }
++        window.callback = blocked
++        return AutoCloseable {
++            if (window.callback === blocked) window.callback = original
++        }
++    }
++
++    /** Must be called on the main thread; replay of the real VM's empty state fails this guard. */
++    fun isApplied(activity: Activity): Boolean {
++        val root = importFragment(activity).view ?: return false
++        val descendants = views(root).toList()
++        return descendants.filterIsInstance<RecyclerView>().any { it.adapter?.itemCount == 6 } &&
++            descendants.filterIsInstance<TextView>().any { it.isShown && it.text.toString() == labels.first() }
++    }
++
++    private fun importFragment(activity: Activity): Fragment {
++        val manager = (activity as FragmentActivity).supportFragmentManager
++        fun fragments(manager: FragmentManager): List<Fragment> =
++            manager.fragments.filter { it.isAdded }.flatMap { listOf(it) + fragments(it.childFragmentManager) }
++        return fragments(manager).single {
++            it.isVisible && it.javaClass.name.endsWith(".feature.settings.import.ui.SettingsImportFragment")
++        }
++    }
++
++    private fun views(view: View): Sequence<View> = sequence {
++        yield(view)
++        if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(views(view.getChildAt(index)))
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/MessageListVisualFixtures.kt
+@@ -0,0 +1,108 @@
++package app.smallthings.email.visual
++
++import android.view.View
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.ViewCompositionStrategy
++import androidx.fragment.app.FragmentActivity
++import androidx.lifecycle.ViewModel
++import androidx.lifecycle.ViewModelProvider
++import kotlinx.collections.immutable.persistentListOf
++import kotlinx.collections.immutable.persistentMapOf
++import kotlinx.coroutines.flow.MutableStateFlow
++import net.thunderbird.components.core.logging.Logger
++import net.thunderbird.core.common.state.StateMachine
++import net.thunderbird.core.ui.theme.api.FeatureThemeProvider
++import net.thunderbird.feature.mail.message.list.ui.MessageListContract
++import net.thunderbird.feature.mail.message.list.ui.event.MessageListEvent
++import net.thunderbird.feature.mail.message.list.ui.state.MessageListFooter
++import net.thunderbird.feature.mail.message.list.ui.state.MessageListMetadata
++import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
++import net.thunderbird.feature.mail.message.list.ui.state.PaginationUi
++import net.thunderbird.feature.notification.api.content.InAppNotification
++import net.thunderbird.feature.notification.api.receiver.InAppNotificationStream
++import org.koin.core.context.GlobalContext
++
++/**
++ * Original production Compose list, with matching synthetic state and an empty notification stream.
++ * Resolving the original stream eagerly observes only its local in-memory registry. This fixture
++ * does not claim to disable unrelated Application initialization or background work.
++ */
++internal class MessageListVisualFixtures : AutoCloseable {
++    private val koin = GlobalContext.get()
++    private val originalStream = koin.get<InAppNotificationStream>()
++    private val fixtureStream = object : InAppNotificationStream {
++        override val notifications = MutableStateFlow<Set<InAppNotification>>(emptySet())
++    }
++    private var closed = false
++
++    init {
++        koin.declare<InAppNotificationStream>(fixtureStream, allowOverride = true)
++    }
++
++    fun create(host: FragmentActivity): View {
++        val initial = MessageListState.LoadedMessages(
++            metadata = MessageListMetadata(
++                folder = null,
++                swipeActions = persistentMapOf(),
++                sortCriteriaPerAccount = persistentMapOf(),
++                isActive = true,
++                showAccountIndicator = true,
++                footer = MessageListFooter(showFooter = false),
++                paging = PaginationUi(endReached = true),
++            ),
++            preferences = MessageRowVisualFixtures.preferences,
++            messages = persistentListOf(
++                MessageRowVisualFixtures.message("message-row-new"),
++                MessageRowVisualFixtures.message("message-row-unread"),
++                MessageRowVisualFixtures.message("message-row-read"),
++            ),
++        )
++        val factory = object : ViewModelProvider.Factory {
++            @Suppress("UNCHECKED_CAST")
++            override fun <T : ViewModel> create(modelClass: Class<T>): T {
++                check(modelClass == FixtureVm::class.java)
++                return FixtureVm(initial, koin.get()) as T
++            }
++        }
++        val vm = ViewModelProvider(host, factory)[FixtureVm::class.java]
++        val theme = koin.get<FeatureThemeProvider>()
++        val renderer = koin.get<MessageListContract.MessageListScreenRenderer>()
++        return ComposeView(host).apply {
++            // Parent detaches the owned viewport before restoring the stream; dispose at that point.
++            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
++            setContent {
++                theme.WithTheme {
++                    renderer.Render(
++                        onEffect = {},
++                        modifier = Modifier.fillMaxSize(),
++                        viewModel = vm,
++                        inAppNotificationEventFilter = { false },
++                    )
++                }
++            }
++        }
++    }
++
++    /** Parent must detach its renderer and clear the owned host ViewModelStore before calling this. */
++    override fun close() {
++        if (closed) return
++        check(koin.get<InAppNotificationStream>() === fixtureStream) {
++            "Fixture stream ownership changed; refusing to overwrite another binding."
++        }
++        koin.declare<InAppNotificationStream>(originalStream, allowOverride = true)
++        closed = true
++    }
++
++    private class FixtureVm(initial: MessageListState, logger: Logger) :
++        MessageListContract.ViewModel(logger, emptyList()) {
++        override val stateMachine = object : StateMachine<MessageListState, MessageListEvent> {
++            override val currentState = MutableStateFlow(initial)
++            override val historyStack =
++                emptyList<StateMachine.StateTransitionRecord<MessageListState, MessageListEvent>>()
++
++            override suspend fun process(event: MessageListEvent): MessageListState = currentState.value
++        }
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/MessageRowVisualFixtures.kt
+@@ -0,0 +1,88 @@
++package app.smallthings.email.visual
++
++import android.view.View
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.ViewCompositionStrategy
++import androidx.fragment.app.FragmentActivity
++import kotlin.uuid.ExperimentalUuidApi
++import kotlin.uuid.Uuid
++import net.thunderbird.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
++import net.thunderbird.core.preference.display.visualSettings.message.list.UiDensity
++import net.thunderbird.core.ui.theme.api.FeatureThemeProvider
++import net.thunderbird.feature.account.AccountId
++import net.thunderbird.feature.mail.message.list.preferences.MessageListPreferences
++import net.thunderbird.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
++import net.thunderbird.feature.mail.message.list.ui.component.organism.NewMessageItem
++import net.thunderbird.feature.mail.message.list.ui.component.organism.ReadMessageItem
++import net.thunderbird.feature.mail.message.list.ui.component.organism.UnreadMessageItem
++import net.thunderbird.feature.mail.message.list.ui.state.Account
++import net.thunderbird.feature.mail.message.list.ui.state.Avatar
++import net.thunderbird.feature.mail.message.list.ui.state.ComposedAddressStyle
++import net.thunderbird.feature.mail.message.list.ui.state.ComposedAddressUi
++import net.thunderbird.feature.mail.message.list.ui.state.MessageItemUi
++import org.koin.core.context.GlobalContext
++
++/** Original production Compose rows with the same synthetic values as the native capture fixture. */
++@OptIn(ExperimentalUuidApi::class)
++internal object MessageRowVisualFixtures {
++    val ids = setOf("message-row-new", "message-row-unread", "message-row-read")
++    val expectedTextFragments = setOf("Alex Example", "Project update", "09:41")
++
++    val preferences = MessageListPreferences(
++        UiDensity.Compact, true, true, true, true, true, 2, MessageListDateTimeFormat.Contextual,
++    )
++
++    fun create(host: FragmentActivity, id: String): View {
++        require(id in ids)
++        val state = message(id)
++        val indicator = MessageItemAccountIndicator(state.account.color)
++        val theme = GlobalContext.get().get<FeatureThemeProvider>()
++        return ComposeView(host).apply {
++            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
++            setContent {
++                theme.WithTheme {
++                    when (id) {
++                        "message-row-new" -> NewMessageItem(state, preferences, indicator, {}, {}, {}, {})
++                        "message-row-read" -> ReadMessageItem(state, preferences, indicator, {}, {}, {}, {})
++                        else -> UnreadMessageItem(state, preferences, indicator, {}, {}, {}, {})
++                    }
++                }
++            }
++        }
++    }
++
++    fun message(id: String): MessageItemUi {
++        require(id in ids)
++        val account = Account(
++            AccountId(Uuid.parse("11111111-1111-4111-8111-111111111111")),
++            Color(0xff4b6cb7.toInt()),
++        )
++        return MessageItemUi(
++            state = when (id) {
++                "message-row-new" -> MessageItemUi.State.New
++                "message-row-read" -> MessageItemUi.State.Read
++                else -> MessageItemUi.State.Unread
++            },
++            id = id,
++            messageReference = id,
++            account = account,
++            senders = ComposedAddressUi(
++                "Alex Example",
++                ComposedAddressStyle.AllBold,
++                Avatar.Monogram("AE"),
++                account.color,
++            ),
++            subject = "Project update",
++            excerpt = "A deterministic preview of the message body.",
++            formattedReceivedAt = "09:41",
++            hasAttachments = true,
++            starred = true,
++            encrypted = false,
++            answered = false,
++            forwarded = false,
++            selected = false,
++            threadCount = 12,
++        )
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/NotificationVisualFixtures.kt
+@@ -0,0 +1,39 @@
++package app.smallthings.email.visual
++
++import android.app.Dialog
++import android.view.View
++import androidx.fragment.app.FragmentActivity
++import kotlinx.collections.immutable.persistentListOf
++import kotlinx.collections.immutable.persistentSetOf
++import net.thunderbird.feature.notification.api.NotificationSeverity
++import net.thunderbird.feature.notification.api.ui.action.NotificationAction
++import net.thunderbird.feature.notification.api.ui.dialog.ErrorNotificationsDialog
++import net.thunderbird.feature.notification.api.ui.host.visual.BannerInlineVisual
++
++/** Actual original expanded-notification dialog with synthetic values and inert action callbacks. */
++internal object NotificationVisualFixtures {
++    val ids = setOf("notification-content")
++
++    fun create(host: FragmentActivity, id: String): View {
++        require(id in ids)
++        return readerReferenceComposeView(host, id, dialogFixture = true) {
++            ErrorNotificationsDialog(
++                visuals = persistentSetOf(BannerInlineVisual(
++                    title = "Authentication failed",
++                    supportingText = "Synthetic detailed message. ".repeat(12),
++                    severity = NotificationSeverity.Critical,
++                    actions = persistentListOf(
++                        NotificationAction.CustomAction("Retry"),
++                        NotificationAction.ViewSupportArticle("https://example.invalid/capture"),
++                    ),
++                )),
++                onDismiss = {},
++                onNotificationActionClick = {},
++            )
++        }
++    }
++
++    /** The source renderer opens its real Dialog during composition; no substitute host UI. */
++    fun showDialog(anchor: View, id: String): Dialog? =
++        if (id in ids) findReaderReferenceDialog(anchor, id) else null
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/ReaderContentCaptureTest.kt
+@@ -0,0 +1,109 @@
++package app.smallthings.email.visual
++
++import android.content.ComponentName
++import android.content.Intent
++import android.os.SystemClock
++import android.view.KeyEvent
++import android.view.MotionEvent
++import android.view.View
++import android.view.Window
++import android.view.ViewGroup
++import android.view.autofill.AutofillManager
++import android.widget.EditText
++import android.widget.FrameLayout
++import androidx.core.view.ViewCompat
++import androidx.core.view.WindowInsetsCompat
++import androidx.fragment.app.FragmentActivity
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.platform.app.InstrumentationRegistry
++import org.junit.Assume.assumeTrue
++import org.junit.Test
++import org.junit.runner.RunWith
++
++/** Actual reader content renderer: header/body only, excluding outer navigation chrome. */
++@RunWith(AndroidJUnit4::class)
++class ReaderContentCaptureTest {
++    @Test
++    fun captureActualReaderContent() {
++        val instrumentation = InstrumentationRegistry.getInstrumentation()
++        val args = InstrumentationRegistry.getArguments()
++        assumeTrue(args.getString("visualCapture") == "true")
++        check(args.getString("visualFixtureScope") == "synthetic-reader-content")
++        check(!args.getString("visualSourceRevision").isNullOrBlank())
++        val id = checkNotNull(args.getString("visualFixture"))
++        check(id in ReaderContentVisualFixtures.ids)
++        VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++        var fixture: ReaderContentVisualFixtures.Session? = null
++        lateinit var capture: WindowCapture
++        capture = WindowCapture(instrumentation) {
++            VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++            capture.onMain {
++                val ready = checkNotNull(fixture)
++                ready.assertSafe()
++                check(ready.isReady())
++                check(views(ready.view).filterIsInstance<EditText>().all { it.text.isNullOrEmpty() })
++            }
++        }
++        val activity = instrumentation.startActivitySync(Intent().apply {
++            component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.VisualFixtureActivity")
++            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
++        }) as FragmentActivity
++        var originalCallback: Window.Callback? = null
++        try {
++            capture.onMain {
++                originalCallback = activity.window.callback
++                val callback = checkNotNull(originalCallback)
++                activity.window.callback = object : Window.Callback by callback {
++                    override fun dispatchTouchEvent(event: MotionEvent) = true
++                    override fun dispatchKeyEvent(event: KeyEvent) = true
++                    override fun dispatchGenericMotionEvent(event: MotionEvent) = true
++                }
++                activity.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
++                activity.getSystemService(AutofillManager::class.java)?.cancel()
++                val created = ReaderContentVisualFixtures.create(activity, id)
++                fixture = created
++                val frame = FrameLayout(activity).apply {
++                    isFocusableInTouchMode = true
++                    addView(created.view, FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
++                    ))
++                    ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
++                        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
++                        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
++                        WindowInsetsCompat.CONSUMED
++                    }
++                }
++                activity.setContentView(frame)
++                ViewCompat.requestApplyInsets(frame)
++                frame.requestFocus()
++            }
++            val deadline = SystemClock.uptimeMillis() + 15_000
++            while (!capture.onMain { checkNotNull(fixture).isReady() }) {
++                check(SystemClock.uptimeMillis() < deadline) { "Synthetic reader content did not become visually ready." }
++                SystemClock.sleep(100)
++            }
++            instrumentation.waitForIdleSync()
++            capture.captureActivity(activity, id)
++        } finally {
++            capture.onMain {
++                try {
++                    originalCallback?.let { activity.window.callback = it }
++                    if (!activity.isDestroyed) activity.setContentView(FrameLayout(activity))
++                } finally {
++                    try {
++                        fixture?.close()
++                    } finally {
++                        activity.viewModelStore.clear()
++                        activity.finish()
++                    }
++                }
++            }
++            instrumentation.waitForIdleSync()
++        }
++    }
++
++    private fun views(root: View): Sequence<View> = sequence {
++        yield(root)
++        if (root is ViewGroup) for (index in 0 until root.childCount) yieldAll(views(root.getChildAt(index)))
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/ReaderContentVisualFixtures.kt
+@@ -0,0 +1,307 @@
++package app.smallthings.email.visual
++
++import android.net.Uri
++import android.os.Looper
++import android.view.LayoutInflater
++import android.view.View
++import android.view.ViewGroup
++import android.webkit.WebView
++import android.widget.ViewAnimator
++import androidx.fragment.app.FragmentActivity
++import androidx.lifecycle.ViewModelStore
++import app.k9mail.core.android.common.contact.Contact
++import app.k9mail.core.android.common.contact.ContactRepository
++import net.thunderbird.core.android.account.Identity
++import net.thunderbird.core.android.account.LegacyAccount
++import net.thunderbird.core.android.account.ShowPictures
++import net.thunderbird.core.common.mail.EmailAddress
++import net.thunderbird.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
++import net.thunderbird.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
++import net.thunderbird.core.preference.display.visualSettings.message.list.UiDensity
++import net.thunderbird.feature.account.AccountId
++import net.thunderbird.feature.account.storage.profile.AvatarDto
++import net.thunderbird.feature.account.storage.profile.AvatarTypeDto
++import net.thunderbird.feature.account.storage.profile.ProfileDto
++import net.thunderbird.feature.mail.message.reader.api.ui.MessageReaderViewContract
++import com.fsck.k9.CoreResourceProvider
++import com.fsck.k9.helper.MessageHelper
++import com.fsck.k9.mail.Address
++import com.fsck.k9.mail.AuthType
++import com.fsck.k9.mail.ConnectionSecurity
++import com.fsck.k9.mail.Message
++import com.fsck.k9.mail.Part
++import com.fsck.k9.mail.ServerSettings
++import com.fsck.k9.mail.internet.MimeMessage
++import com.fsck.k9.mail.internet.TextBody
++import com.fsck.k9.mailstore.AttachmentResolver
++import com.fsck.k9.mailstore.AttachmentViewInfo
++import com.fsck.k9.mailstore.MessageViewInfo
++import com.fsck.k9.message.html.DisplayHtml
++import com.fsck.k9.message.html.HtmlConverter
++import com.fsck.k9.ui.R
++import com.fsck.k9.ui.messageview.AttachmentViewCallback
++import com.fsck.k9.ui.messageview.MessageHeaderClickListener
++import com.fsck.k9.ui.messageview.MessageTopView
++import com.fsck.k9.view.MessageWebView
++import java.util.Date
++import kotlin.uuid.ExperimentalUuidApi
++import kotlin.uuid.Uuid
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.flowOf
++import org.koin.core.context.GlobalContext
++import org.koin.core.qualifier.named
++import net.thunderbird.core.ui.theme.manager.ThemeManager
++
++/**
++ * Actual production message content, including the header and WebView; excludes outer Activity chrome.
++ * No account/message is persisted. Both trees intentionally use contact names/photos OFF and compact
++ * preferences. The caller guards an initially empty app and captures only the owned Activity window.
++ * Methods run on the main thread. Detach [Session.view] before close; no global WebView state is reset.
++ */
++object ReaderContentVisualFixtures {
++    val ids: Set<String> = setOf("reader-content-plain", "reader-content-html")
++
++    fun create(host: FragmentActivity, id: String): Session {
++        requireMainThread()
++        require(id in ids)
++        val session = Session(host, id)
++        try {
++            session.start()
++            return session
++        } catch (failure: Throwable) {
++            try {
++                session.close()
++            } catch (cleanup: Throwable) {
++                failure.addSuppressed(cleanup)
++            }
++            throw failure
++        }
++    }
++
++    class Session internal constructor(private val host: FragmentActivity, private val id: String) : AutoCloseable {
++        private val koin = GlobalContext.get()
++        private val originalPreferences = koin.get<MessageListPreferencesManager>()
++        private val originalHelper = koin.get<MessageHelper>()
++        private val preferences = FrozenReaderPreferences()
++        private val helper = MessageHelper(koin.get<CoreResourceProvider>(), NoReaderContacts, preferences)
++        private val models = ViewModelStore()
++        private var preferencesOverrideAttempted = false
++        private var helperOverrideAttempted = false
++        private var top: MessageTopView? = null
++        private var web: MessageWebView? = null
++        private var closed = false
++        private var visualRequested = false
++        private var visualReady = false
++
++        val view: View get() = checkNotNull(top)
++
++        internal fun start() {
++            requireMainThread()
++            // Upstream supports an independent reader theme. Reject mismatched capture state.
++            koin.get<ThemeManager>().let { check(it.messageViewTheme == it.appTheme) }
++            preferencesOverrideAttempted = true
++            koin.declare<MessageListPreferencesManager>(preferences, allowOverride = true)
++            helperOverrideAttempted = true
++            koin.declare<MessageHelper>(helper, allowOverride = true)
++            val root = LayoutInflater.from(host).inflate(R.layout.message, null, false) as MessageTopView
++            top = root
++            val vm = ReaderFixtureViewModel()
++            models.put("reader-content", vm)
++            root.setMessageReaderViewModel(vm)
++            root.setAttachmentCallback(object : AttachmentViewCallback {
++                override fun onViewAttachment(attachment: AttachmentViewInfo) = Unit
++                override fun onSaveAttachment(attachment: AttachmentViewInfo) = Unit
++            })
++            root.setMessageHeaderClickListener(object : MessageHeaderClickListener {
++                override fun onParticipantsContainerClick() = Unit
++                override fun onMenuItemClick(itemId: Int) = Unit
++                override fun onViewAllAttachmentsClick() = Unit
++            })
++            root.setOnDownloadButtonClickListener { }
++            root.setOnToggleFlagClickListener { }
++            root.setShowAccountIndicator(true)
++            root.renderPlainFormat = id == "reader-content-plain"
++            val message = readerMessage(id == "reader-content-html")
++            val account = readerAccount()
++            root.setHeaders(message, account, true)
++            root.setSubject(SUBJECT)
++            root.messageHeaderView.hideCryptoStatus()
++
++            // The production hierarchy attaches this child BEFORE displayMessageViewContainer loads
++            // content. Keep its real WebView/client; only constrain this owned instance's resources.
++            val container = root.findViewById<ViewGroup>(R.id.message_container)
++            container.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
++                override fun onChildViewAdded(parent: View, child: View) {
++                    val content = checkNotNull(child.findViewById<MessageWebView>(R.id.message_content))
++                    check(web == null) { "Unexpected additional reader WebView" }
++                    web = content
++                    harden(content)
++                }
++                override fun onChildViewRemoved(parent: View, child: View) = Unit
++            })
++            try {
++                root.showMessage(account, readerInfo(message, koin.get(named("MessageView"))))
++            } finally {
++                container.setOnHierarchyChangeListener(null)
++            }
++            checkNotNull(web)
++            assertSafe()
++        }
++
++        /** Poll from the runner's UI-thread block; never blocks the main looper. */
++        fun isReady(): Boolean {
++            requireMainThread()
++            assertSafe()
++            val root = checkNotNull(top)
++            val content = checkNotNull(web)
++            val animator = root.findViewById<ViewAnimator>(R.id.message_layout_animator)
++            if (!root.isAttachedToWindow || !content.isAttachedToWindow ||
++                animator.displayedChild != 2 || content.progress != 100 ||
++                content.width <= 0 || content.height <= 0 || content.contentHeight <= 0
++            ) return false
++            if (!visualRequested) {
++                visualRequested = true
++                content.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
++                    override fun onComplete(requestId: Long) {
++                        if (!closed) {
++                            content.postOnAnimation {
++                                if (!closed) content.postOnAnimation { if (!closed) visualReady = true }
++                            }
++                        }
++                    }
++                })
++            }
++            return visualReady && !root.isLayoutRequested && !content.isLayoutRequested
++        }
++
++        fun assertSafe() {
++            requireMainThread()
++            check(!closed)
++            check(koin.get<MessageListPreferencesManager>() === preferences)
++            check(koin.get<MessageHelper>() === helper)
++            val content = checkNotNull(web)
++            check(!content.settings.javaScriptEnabled && content.settings.blockNetworkLoads)
++            check(!content.settings.allowFileAccess && !content.settings.allowContentAccess)
++            @Suppress("DEPRECATION")
++            check(!content.settings.allowFileAccessFromFileURLs && !content.settings.allowUniversalAccessFromFileURLs)
++            check(content.url == null || content.url == "about:blank") { "Unexpected reader navigation" }
++        }
++
++        override fun close() {
++            requireMainThread()
++            if (closed) return
++            closed = true
++            var failure: Throwable? = null
++            fun attempt(block: () -> Unit) {
++                try { block() } catch (error: Throwable) {
++                    if (failure == null) failure = error else failure!!.addSuppressed(error)
++                }
++            }
++            attempt { top?.let { (it.parent as? ViewGroup)?.removeView(it) } }
++            attempt { top?.findViewById<ViewGroup>(R.id.message_container)?.setOnHierarchyChangeListener(null) }
++            attempt { web?.let { (it.parent as? ViewGroup)?.removeView(it) } }
++            attempt { web?.stopLoading() }
++            attempt { web?.destroy() }
++            attempt { models.clear() }
++            // Each restoration is attempted even when earlier cleanup or an override failed.
++            if (helperOverrideAttempted) attempt {
++                koin.declare<MessageHelper>(originalHelper, allowOverride = true)
++            }
++            if (preferencesOverrideAttempted) attempt {
++                koin.declare<MessageListPreferencesManager>(originalPreferences, allowOverride = true)
++            }
++            failure?.let { throw it }
++        }
++    }
++
++    private class ReaderFixtureViewModel :
++        MessageReaderViewContract.ViewModel<Part>(MessageReaderViewContract.State()) {
++        override fun event(event: MessageReaderViewContract.Event<Part>) = Unit
++    }
++
++    private class FrozenReaderPreferences : MessageListPreferencesManager {
++        private val value = DisplayMessageListSettings(
++            isShowCorrespondentNames = true,
++            isShowContactName = false,
++            isShowContactPicture = false,
++            uiDensity = UiDensity.Compact,
++        )
++        override fun getConfig(): DisplayMessageListSettings = value
++        override fun getConfigFlow(): Flow<DisplayMessageListSettings> = flowOf(value)
++        override fun save(config: DisplayMessageListSettings): Unit = error("Fixture preferences cannot be persisted")
++    }
++
++    private object NoReaderContacts : ContactRepository {
++        override fun getContactFor(emailAddress: EmailAddress): Contact? = null
++        override fun hasContactFor(emailAddress: EmailAddress): Boolean = false
++        override fun hasAnyContactFor(emailAddresses: List<EmailAddress>): Boolean = false
++        override fun getPhotoUri(emailAddress: String): Uri? = null
++    }
++
++    @Suppress("DEPRECATION")
++    private fun harden(web: MessageWebView) {
++        web.settings.apply {
++            javaScriptEnabled = false
++            blockNetworkLoads = true
++            allowFileAccess = false
++            allowContentAccess = false
++            allowFileAccessFromFileURLs = false
++            allowUniversalAccessFromFileURLs = false
++        }
++    }
++
++    private fun readerMessage(html: Boolean) = MimeMessage().apply {
++        subject = SUBJECT
++        setFrom(Address("alex@example.invalid", "Alex Example"))
++        setRecipients(Message.RecipientType.TO, arrayOf(Address(EMAIL, "Preview User")))
++        setSentDate(Date(1577880000000L), true)
++        setMessageId("<visual-reader-content@example.invalid>")
++        body = TextBody(if (html) HTML_BODY else PLAIN_BODY)
++        setHeader("Content-Type", if (html) "text/html; charset=utf-8" else "text/plain; charset=utf-8")
++    }
++
++    private fun readerInfo(message: MimeMessage, html: DisplayHtml): MessageViewInfo {
++        check(message.contentId == null && message.body is TextBody)
++        // The public resolver walks this sole in-memory part, whose null Content-ID skips extraction.
++        val resolver = AttachmentResolver.createFromPart(message)
++        val formattedPlain = HtmlConverter.textToHtml(PLAIN_BODY)
++        val renderedHtml = html.wrapMessageContent(HTML_BODY)
++        // CSS produced by the real wrapper must remain self-contained, too.
++        for (text in listOf(formattedPlain, renderedHtml)) {
++            check(!Regex("(?i)(?:https?:|file:|content:|data:|javascript:|url\\s*\\(|@import|<(?:script|iframe|img|link)\\b)").containsMatchIn(text))
++        }
++        return MessageViewInfo(
++            message, false, message, SUBJECT, false, renderedHtml, formattedPlain,
++            emptyList(), null, resolver, null, emptyList(), null,
++        )
++    }
++
++    @OptIn(ExperimentalUuidApi::class)
++    private fun readerAccount(): LegacyAccount {
++        val id = AccountId(Uuid.parse("33333333-3333-4333-8333-333333333333"))
++        fun server(type: String, port: Int) = ServerSettings(
++            type, "$type.example.invalid", port, ConnectionSecurity.SSL_TLS_REQUIRED,
++            AuthType.PLAIN, EMAIL, "synthetic-preview", null,
++        )
++        return LegacyAccount(
++            id = id, name = "Preview account", email = EMAIL,
++            profile = ProfileDto(
++                id, "Preview account", 0xff4b6cb7.toInt(),
++                AvatarDto(id, AvatarTypeDto.MONOGRAM, "PU", null, null),
++            ),
++            incomingServerSettings = server("imap", 993),
++            outgoingServerSettings = server("smtp", 465),
++            identities = listOf(Identity(name = "Preview User", email = EMAIL)),
++            showPictures = ShowPictures.NEVER,
++        )
++    }
++
++    private fun requireMainThread() = check(Looper.myLooper() == Looper.getMainLooper())
++
++    private const val EMAIL = "preview@example.invalid"
++    private const val SUBJECT = "Project update"
++    private const val PLAIN_BODY = "Hello Preview User,\n\nThe draft is ready for review.\nPlease check the introduction and the final paragraph.\n\nThanks,\nAlex"
++    private const val HTML_BODY = "<p>Hello Preview User,</p><p>The <strong>draft is ready</strong> for review.</p>" +
++        "<p>Please check the introduction and the final paragraph.</p>" +
++        "<blockquote>Keep the explanation clear and concise.</blockquote><p>Thanks,<br>Alex</p>"
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/ReaderVisualFixtures.kt
+@@ -0,0 +1,139 @@
++package app.smallthings.email.visual
++
++import android.app.Activity
++import android.app.Dialog
++import android.content.Context
++import android.content.ContextWrapper
++import android.os.Build
++import android.view.View
++import android.view.ViewGroup
++import android.view.inspector.WindowInspector
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.ViewCompositionStrategy
++import androidx.compose.ui.window.DialogWindowProvider
++import androidx.fragment.app.FragmentActivity
++import kotlinx.collections.immutable.persistentSetOf
++import net.thunderbird.core.ui.theme.api.FeatureThemeProvider
++import net.thunderbird.feature.mail.message.reader.api.domain.MessageReaderAction
++import net.thunderbird.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
++import net.thunderbird.feature.mail.message.reader.api.ui.attachment.AttachmentUri
++import net.thunderbird.feature.mail.message.reader.api.ui.component.organism.AttachmentCard
++import net.thunderbird.feature.mail.message.reader.impl.ui.molecule.DefaultMessageReaderBottomSheet
++import org.koin.core.context.GlobalContext
++
++/** Untouched-source reader components. Cards and reply actions remain partial reader coverage. */
++internal object ReaderVisualFixtures {
++    val ids = setOf("reader-attachment-downloaded", "reader-attachment-download", "reader-reply-actions")
++
++    fun create(host: FragmentActivity, id: String): View {
++        require(id in ids)
++        return readerReferenceComposeView(host, id, dialogFixture = id == "reader-reply-actions") {
++            if (id == "reader-reply-actions") {
++                DefaultMessageReaderBottomSheet.Content(
++                    actions = persistentSetOf(MessageReaderAction.Reply, MessageReaderAction.ReplyAll),
++                    onClick = {},
++                    onDismiss = {},
++                    modifier = Modifier,
++                )
++            } else {
++                AttachmentCard(
++                    attachment = AttachmentUiItem.File<Unit>(
++                        id = AttachmentUri("fixture://report.pdf"),
++                        filename = "Project report.pdf",
++                        formattedSize = "245 KB",
++                        size = 250880L,
++                        mimeType = "application/pdf",
++                        downloaded = id == "reader-attachment-downloaded",
++                        encrypted = false,
++                    ),
++                    onClick = {},
++                    onDownloadClick = {},
++                    modifier = Modifier.fillMaxWidth(),
++                )
++            }
++        }
++    }
++
++    /** The real Compose sheet opens during composition. Poll this on main until it is attached. */
++    fun showDialog(anchor: View, id: String): Dialog? =
++        if (id == "reader-reply-actions") findReaderReferenceDialog(anchor, id) else null
++}
++
++/** Used only by the two owned reference fixtures; production UI is never reimplemented here. */
++internal fun readerReferenceComposeView(
++    host: FragmentActivity,
++    fixture: String,
++    dialogFixture: Boolean,
++    content: @Composable () -> Unit,
++): ComposeView {
++    if (dialogFixture && Build.VERSION.SDK_INT < 29) {
++        error("Reference Compose dialog discovery requires API 29; no whole-display fallback exists.")
++    }
++    val claim = if (dialogFixture && Build.VERSION.SDK_INT >= 29) {
++        ReaderReferenceDialogClaim(host, fixture, WindowInspector.getGlobalWindowViews().toSet())
++    } else {
++        null
++    }
++    val theme = GlobalContext.get().get<FeatureThemeProvider>()
++    return ComposeView(host).apply {
++        tag = claim
++        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
++        setContent { theme.WithTheme { content() } }
++    }
++}
++
++private data class ReaderReferenceDialogClaim(
++    val host: FragmentActivity,
++    val fixture: String,
++    val existingDecorViews: Set<View>,
++)
++
++/**
++ * Discovers only a newly attached Dialog in the test process, never a display screenshot.
++ * No accessibility trees, view text, account data or other applications are inspected.
++ * A callback that cannot be proven to be the actual Dialog is rejected.
++ */
++internal fun findReaderReferenceDialog(anchor: View, fixture: String): Dialog? {
++    if (Build.VERSION.SDK_INT < 29) error("Reference Compose dialog discovery requires API 29.")
++    val claim = readerReferenceViews(anchor).mapNotNull { it.tag as? ReaderReferenceDialogClaim }
++        .single { it.fixture == fixture }
++    check(readerReferenceActivity(anchor.context) === claim.host)
++    val candidates = WindowInspector.getGlobalWindowViews().asSequence()
++        .filter { it !in claim.existingDecorViews && it.context.packageName == claim.host.packageName }
++        .filter { it.isAttachedToWindow && it.isShown && it.hasWindowFocus() }
++        .flatMap { readerReferenceViews(it) }
++        .filterIsInstance<DialogWindowProvider>()
++        .map { it.window }
++        .filter { it.context.packageName == claim.host.packageName && readerReferenceActivity(it.context) === claim.host }
++        .map { window ->
++            val dialog = checkNotNull(window.callback as? Dialog) {
++                "The new reference Window does not expose its actual Dialog callback; capture refused."
++            }
++            check(dialog.window === window)
++            check(dialog.ownerActivity === claim.host || readerReferenceActivity(dialog.context) === claim.host)
++            dialog
++        }
++        .filter { it.isShowing && it.window?.decorView?.hasWindowFocus() == true }
++        .distinct()
++        .toList()
++    check(candidates.size <= 1) { "Multiple candidate reference Dialog windows; capture refused." }
++    return candidates.singleOrNull()
++}
++
++private fun readerReferenceActivity(context: Context): Activity? {
++    var current = context
++    val seen = mutableSetOf<Context>()
++    while (seen.add(current)) {
++        if (current is Activity) return current
++        current = (current as? ContextWrapper)?.baseContext ?: return null
++    }
++    return null
++}
++
++private fun readerReferenceViews(view: View): Sequence<View> = sequence {
++    yield(view)
++    if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(readerReferenceViews(view.getChildAt(index)))
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/ServerSelectorCaptureTest.kt
+@@ -0,0 +1,116 @@
++package app.smallthings.email.visual
++
++import android.content.ComponentName
++import android.content.Intent
++import android.os.Build
++import android.os.SystemClock
++import android.view.View
++import android.view.ViewGroup
++import android.view.accessibility.AccessibilityNodeInfo
++import android.view.autofill.AutofillManager
++import android.view.inputmethod.InputMethodManager
++import android.widget.FrameLayout
++import androidx.core.view.ViewCompat
++import androidx.core.view.WindowInsetsCompat
++import androidx.fragment.app.FragmentActivity
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.platform.app.InstrumentationRegistry
++import org.junit.Assume.assumeTrue
++import org.junit.Test
++import org.junit.runner.RunWith
++
++/** Opens only an actual production selector over immutable synthetic server state. */
++@RunWith(AndroidJUnit4::class)
++class ServerSelectorCaptureTest {
++    private val instrumentation = InstrumentationRegistry.getInstrumentation()
++
++    @Test
++    fun captureActualSelectorWindow() {
++        val args = InstrumentationRegistry.getArguments()
++        assumeTrue(args.getString("visualCapture") == "true")
++        assumeTrue("Exact popup Window-from-View capture requires API34.", Build.VERSION.SDK_INT >= 34)
++        check(args.getString("visualFixtureScope") == "synthetic-server-selector")
++        check(!args.getString("visualSourceRevision").isNullOrBlank())
++        val id = checkNotNull(args.getString("visualFixture"))
++        check(id in ServerSelectorVisualFixtures.ids)
++        VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++        var session: ServerSelectorVisualFixtures.Session? = null
++        lateinit var capture: WindowCapture
++        capture = WindowCapture(instrumentation) {
++            VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++            session?.assertReady()
++            val root = checkNotNull(capture.automation.rootInActiveWindow)
++            check(root.packageName?.toString() == VisualFixtureAdapter.expectedPackage)
++            check(nodes(root).filter { it.isVisibleToUser && it.isEditable }.all {
++                it.isShowingHintText || it.text.isNullOrEmpty() ||
++                    it.text.toString() in ServerVisualFixtures.permittedEditableValues
++            }) { "Unexpected editable content; capture aborted." }
++        }
++        val activity = instrumentation.startActivitySync(Intent().apply {
++            component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.VisualFixtureActivity")
++            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
++        }) as FragmentActivity
++        var renderer: View? = null
++        try {
++            val root = capture.onMain {
++                activity.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
++                activity.getSystemService(AutofillManager::class.java)?.cancel()
++                FrameLayout(activity).apply {
++                    isFocusableInTouchMode = true
++                    renderer = ServerVisualFixtures.create(activity, ServerSelectorVisualFixtures.baseFixtureId(id))
++                    addView(checkNotNull(renderer), FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
++                    ))
++                    ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
++                        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
++                        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
++                        WindowInsetsCompat.CONSUMED
++                    }
++                    activity.setContentView(this)
++                    ViewCompat.requestApplyInsets(this)
++                    requestFocus()
++                }
++            }
++            val deadline = SystemClock.uptimeMillis() + 10_000
++            while (!capture.onMain { root.isAttachedToWindow && root.isLaidOut && root.width > 0 && root.height > 0 }) {
++                check(SystemClock.uptimeMillis() < deadline) { "Server renderer did not layout." }
++                SystemClock.sleep(100)
++            }
++            capture.onMain {
++                activity.currentFocus?.clearFocus()
++                root.requestFocus()
++                activity.getSystemService(InputMethodManager::class.java)
++                    ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
++            }
++            instrumentation.waitForIdleSync()
++            val opened = ServerSelectorVisualFixtures.open(activity, id, capture)
++            session = opened
++            opened.assertReady()
++            capture.captureViewWindow(activity, opened.decor, id)
++        } finally {
++            try {
++                session?.close()
++            } finally {
++                capture.onMain {
++                    try {
++                        // Reference adapter is a ComposeView; keep the shared runner Compose-free.
++                        renderer?.javaClass?.methods?.singleOrNull {
++                            it.name == "disposeComposition" && it.parameterCount == 0
++                        }?.invoke(renderer)
++                        (renderer as? AutoCloseable)?.close()
++                    } finally {
++                        if (!activity.isDestroyed) activity.setContentView(FrameLayout(activity))
++                        activity.viewModelStore.clear()
++                        activity.finish()
++                    }
++                }
++                instrumentation.waitForIdleSync()
++            }
++        }
++    }
++
++    private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
++        yield(root)
++        for (index in 0 until root.childCount) root.getChild(index)?.let { yieldAll(nodes(it)) }
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/ServerSelectorVisualFixtures.kt
+@@ -0,0 +1,259 @@
++package app.smallthings.email.visual
++
++import android.app.Activity
++import android.content.Context
++import android.content.ContextWrapper
++import android.graphics.Rect
++import android.os.Build
++import android.os.SystemClock
++import android.view.KeyEvent
++import android.view.View
++import android.view.accessibility.AccessibilityNodeInfo
++import android.view.inspector.WindowInspector
++import androidx.fragment.app.FragmentActivity
++
++/**
++ * Opens the actual production selector on an already attached static server fixture.
++ * Reference: Material3 DropdownMenu popup. Fork: actual native selector window.
++ * These different window geometries are measured differences, never presumed equivalent.
++ */
++internal object ServerSelectorVisualFixtures {
++    val ids = setOf(
++        "server-incoming-protocol-selector",
++        "server-incoming-security-selector",
++        "server-incoming-authentication-selector",
++        "server-outgoing-security-selector",
++        "server-outgoing-authentication-selector",
++    )
++
++    fun baseFixtureId(id: String): String {
++        require(id in ids)
++        return if (id.startsWith("server-incoming-")) "server-incoming" else "server-outgoing"
++    }
++
++    /** Must run on the instrumentation thread, after the static renderer has settled. */
++    fun open(owner: FragmentActivity, id: String, capture: WindowCapture): Session {
++        check(Build.VERSION.SDK_INT >= 34)
++        require(id in ids)
++        VisualFixtureAdapter.assertEmptyFixture(owner)
++        val label = string(owner, when {
++            "-protocol-" in id -> "account_server_settings_protocol_type_label"
++            "-security-" in id -> "account_server_settings_security_label"
++            else -> "account_server_settings_authentication_label"
++        })
++        val options = options(owner, id)
++        val before = capture.onMain {
++            assertOwner(owner, owner.window.decorView)
++            check(owner.window.decorView.hasWindowFocus())
++            WindowInspector.getGlobalWindowViews().toList()
++        }
++        // Accessibility actions are scoped to the retained synthetic Activity. No injected input.
++        openLabel(owner, label, capture)
++        val deadline = SystemClock.uptimeMillis() + 5_000
++        var result: View? = null
++        while (SystemClock.uptimeMillis() < deadline && result == null) {
++            result = capture.onMain {
++                val added = WindowInspector.getGlobalWindowViews().filter { candidate ->
++                    before.none { it === candidate } && candidate.isAttachedToWindow &&
++                        candidate.hasWindowFocus() && activityOf(candidate.context) === owner
++                }
++                check(added.size <= 1) { "More than one new fixture window appeared." }
++                added.singleOrNull()
++            }
++            if (result == null) SystemClock.sleep(25)
++        }
++        val session = Session(owner, checkNotNull(result) { "Production selector did not open an owned window." },
++            options, capture)
++        try {
++            session.assertReady()
++            return session
++        } catch (failure: Throwable) {
++            try { session.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
++            throw failure
++        }
++    }
++
++    class Session internal constructor(
++        private val owner: FragmentActivity,
++        val decor: View,
++        private val expectedOptions: Set<String>,
++        private val capture: WindowCapture,
++    ) : AutoCloseable {
++        fun assertReady() {
++            VisualFixtureAdapter.assertEmptyFixture(owner)
++            capture.onMain {
++                assertOwner(owner, decor)
++                check(WindowInspector.getGlobalWindowViews().any { it === decor })
++                check(decor !== owner.window.decorView && decor.rootView === decor)
++                check(decor.hasWindowFocus() && decor.width > 0 && decor.height > 0)
++            }
++            val deadline = SystemClock.uptimeMillis() + 5_000
++            do {
++                val labels = withActiveRoot(owner, capture) { root ->
++                    val found = mutableSetOf<String>()
++                    visit(root) { node ->
++                        node.text?.toString()?.let(found::add)
++                        node.contentDescription?.toString()?.let(found::add)
++                        false
++                    }
++                    found
++                }
++                if (labels.containsAll(expectedOptions)) {
++                    capture.onMain { assertOwner(owner, decor); check(decor.hasWindowFocus()) }
++                    return
++                }
++                SystemClock.sleep(25)
++            } while (SystemClock.uptimeMillis() < deadline)
++            error("Production selector options did not become accessible; no capture is permitted.")
++        }
++
++        override fun close() {
++            if (capture.onMain { !decor.isAttachedToWindow }) return
++            capture.onMain {
++                assertOwner(owner, decor)
++                check(decor.hasWindowFocus()) { "Focus changed; no dismissal input was dispatched." }
++                // Deliver only to this retained root. Never issue global Back or input injection.
++                val down = decor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
++                val up = decor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
++                check(down || up) { "Owned selector did not accept Back; caller must finish its host." }
++            }
++            val deadline = SystemClock.uptimeMillis() + 2_000
++            while (SystemClock.uptimeMillis() < deadline) {
++                if (capture.onMain { !decor.isAttachedToWindow &&
++                    WindowInspector.getGlobalWindowViews().none { it === decor } }) return
++                SystemClock.sleep(25)
++            }
++            error("Owned selector did not dismiss; caller must finish its host.")
++        }
++    }
++
++    private fun openLabel(owner: FragmentActivity, label: String, capture: WindowCapture) {
++        repeat(8) {
++            capture.onMain {
++                assertOwner(owner, owner.window.decorView)
++                check(owner.window.decorView.hasWindowFocus())
++            }
++            val clicked = withActiveRoot(owner, capture) { root ->
++                visit(root) { node ->
++                    if (node.isVisibleToUser && (matchesLabel(node.text, label) ||
++                        matchesLabel(node.contentDescription, label) || matchesLabel(node.hintText, label))
++                    ) clickNearest(node, owner.packageName) else false
++                }
++            }
++            if (clicked) return
++            val scrolled = withActiveRoot(owner, capture) { root ->
++                // Find the largest actual scroll container, avoiding editable field scrolling.
++                var best: AccessibilityNodeInfo? = null
++                var bestArea = -1L
++                try {
++                    visit(root) { node ->
++                        if (node.isVisibleToUser && node.isScrollable && !node.isEditable &&
++                            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD }) {
++                            val bounds = Rect()
++                            node.getBoundsInScreen(bounds)
++                            val area = bounds.width().toLong() * bounds.height()
++                            if (area > bestArea) {
++                                best?.recycle()
++                                best = AccessibilityNodeInfo.obtain(node)
++                                bestArea = area
++                            }
++                        }
++                        false
++                    }
++                    best?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
++                } finally {
++                    best?.recycle()
++                }
++            }
++            check(scrolled) { "Actual selector label was not reachable in the synthetic form." }
++            SystemClock.sleep(150)
++        }
++        error("Actual selector label did not become reachable.")
++    }
++
++    private fun matchesLabel(value: CharSequence?, label: String): Boolean =
++        value?.toString()?.lineSequence()?.any { it.trim() == label } == true
++
++    private fun clickNearest(node: AccessibilityNodeInfo, expectedPackage: String): Boolean {
++        var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
++        try {
++            repeat(6) {
++                val item = current ?: return false
++                check(item.packageName?.toString() == expectedPackage)
++                if (item.isEnabled && item.isClickable &&
++                    item.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) {
++                    return item.performAction(AccessibilityNodeInfo.ACTION_CLICK)
++                }
++                current = item.parent
++                item.recycle()
++            }
++            return false
++        } finally {
++            current?.recycle()
++        }
++    }
++
++    private fun <T> withActiveRoot(
++        owner: FragmentActivity,
++        capture: WindowCapture,
++        block: (AccessibilityNodeInfo) -> T,
++    ): T {
++        val root = checkNotNull(capture.automation.rootInActiveWindow)
++        try {
++            check(root.packageName?.toString() == owner.packageName) {
++                "Foreground changed; no external accessibility tree is traversed."
++            }
++            return block(root)
++        } finally {
++            root.recycle()
++        }
++    }
++
++    private fun visit(node: AccessibilityNodeInfo, action: (AccessibilityNodeInfo) -> Boolean): Boolean {
++        if (action(node)) return true
++        for (index in 0 until node.childCount) {
++            val child = node.getChild(index) ?: continue
++            try {
++                if (visit(child, action)) return true
++            } finally {
++                child.recycle()
++            }
++        }
++        return false
++    }
++
++    private fun assertOwner(owner: Activity, decor: View) {
++        check(!owner.isFinishing && !owner.isDestroyed)
++        check(activityOf(decor.context) === owner && decor.context.packageName == owner.packageName)
++        check(decor.isAttachedToWindow && decor.isShown && decor.windowVisibility == View.VISIBLE)
++        check(decor.windowToken != null)
++    }
++
++    private fun activityOf(context: Context): Activity? {
++        var current = context
++        val visited = mutableSetOf<Context>()
++        while (current is ContextWrapper && current !is Activity && visited.add(current)) {
++            current = current.baseContext
++        }
++        return current as? Activity
++    }
++
++    private fun options(owner: Activity, id: String): Set<String> = when {
++        "-protocol-" in id -> setOf("IMAP", "POP3")
++        "-security-" in id -> setOf("none", "start_tls", "ssl").mapTo(mutableSetOf()) {
++            string(owner, "account_server_settings_connection_security_" + it)
++        }
++        else -> buildSet {
++            if ("-outgoing-" in id) add(string(owner, "account_server_settings_authentication_none"))
++            for (suffix in listOf("password_cleartext", "password_encrypted", "client_certificate", "client_oauth")) {
++                add(string(owner, "account_server_settings_authentication_" + suffix))
++            }
++        }
++    }
++
++    private fun string(owner: Activity, name: String): String {
++        val resource = owner.resources.getIdentifier(name, "string", owner.packageName)
++        check(resource != 0) { "Production selector resource is missing." }
++        return owner.getString(resource)
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/ServerVisualFixtures.kt
+@@ -0,0 +1,104 @@
++package app.smallthings.email.visual
++
++import android.view.View
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.ViewCompositionStrategy
++import androidx.fragment.app.FragmentActivity
++import app.k9mail.feature.account.common.domain.entity.AuthenticationType
++import app.k9mail.feature.account.common.domain.entity.ConnectionSecurity
++import app.k9mail.feature.account.common.domain.entity.IncomingProtocolType
++import app.k9mail.feature.account.common.domain.entity.InteractionMode
++import app.k9mail.feature.account.oauth.ui.AccountOAuthContract as OAuth
++import app.k9mail.feature.account.oauth.ui.AccountOAuthView
++import app.k9mail.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract as Incoming
++import app.k9mail.feature.account.server.settings.ui.incoming.IncomingServerSettingsScreen
++import app.k9mail.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract as Outgoing
++import app.k9mail.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsScreen
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.MutableStateFlow
++import net.thunderbird.core.ui.theme.api.FeatureThemeProvider
++import net.thunderbird.core.validation.input.NumberInputField
++import net.thunderbird.core.validation.input.StringInputField
++import org.koin.core.context.GlobalContext
++
++/** Original production composables at the pinned source commit, with static synthetic contract VMs. */
++internal object ServerVisualFixtures {
++    val ids = setOf("server-incoming", "server-outgoing", "oauth-signin", "oauth-google-signin", "oauth-browser-error")
++    val permittedEditableValues = setOf("imap.example.invalid", "smtp.example.invalid", "preview@example.invalid", "993", "465")
++
++    fun create(host: FragmentActivity, id: String): View = when (id) {
++        "server-incoming" -> {
++            val vm = FakeIncomingViewModel(Incoming.State(
++                protocolType = IncomingProtocolType.IMAP,
++                server = StringInputField(value = "imap.example.invalid"),
++                security = ConnectionSecurity.TLS,
++                port = NumberInputField(value = 993L),
++                authenticationType = AuthenticationType.PasswordCleartext,
++                username = StringInputField(value = "preview@example.invalid"),
++                password = StringInputField(value = ""),
++                imapAutodetectNamespaceEnabled = true,
++                imapUseCompression = true,
++                imapSendClientInfo = true,
++            ))
++            themedView(host) {
++                IncomingServerSettingsScreen(onNext = {}, onBack = {}, viewModel = vm)
++            }
++        }
++        "server-outgoing" -> {
++            val vm = FakeOutgoingViewModel(Outgoing.State(
++                server = StringInputField(value = "smtp.example.invalid"),
++                security = ConnectionSecurity.TLS,
++                port = NumberInputField(value = 465L),
++                authenticationType = AuthenticationType.PasswordCleartext,
++                username = StringInputField(value = "preview@example.invalid"),
++                password = StringInputField(value = ""),
++            ))
++            themedView(host) {
++                OutgoingServerSettingsScreen(onNext = {}, onBack = {}, viewModel = vm)
++            }
++        }
++        "oauth-signin", "oauth-google-signin", "oauth-browser-error" -> {
++            val vm = FakeOAuthViewModel(OAuth.State(
++                hostname = "imap.example.invalid",
++                emailAddress = "preview@example.invalid",
++                isGoogleSignIn = id == "oauth-google-signin",
++                isLoading = false,
++                error = if (id == "oauth-browser-error") OAuth.Error.BrowserNotAvailable else null,
++            ))
++            themedView(host) {
++                AccountOAuthView(onOAuthResult = {}, viewModel = vm)
++            }
++        }
++        else -> error("Unsupported reference server/OAuth renderer fixture.")
++    }
++
++    private fun themedView(host: FragmentActivity, content: @Composable () -> Unit): View {
++        val theme = GlobalContext.get().get<FeatureThemeProvider>()
++        return ComposeView(host).apply {
++            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
++            setContent { theme.WithTheme(content = content) }
++        }
++    }
++
++    private class FakeIncomingViewModel(initial: Incoming.State) : Incoming.ViewModel {
++        override val mode = InteractionMode.Create
++        override val state = MutableStateFlow(initial)
++        override val effect = MutableSharedFlow<Incoming.Effect>()
++        override fun event(event: Incoming.Event) = Unit
++    }
++
++    private class FakeOutgoingViewModel(initial: Outgoing.State) : Outgoing.ViewModel {
++        override val mode = InteractionMode.Create
++        override val state = MutableStateFlow(initial)
++        override val effect = MutableSharedFlow<Outgoing.Effect>()
++        override fun event(event: Outgoing.Event) = Unit
++    }
++
++    private class FakeOAuthViewModel(initial: OAuth.State) : OAuth.ViewModel {
++        override val state = MutableStateFlow(initial)
++        override val effect = MutableSharedFlow<OAuth.Effect>()
++        override fun event(event: OAuth.Event) = Unit
++        override fun initState(state: OAuth.State) { this.state.value = state }
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/SyntheticWindowCaptureTest.kt
+@@ -0,0 +1,220 @@
++package app.smallthings.email.visual
++
++import android.app.Dialog
++import android.content.ComponentName
++import android.content.Intent
++import android.os.Build
++import android.os.SystemClock
++import android.view.View
++import android.view.ViewGroup
++import android.view.accessibility.AccessibilityNodeInfo
++import android.view.autofill.AutofillManager
++import android.view.inputmethod.InputMethodManager
++import android.widget.FrameLayout
++import androidx.core.view.ViewCompat
++import androidx.core.view.WindowInsetsCompat
++import androidx.fragment.app.FragmentActivity
++import androidx.recyclerview.widget.RecyclerView
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.platform.app.InstrumentationRegistry
++import org.junit.Assume.assumeTrue
++import org.junit.Test
++import org.junit.runner.RunWith
++
++/**
++ * Captures actual production renderers with immutable synthetic inputs.
++ * The staged debug-only host supplies a blank window, theme, lifecycle and insets.
++ * No accounts, messages, settings imports, external intents or notifications are persisted.
++ */
++@RunWith(AndroidJUnit4::class)
++class SyntheticWindowCaptureTest {
++    private val instrumentation = InstrumentationRegistry.getInstrumentation()
++
++    @Test
++    fun captureSelectedRenderer() {
++        val arguments = InstrumentationRegistry.getArguments()
++        assumeTrue(arguments.getString("visualCapture") == "true")
++        check(arguments.getString("visualFixtureScope") == "synthetic-renderer")
++        check(!arguments.getString("visualSourceRevision").isNullOrBlank()) { "Record the exact source tree fingerprint." }
++        val id = checkNotNull(arguments.getString("visualFixture"))
++        check(id in supportedIds) { "Synthetic renderer fixture is not implemented: $id" }
++        VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++        val dialogFixture = id == "reader-reply-actions" || id == "notification-content"
++        assumeTrue(
++            "Reference dialog discovery requires API 29; no display capture fallback.",
++            VisualFixtureAdapter.sourceKind != "reference" || !dialogFixture || Build.VERSION.SDK_INT >= 29,
++        )
++
++        lateinit var capture: WindowCapture
++        capture = WindowCapture(instrumentation) {
++            VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++            assertOnlySyntheticEditableText(capture, if (id in ServerVisualFixtures.ids) ServerVisualFixtures.permittedEditableValues else emptySet())
++        }
++        val activity = instrumentation.startActivitySync(Intent().apply {
++            component = ComponentName(
++                VisualFixtureAdapter.expectedPackage,
++                "app.smallthings.email.visual.VisualFixtureActivity",
++            )
++            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
++        }) as FragmentActivity
++
++        var renderer: View? = null
++        var dialog: Dialog? = null
++        var listFixture: MessageListVisualFixtures? = null
++        try {
++            val root = capture.onMain {
++                activity.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
++                activity.getSystemService(AutofillManager::class.java)?.cancel()
++                val frame = FrameLayout(activity).apply { isFocusableInTouchMode = true }
++                renderer = when (id) {
++                    "message-list" -> MessageListVisualFixtures().also { listFixture = it }.create(activity)
++                    in ServerVisualFixtures.ids -> ServerVisualFixtures.create(activity, id)
++                    in NotificationVisualFixtures.ids -> NotificationVisualFixtures.create(activity, id)
++                    in ReaderVisualFixtures.ids -> ReaderVisualFixtures.create(activity, id)
++                    in ExportVisualFixtures.ids -> ExportVisualFixtures.create(activity, id)
++                    in MessageRowVisualFixtures.ids -> MessageRowVisualFixtures.create(activity, id)
++                    else -> error("Unknown synthetic renderer.")
++                }
++                frame.addView(
++                    checkNotNull(renderer),
++                    FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT,
++                        if (id in ReaderVisualFixtures.ids || id in MessageRowVisualFixtures.ids) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT,
++                    ),
++                )
++                // Identical neutral viewport for paired renderer tests, preserving the renderer's own padding.
++                ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
++                    val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
++                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
++                    WindowInsetsCompat.CONSUMED
++                }
++                activity.setContentView(frame)
++                ViewCompat.requestApplyInsets(frame)
++                frame
++            }
++            awaitLayout(capture, root)
++            if (id == "message-list" || id in ExportVisualFixtures.ids) {
++                if (VisualFixtureAdapter.sourceKind == "reference") {
++                    awaitTextFragments(capture, if (id == "message-list") {
++                        setOf("Alex Example", "Project update", "09:41")
++                    } else {
++                        setOf("Personal preview", "alex@example.invalid", "Work preview", "alex@work.example.invalid")
++                    })
++                } else {
++                    awaitItems(capture, checkNotNull(renderer), 3)
++                }
++            }
++            capture.onMain {
++                if (!dialogFixture) {
++                    activity.currentFocus?.clearFocus()
++                    root.requestFocus()
++                }
++                activity.getSystemService(InputMethodManager::class.java)
++                    ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
++            }
++            instrumentation.waitForIdleSync()
++            if (dialogFixture) {
++                fun resolveDialog(): Dialog? = capture.onMain {
++                    if (id == "notification-content") NotificationVisualFixtures.showDialog(checkNotNull(renderer), id)
++                    else ReaderVisualFixtures.showDialog(checkNotNull(renderer), id)
++                }
++                if (VisualFixtureAdapter.sourceKind == "reference") {
++                    val deadline = SystemClock.uptimeMillis() + 10_000
++                    while (dialog == null && SystemClock.uptimeMillis() < deadline) {
++                        dialog = resolveDialog()
++                        if (dialog == null) SystemClock.sleep(100)
++                    }
++                } else {
++                    dialog = resolveDialog()
++                }
++                checkNotNull(dialog) { "The actual production Dialog did not attach; Activity fallback is forbidden." }
++                if (id == "notification-content") {
++                    awaitTextFragments(capture, setOf("Authentication failed", "Synthetic detailed message."))
++                }
++                capture.captureDialog(activity, checkNotNull(dialog), id)
++            } else {
++                capture.captureActivity(activity, id)
++            }
++        } finally {
++            try {
++                capture.onMain {
++                    try {
++                        dialog?.dismiss()
++                        if (VisualFixtureAdapter.sourceKind == "reference") {
++                            renderer?.javaClass?.methods?.firstOrNull {
++                                it.name == "disposeComposition" && it.parameterCount == 0
++                            }?.invoke(renderer)
++                        }
++                        (renderer as? AutoCloseable)?.close()
++                    } finally {
++                        if (!activity.isDestroyed) activity.setContentView(FrameLayout(activity))
++                        activity.viewModelStore.clear()
++                        activity.finish()
++                    }
++                }
++            } finally {
++                instrumentation.waitForIdleSync()
++                listFixture?.close()
++            }
++        }
++    }
++
++    private val supportedIds: Set<String>
++        get() = setOf("message-list") + ServerVisualFixtures.ids + NotificationVisualFixtures.ids + ReaderVisualFixtures.ids + MessageRowVisualFixtures.ids + ExportVisualFixtures.ids
++
++    private fun assertOnlySyntheticEditableText(capture: WindowCapture, expected: Set<String>) {
++        val root = checkNotNull(capture.automation.rootInActiveWindow) { "No focused app root." }
++        check(root.packageName?.toString() == VisualFixtureAdapter.expectedPackage) { "Another package is foreground." }
++        check(descendants(root).filter { it.isVisibleToUser && it.isEditable }.all {
++            it.isShowingHintText || it.text.isNullOrEmpty() || it.text.toString() in expected
++        }) { "Unexpected editable content; no screenshot is permitted." }
++    }
++
++    private fun descendants(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
++        yield(root)
++        for (index in 0 until root.childCount) root.getChild(index)?.let { yieldAll(descendants(it)) }
++    }
++
++    private fun awaitTextFragments(capture: WindowCapture, expected: Set<String>) {
++        val deadline = SystemClock.uptimeMillis() + 10_000
++        while (SystemClock.uptimeMillis() < deadline) {
++            val root = capture.automation.rootInActiveWindow
++            if (root != null && root.packageName?.toString() == VisualFixtureAdapter.expectedPackage) {
++                val texts = descendants(root).filter { it.isVisibleToUser }
++                    .flatMap { sequenceOf(it.text?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }
++                    .toList()
++                if (expected.all { fragment -> texts.any { fragment in it } }) return
++            }
++            SystemClock.sleep(100)
++        }
++        error("Synthetic source renderer content did not become ready.")
++    }
++
++    private fun awaitItems(capture: WindowCapture, renderer: View, expectedCount: Int) {
++        fun views(view: View): Sequence<View> = sequence {
++            yield(view)
++            if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(views(view.getChildAt(index)))
++        }
++        val deadline = SystemClock.uptimeMillis() + 10_000
++        while (SystemClock.uptimeMillis() < deadline) {
++            if (capture.onMain {
++                views(renderer).filterIsInstance<RecyclerView>().any { it.adapter?.itemCount == expectedCount && it.childCount > 0 }
++            }) return
++            SystemClock.sleep(100)
++        }
++        error("Synthetic production adapter rows did not render.")
++    }
++
++    private fun awaitLayout(capture: WindowCapture, root: View) {
++        val deadline = SystemClock.uptimeMillis() + 10_000
++        while (SystemClock.uptimeMillis() < deadline) {
++            if (capture.onMain { root.isAttachedToWindow && root.isLaidOut && root.width > 0 && root.height > 0 }) {
++                // Production text wrapping/adapter updates can request a second layout.
++                SystemClock.sleep(250)
++                return
++            }
++            SystemClock.sleep(100)
++        }
++        error("Synthetic production renderer did not attach and lay out.")
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/VisualFixtureAdapter.kt
+@@ -0,0 +1,28 @@
++package app.smallthings.email.visual
++
++import android.content.Context
++import android.content.pm.ApplicationInfo
++import net.thunderbird.core.android.account.LegacyAccountManager
++import net.thunderbird.core.ui.theme.manager.ThemeManager
++import org.koin.core.context.GlobalContext
++
++/** Test-only adapter. Production code and stored account settings are never rewritten. */
++internal object VisualFixtureAdapter {
++    const val sourceKind = "reference"
++    const val baseCommit = "2d881297d9005af4d8035d382f078d07aaa0e079"
++    const val expectedPackage = "net.thunderbird.android.debug"
++    const val launcherActivity = "app.k9mail.feature.launcher.FeatureLauncherActivity"
++    const val settingsActivity = "com.fsck.k9.ui.settings.SettingsActivity"
++    const val generalSettingsActivity = "com.fsck.k9.ui.settings.general.GeneralSettingsActivity"
++
++    fun effectiveAppTheme(): String = GlobalContext.get().get<ThemeManager>().appTheme.toString()
++
++    fun assertEmptyFixture(context: Context) {
++        check(context.packageName == expectedPackage) { "Capture requires the dedicated debug package." }
++        check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
++        // findAll loads persisted accounts synchronously. Never inspect or log account contents.
++        check(GlobalContext.get().get<LegacyAccountManager>().findAll().isEmpty()) {
++            "Existing accounts detected. No launch/capture, clear-data, or deletion is permitted."
++        }
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/WindowCapture.kt
+@@ -0,0 +1,292 @@
++package app.smallthings.email.visual
++
++import android.app.Activity
++import android.app.Dialog
++import android.app.Instrumentation
++import android.app.UiAutomation
++import android.content.Context
++import android.content.ContextWrapper
++import android.content.res.Configuration
++import android.graphics.Bitmap
++import android.os.Build
++import android.os.Bundle
++import android.os.Handler
++import android.os.IBinder
++import android.os.Looper
++import android.os.SystemClock
++import android.view.PixelCopy
++import android.view.View
++import android.view.ViewTreeObserver
++import android.view.Window
++import android.view.inspector.WindowInspector
++import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
++import androidx.test.runner.lifecycle.Stage
++import java.io.File
++import java.security.MessageDigest
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicInteger
++import java.util.concurrent.atomic.AtomicReference
++import org.json.JSONObject
++
++/**
++ * Captures only a retained app Window. Never falls back to a whole-display screenshot.
++ * This helper is packaged exclusively in the instrumentation APK.
++ */
++internal class WindowCapture(
++    private val instrumentation: Instrumentation,
++    private val assertFixturePrivacy: () -> Unit,
++) {
++    val automation: UiAutomation = checkNotNull(
++        instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES),
++    ) { "Window capture could not connect; existing accessibility services are left enabled." }
++
++    fun captureActivity(activity: Activity, fixtureId: String): File =
++        capture(activity, activity.window, fixtureId, "activity")
++
++    fun captureDialog(owner: Activity, dialog: Dialog, fixtureId: String): File {
++        check(onMain { dialog.isShowing }) { "Fixture dialog is not showing." }
++        return capture(owner, checkNotNull(dialog.window), fixtureId, "dialog")
++    }
++
++    /** Exact current-process popup/dialog Window surface; no display screenshot or hidden APIs. */
++    fun captureViewWindow(owner: Activity, decor: View, fixtureId: String): File {
++        check(Build.VERSION.SDK_INT >= 34) { "Window-from-View PixelCopy requires API 34." }
++        return capture(owner, null, fixtureId, "window-from-view", decor)
++    }
++
++    private fun capture(
++        owner: Activity,
++        window: Window?,
++        fixtureId: String,
++        kind: String,
++        decor: View = checkNotNull(window).decorView,
++    ): File {
++        require(fixtureId.matches(Regex("[a-z0-9_-]+"))) { "Unsafe fixture identifier." }
++        assertFixturePrivacy()
++        awaitDraw(decor)
++        instrumentation.waitForIdleSync()
++        val before = snapshot(owner, decor, window == null)
++        val first = copyWindow(window, decor, before)
++        try {
++            SystemClock.sleep(150)
++            val middle = snapshot(owner, decor, window == null)
++            check(before == middle) { "Target window changed before stability sample." }
++            val second = copyWindow(window, decor, middle)
++            try {
++                val after = snapshot(owner, decor, window == null)
++                check(before == after) { "Target window identity, focus, size or lifecycle changed." }
++                assertFixturePrivacy()
++                check(first.width == second.width && first.height == second.height && first.sameAs(second)) {
++                    "Fixture pixels have not settled; no screenshot was saved."
++                }
++                check(first.width > 0 && first.height > 0)
++                val context = instrumentation.targetContext
++                val output = File(context.filesDir, "visual-captures").apply { check(isDirectory || mkdirs()) }
++                val stem = "${VisualFixtureAdapter.sourceKind}-$fixtureId-${SystemClock.uptimeMillis()}"
++                val png = File(output, "$stem.png")
++                val json = File(output, "$stem.json")
++                try {
++                    png.outputStream().use { check(first.compress(Bitmap.CompressFormat.PNG, 100, it)) }
++                    val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
++                    val metadata = JSONObject()
++                        .put("status", "captured-unreviewed")
++                        .put("fixture", fixtureId)
++                        .put("fixtureVersion", 2)
++                        .put("fixtureScope", args.getString("visualFixtureScope", "unspecified"))
++                        .put("sourceKind", VisualFixtureAdapter.sourceKind)
++                        .put("sourceBaseCommit", VisualFixtureAdapter.baseCommit)
++                        .put("sourceRevision", args.getString("visualSourceRevision", "unrecorded"))
++                        .put("applicationId", context.packageName)
++                        .put("activityClass", owner.javaClass.name)
++                        .put("windowKind", kind)
++                        .put("captureMethod", if (window == null) "PixelCopy.Request.Builder.ofWindow.View" else if (Build.VERSION.SDK_INT >= 34) "UiAutomation.Window" else "PixelCopy.Window")
++                        .put("png", png.name)
++                        .put("pngSha256", sha256(png))
++                        .put("apkSha256", sha256(File(context.applicationInfo.sourceDir)))
++                        .put("widthPx", first.width)
++                        .put("heightPx", first.height)
++                        .put("decorWidthPx", before.width)
++                        .put("decorHeightPx", before.height)
++                        .put("densityDpi", before.densityDpi)
++                        .put("fontScale", before.fontScale.toDouble())
++                        .put("localeTags", before.localeTags)
++                        .put("timeZoneId", before.timeZoneId)
++                        .put("nightMode", before.nightMode)
++                        .put("effectiveAppTheme", before.effectiveAppTheme)
++                        .put("decorXOnScreenPx", before.x)
++                        .put("decorYOnScreenPx", before.y)
++                        .put("api", Build.VERSION.SDK_INT)
++                        .put("model", Build.MODEL)
++                        .put("colorSpace", first.colorSpace?.name ?: "unknown")
++                        .put("createdAtEpochMillis", System.currentTimeMillis())
++                        .put("existingAccountCount", 0)
++                        .put("telemetry", "runtime-not-asserted-by-capture; see build graph audit")
++                        .put("wholeDisplayCapture", false)
++                    json.writeText(metadata.toString(2) + "\n")
++                    // Recheck after encoding as well; a changed foreground must not publish an artifact.
++                    check(before == snapshot(owner, decor, window == null))
++                    assertFixturePrivacy()
++                    instrumentation.sendStatus(0, Bundle().apply {
++                        putString("visualCapturePng", png.absolutePath)
++                        putString("visualCaptureMetadata", json.absolutePath)
++                    })
++                    return png
++                } catch (failure: Throwable) {
++                    png.delete()
++                    json.delete()
++                    throw failure
++                }
++            } finally {
++                second.recycle()
++            }
++        } finally {
++            first.recycle()
++        }
++    }
++
++    private data class WindowState(
++        val token: IBinder,
++        val width: Int,
++        val height: Int,
++        val activityClass: String,
++        val x: Int,
++        val y: Int,
++        val densityDpi: Int,
++        val fontScale: Float,
++        val localeTags: String,
++        val nightMode: Int,
++        val effectiveAppTheme: String,
++        val timeZoneId: String,
++    )
++
++    private fun snapshot(owner: Activity, decor: View, fromView: Boolean): WindowState = onMain {
++        val target = instrumentation.targetContext.packageName
++        check(owner.packageName == target && decor.context.packageName == target)
++        check(!owner.isFinishing && !owner.isDestroyed)
++        check(ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(owner) == Stage.RESUMED)
++        if (fromView) {
++            check(Build.VERSION.SDK_INT >= 34 && decor.rootView === decor)
++            check(WindowInspector.getGlobalWindowViews().any { it === decor }) { "Window root is no longer owned by this process." }
++            var context: Context? = decor.context
++            val visited = mutableSetOf<Context>()
++            while (context is ContextWrapper && context !is Activity && visited.add(context)) {
++                context = context.baseContext
++            }
++            check(context === owner) { "Popup Window does not belong to the retained fixture Activity." }
++        }
++        check(decor.isAttachedToWindow && decor.isShown && decor.windowVisibility == View.VISIBLE)
++        check(decor.hasWindowFocus()) { "Target window is not focused; capture aborted." }
++        check(decor.width > 0 && decor.height > 0)
++        val location = IntArray(2)
++        decor.getLocationOnScreen(location)
++        val config = owner.resources.configuration
++        WindowState(
++            checkNotNull(decor.windowToken), decor.width, decor.height, owner.javaClass.name,
++            location[0], location[1], owner.resources.displayMetrics.densityDpi, config.fontScale,
++            config.locales.toLanguageTags(), config.uiMode and Configuration.UI_MODE_NIGHT_MASK,
++            VisualFixtureAdapter.effectiveAppTheme(),
++            java.util.TimeZone.getDefault().id,
++        )
++    }
++
++    private fun awaitDraw(view: View) {
++        val drawn = CountDownLatch(1)
++        lateinit var listener: ViewTreeObserver.OnDrawListener
++        onMain {
++            listener = ViewTreeObserver.OnDrawListener {
++                view.post {
++                    if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnDrawListener(listener)
++                    drawn.countDown()
++                }
++            }
++            view.viewTreeObserver.addOnDrawListener(listener)
++            view.invalidate()
++        }
++        if (!drawn.await(5, TimeUnit.SECONDS)) {
++            onMain {
++                val observer = view.viewTreeObserver
++                if (observer.isAlive) observer.removeOnDrawListener(listener)
++            }
++            error("Fixture window did not draw; no screenshot was taken.")
++        }
++    }
++
++    private fun copyWindow(window: Window?, decor: View, state: WindowState): Bitmap {
++        if (window == null) return copyViewWindow(decor)
++        if (Build.VERSION.SDK_INT >= 34) {
++            return checkNotNull(automation.takeScreenshot(window)) { "Target Window screenshot returned null." }
++        }
++        val bitmap = Bitmap.createBitmap(state.width, state.height, Bitmap.Config.ARGB_8888)
++        val copied = CountDownLatch(1)
++        var status = PixelCopy.ERROR_UNKNOWN
++        try {
++            onMain {
++                PixelCopy.request(window, bitmap, { result ->
++                    status = result
++                    copied.countDown()
++                }, Handler(Looper.getMainLooper()))
++            }
++            check(copied.await(5, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS) {
++                "PixelCopy did not produce a valid target-window frame."
++            }
++            return bitmap
++        } catch (failure: Throwable) {
++            // A timed-out PixelCopy may still hold this bitmap; never recycle it in flight.
++            if (copied.count == 0L) bitmap.recycle()
++            throw failure
++        }
++    }
++
++    private fun copyViewWindow(decor: View): Bitmap {
++        check(Build.VERSION.SDK_INT >= 34)
++        val copied = CountDownLatch(1)
++        val abandoned = AtomicBoolean(false)
++        val status = AtomicInteger(PixelCopy.ERROR_UNKNOWN)
++        val image = AtomicReference<Bitmap?>(null)
++        try {
++            onMain {
++                val request = PixelCopy.Request.Builder.ofWindow(decor).build()
++                PixelCopy.request(request, decor.context.mainExecutor) { result ->
++                    status.set(result.status)
++                    if (result.status == PixelCopy.SUCCESS) {
++                        val bitmap = result.bitmap
++                        if (abandoned.get()) bitmap.recycle() else {
++                            image.set(bitmap)
++                            if (abandoned.get()) image.getAndSet(null)?.recycle()
++                        }
++                    }
++                    copied.countDown()
++                }
++            }
++            check(copied.await(5, TimeUnit.SECONDS) && status.get() == PixelCopy.SUCCESS) {
++                "PixelCopy did not produce the retained popup Window."
++            }
++            return checkNotNull(image.getAndSet(null))
++        } catch (failure: Throwable) {
++            abandoned.set(true)
++            image.getAndSet(null)?.recycle()
++            throw failure
++        }
++    }
++
++    fun <T> onMain(block: () -> T): T {
++        var result: Result<T>? = null
++        instrumentation.runOnMainSync { result = runCatching(block) }
++        return checkNotNull(result).getOrThrow()
++    }
++
++    private fun sha256(file: File): String {
++        val digest = MessageDigest.getInstance("SHA-256")
++        file.inputStream().use { input ->
++            val buffer = ByteArray(64 * 1024)
++            while (true) {
++                val count = input.read(buffer)
++                if (count < 0) break
++                digest.update(buffer, 0, count)
++            }
++        }
++        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
++    }
++}
+--- /dev/null
++++ b/app-thunderbird/src/androidTest/kotlin/app/smallthings/email/visual/WindowCaptureTest.kt
+@@ -0,0 +1,248 @@
++package app.smallthings.email.visual
++
++import android.app.Activity
++import android.app.Dialog
++import android.content.ComponentName
++import android.content.Intent
++import android.os.SystemClock
++import android.view.View
++import android.view.accessibility.AccessibilityNodeInfo
++import android.view.autofill.AutofillManager
++import android.view.inputmethod.InputMethodManager
++import androidx.fragment.app.DialogFragment
++import androidx.fragment.app.Fragment
++import androidx.fragment.app.FragmentActivity
++import androidx.fragment.app.FragmentManager
++import androidx.preference.PreferenceFragmentCompat
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.platform.app.InstrumentationRegistry
++import org.junit.Assume.assumeTrue
++import org.junit.Test
++import org.junit.runner.RunWith
++
++/** Opt-in, account-free real-screen captures. This test does not create or delete accounts. */
++@RunWith(AndroidJUnit4::class)
++class WindowCaptureTest {
++    private val instrumentation = InstrumentationRegistry.getInstrumentation()
++
++    @Test
++    fun captureSelectedFixture() {
++        val arguments = InstrumentationRegistry.getArguments()
++        assumeTrue("Visual capture is opt-in.", arguments.getString("visualCapture") == "true")
++        check(arguments.getString("visualFixtureScope") == "empty-debug-install") {
++            "Explicit empty-debug-install fixture scope is required."
++        }
++        val fixture = checkNotNull(arguments.getString("visualFixture")) { "Select one named fixture." }
++        val spec = fixtureSpec(fixture)
++        VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++
++        var activityForGuard: Activity? = null
++        lateinit var capture: WindowCapture
++        capture = WindowCapture(instrumentation) {
++            VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++            assertBlankEditableFields(capture)
++            if (fixture == "import-results") check(capture.onMain { ImportResultsFixture.isApplied(checkNotNull(activityForGuard)) })
++        }
++        val intent = Intent().apply {
++            component = ComponentName(VisualFixtureAdapter.expectedPackage, spec.activityClass)
++            spec.route?.let { data = android.net.Uri.parse(it) }
++            if (spec.preferenceRoot != null && VisualFixtureAdapter.sourceKind == "fork") {
++                putExtra("preference_root", spec.preferenceRoot)
++            }
++            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
++        }
++        val activity = instrumentation.startActivitySync(intent)
++        activityForGuard = activity
++        var dialog: Dialog? = null
++        var inputGuard: AutoCloseable? = null
++        try {
++            capture.onMain {
++                check(activity.packageName == VisualFixtureAdapter.expectedPackage)
++                activity.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
++                activity.getSystemService(AutofillManager::class.java)?.cancel()
++                activity.getSystemService(InputMethodManager::class.java)
++                    ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
++                activity.currentFocus?.clearFocus()
++            }
++            if (spec.preferenceRoot != null) {
++                if (VisualFixtureAdapter.sourceKind == "reference") {
++                    clickResource(capture, checkNotNull(spec.preferenceLabel))
++                }
++                await("Requested settings leaf did not open.") {
++                    capture.onMain {
++                        fragments(activity).filterIsInstance<PreferenceFragmentCompat>()
++                            .any { it.isVisible && it.preferenceScreen?.key == spec.preferenceRoot }
++                    }
++                }
++            }
++            when (fixture) {
++                "welcome" -> awaitResource(capture, "onboarding_welcome_start_button")
++                "setup-blank" -> await("Blank account email editor did not appear.") {
++                    withTargetRoot(capture) { root -> descendants(root).any { it.isVisibleToUser && it.isEditable } }
++                }
++                "settings-main" -> awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
++                "import-overview", "import-results" -> {
++                    awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
++                    clickResource(capture, "settings_import_title")
++                    awaitFragment(capture, activity, ".feature.settings.import.ui.SettingsImportFragment")
++                    awaitResource(capture, "settings_import_pick_document_button")
++                    if (fixture == "import-results") {
++                        inputGuard = capture.onMain { ImportResultsFixture.bind(activity) }
++                        await("Synthetic import result rows did not bind.") {
++                            capture.onMain { ImportResultsFixture.isApplied(activity) }
++                        }
++                    }
++                }
++                "export-overview" -> {
++                    awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
++                    clickResource(capture, "settings_export_title")
++                    awaitFragment(capture, activity, ".ui.settings.export.SettingsExportFragment")
++                }
++                "settings-theme-dialog" -> {
++                    clickResource(capture, "settings_theme_label")
++                    await("Production theme preference dialog did not open.") {
++                        dialog = capture.onMain {
++                            fragments(activity).filterIsInstance<DialogFragment>()
++                                .mapNotNull { it.dialog }.singleOrNull { it.isShowing }
++                        }
++                        dialog != null
++                    }
++                }
++            }
++            // Reapply the local-only keyboard policy after navigation. Do not alter persistent preferences.
++            capture.onMain {
++                activity.getSystemService(InputMethodManager::class.java)
++                    ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
++            }
++            if (dialog != null) {
++                capture.captureDialog(activity, checkNotNull(dialog), fixture)
++            } else {
++                capture.captureActivity(activity, fixture)
++            }
++        } finally {
++            capture.onMain {
++                dialog?.dismiss()
++                inputGuard?.close()
++                activity.finish()
++            }
++        }
++    }
++
++    private data class FixtureSpec(
++        val activityClass: String,
++        val route: String? = null,
++        val preferenceRoot: String? = null,
++        val preferenceLabel: String? = null,
++    )
++
++    private fun fixtureSpec(id: String): FixtureSpec = when (id) {
++        "welcome" -> FixtureSpec(VisualFixtureAdapter.launcherActivity, "app://onboarding")
++        "setup-blank" -> FixtureSpec(VisualFixtureAdapter.launcherActivity, "app://account/setup")
++        "settings-main", "import-overview", "import-results", "export-overview" -> FixtureSpec(VisualFixtureAdapter.settingsActivity)
++        "settings-display" -> general("display_preferences", "display_preferences")
++        "settings-theme-dialog" -> {
++            check(VisualFixtureAdapter.sourceKind == "reference") {
++                "The fork uses the requested native theme selector; the original dialog is reference-only."
++            }
++            general("display_preferences", "display_preferences")
++        }
++        "settings-interaction" -> general("interaction_preferences", "interaction_preferences")
++        "settings-notifications" -> general("notification_preferences", "notifications_title")
++        "settings-network" -> general("network_preferences", "network_preferences")
++        "settings-privacy" -> general("privacy_preferences", "privacy_preferences")
++        "settings-debug" -> general("debug_preferences", "debug_preferences")
++        else -> error(
++            "Fixture '$id' is not implemented. Server/OAuth/mail/notification fixtures require explicit synthetic adapters.",
++        )
++    }
++
++    private fun general(key: String, label: String) =
++        FixtureSpec(VisualFixtureAdapter.generalSettingsActivity, preferenceRoot = key, preferenceLabel = label)
++
++    private fun awaitFragment(capture: WindowCapture, activity: Activity, suffix: String) {
++        await("Requested production fragment did not open.") {
++            capture.onMain { fragments(activity).any { it.isVisible && it.javaClass.name.endsWith(suffix) } }
++        }
++    }
++
++    private fun fragments(activity: Activity): List<Fragment> {
++        val manager = (activity as? FragmentActivity)?.supportFragmentManager ?: return emptyList()
++        fun visit(current: FragmentManager): List<Fragment> =
++            current.fragments.filter { it.isAdded }.flatMap { listOf(it) + visit(it.childFragmentManager) }
++        return visit(manager)
++    }
++
++    private fun resourceText(name: String): String {
++        val context = instrumentation.targetContext
++        val id = context.resources.getIdentifier(name, "string", context.packageName)
++        check(id != 0) { "Missing fixture resource: $name" }
++        return context.getString(id)
++    }
++
++    private fun awaitResource(capture: WindowCapture, resource: String) {
++        val text = resourceText(resource)
++        await("Expected fixture control did not appear: $resource") {
++            withTargetRoot(capture) { root ->
++                descendants(root).any { it.isVisibleToUser && (it.text?.toString() == text || it.contentDescription?.toString() == text) }
++            }
++        }
++    }
++
++    private fun clickResource(capture: WindowCapture, resource: String) {
++        val text = resourceText(resource)
++        repeat(8) {
++            VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
++            val clicked = withTargetRoot(capture) { root ->
++                val node = descendants(root).firstOrNull {
++                    it.isVisibleToUser && (it.text?.toString() == text || it.contentDescription?.toString() == text)
++                }
++                var target = node
++                while (target != null && target.packageName?.toString() == VisualFixtureAdapter.expectedPackage) {
++                    if (target.isClickable) return@withTargetRoot target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
++                    target = target.parent
++                }
++                false
++            }
++            if (clicked) {
++                instrumentation.waitForIdleSync()
++                return
++            }
++            val scrolled = withTargetRoot(capture) { root ->
++                descendants(root).firstOrNull { it.isVisibleToUser && it.isScrollable }
++                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
++            }
++            if (!scrolled) SystemClock.sleep(100) else SystemClock.sleep(150)
++        }
++        error("Could not activate fixture control: $resource")
++    }
++
++    private fun assertBlankEditableFields(capture: WindowCapture) {
++        check(withTargetRoot(capture) { root ->
++            descendants(root).filter { it.isVisibleToUser && it.isEditable }.all {
++                it.isShowingHintText || it.text.isNullOrEmpty()
++            }
++        }) { "Unexpected editable content or another foreground package; no capture is permitted." }
++    }
++
++    private fun withTargetRoot(capture: WindowCapture, block: (AccessibilityNodeInfo) -> Boolean): Boolean {
++        val root = capture.automation.rootInActiveWindow ?: return false
++        if (root.packageName?.toString() != VisualFixtureAdapter.expectedPackage) return false
++        return block(root)
++    }
++
++    private fun descendants(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
++        yield(root)
++        for (index in 0 until root.childCount) {
++            root.getChild(index)?.let { yieldAll(descendants(it)) }
++        }
++    }
++
++    private fun await(message: String, predicate: () -> Boolean) {
++        val deadline = SystemClock.uptimeMillis() + 10_000
++        while (SystemClock.uptimeMillis() < deadline) {
++            if (predicate()) return
++            SystemClock.sleep(100)
++        }
++        error(message)
++    }
++}

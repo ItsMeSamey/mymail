@@ -1,7 +1,7 @@
 import groovy.json.JsonOutput
 
 plugins {
-    id(ThunderbirdPlugins.Library.jvm)
+    id(EmailPlugins.Library.jvm)
     alias(libs.plugins.android.lint)
     alias(libs.plugins.kotlin.serialization)
 }

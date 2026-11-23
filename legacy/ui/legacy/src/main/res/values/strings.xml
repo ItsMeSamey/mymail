@@ -3,8 +3,8 @@
     <!-- === App-specific strings ============================================================= -->
 
     <!-- Used in the about dialog -->
-    <string name="about_app_authors_k9">The K-9 Dog Walkers</string>
-    <string name="about_app_authors_thunderbird">Thunderbird Mobile Team</string>
+    <string name="about_app_authors_k9">The Email Dog Walkers</string>
+    <string name="about_app_authors_email">Email Mobile Team</string>
     <string name="open_camera">Open Camera</string>
     <string name="attach_file">Attach File</string>
     <string name="camera_permission_denied">Camera Permission Denied! Unable to take photo</string>
@@ -891,9 +891,7 @@
     <string name="global_settings_threaded_view_label">Threaded view</string>
     <string name="global_settings_threaded_view_summary">Group messages by conversation</string>
 
-    <string name="upgrade_databases_title">Upgrading databases</string>
     <string name="upgrade_databases_unspecified">Upgrading databases…</string>
-    <string name="upgrade_database_format">Upgrading database of account \"<xliff:g id="account">%s</xliff:g>\"</string>
 
     <string name="global_settings_splitview_mode_label">Show split-screen</string>
     <string name="global_settings_splitview_always">Always</string>
@@ -1035,7 +1033,7 @@
     <string name="dialog_autocrypt_mutual_title">Autocrypt mutual mode</string>
     <string name="dialog_autocrypt_mutual_description_1">Messages will normally be encrypted by choice, or when replying to an encrypted message.</string>
     <string name="dialog_autocrypt_mutual_description_2">If both sender and recipients enable mutual mode, encryption will be enabled by default.</string>
-    <string name="dialog_autocrypt_mutual_learn_more">You can <a href="https://k9mail.app/2018/02/26/OpenPGP-Considerations-Part-III-Autocrypt.html">click here</a> to learn more.</string>
+    <string name="dialog_autocrypt_mutual_learn_more">You can <a href="https://docs.autocrypt.org/">click here</a> to learn more.</string>
 
     <string name="general_settings_title">General settings</string>
 
@@ -1159,12 +1157,6 @@ You can keep this message and use it as a backup for your secret key. If you wan
     <!-- For unread messages the first line of a message list item is modified by this to improve the experience for people with screen readers. -->
     <string name="message_list_content_description_unread_prefix">unread, %s</string>
 
-    <!-- Name of the "data collection" section in the general settings screen -->
-    <string name="settings_ui_data_collection">Data collection</string>
-    <!-- Title of the "Usage and technical data" setting used in the "data collection" section of the general settings screen -->
-    <string name="settings_ui_telemetry_title">Usage and technical data</string>
-    <!-- Description of the "Usage and technical data" setting used in the "data collection" section of the general settings screen -->
-    <string name="settings_ui_telemetry_description">Shares performance, usage, hardware and customization data about this app with Mozilla to help us make Thunderbird better</string>
     <string name="archiving_not_available_for_this_account">Archiving is not available for this account.</string>
     <!-- Debug/testing menu items -->
     <string name="debug_invalidate_access_token">Test: Invalidate access token</string>
@@ -1181,4 +1173,8 @@ You can keep this message and use it as a backup for your secret key. If you wan
     <string name="debug_invalidate_access_token_already_modified">Stored access token already modified.</string>
     <string name="debug_feature_flags">DEBUG: Feature Flags</string>
     <string name="no_network_message_will_be_sent_later_toast">Offline. Message will be sent once connection is available</string>
+    <string name="global_settings_privacy_client_id_preset_title">Client identity</string>
+    <string name="global_settings_privacy_client_id_preset_email_mobile">Mobile</string>
+    <string name="global_settings_privacy_client_id_preset_email_desktop">Desktop</string>
+    <string name="message_compose_draft_load_failed">Unable to load the complete draft.</string>
 </resources>

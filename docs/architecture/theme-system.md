@@ -19,7 +19,7 @@ architecture, components, customization, and usage.
 Our theme architecture is designed with several key principles in mind:
 
 1. **Consistency**: Provide a unified look and feel across all applications while allowing for brand-specific customization
-2. **Flexibility**: Support different visual identities for different applications (Thunderbird, K-9 Mail) using the same underlying system
+2. **Flexibility**: Support different visual identities for different applications (Email, Email) using the same underlying system
 3. **Extensibility**: Enable easy addition of new theme components or modification of existing ones
 4. **Maintainability**: Centralize theme definitions to simplify updates and changes
 5. **Material Design Compatibility**: Build on top of Material Design 3 while extending it with our specific needs
@@ -29,8 +29,8 @@ The theming system follows a hierarchical structure:
 ```mermaid
 graph TD
     subgraph APP_THEMES["App-Specific Themes"]
-        TB_THEME[ThunderbirdBoltTheme]
-        K9_THEME[K9MailBoltTheme]
+        TB_THEME[EmailBoltTheme]
+        LegacyMail_THEME[LegacyMailBoltTheme]
     end
 
     subgraph MAIN["Main Theme"]
@@ -44,8 +44,8 @@ graph TD
 
     TB_THEME --> |uses| MAIN_THEME
     TB_THEME --> |defines| THEME_CONFIG
-    K9_THEME --> |uses| MAIN_THEME
-    K9_THEME --> |defines| THEME_CONFIG
+    LegacyMail_THEME --> |uses| MAIN_THEME
+    LegacyMail_THEME --> |defines| THEME_CONFIG
     THEME_CONFIG --> |configures| MAIN_THEME
     MAIN_THEME --> |wraps| MAT_THEME
 
@@ -55,7 +55,7 @@ graph TD
 
     linkStyle default stroke:#999,stroke-width:2px
 
-    class TB_THEME,K9_THEME app_theme
+    class TB_THEME,LegacyMail_THEME app_theme
     class MAIN_THEME,THEME_CONFIG main_theme
     class MAT_THEME material
 ```
@@ -64,7 +64,7 @@ graph TD
 
 The theme system consists of three main layers:
 
-1. **App-Specific Themes**: The `:components:ui:bolt` module contains theme implementations for specific applications (ThunderbirdBoltTheme, K9MailBoltTheme). Each app theme:
+1. **App-Specific Themes**: The `:components:ui:bolt` module contains theme implementations for specific applications (EmailBoltTheme, LegacyMailBoltTheme). Each app theme:
    - Defines its own brand colors, logos, and other app-specific visual elements
    - Creates a ThemeConfig with these customizations
    - Uses the BoltTheme as its foundation
@@ -81,7 +81,7 @@ The theme system consists of three main layers:
 
 The theme data flows through the system as follows:
 
-1. App-specific themes (ThunderbirdBoltTheme, K9MailBoltTheme) define their visual identity through a ThemeConfig
+1. App-specific themes (EmailBoltTheme, LegacyMailBoltTheme) define their visual identity through a ThemeConfig
 2. ThemeConfig is passed to BoltTheme, which:
    - Selects the appropriate color scheme based on dark/light mode
    - Configures system bars (status bar, navigation bar)
@@ -473,24 +473,24 @@ This theme provider mechanism ensures that theme components are available throug
 
 ## 🎭 App-Specific Themes
 
-The app-specific themes (`ThunderbirdBoltTheme` and `K9MailBoltTheme`) customize the `BoltTheme` for each application:
+The app-specific themes (`EmailBoltTheme` and `LegacyMailBoltTheme`) customize the `BoltTheme` for each application:
 
 - Provide app-specific color schemes
 - Include app-specific assets (like logos)
 - Configure theme components through `ThemeConfig`
 - Use default values for common components (elevations, sizes, spacings, shapes, typography)
 
-### ThunderbirdBoltTheme
+### EmailBoltTheme
 
 ```kotlin
 @Composable
-fun ThunderbirdBoltTheme(
+fun EmailBoltTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val images = ThemeImages(
-        logo = R.drawable.bolt_thunderbird_logo,
+        logo = R.drawable.bolt_email_logo,
     )
 
     val themeConfig = ThemeConfig(
@@ -518,17 +518,17 @@ fun ThunderbirdBoltTheme(
 }
 ```
 
-### K9MailBoltTheme
+### LegacyMailBoltTheme
 
 ```kotlin
 @Composable
-fun K9MailBoltTheme(
+fun LegacyMailBoltTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val images = ThemeImages(
-        logo = R.drawable.bolt_k9mail_logo,
+        logo = R.drawable.bolt_compat_logo,
     )
 
     val themeConfig = ThemeConfig(
@@ -563,18 +563,18 @@ fun K9MailBoltTheme(
 To apply a theme to your UI, wrap your composables with the appropriate theme composable:
 
 ```kotlin
-// For Thunderbird app
+// For Email app
 @Composable
-fun ThunderbirdApp() {
-    ThunderbirdBoltTheme {
+fun EmailApp() {
+    EmailBoltTheme {
         // App content
     }
 }
 
-// For K9Mail app
+// For LegacyMail app
 @Composable
-fun K9MailApp() {
-    K9MailBoltTheme {
+fun LegacyMailApp() {
+    LegacyMailBoltTheme {
         // App content
     }
 }
@@ -617,7 +617,7 @@ The theming system supports both dark mode and dynamic color:
 
 ```kotlin
 @Composable
-fun ThunderbirdBoltTheme(
+fun EmailBoltTheme(
     darkTheme: Boolean = isSystemInDarkTheme(), // Default to system setting
     dynamicColor: Boolean = false, // Disabled by default
     content: @Composable () -> Unit,
@@ -674,7 +674,7 @@ When writing tests for composables that use theme components, you need to wrap t
 @Test
 fun testThemedButton() {
     composeTestRule.setContent {
-        ThunderbirdBoltTheme {
+        EmailBoltTheme {
             ThemedButton(
                 text = "Click Me",
                 onClick = {},

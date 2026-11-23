@@ -1,0 +1,167 @@
+package app.smallthings.email.legacy.storage
+
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
+
+@Config(sdk = [28])
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class StoreSchemaDefinitionTest : RobolectricTest() {
+    private val schema = StoreSchemaDefinition()
+
+    @get:Rule
+    val directory = TemporaryFolder()
+
+    @Test
+    fun freshMailStoreMatchesThePreviousCurrentSchema() {
+        SQLiteDatabase.create(null).use { expected ->
+            val fixture = javaClass.getResourceAsStream("/mail-schema-v92.json")!!.bufferedReader().use { it.readText() }
+            val statements = JSONArray(fixture)
+            for (index in 0 until statements.length()) expected.execSQL(statements.getString(index))
+            SQLiteDatabase.create(null).use { actual ->
+                schema.initializeDatabase(actual)
+
+                assertEquals(92, actual.version)
+                assertEquals(schemaObjects(expected), schemaObjects(actual))
+            }
+        }
+    }
+
+    @Test
+    fun currentOnDiskDatabaseRetainsDraftAndPendingSendAcrossReopen() {
+        val file = directory.newFile("current.db")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
+            schema.initializeDatabase(database)
+            database.execSQL("INSERT INTO messages (id, subject, new_message) VALUES (1, 'Unsent draft', 1)")
+            database.execSQL("INSERT INTO pending_commands (id, command, data) VALUES (1, 'append', 'pending-data')")
+            database.execSQL("INSERT INTO outbox_state (message_id, send_state, number_of_send_attempts) VALUES (1, 'queued', 2)")
+        }
+
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
+            val before = schemaObjects(database)
+            schema.initializeDatabase(database)
+
+            assertEquals(92, database.version)
+            assertEquals(before, schemaObjects(database))
+            assertEquals("Unsent draft", text(database, "SELECT subject FROM messages WHERE id = 1"))
+            assertEquals("pending-data", text(database, "SELECT data FROM pending_commands WHERE id = 1"))
+            assertEquals("queued", text(database, "SELECT send_state FROM outbox_state WHERE message_id = 1"))
+            assertEquals(2L, number(database, "SELECT number_of_send_attempts FROM outbox_state WHERE message_id = 1"))
+        }
+    }
+
+    @Test
+    fun historicAndNewerSchemasAreRejectedWithoutModifyingData() {
+        for (version in listOf(1, 61, 91, 93)) {
+            SQLiteDatabase.create(null).use { database ->
+                database.execSQL("CREATE TABLE messages (subject TEXT)")
+                database.execSQL("INSERT INTO messages VALUES ('Keep this draft')")
+                database.version = version
+                val before = schemaObjects(database)
+
+                assertThrows(SQLiteException::class.java) { schema.initializeDatabase(database) }
+
+                assertEquals(version, database.version)
+                assertEquals(before, schemaObjects(database))
+                assertEquals("Keep this draft", text(database, "SELECT subject FROM messages"))
+            }
+        }
+    }
+
+    @Test
+    fun nonemptyUnversionedDatabaseIsRejectedWithoutRecreatingTables() {
+        for (table in listOf("messages", "sqlitex")) {
+            SQLiteDatabase.create(null).use { database ->
+                database.execSQL("CREATE TABLE $table (subject TEXT)")
+                database.execSQL("INSERT INTO $table VALUES ('Keep this draft')")
+                val before = schemaObjects(database)
+
+                assertThrows(SQLiteException::class.java) { schema.initializeDatabase(database) }
+
+                assertEquals(0, database.version)
+                assertEquals(before, schemaObjects(database))
+                assertEquals("Keep this draft", text(database, "SELECT subject FROM $table"))
+            }
+        }
+    }
+
+    @Test
+    fun androidMetadataAlonePermitsFreshMailDatabase() {
+        SQLiteDatabase.create(null).use { database ->
+            database.execSQL("CREATE TABLE android_metadata (locale TEXT)")
+            database.execSQL("INSERT INTO android_metadata VALUES ('en_AU')")
+
+            schema.initializeDatabase(database)
+
+            assertEquals(92, database.version)
+            assertEquals("en_AU", text(database, "SELECT locale FROM android_metadata"))
+            assertEquals(0L, number(database, "SELECT count(*) FROM messages"))
+        }
+    }
+
+    @Test
+    fun markingNewMessageReadClearsNewFlag() {
+        freshDatabase().use { database ->
+            database.execSQL("INSERT INTO messages (id, new_message, read) VALUES (1, 1, 0)")
+
+            database.execSQL("UPDATE messages SET read = 1 WHERE id = 1")
+
+            assertEquals(0L, number(database, "SELECT new_message FROM messages WHERE id = 1"))
+        }
+    }
+
+    @Test
+    fun folderDeletionRemovesRelatedMessageContentAndQueueState() {
+        freshDatabase().use { database ->
+            database.execSQL("PRAGMA foreign_keys = ON")
+            database.execSQL("INSERT INTO folders (id, name) VALUES (1, 'Drafts')")
+            database.execSQL("INSERT INTO folder_extra_values (folder_id, name, value_text) VALUES (1, 'test', 'value')")
+            database.execSQL("INSERT INTO message_parts (id, type, parent, seq, data_location) VALUES (10, 0, -1, 0, 0)")
+            database.execSQL("INSERT INTO messages (id, folder_id, message_part_id) VALUES (20, 1, 10)")
+            database.execSQL("INSERT INTO threads (id, message_id) VALUES (30, 20)")
+            database.execSQL("INSERT INTO messages_fulltext (docid, fulltext) VALUES (20, 'body')")
+            database.execSQL("INSERT INTO outbox_state (message_id, send_state) VALUES (20, 'queued')")
+            database.execSQL("INSERT INTO notifications (message_id, notification_id, timestamp) VALUES (20, 1, 123)")
+
+            database.execSQL("DELETE FROM folders WHERE id = 1")
+
+            for (table in listOf("messages", "message_parts", "threads", "messages_fulltext", "folder_extra_values", "outbox_state", "notifications")) {
+                assertEquals(table, 0L, number(database, "SELECT count(*) FROM $table"))
+            }
+        }
+    }
+
+    private fun freshDatabase(): SQLiteDatabase =
+        SQLiteDatabase.create(null).also(schema::initializeDatabase)
+
+    private fun schemaObjects(database: SQLiteDatabase): List<String> =
+        database.rawQuery("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name", null).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(listOf(cursor.getString(0), cursor.getString(1), cursor.getString(2)).joinToString("|"))
+            }
+        }
+
+    private fun text(database: SQLiteDatabase, sql: String): String =
+        database.rawQuery(sql, null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            cursor.getString(0)
+        }
+
+    private fun number(database: SQLiteDatabase, sql: String): Long =
+        database.rawQuery(sql, null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            cursor.getLong(0)
+        }
+}

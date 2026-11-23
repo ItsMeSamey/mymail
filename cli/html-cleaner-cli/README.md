@@ -2,7 +2,7 @@
 Usage: html-cleaner [OPTIONS] INPUT [OUTPUT]
 
   A tool that modifies HTML to only keep allowed elements and attributes the
-  same way that K-9 Mail does.
+  same way that Email does.
 
 Options:
   -h, --help  Show this message and exit
@@ -14,4 +14,4 @@ Arguments:
 
 You can run this tool using the [html-cleaner](../../html-cleaner) script in the root directory of this repository.
 It will compile the application and then run it using the given arguments. This allows you to make modifications to the
-[HTML cleaning code](../../app/html-cleaner/src/main/java/app/k9mail/html/cleaner) and test the changes right away.
+[HTML cleaning code](../../app/html-cleaner/src/main/java/app/smallthings/email/compat/html/cleaner) and test the changes right away.

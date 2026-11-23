@@ -7,7 +7,7 @@
 ## Summary
 
 Replace the six per-app/per-build type `FeatureFlagFactory` classes with one bundled declarative feature-flag catalog
-for Thunderbird and K-9 Mail.
+for Email and Email.
 
 The first phase keeps the existing `FeatureFlagProvider` / `FeatureFlagResult` API and the current debug override
 mechanism unchanged. It focuses on reducing duplication, validating or generating known keys, and making per-app and
@@ -19,7 +19,7 @@ build on the same catalog in a later phase after privacy, security, and operatio
 ## Motivation
 
 Feature flags today are resolved **at build time**: each app per build_type combination ships its own
-`FeatureFlagFactory` (`TbFeatureFlagFactory` for debug/daily/beta/release, `K9FeatureFlagFactory` for debug/release)
+`FeatureFlagFactory` (`TbFeatureFlagFactory` for debug/daily/beta/release, `LegacyMailFeatureFlagFactory` for debug/release)
 that hardcodes a list of booleans. This has real limitations:
 
 - **Duplication and drift.** A single flag is declared in up to six files; values can diverge by accident, and only 3 of
@@ -49,7 +49,7 @@ The catalog is local-only in this phase. It is packaged with the app and cannot 
 
 ```json
 {
-    "$schema": "thunderbird_mobile_featureflag.schema.json",
+    "$schema": "email_mobile_featureflag.schema.json",
     "version": "2026-06-18.1",
     "flags": [
         {
@@ -173,7 +173,7 @@ If a remote phase is accepted, its intended precedence is:
     hosting, staleness, identifier, and service-side data handling decisions. Bundling those decisions with the local
     catalog cleanup slows down the immediate maintenance win.
 - **Use one catalog per app.**
-  - **Rejected:** the current definitions are mostly shared across Thunderbird and K-9 Mail. A single catalog with
+  - **Rejected:** the current definitions are mostly shared across Email and Email. A single catalog with
     app/build-type overrides better matches the white-label architecture and keeps shared defaults visible.
 - **Add multivariate flags now.**
   - **Rejected:** there is no concrete use case. Boolean flags cover the current system and keep validation and

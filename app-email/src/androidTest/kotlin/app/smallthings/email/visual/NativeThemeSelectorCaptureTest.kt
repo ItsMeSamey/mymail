@@ -1,0 +1,151 @@
+package app.smallthings.email.visual
+
+import android.content.ComponentName
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.autofill.AutofillManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.core.ui.theme.api.nativePalette
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import smallthingz.ui.components.NativeThemeSelector
+
+/** Native-only redesign evidence; never compare this selector to the replaced upstream dialog. */
+@RunWith(AndroidJUnit4::class)
+class NativeThemeSelectorCaptureTest {
+    @Test
+    fun captureNativeSelector() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualCapture") == "true")
+        check(args.getString("visualFixtureScope") == "synthetic-native-theme")
+        check(!args.getString("visualSourceRevision").isNullOrBlank())
+        val id = checkNotNull(args.getString("visualFixture"))
+        check(id in setOf("native-theme-selector-light", "native-theme-selector-dark"))
+        val dark = id.endsWith("-dark")
+        VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
+        val initialDefaultNightMode = AppCompatDelegate.getDefaultNightMode()
+        var fixture: NativeThemeSelectorFixture? = null
+        var activity: AppCompatActivity? = null
+        var originalCallback: Window.Callback? = null
+        var png: File? = null
+        val capture = WindowCapture(instrumentation) {
+            VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
+            check(AppCompatDelegate.getDefaultNightMode() == initialDefaultNightMode)
+            checkNotNull(fixture).assertUnchanged()
+            activity?.let { host ->
+                instrumentation.runOnMainSync {
+                    check(views(host.window.decorView).filterIsInstance<EditText>().all { it.text.isNullOrEmpty() })
+                }
+            }
+        }
+        try {
+            fixture = capture.onMain { NativeThemeSelectorFixture(instrumentation.targetContext, dark) }
+            val host = instrumentation.startActivitySync(Intent().apply {
+                component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.NativeThemeFixtureActivity")
+                putExtra("visualCapture", true)
+                putExtra("visualTheme", if (dark) "dark" else "light")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }) as AppCompatActivity
+            activity = host
+            val root = capture.onMain {
+                host.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                host.getSystemService(AutofillManager::class.java)?.cancel()
+                originalCallback = host.window.callback
+                val callback = checkNotNull(originalCallback)
+                host.window.callback = object : Window.Callback by callback {
+                    override fun dispatchTouchEvent(event: MotionEvent) = true
+                    override fun dispatchKeyEvent(event: KeyEvent) = true
+                    override fun dispatchGenericMotionEvent(event: MotionEvent) = true
+                }
+                FrameLayout(host).apply {
+                    isFocusableInTouchMode = true
+                    setBackgroundColor(host.nativePalette().surface)
+                    addView(checkNotNull(fixture).create(host, this), FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ))
+                    ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                        WindowInsetsCompat.CONSUMED
+                    }
+                    host.setContentView(this)
+                    ViewCompat.requestApplyInsets(this)
+                    requestFocus()
+                }
+            }
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            while (!capture.onMain {
+                views(root).any {
+                    it is NativeThemeSelector &&
+                        it.isAttachedToWindow && it.isLaidOut && it.width > 0 && it.height > 0
+                }
+            }) {
+                check(SystemClock.uptimeMillis() < deadline) { "Production native selector did not attach/layout." }
+                SystemClock.sleep(100)
+            }
+            instrumentation.waitForIdleSync()
+            capture.onMain {
+                val expected = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                check(host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == expected)
+            }
+            val palette = capture.onMain { host.nativePalette() }
+            val captured = capture.captureActivity(host, id)
+            png = captured
+            val json = File(captured.parentFile, captured.nameWithoutExtension + ".json")
+            val metadata = JSONObject(json.readText())
+            val afterPalette = capture.onMain { host.nativePalette() }
+            check(listOf(afterPalette.surface, afterPalette.raised, afterPalette.content, afterPalette.muted,
+                afterPalette.accent, afterPalette.onAccent, afterPalette.selection, afterPalette.outline) ==
+                listOf(palette.surface, palette.raised, palette.content, palette.muted, palette.accent,
+                    palette.onAccent, palette.selection, palette.outline)) { "Selector palette changed during capture." }
+            metadata.put("intentionalRedesign", true)
+                .put("renderer", "ApplicationThemePreference/ApplicationThemeView/NativeThemeSelector")
+                .put("storedSettingsModified", false)
+                .put("selectedAppTheme", if (dark) "DARK" else "LIGHT")
+                .put("palette", JSONObject().put("surface", palette.surface).put("raised", palette.raised)
+                    .put("content", palette.content).put("muted", palette.muted).put("accent", palette.accent)
+                    .put("onAccent", palette.onAccent).put("selection", palette.selection).put("outline", palette.outline))
+            json.writeText(metadata.toString(2) + "\n")
+            checkNotNull(fixture).assertUnchanged()
+        } catch (failure: Throwable) {
+            png?.let { File(it.parentFile, it.nameWithoutExtension + ".json").delete(); it.delete() }
+            throw failure
+        } finally {
+            capture.onMain {
+                try {
+                    activity?.let { host ->
+                        originalCallback?.let { host.window.callback = it }
+                        if (!host.isDestroyed) host.setContentView(FrameLayout(host))
+                        host.finish()
+                    }
+                } finally {
+                    fixture?.close()
+                }
+            }
+            instrumentation.waitForIdleSync()
+            check(AppCompatDelegate.getDefaultNightMode() == initialDefaultNightMode)
+        }
+    }
+
+    private fun views(root: View): Sequence<View> = sequence {
+        yield(root)
+        if (root is ViewGroup) for (index in 0 until root.childCount) yieldAll(views(root.getChildAt(index)))
+    }
+}

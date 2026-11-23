@@ -32,12 +32,12 @@ def render_notes(
     longform_file,
     print_only=False,
     overwrite=False,
-    notesrepo="thunderbird/thunderbird-notes",
+    notesrepo="email/email-notes",
     notesbranch="master",
 ):
-    """Render release notes from thunderbird-notes
+    """Render release notes from email-notes
 
-    Update changelog files based on short release notes from thunderbird-notes.
+    Update changelog files based on short release notes from email-notes.
     Render long-form notes to specified file,
     """
     tb_notes_filename = f"{version}.yml"
@@ -96,8 +96,8 @@ def render_notes(
                 "0b" in version and note["group"] == int(vers[-1])
             ):
                 if (
-                    note.get("thunderbird_only", False) and application == "k9mail"
-                ) or (note.get("k9mail_only", False) and application == "thunderbird"):
+                    note.get("email_only", False) and application == "compat"
+                ) or (note.get("compat_only", False) and application == "email"):
                     continue
                 if "note" in note:
                     tag = note["tag"].lower().capitalize()
@@ -212,24 +212,24 @@ def main():
     parser.add_argument(
         "--repository",
         "-r",
-        default="thunderbird/thunderbird-notes",
-        help="Repository or directory to retrieve thunderbird-notes from",
+        default="email/email-notes",
+        help="Repository or directory to retrieve email-notes from",
     )
     parser.add_argument(
         "--branch",
         "-b",
         default="master",
-        help="Branch to retrieve thunderbird-notes from",
+        help="Branch to retrieve email-notes from",
     )
     parser.add_argument(
         "applicationid",
         type=str,
         choices=[
-            "net.thunderbird.android",
-            "net.thunderbird.android.beta",
-            "com.fsck.k9",
+            "app.smallthings.email.android",
+            "app.smallthings.email.android.beta",
+            "app.smallthings.email.legacy",
         ],
-        help="thunderbird or k9mail",
+        help="email or compat",
     )
     parser.add_argument("version", type=str, help="Version name for this release")
     parser.add_argument(
@@ -249,9 +249,9 @@ def main():
     args = parser.parse_args()
 
     if args.applicationid == "com.fsck.k9":
-        application = "k9mail"
+        application = "compat"
     else:
-        application = "thunderbird"
+        application = "email"
 
     return render_notes(
         args.version,

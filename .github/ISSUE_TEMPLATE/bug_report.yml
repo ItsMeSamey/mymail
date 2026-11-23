@@ -21,8 +21,8 @@ body:
       label: App
       multiple: false
       options:
-        - Thunderbird for Android
-        - K-9 Mail
+        - Email for Android
+        - Email
     validations:
       required: true
   - type: input

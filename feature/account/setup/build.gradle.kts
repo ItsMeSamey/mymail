@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.account.setup"
+    namespace = "app.smallthings.email.compat.feature.account.setup"
     resourcePrefix = "account_setup_"
 
     testOptions {
@@ -17,6 +17,12 @@ android {
 disableReleaseUnitTests()
 
 dependencies {
+    implementation(projects.core.ui.theme.api)
+
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel)
+
     implementation(projects.core.common)
     implementation(projects.core.validation)
     implementation(projects.core.ui.contract)
@@ -33,7 +39,6 @@ dependencies {
     implementation(projects.feature.autodiscovery.service)
     implementation(projects.feature.autodiscovery.demo)
 
-    implementation(projects.feature.thundermail.api)
 
     api(projects.feature.account.common)
     implementation(projects.feature.account.oauth)
@@ -42,8 +47,8 @@ dependencies {
     implementation(projects.feature.settings.import)
     api(projects.feature.account.server.validation)
 
-    implementation(projects.feature.thundermail.api)
-    testImplementation(projects.core.ui.compose.testing)
+    testImplementation(projects.core.android.testing)
+    testImplementation(libs.robolectric)
 
     testImplementation(platform(libs.forkhandles.bom))
     testImplementation(libs.forkhandles.fabrikate4k)

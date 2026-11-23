@@ -1,11 +1,11 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmp)
+    id(EmailPlugins.Library.kmp)
     alias(libs.plugins.tb.piisafe)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.feature.mail.message"
+        namespace = "app.smallthings.email.feature.mail.message"
     }
     sourceSets {
         commonMain.dependencies {

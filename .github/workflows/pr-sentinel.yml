@@ -37,7 +37,7 @@ concurrency:
 jobs:
   sentinel:
     name: PR Sentinel
-    if: github.repository == 'thunderbird/thunderbird-android'
+    if: github.repository == 'email/email-android'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: botmobile

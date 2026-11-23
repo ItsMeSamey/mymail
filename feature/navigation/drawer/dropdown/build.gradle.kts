@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.feature.navigation.drawer.dropdown"
+    namespace = "app.smallthings.email.feature.navigation.drawer.dropdown"
     resourcePrefix = "navigation_drawer_dropdown_"
 
     testOptions {
@@ -17,11 +17,19 @@ android {
 disableReleaseUnitTests()
 
 dependencies {
+    testImplementation(projects.core.android.testing)
     api(projects.feature.navigation.drawer.api)
+    implementation(project(":native-ui"))
+    implementation(projects.core.ui.legacy.designsystem)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.recyclerview)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.android.material)
+    implementation(libs.kotlinx.collections.immutable)
 
     implementation(projects.core.android.account)
     implementation(projects.core.ui.contract)
-    implementation(projects.core.ui.theme.api)
 
     implementation(projects.feature.account.avatar.impl)
     implementation(projects.feature.mail.account.api)
@@ -33,7 +41,6 @@ dependencies {
     implementation(projects.legacy.message)
     implementation(projects.legacy.ui.folder)
     implementation(projects.core.featureflag)
-    testImplementation(projects.core.ui.compose.testing)
 
     testImplementation(libs.mockito.kotlin)
 

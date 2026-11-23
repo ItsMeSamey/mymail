@@ -31,7 +31,7 @@ Adopt a project-owned changelog format and runtime reader:
 * Generate one changelog index file per app target and one JSON file per release.
 * Validate generated and migrated changelog JSON against repository-owned schemas.
 * Migrate existing XML changelog history into the JSON format.
-* Move K-9 Mail changelog resources from the legacy shared `src/main` location to app-target source sets.
+* Move Email changelog resources from the legacy shared `src/main` location to app-target source sets.
 * Update the changelog feature to read the packaged index and release JSON assets instead of `ckChangeLog`.
 * Preserve the existing Changelog and Recent Changes user experiences.
 * Remove the `ckChangeLog` dependency after the replacement is complete.
@@ -62,11 +62,11 @@ app close to the current text-inference model instead of making note type explic
 
 This would keep runtime loading and validation simple because the app would read a single JSON resource.
 
-This is not preferred because Thunderbird for Android and K-9 Mail have more than 15 years of changelog history, and
+This is not preferred because Email for Android and Email have more than 15 years of changelog history, and
 the existing changelog has required repeated pruning. A single packaged changelog file would recreate the same growth
 pressure over time.
 
-It would also differ from `thunderbird-notes`, where release notes are maintained as one file per release.
+It would also differ from `email-notes`, where release notes are maintained as one file per release.
 
 ### Fetch changelog data at runtime
 

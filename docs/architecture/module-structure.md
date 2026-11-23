@@ -1,6 +1,6 @@
 # 📦 Module Structure
 
-The Thunderbird for Android project is following a modularization approach, where the codebase is divided into multiple
+The Email for Android project is following a modularization approach, where the codebase is divided into multiple
 distinct modules. These modules encapsulate specific functionality and can be developed, tested, and maintained
 independently. This modular architecture promotes reusability, scalability, and maintainability of the codebase.
 
@@ -49,7 +49,7 @@ API modules should follow the naming convention:
 
 ```bash
 feature:account:api
-├── src/main/kotlin/net/thunderbird/feature/account
+├── src/main/kotlin/app/smallthings/email/feature/account
 │   ├── AccountManager.kt (interface)
 │   ├── Account.kt (entity)
 │   ├── AccountNavigation.kt (interface)
@@ -68,7 +68,7 @@ When designing APIs, follow these principles:
 ### ⚙️ Internal Module
 
 The internal module depends on the API module but must not be depended upon by other modules (except for
-composition modules: `:app-composition`, `:app-common`, `:app-k9mail`, and `:app-thunderbird`).
+composition modules: `:app-composition`, `:app-common`, `:app-compat`, and `:app-email`).
 
 The internal module contains:
 
@@ -96,7 +96,7 @@ modules and named accordingly:
 
 ```bash
 feature:account:internal-gmail
-├── src/main/kotlin/net/thunderbird/feature/account/internal/gmail
+├── src/main/kotlin/app/smallthings/email/feature/account/internal/gmail
 │   └── GmailAccountManager.kt
 ```
 
@@ -110,7 +110,7 @@ A complex feature internal module should apply **Clean Architecture** principles
 
 ```bash
 feature:account:internal
-├── src/main/kotlin/net/thunderbird/feature/account/internal
+├── src/main/kotlin/app/smallthings/email/feature/account/internal
 │   ├── data/
 │   │   ├── repository/
 │   │   ├── datasource/
@@ -158,7 +158,7 @@ Testing modules should follow the naming convention:
 
 ```bash
 feature:account:testing
-├── src/main/kotlin/net/thunderbird/feature/account/testing
+├── src/main/kotlin/app/smallthings/email/feature/account/testing
 │   ├── AccountTestUtils.kt
 │   └── AccountTestMatchers.kt
 ```
@@ -198,7 +198,7 @@ Fake modules should follow the naming convention:
 
 ```bash
 feature:account:fake
-├── src/main/kotlin/net/thunderbird/feature/account/fake
+├── src/main/kotlin/app/smallthings/email/feature/account/fake
 │   ├── FakeAccountRepository.kt
 │   ├── FakeAccountDataSource.kt
 │   ├── InMemoryAccountStore.kt
@@ -245,7 +245,7 @@ Common modules should follow the naming convention:
 
 ```bash
 feature:account:common
-├── src/main/kotlin/net/thunderbird/feature/account/common
+├── src/main/kotlin/app/smallthings/email/feature/account/common
 │   ├── AccountCommonModule.kt
 │   ├── data/
 │   │   └── InMemoryAccountStateRepository.kt
@@ -282,8 +282,8 @@ the dependencies and integration points between modules.
 graph TB
     subgraph APP[App Modules]
         direction TB
-        APP_TB["`**:app-thunderbird**<br>Thunderbird for Android`"]
-        APP_K9["`**:app-k9mail**<br>K-9 Mail`"]
+        APP_TB["`**:app-email**<br>Email for Android`"]
+        APP_K9["`**:app-compat**<br>Email`"]
     end
 
     subgraph COMPOSITION[Composition Modules]
@@ -363,7 +363,7 @@ graph TB
 - **App Composition**: Binds shared KMP feature and core implementations
 - **App Common**: Adds Android integration and legacy bridges
 - **Feature Modules**: Use core modules and libraries for their implementation, may depend on other feature API modules
-- **App-Specific Features**: Some features are integrated directly by specific apps (K-9 Mail or Thunderbird)
+- **App-Specific Features**: Some features are integrated directly by specific apps (Email or Email)
 
 ### Dependency Rules
 
@@ -375,7 +375,7 @@ These rules must be strictly followed:
 2. **API-Internal Separation**:
    - Other modules must only declare dependencies on `:feature:*:api` or `:core:*:api` of other areas.
    - Depending on `:feature:*:internal` or `:core:*:internal` from a different area is prohibited.
-   - Binding of contracts to implementations happens in central composition modules: `:app-composition`, `:app-common`, `:app-k9mail`, and `:app-thunderbird`.
+   - Binding of contracts to implementations happens in central composition modules: `:app-composition`, `:app-common`, `:app-compat`, and `:app-email`.
 3. **Feature Integration**:
    - Shared KMP bindings belong in `:app-composition`; Android and legacy integration belongs in `:app-common`
    - Direct dependencies between feature internal modules should be avoided, or limited to API modules

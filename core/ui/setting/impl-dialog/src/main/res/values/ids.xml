@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="core_ui_setting_dialog_screen" type="id" />
+    <item name="core_ui_setting_dialog_scroll" type="id" />
+</resources>

@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.feature.mail.message.list.internal"
+    namespace = "app.smallthings.email.feature.mail.message.list.internal"
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -15,14 +15,23 @@ android {
 disableReleaseUnitTests()
 
 dependencies {
+    implementation(projects.core.ui.legacy.designsystem)
+    implementation(libs.android.material)
+    implementation(libs.kotlinx.collections.immutable)
+    implementation(projects.core.ui.theme.api)
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.recyclerview)
+    implementation(libs.androidx.swiperefreshlayout)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.fragment)
+
     implementation(projects.feature.mail.message.list.api)
 
     implementation(projects.backend.api)
     implementation(projects.core.android.account)
     implementation(projects.core.android.common)
     implementation(projects.core.preference.api)
-    implementation(projects.core.ui.compose.common)
-    implementation(projects.core.ui.theme.api)
+    implementation(projects.core.ui.native.common)
     implementation(projects.feature.mail.account.api)
     implementation(projects.feature.mail.folder.api)
     implementation(projects.feature.notification.api)
@@ -30,7 +39,6 @@ dependencies {
     implementation(projects.mail.common)
 
     testImplementation(projects.core.android.account.fake)
-    testImplementation(projects.core.ui.compose.testing)
     testImplementation(projects.feature.notification.testing)
 
     testImplementation(libs.mockito.kotlin)

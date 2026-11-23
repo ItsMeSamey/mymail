@@ -115,13 +115,7 @@
         android:titleCondensed="@string/set_format_plain_condensed_action"
         app:showAsAction="never" />
 
-    <item
-        android:id="@+id/toggle_message_view_theme"
-        android:title="@string/message_view_theme_action_dark"
-        app:showAsAction="never"
-        />
-
-    <item
+<item
         android:id="@+id/view_compose"
         android:icon="@drawable/ic_edit"
         android:title="@string/compose_action"

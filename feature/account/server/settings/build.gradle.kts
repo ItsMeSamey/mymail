@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.account.server.settings"
+    namespace = "app.smallthings.email.compat.feature.account.server.settings"
     resourcePrefix = "account_server_settings_"
 
     testOptions {
@@ -14,6 +14,11 @@ android {
 }
 
 dependencies {
+    implementation(project(":native-ui"))
+    implementation(projects.core.ui.theme.api)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.fragment)
+    implementation(libs.kotlinx.collections.immutable)
     implementation(projects.core.ui.contract)
     implementation(projects.core.common)
     implementation(projects.core.validation)
@@ -23,10 +28,10 @@ dependencies {
     implementation(projects.mail.protocols.imap)
 
     implementation(projects.feature.account.common)
-    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.biometric)
 
-    testImplementation(projects.core.ui.compose.testing)
+    testImplementation(projects.core.android.testing)
+    testImplementation(libs.robolectric)
 }
 
 codeCoverage {

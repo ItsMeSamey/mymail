@@ -1,17 +1,16 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
-    alias(libs.plugins.kotlin.parcelize)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "net.thunderbird.core.ui.setting.component"
+    namespace = "app.smallthings.email.core.ui.setting.component"
     resourcePrefix = "core_ui_setting_component_"
 }
 
 dependencies {
+    api(project(":native-ui"))
+    implementation(projects.core.ui.theme.api)
     implementation(projects.core.ui.setting.api)
-
-    testImplementation(projects.core.ui.compose.testing)
 }
 
 codeCoverage {

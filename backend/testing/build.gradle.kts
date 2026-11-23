@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.jvm)
+    id(EmailPlugins.Library.jvm)
     alias(libs.plugins.android.lint)
 }
 

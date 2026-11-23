@@ -1,19 +1,28 @@
 plugins {
-    id(ThunderbirdPlugins.Library.androidCompose)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.feature.launcher"
+    namespace = "app.smallthings.email.compat.feature.launcher"
     resourcePrefix = "launcher_"
 }
 
 dependencies {
-    api(projects.feature.changelog.api)
-    implementation(projects.core.featureflag)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+
+    implementation(projects.core.ui.theme.api)
+    implementation(libs.androidx.fragment)
+
+    implementation(projects.core.ui.navigation)
+
+    implementation(project(":native-ui"))
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel)
+
     implementation(projects.legacy.ui.base)
 
     implementation(projects.feature.onboarding.main)
-    implementation(projects.feature.thundermail.api)
     implementation(projects.feature.settings.import)
 
     implementation(projects.feature.account.api)
@@ -21,12 +30,10 @@ dependencies {
     implementation(projects.feature.account.settings.api)
     implementation(projects.feature.account.setup)
 
-    implementation(projects.feature.funding.api)
     implementation(projects.feature.debugSettings)
 
-    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.activity)
 
-    testImplementation(projects.core.ui.compose.testing)
 }
 
 codeCoverage {

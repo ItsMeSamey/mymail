@@ -44,7 +44,6 @@
     <ID>ReturnCount:RecipientPresenter.kt:RecipientPresenter$private fun toggleEncryptionState</ID>
     <ID>ReturnCount:ShareIntentBuilder.kt:ShareIntentBuilder$private fun extractBodyText: String</ID>
     <ID>ReturnCount:TouchInterceptView.kt:TouchInterceptView$private fun handleOnInterceptTouchEvent</ID>
-    <ID>SwallowedException:AboutFragment.kt:e: ActivityNotFoundException</ID>
     <ID>SwallowedException:ContactPictureLoader.kt:ContactPictureLoader$e: Exception</ID>
     <ID>SwallowedException:MessageContainerView.kt:MessageContainerView$e: ActivityNotFoundException</ID>
     <ID>SwallowedException:MessageDetailsViewModel.kt:MessageDetailsViewModel$e: Exception</ID>

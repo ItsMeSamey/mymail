@@ -1,6 +1,6 @@
 # 🚀 Development Environment
 
-This guide will help you set up your development environment and get started with contributing to the Thunderbird for
+This guide will help you set up your development environment and get started with contributing to the Email for
 Android project.
 
 ## 📋 Prerequisites
@@ -23,7 +23,7 @@ All contributions happen through a personal fork of the repository.
 - If you haven’t forked the project yet, see the [Contribution Workflow](contribution-workflow.md) for step-by-step instructions.
 - Once you have a fork, clone it to your machine and open it in Android Studio.
 
-1. Go to the [Thunderbird for Android repository](https://github.com/thunderbird/thunderbird-android)
+1. Go to the [Email for Android repository](https://github.com/thunderbird/thunderbird-android)
 2. Click the **Fork** button in the top-right corner
 3. Create a fork under your GitHub account
 
@@ -45,7 +45,7 @@ For the best development experience, we recommend the following settings:
 
 ### Building from Android Studio
 
-1. Select the app module (e.g., `app-thunderbird` or `app-k9mail`) in the **Run/Debug Configuration** dropdown
+1. Select the app module (e.g., `app-email` or `app-compat`) in the **Run/Debug Configuration** dropdown
 2. Select build variant you want to work with (Debug/Release) from Build Variants window
 3. Click the **Build** button or press `Ctrl+F9` (Windows/Linux) or `Cmd+F9` (macOS)
 
@@ -65,8 +65,8 @@ and the command to `build` runs tests and other checks, while `assemble` only co
 ./gradlew assembleRelease
 
 # Build a specific app module
-./gradlew :app-thunderbird:assembleDebug
-./gradlew :app-k9mail:assembleDebug
+./gradlew :app-email:assembleDebug
+./gradlew :app-compat:assembleDebug
 
 # Build a specific library/feature module
 ./gradlew :module-name:build
@@ -105,7 +105,7 @@ See the [Testing Guide](testing-guide.md) for details.
 
 ## 🔍 Checking Code Quality
 
-Maintaining high code quality is essential for the long-term sustainability of the Thunderbird for Android project. The project uses several tools and practices to ensure code quality:
+Maintaining high code quality is essential for the long-term sustainability of the Email for Android project. The project uses several tools and practices to ensure code quality:
 
 - **Static Analysis Tools**: Android Lint, Detekt, and Spotless
 - **Code Style Guidelines**: Kotlin style guide and project-specific conventions
@@ -144,7 +144,7 @@ See the [Android Studio Debugger Guide](https://developer.android.com/studio/deb
 
 ### Logging
 
-Use the [Thunderbird Mobile Components](../developer/thunderbird-mobile-components.md) logging API
+Use the [Email Mobile Components](../developer/email-mobile-components.md) logging API
 `net.thunderbird.components.core.logging.Logger`, which is provided via dependency injection
 (Koin). Avoid logging **personally identifiable information (PII)**.
 

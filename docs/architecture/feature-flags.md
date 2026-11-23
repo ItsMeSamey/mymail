@@ -15,7 +15,7 @@ in handy if you want to work on a larger project than one single PR could create
 #### When Should You Add a Feature Flag?
 
 We use feature flags to close off parts of the app that aren’t for public consumption yet. We put our feature flags in
-our code, not using remote services, and if you build a debug version of the Thunderbird or K9 app, you can choose which
+our code, not using remote services, and if you build a debug version of the Email or LegacyMail app, you can choose which
 feature flags to test for yourself. This comes at some risk. These are in-development features, features that were too
 large to put into the app in one commit, or could potentially break the app and need further testing before we can
 enable them for our production users. However, our contributors know what they’re doing, and understand that these
@@ -33,15 +33,15 @@ it.
 
 We use a JSON catalog to define our feature flags and in which app or build type they are enabled or not. This catalog
 is defined
-at [config/featureflag/thunderbird_mobile_featureflag.catalog.json](../../config/featureflag/thunderbird_mobile_featureflag.catalog.json)
+at [config/featureflag/email_mobile_featureflag.catalog.json](../../config/featureflag/email_mobile_featureflag.catalog.json)
 and you don't need to include it inside the app's module, as our architecture will import it right after the project is
 configured.
 
-There is also a [`JSON Schema]`(../../config/featureflag/thunderbird_mobile_featureflag.schema.json), which will help
+There is also a [`JSON Schema]`(../../config/featureflag/email_mobile_featureflag.schema.json), which will help
 you
 to validate if the flags you are defining are correct. Nonetheless, if some requirement isn't covered by the schema,
 the [
-`FeatureFlagRootPlugin`](../../build-plugin/plugin/src/main/kotlin/net/thunderbird/gradle/plugin/featureflag/FeatureFlagRootPlugin.kt)
+`FeatureFlagRootPlugin`](../../build-plugin/plugin/src/main/kotlin/app/smallthings/email/gradle/plugin/featureflag/FeatureFlagRootPlugin.kt)
 will make sure all the catalog definition is valid.
 
 ### Important Feature Flag Classes
@@ -53,7 +53,7 @@ change on those classes, it is always good to know how they work:
   - An interface that defines the key and the description—if present—of a feature flag
   - **MUST** not be implemented outside the `:core:featureflag` project, unless in tests
   - Used by [
-    `FeatureFlagLibraryPlugin`](../../build-plugin/plugin/src/main/kotlin/net/thunderbird/gradle/plugin/featureflag/FeatureFlagLibraryPlugin.kt)
+    `FeatureFlagLibraryPlugin`](../../build-plugin/plugin/src/main/kotlin/app/smallthings/email/gradle/plugin/featureflag/FeatureFlagLibraryPlugin.kt)
     automatically generate the `GeneratedFeatureFlagKey` enum class;
     see [How to Add a Feature Flag](#how-to-add-a-feature-flag)).
 - `FeatureFlagProvider`
@@ -83,12 +83,12 @@ change on those classes, it is always good to know how they work:
   - `RuntimeDebugOverrideFeatureFlagProvider`
   - Extends `BaseCatalogFeatureFlagProvider` abstract class
   - The provider that allows us to override any feature flag in a debuggable app.
-  - It also saves the current overrides using a [`ConfigStore`](../../core/configstore/api/src/commonMain/kotlin/net/thunderbird/core/configstore/ConfigStore.kt),
+  - It also saves the current overrides using a [`ConfigStore`](../../core/configstore/api/src/commonMain/kotlin/app/smallthings/email/core/configstore/ConfigStore.kt),
     so in the next time we open the app, it persists our flag overrides.
 - `BundledCatalogFeatureFlagProvider`
   - Extends the `DataSourceCatalogFeatureFlagProvider` abstract class
   - The provider which fetches the bundled JSON catalog delivered with the app
-  - It also keeps track of the default flags; used in the [`DebugFeatureFlagSectionViewModel`](../../feature/debug-settings/src/main/kotlin/net/thunderbird/feature/debug/settings/featureflag/DebugFeatureFlagSectionViewModel.kt)
+  - It also keeps track of the default flags; used in the [`DebugFeatureFlagSectionViewModel`](../../feature/debug-settings/src/main/kotlin/app/smallthings/email/feature/debug/settings/featureflag/DebugFeatureFlagSectionViewModel.kt)
     to restore the default values.
 - `MultiFeatureFlagProviderEvaluator`
   - Is the Feature Flag Provider used to evaluate the flag resolution and deliver the correct value
@@ -105,7 +105,7 @@ how to do those steps.
 #### Where Your Feature Flag Belongs
 
 All Feature Flags **MUST** be defined in the JSON Catalog located
-at [config/featureflag/thunderbird_mobile_featureflag.catalog.json](../../config/featureflag/thunderbird_mobile_featureflag.catalog.json).
+at [config/featureflag/email_mobile_featureflag.catalog.json](../../config/featureflag/email_mobile_featureflag.catalog.json).
 
 #### Make the Feature Flag
 
@@ -113,7 +113,7 @@ Inside the JSON Catalog, you must first add the flag definition inside the `flag
 
 ```json
 {
-    "$schema": "thunderbird_mobile_featureflag.schema.json",
+    "$schema": "email_mobile_featureflag.schema.json",
     "version": "2026-07-30.1",
     "flags": [
         {
@@ -154,16 +154,16 @@ build type.
 #### Overriding a Feature Flag for in an App or a Build Type
 
 The ideal is to always create the new Feature Flag as disabled by default, as shown in the example in the previous
-section. However, how do you may want to enable it by default on `debug` for both TfA and K9.
+section. However, how do you may want to enable it by default on `debug` for both TfA and LegacyMail.
 
 To enabled—or disable—a feature flag, it is just a matter of adding its key inside the `override.<app>.<build_type>`,
 with the value you want to use.
 
 For example, in the previous section catalog snippet, the `my_new_flag` is defined as `false` by default, but both TfA
-and K9 overrides it for `debug`.
+and LegacyMail overrides it for `debug`.
 
 This means the flag, once running the app on a debuggable app, will be enabled, but when running in the others (TfA
-Daily, TfA Beta, TfA and K9-Mail) it will be Disabled.
+Daily, TfA Beta, TfA and LegacyMail-Mail) it will be Disabled.
 
 The order of evaluation is:
 

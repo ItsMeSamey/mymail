@@ -45,44 +45,44 @@
             />
 
         <activity
-            android:name="com.fsck.k9.activity.setup.AccountSetupComposition"
+            android:name="app.smallthings.email.legacy.activity.setup.AccountSetupComposition"
             android:configChanges="locale"
             android:label="@string/account_settings_composition_title"
             />
 
         <activity
-            android:name="com.fsck.k9.ui.choosefolder.ChooseFolderActivity"
+            android:name="app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity"
             android:configChanges="locale"
             android:label="@string/choose_folder_title"
             android:noHistory="true"
             />
 
         <activity
-            android:name="com.fsck.k9.activity.ChooseIdentity"
+            android:name="app.smallthings.email.legacy.activity.ChooseIdentity"
             android:configChanges="locale"
             android:label="@string/choose_identity_title"
             />
 
         <activity
-            android:name="com.fsck.k9.activity.ManageIdentities"
+            android:name="app.smallthings.email.legacy.activity.ManageIdentities"
             android:configChanges="locale"
             android:label="@string/manage_identities_title"
             />
 
         <activity
-            android:name="com.fsck.k9.activity.EditIdentity"
+            android:name="app.smallthings.email.legacy.activity.EditIdentity"
             android:configChanges="locale"
             android:label="@string/edit_identity_title"
             />
 
         <activity
-            android:name="com.fsck.k9.ui.endtoend.AutocryptKeyTransferActivity"
+            android:name="app.smallthings.email.legacy.ui.endtoend.AutocryptKeyTransferActivity"
             android:configChanges="locale"
             android:label="@string/ac_transfer_title"
             />
 
         <activity
-            android:name="com.fsck.k9.activity.MessageHomeActivity"
+            android:name="app.smallthings.email.legacy.activity.MessageHomeActivity"
             android:launchMode="singleTop"
             android:exported="true"
             >
@@ -90,7 +90,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <data
                     android:host="messages"
-                    android:scheme="k9mail"
+                    android:scheme="${applicationId}"
                     />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -100,7 +100,7 @@
         This component is disabled by default. It will be enabled programmatically after an account has been set up.
         -->
         <activity
-            android:name="com.fsck.k9.activity.MessageCompose"
+            android:name="app.smallthings.email.legacy.activity.MessageCompose"
             android:configChanges="locale"
             android:enabled="false"
             android:exported="true"
@@ -139,63 +139,58 @@
         </activity>
 
         <activity
-            android:name="com.fsck.k9.activity.MessageSearchActivity"
+            android:name="app.smallthings.email.legacy.activity.MessageSearchActivity"
             android:label="@string/search_action"
             android:exported="false"
             />
 
         <activity
-            android:name="com.fsck.k9.activity.UpgradeDatabaseActivity"
-            android:label="@string/upgrade_databases_title"
-            />
-
-        <activity
-            android:name="com.fsck.k9.ui.managefolders.ManageFoldersActivity"
+            android:name="app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity"
             android:label="@string/account_setup_visibility_and_syncing"
             />
 
         <activity
-            android:name="com.fsck.k9.ui.settings.SettingsActivity"
+            android:name="app.smallthings.email.legacy.ui.settings.SettingsActivity"
             android:label="@string/prefs_title"
             />
 
         <activity
-            android:name="com.fsck.k9.ui.settings.general.GeneralSettingsActivity"
+            android:name="app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity"
             android:label="@string/general_settings_title"
             />
 
         <activity
-            android:name="com.fsck.k9.ui.settings.notificationactions.NotificationActionsSettingsActivity"
+            android:name="app.smallthings.email.legacy.ui.settings.notificationactions.NotificationActionsSettingsActivity"
             android:label="@string/notification_actions_settings_title"
             />
 
         <activity
-            android:name="com.fsck.k9.ui.settings.account.AccountSettingsActivity"
+            android:name="app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity"
             android:label="@string/account_settings_title_fmt"
             />
 
         <activity
-            android:name="com.fsck.k9.ui.messagesource.MessageSourceActivity"
+            android:name="app.smallthings.email.legacy.ui.messagesource.MessageSourceActivity"
             android:label="@string/show_headers_action"
             />
 
 
         <activity
-            android:name="com.fsck.k9.ui.push.PushInfoActivity"
+            android:name="app.smallthings.email.legacy.ui.push.PushInfoActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="@string/push_info_title"
             android:taskAffinity="${applicationId}.push_info"
             >
             <intent-filter>
-                <action android:name="app.k9mail.action.PUSH_INFO" />
+                <action android:name="app.smallthings.email.compat.action.PUSH_INFO" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
         <!-- This component is disabled by default. It will be enabled programmatically if necessary. -->
         <receiver
-            android:name="com.fsck.k9.controller.push.BootCompleteReceiver"
+            android:name="app.smallthings.email.legacy.controller.push.BootCompleteReceiver"
             android:exported="false"
             android:enabled="false"
             >
@@ -205,15 +200,10 @@
             </intent-filter>
         </receiver>
 
-        <service android:name="com.fsck.k9.notification.NotificationActionService" />
+        <service android:name="app.smallthings.email.legacy.notification.NotificationActionService" />
 
         <service
-            android:name="com.fsck.k9.service.DatabaseUpgradeService"
-            android:exported="false"
-            />
-
-        <service
-            android:name="com.fsck.k9.controller.push.PushService"
+            android:name="app.smallthings.email.legacy.controller.push.PushService"
             android:exported="false"
             android:foregroundServiceType="dataSync|specialUse"
             >
@@ -224,7 +214,7 @@
         </service>
 
         <provider
-            android:name="com.fsck.k9.provider.AttachmentProvider"
+            android:name="app.smallthings.email.legacy.provider.AttachmentProvider"
             android:authorities="${applicationId}.attachmentprovider"
             android:exported="false"
             android:grantUriPermissions="true"
@@ -238,7 +228,7 @@
         </provider>
 
         <provider
-            android:name="com.fsck.k9.provider.RawMessageProvider"
+            android:name="app.smallthings.email.legacy.provider.RawMessageProvider"
             android:authorities="${applicationId}.rawmessageprovider"
             android:exported="false"
             >
@@ -251,7 +241,7 @@
         </provider>
 
         <provider
-            android:name="com.fsck.k9.provider.DecryptedFileProvider"
+            android:name="app.smallthings.email.legacy.provider.DecryptedFileProvider"
             android:authorities="${applicationId}.decryptedfileprovider"
             android:exported="false"
             android:grantUriPermissions="true"
@@ -264,7 +254,7 @@
         </provider>
 
         <provider
-            android:name="com.fsck.k9.provider.AttachmentTempFileProvider"
+            android:name="app.smallthings.email.legacy.provider.AttachmentTempFileProvider"
             android:authorities="${applicationId}.tempfileprovider"
             android:exported="false"
             android:grantUriPermissions="true"
@@ -281,34 +271,6 @@
                 />
         </provider>
 
-        <activity
-            android:name="net.openid.appauth.RedirectUriReceiverActivity"
-            android:exported="true"
-            >
-
-            <!-- The library's default intent filter with `appAuthRedirectScheme` replaced by `applicationId` -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="${applicationId}" />
-            </intent-filter>
-
-            <!-- Microsoft uses a special redirect URI format for Android apps -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data
-                    android:scheme="msauth"
-                    android:host="${applicationId}"
-                    />
-            </intent-filter>
-        </activity>
 
     </application>
 </manifest>

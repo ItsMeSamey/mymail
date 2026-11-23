@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reverb_settings_reorder_account">Reorder %1$s</string>
+    <string name="reverb_settings_move_account_up">Move account up</string>
+    <string name="reverb_settings_move_account_down">Move account down</string>
+</resources>

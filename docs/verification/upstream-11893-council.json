@@ -1,0 +1,541 @@
+{
+  "reviewer": "council_ui",
+  "scope": "independent resource diff and fail-before/pass-after verification; no runtime language or pixel claim",
+  "head": "2d881297d9005af4d8035d382f078d07aaa0e079",
+  "fixture_sha256": "8ce350658e2dd7f46597c22e47f8c5c3abee2db7ffce344145f73f112a569bb4",
+  "incorrect_entries": 157,
+  "preserved_entries": 5,
+  "changed_files": [
+    {
+      "path": "feature/mail/message/list/internal/src/main/res/values-am/strings.xml",
+      "removed": 23,
+      "modified": 0,
+      "added": 0
+    },
+    {
+      "path": "feature/mail/message/list/internal/src/main/res/values-ar/strings.xml",
+      "removed": 22,
+      "modified": 0,
+      "added": 0
+    },
+    {
+      "path": "feature/mail/message/list/internal/src/main/res/values-ast/strings.xml",
+      "removed": 10,
+      "modified": 0,
+      "added": 0
+    },
+    {
+      "path": "feature/mail/message/list/internal/src/main/res/values-az/strings.xml",
+      "removed": 23,
+      "modified": 0,
+      "added": 0
+    },
+    {
+      "path": "feature/mail/message/list/internal/src/main/res/values-be/strings.xml",
+      "removed": 11,
+      "modified": 0,
+      "added": 0
+    },
+    {
+      "path": "feature/mail/message/list/internal/src/main/res/values-bg/strings.xml",
+      "removed": 22,
+      "modified": 0,
+      "added": 0
+    },
+    {
+      "path": "feature/mail/message/list/internal/src/main/res/values-bn/strings.xml",
+      "removed": 23,
+      "modified": 0,
+      "added": 0
+    },
+    {
+      "path": "feature/mail/message/list/internal/src/main/res/values-br/strings.xml",
+      "removed": 23,
+      "modified": 0,
+      "added": 0
+    }
+  ],
+  "exact_matches_to_other_locale": {
+    "values-co": 16,
+    "values-cy": 19,
+    "values-ja": 8,
+    "values-ro": 11,
+    "values-tr": 11
+  },
+  "nonexact_older_variants": [
+    {
+      "locale": "values-am",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders",
+      "value": "Un sbagliu hè accadutu durante a ricuperazione i cartulari di u contu."
+    },
+    {
+      "locale": "values-am",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders_detailed_message",
+      "value": "Detaglii di u sbagliu :%1$s"
+    },
+    {
+      "locale": "values-am",
+      "name": "setup_archive_folder_set_archive_error_account_not_found",
+      "value": "Ùn si pò truvà un contu assuciatu à l’UUID « %1$s »"
+    },
+    {
+      "locale": "values-am",
+      "name": "setup_archive_folder_unhandled_error",
+      "value": "Sbagliu imprevistu : %1$s"
+    },
+    {
+      "locale": "values-am",
+      "name": "setup_archive_folder_create_archive_folder_failed_create_local_folder",
+      "value": "Fiascu per creà u cartulare lucale « %1$s »."
+    },
+    {
+      "locale": "values-am",
+      "name": "setup_archive_folder_create_archive_folder_failed_sync_folder",
+      "value": "Fiascu di sincrunizazione di u cartulare « %1$s » cù u servitore alluntanatu. Messaghju : %2$s"
+    },
+    {
+      "locale": "values-am",
+      "name": "setup_archive_folder_create_archive_folder_invalid_folder_name",
+      "value": "U nome di u cartulare « %1$s » hè inaccettevule"
+    },
+    {
+      "locale": "values-ar",
+      "name": "setup_archive_folder_dialog_skip_for_now",
+      "value": "Hepgar am nawr"
+    },
+    {
+      "locale": "values-ar",
+      "name": "setup_archive_folder_create_archive_folder_local_folder_created",
+      "value": "Crëwyd ffolder lleol. Yn cychwyn cydweddu…"
+    },
+    {
+      "locale": "values-ar",
+      "name": "setup_archive_folder_create_archive_folder_failed_create_local_folder",
+      "value": "Methwyd creu ffolder lleol \\'%1$s\\'."
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_dont_show_again",
+      "value": "Ne mutassa többet ezt az üzenetet"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_email_can_not_be_archived",
+      "value": "Levél nem arhíválható"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_configure_archive_folder",
+      "value": "Arhív mappa konfigurálása most"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_skip_for_now",
+      "value": "Kihagyás"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_set_archive_folder",
+      "value": "Arhív fiók beállítása"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders",
+      "value": "Oppá, valami hiba történt a fiók mappáinak beolvasása közben!"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders_detailed_message",
+      "value": "Hiba részletei: %1$s"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_create_new_folder",
+      "value": "Új mappa létrehozása"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_done",
+      "value": "Kész"
+    },
+    {
+      "locale": "values-ast",
+      "name": "setup_archive_folder_dialog_cancel",
+      "value": "Mégse"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_dont_show_again",
+      "value": "Non mostrare di nuovo questo messaggio"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_email_can_not_be_archived",
+      "value": "Il messaggio non può essere archiviato"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_configure_archive_folder",
+      "value": "Configura adesso la cartella di archivio"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_skip_for_now",
+      "value": "Salta per adesso"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_set_archive_folder",
+      "value": "Imposta la cartella di archivio"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders",
+      "value": "Ops, qualcosa è andato storto durante il recupero delle cartelle dell\\'account!"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders_detailed_message",
+      "value": "Dettagli errore: %1$s"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_create_new_folder",
+      "value": "Crea nuova cartella"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_done",
+      "value": "Fatto"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_cancel",
+      "value": "Cancella"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_dialog_create_and_set_new_folder",
+      "value": "Crea e imposta nuova cartella"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_set_archive_error_account_not_found",
+      "value": "Non riesco a trovare un account associato a \\'%1$s\\' UUID"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_unhandled_error",
+      "value": "Errore non gestito: %1$s"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_syncing",
+      "value": "Sincronizzazione…"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_local_folder_created",
+      "value": "Cartella locale creata. Avvio sincronizzazione…"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_remote_folder_created",
+      "value": "Cartella remota creata."
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_creating_folder_email_provider",
+      "value": "Creazione cartella in corso sul provider di posta elettronica…"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_updating_special_folder_rules",
+      "value": "Aggiornamento regole della cartella speciale…"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_account_not_found",
+      "value": "Account (%1$s) non trovato"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_failed_create_local_folder",
+      "value": "Impossibile creare la cartella locale \\'%1$s\\'."
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_failed_sync_folder",
+      "value": "Impossibile sincronizzare la cartella \\'%1$s\\' con la cartella remota. Messaggio: %2$s"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_error_folder_name_blank",
+      "value": "Il nome della cartella non può essere vuoto"
+    },
+    {
+      "locale": "values-az",
+      "name": "setup_archive_folder_create_archive_folder_invalid_folder_name",
+      "value": "Nome cartella non valido \\'%1$s\\'"
+    },
+    {
+      "locale": "values-be",
+      "name": "setup_archive_folder_dialog_dont_show_again",
+      "value": "次回からこのメッセージを表示しない"
+    },
+    {
+      "locale": "values-be",
+      "name": "setup_archive_folder_dialog_skip_for_now",
+      "value": "今はしない"
+    },
+    {
+      "locale": "values-be",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders",
+      "value": "アカウントフォルダーの回復中に問題が発生しました！"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_dont_show_again",
+      "value": "Daugiau nerodyti šio pranešimo"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_email_can_not_be_archived",
+      "value": "Laiško negalima archyvuoti"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_configure_archive_folder",
+      "value": "Konfigūruoti archyvo aplanką"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_skip_for_now",
+      "value": "Kolkas praleisti"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_set_archive_folder",
+      "value": "Nustatyti archyvo aplanką"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders",
+      "value": "Dėja, gaunant paskyrų aplankus kažkas nepavyko!"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders_detailed_message",
+      "value": "Klada: %1$s"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_create_new_folder",
+      "value": "Kurti naują aplanką"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_done",
+      "value": "Baigta"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_dialog_cancel",
+      "value": "Atsisakyti"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_unhandled_error",
+      "value": "Klaida: %1$s"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_syncing",
+      "value": "Sinchronizuojama…"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_local_folder_created",
+      "value": "Vietinis aplankas sukurtas. Pradeda sinchronizuoti…"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_remote_folder_created",
+      "value": "Nuotolinis aplankas sukurtas."
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_creating_folder_email_provider",
+      "value": "Kuriamas aplankas pas pašto tiekėją…"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_updating_special_folder_rules",
+      "value": "Atnaujinamos specialaus aplanko taisyklės…"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_account_not_found",
+      "value": "Paskyra(%1$s) nerasta"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_failed_create_local_folder",
+      "value": "Sukurti aplanko %1$s nepavyko."
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_failed_sync_folder",
+      "value": "Sinchronizuoti aplanko %1$s nepavyko. Klaida: %2$s"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_error_folder_name_blank",
+      "value": "Aplanko vardas negali būti tuščias"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_create_archive_folder_invalid_folder_name",
+      "value": "Netinkamas aplanko vardas %1$s"
+    },
+    {
+      "locale": "values-bg",
+      "name": "setup_archive_folder_set_archive_error_account_not_found",
+      "value": "Nepavyko rasti paskyros susietos su %1$s UUID"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_dialog_configure_archive_folder",
+      "value": "Configurați acum dosarul de arhivă"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_dialog_skip_for_now",
+      "value": "Omiteți pentru moment"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders",
+      "value": "Ups, ceva a mers prost în timpul preluării dosarelor contului!"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_dialog_cancel",
+      "value": "Anulează"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_dialog_create_and_set_new_folder",
+      "value": "[Creează și definește un dosar nou"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_create_archive_folder_local_folder_created",
+      "value": "S-a creat dosarul local. Se inițiază sincronizarea…"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_create_archive_folder_remote_folder_created",
+      "value": "Dosarul la distanță a fost creat."
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_create_archive_folder_creating_folder_email_provider",
+      "value": "Se creează dosarul pe serverul furnizorului de poștă electronică…"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_create_archive_folder_updating_special_folder_rules",
+      "value": "Se actualizează regulile speciale pentru dosare…"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_create_archive_folder_failed_create_local_folder",
+      "value": "Nu s-a putut crea dosarul local „%1$s”."
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_create_archive_folder_error_folder_name_blank",
+      "value": "Numele dosarului nu poate fi gol"
+    },
+    {
+      "locale": "values-bn",
+      "name": "setup_archive_folder_create_archive_folder_invalid_folder_name",
+      "value": "Numele de dosar „%1$s” nu este valid"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_dialog_dont_show_again",
+      "value": "Bu mesajı bir daha gösterme"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_dialog_email_can_not_be_archived",
+      "value": "E-posta arşivlenemez"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_dialog_error_retrieve_folders",
+      "value": "Hesap klasörlerini alırken bir sorun oluştu!"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_dialog_done",
+      "value": "Tamamlandı"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_dialog_cancel",
+      "value": "İptal et"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_set_archive_error_account_not_found",
+      "value": "\\'%1$s\\' UUID ile ilişkili bir hesap bulunamadı"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_create_archive_folder_syncing",
+      "value": "Senkronize ediliyor…"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_create_archive_folder_local_folder_created",
+      "value": "Yerel klasör oluşturuldu. Senkronizasyon başlatılıyor…"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_create_archive_folder_updating_special_folder_rules",
+      "value": "Özel klasör kurallarını güncelliyor…"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_create_archive_folder_account_not_found",
+      "value": "(%1$s) hesabı bulunamadı"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_create_archive_folder_failed_sync_folder",
+      "value": "\\'%1$s\\' klasörü uzak sunucuyla senkronize edilemedi. Mesaj: %2$s"
+    },
+    {
+      "locale": "values-br",
+      "name": "setup_archive_folder_create_archive_folder_error_folder_name_blank",
+      "value": "Klasör adı boş bırakılamaz"
+    }
+  ],
+  "before": {
+    "tests": 3,
+    "failures": 157,
+    "errors": 0,
+    "success": false
+  },
+  "after": {
+    "tests": 3,
+    "failures": 0,
+    "errors": 0,
+    "success": true
+  },
+  "errors": [],
+  "before_method": "Original git HEAD resource XML in memory; files introduced by unrelated native port treated absent. No working-tree resource mutations."
+}

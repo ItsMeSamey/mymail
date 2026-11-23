@@ -1,10 +1,10 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmp)
+    id(EmailPlugins.Library.kmp)
 }
 
 kotlin {
     android {
-        namespace = "net.thunderbird.feature.account.profile"
+        namespace = "app.smallthings.email.feature.account.profile"
     }
     sourceSets {
         commonMain.dependencies {

@@ -4,4 +4,7 @@
     <item name="navigation_drawer_layout" type="id" />
     <item name="navigation_drawer_content" type="id" />
 
+    <item name="navigation_drawer_native_content" type="id" />
+    <item name="navigation_drawer_native_list" type="id" />
+
 </resources>

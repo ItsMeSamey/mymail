@@ -1,18 +1,18 @@
 # Preference Migration Guide
 
-This document explains how to update and migrate preferences in Thunderbird for Android.
+This document explains how to update and migrate preferences in Email for Android.
 
 ## Overview
 
-Thunderbird for Android uses a dedicated SQLite database to store its preferences as key-value pairs.
+Email for Android uses a dedicated SQLite database to store its preferences as key-value pairs.
 Both the database file and the primary table are named `preferences_storage`. This is managed by the
-`K9StoragePersister`.
+`LegacyMailStoragePersister`.
 
 - **Database Name:** `preferences_storage`
 - **Storage Table:** `preferences_storage`
 - **Columns:** `primkey` (TEXT), `value` (TEXT)
-- **Persister:** `legacy/storage/src/main/java/com/fsck/k9/preferences/K9StoragePersister.java`
-- **Migration Manager:** `legacy/storage/src/main/java/com/fsck/k9/preferences/migration/StorageMigrations.kt`
+- **Persister:** `legacy/storage/src/main/java/app/smallthings/email/legacy/preferences/LegacyMailStoragePersister.java`
+- **Migration Manager:** `legacy/storage/src/main/java/app/smallthings/email/legacy/preferences/migration/StorageMigrations.kt`
 
 ## When to use a Preference Migration
 
@@ -48,11 +48,11 @@ editor.commit()
 
 ### 1. Bump the Preference Database Version
 
-The `DB_VERSION` constant in `K9StoragePersister.java` must be incremented by exactly **1**. This version increase is what triggers the migration process.
+The `DB_VERSION` constant in `LegacyMailStoragePersister.java` must be incremented by exactly **1**. This version increase is what triggers the migration process.
 
 ```java
-// legacy/storage/src/main/java/com/fsck/k9/preferences/K9StoragePersister.java
-public class K9StoragePersister implements StoragePersister {
+// legacy/storage/src/main/java/app/smallthings/email/legacy/preferences/LegacyMailStoragePersister.java
+public class LegacyMailStoragePersister implements StoragePersister {
     private static final int DB_VERSION = 29; // Increment this
     // ...
 }
@@ -60,7 +60,7 @@ public class K9StoragePersister implements StoragePersister {
 
 ### 2. Create a New Migration Class
 
-Create a new Kotlin class in `legacy/storage/src/main/java/com/fsck/k9/preferences/migration/` named `StorageMigrationToXX.kt`, where `XX` is the new version number.
+Create a new Kotlin class in `legacy/storage/src/main/java/app/smallthings/email/legacy/preferences/migration/` named `StorageMigrationToXX.kt`, where `XX` is the new version number.
 
 Use the `StorageMigrationHelper` to interact with the database.
 
@@ -88,7 +88,7 @@ class StorageMigrationToXX(
 Add the new migration to the `StorageMigrations.upgradeDatabase()` method.
 
 ```kotlin
-// legacy/storage/src/main/java/com/fsck/k9/preferences/migration/StorageMigrations.kt
+// legacy/storage/src/main/java/app/smallthings/email/legacy/preferences/migration/StorageMigrations.kt
 internal object StorageMigrations {
     @JvmStatic
     fun upgradeDatabase(db: SQLiteDatabase, migrationsHelper: StorageMigrationHelper) {
@@ -114,7 +114,7 @@ Writing unit tests for preference migrations is mandatory to ensure data integri
 
 ### Test Setup
 
-Your test class should be located in `legacy/storage/src/test/java/com/fsck/k9/preferences/migration/` and named
+Your test class should be located in `legacy/storage/src/test/java/app/smallthings/email/legacy/preferences/migration/` and named
 `StorageMigrationToXXTest.kt`.
 
 Basic template for a migration test:

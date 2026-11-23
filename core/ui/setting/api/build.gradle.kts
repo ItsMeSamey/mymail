@@ -1,11 +1,13 @@
 plugins {
-    id(ThunderbirdPlugins.Library.kmpCompose)
+    id(EmailPlugins.Library.android)
 }
 
-kotlin {
-    android {
-        namespace = "net.thunderbird.core.ui.setting"
-    }
+android {
+    namespace = "app.smallthings.email.core.ui.setting"
+}
+
+dependencies {
+    api(libs.kotlinx.collections.immutable)
 }
 
 codeCoverage {

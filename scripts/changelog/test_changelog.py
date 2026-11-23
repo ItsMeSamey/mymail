@@ -47,7 +47,7 @@ class ChangelogTest(unittest.TestCase):
             output = Path(directory)
             # Check the shared generator functions used by render-notes for each release.
             for info in notes['release']['releases']:
-                release = generator.extract_release(info['version'], 61, 'thunderbird', notes)
+                release = generator.extract_release(info['version'], 61, 'email', notes)
                 generator.validate_json(
                     release,
                     generator.load_schema(REPO_ROOT / 'schemas/changelog-release.schema.json'),
@@ -82,7 +82,7 @@ class ChangelogTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            output = root / 'app-thunderbird/src/beta/res/raw'
+            output = root / 'app-email/src/beta/res/raw'
             output.mkdir(parents=True)
             (root / 'schemas').symlink_to(REPO_ROOT / 'schemas', target_is_directory=True)
             existing_index = {'schemaVersion': 1, 'releases': [
@@ -101,7 +101,7 @@ class ChangelogTest(unittest.TestCase):
             previous_release.write_text(json.dumps(previous_data) + '\n')
             with patch.object(generator, '__file__', str(root / 'scripts/changelog/generate_changelog_json.py')), \
                     patch.object(generator, 'load_release_notes', return_value=notes), \
-                    patch('sys.argv', ['generate_changelog_json.py', 'net.thunderbird.android.beta',
+                    patch('sys.argv', ['generate_changelog_json.py', 'app.smallthings.email.android.beta',
                                        '25.0b2', '61']):
                 generator.main()
 

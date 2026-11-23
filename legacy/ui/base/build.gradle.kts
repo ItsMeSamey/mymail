@@ -1,5 +1,5 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 dependencies {
@@ -20,7 +20,7 @@ dependencies {
 }
 
 android {
-    namespace = "com.fsck.k9.ui.base"
+    namespace = "app.smallthings.email.legacy.ui.base"
 }
 
 codeCoverage {

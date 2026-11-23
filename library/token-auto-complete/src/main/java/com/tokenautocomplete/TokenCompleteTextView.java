@@ -428,7 +428,7 @@ public abstract class TokenCompleteTextView<T> extends AppCompatAutoCompleteText
         Range currentRange = getCurrentCandidateTokenRange();
 
         String result = TextUtils.substring(editable, currentRange.start, currentRange.end).trim();
-        Log.d(TAG, "Current completion text: " + result);
+        Log.d(TAG, "Completion text updated");
         return result;
     }
 
@@ -883,7 +883,7 @@ public abstract class TokenCompleteTextView<T> extends AppCompatAutoCompleteText
         try {
             return super.extractText(request, outText);
         } catch (IndexOutOfBoundsException ex) {
-            Log.d(TAG, "extractText hit IndexOutOfBoundsException. This may be normal.", ex);
+            Log.d(TAG, "Unable to extract completion text");
             return false;
         }
     }
@@ -1184,7 +1184,7 @@ public abstract class TokenCompleteTextView<T> extends AppCompatAutoCompleteText
             if (obj instanceof Serializable) {
                 serializables.add((Serializable) obj);
             } else {
-                Log.e(TAG, "Unable to save '" + obj + "'");
+                Log.e(TAG, "Unable to save completion token");
             }
         }
         if (serializables.size() != getObjects().size()) {

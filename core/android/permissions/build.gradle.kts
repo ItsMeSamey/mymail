@@ -1,9 +1,9 @@
 plugins {
-    id(ThunderbirdPlugins.Library.android)
+    id(EmailPlugins.Library.android)
 }
 
 android {
-    namespace = "app.k9mail.core.android.permissions"
+    namespace = "app.smallthings.email.compat.core.android.permissions"
 }
 
 dependencies {

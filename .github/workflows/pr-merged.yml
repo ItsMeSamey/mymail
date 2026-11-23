@@ -67,7 +67,7 @@ jobs:
           MESSAGE: >-
             Thanks for your contribution! Your pull request has been merged and will be part of
             ${{ steps.milestone.outputs.title }}. We appreciate the time and effort you put into
-            improving Thunderbird. If you haven’t already, you’re welcome to join our Matrix chat
+            improving Email. If you haven’t already, you’re welcome to join our Matrix chat
             for contributors. It’s where we discuss development and help each other out.
             https://matrix.to/#/#tb-android-dev:mozilla.org
 

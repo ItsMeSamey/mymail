@@ -1,0 +1,69 @@
+{
+  "fixture": "settings-main",
+  "captureId": "settings-main-retry1",
+  "status": "captured-reviewed-native-only",
+  "sourceKind": "fork",
+  "runReceipt": "build/termux/device-verification/settings-main-retry1-run.json",
+  "png": {
+    "path": "/data/user/0/app.smallthings.email.visual/files/visual-captures/fork-settings-main-264315361.png",
+    "sha256": "45bd2ced39dc60f7988b8f8282db47cacb47d7758191a935f593fc1e09629701",
+    "bytes": 1545069
+  },
+  "metadata": {
+    "path": "/data/user/0/app.smallthings.email.visual/files/visual-captures/fork-settings-main-264315361.json",
+    "sha256": "cbfec1706eb5a22fce13dc068547875840c9cfbeed2fea37fe13b37d0939d3c6",
+    "bytes": 1627
+  },
+  "recordedMetadata": {
+    "status": "captured-unreviewed",
+    "fixture": "settings-main",
+    "fixtureVersion": 3,
+    "fixtureScope": "isolated-demo-settings",
+    "sourceKind": "fork",
+    "sourceBaseCommit": "2d881297d9005af4d8035d382f078d07aaa0e079",
+    "sourceRevision": "production-sha256:1de888f549d6fb4cd7d29c4365e719fc4e5f3356b36f9675b2c281d72260d23a+androidTest-sha256:7d20240d8de936b7f6491abdb41c4b697efae6cb29275bf1518c70165691a8e5",
+    "applicationId": "app.smallthings.email.visual",
+    "applicationUid": 10624,
+    "processUid": 10624,
+    "activityClass": "app.smallthings.email.legacy.ui.settings.SettingsActivity",
+    "windowKind": "activity",
+    "captureMethod": "UiAutomation.Window",
+    "png": "fork-settings-main-264315361.png",
+    "pngSha256": "45bd2ced39dc60f7988b8f8282db47cacb47d7758191a935f593fc1e09629701",
+    "apkSha256": "553110e2addfa4d3cd242076cf093b333b5dce825d0edd12d6e484ecd4d2f04c",
+    "widthPx": 1220,
+    "heightPx": 2712,
+    "decorWidthPx": 1220,
+    "decorHeightPx": 2712,
+    "densityDpi": 464,
+    "fontScale": 0.8999999761581421,
+    "localeTags": "en-AU",
+    "timeZoneId": "Australia/Brisbane",
+    "nightMode": 32,
+    "themeManagerAppTheme": "DARK",
+    "effectiveAppTheme": "dark",
+    "activityLocalNightMode": -100,
+    "decorXOnScreenPx": 0,
+    "decorYOnScreenPx": 0,
+    "api": 36,
+    "model": "24115RA8EI",
+    "colorSpace": "sRGB IEC61966-2.1",
+    "createdAtEpochMillis": 1795396190372,
+    "initialExistingAccountCount": 0,
+    "currentSyntheticAccountCount": 1,
+    "ownedSyntheticAccountIds": [
+      "4a355181-95ce-40fc-9227-09760b522111"
+    ],
+    "telemetry": "runtime-not-asserted-by-capture; see build graph audit",
+    "wholeDisplayCapture": false
+  },
+  "sourceRevision": "production-sha256:1de888f549d6fb4cd7d29c4365e719fc4e5f3356b36f9675b2c281d72260d23a+androidTest-sha256:7d20240d8de936b7f6491abdb41c4b697efae6cb29275bf1518c70165691a8e5",
+  "reviewers": [
+    "root",
+    "council_ui"
+  ],
+  "reviewResult": "Real settings root: flattened categories, Agent access, Accounts and Backup visible and legible; native grouped rows; no clipped labels. Debugging expected in visual variant.",
+  "coverageLimits": "Recorded configuration only; no blanket parity, settings subtree, large-font/RTL or accessibility-interaction approval.",
+  "cleanupEvidence": "Passing owned-session finally waits for host destruction/no live target Activities, removes only run-owned ID and asserts account store empty. Root then stops only isolated app/test.",
+  "pixelParityClaim": false
+}
