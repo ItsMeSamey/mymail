@@ -56,15 +56,15 @@ internal class NativeSettingsImportView(
     private val scanTarget = NativeButtonTouchTarget(scan)
     private val applyTarget = NativeButtonTouchTarget(apply)
     private val finishTarget = NativeButtonTouchTarget(finish)
-    private val loading = progress().apply { id = R.id.loadingProgressBar }
-    private val importing = progress().apply { id = R.id.importProgressBar }
+    private val loading = progress().apply { id = R.id.settings_import_loading_progress_bar }
+    private val importing = progress().apply { id = R.id.settings_import_import_progress_bar }
     private val status = paragraph("", NativeTypographyRole.BODY_MEDIUM).apply {
-        id = R.id.statusText
+        id = R.id.settings_import_status_text
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val adapter = ItemsAdapter()
     private val list = RecyclerView(context).apply {
-        id = R.id.settingsImportList
+        id = R.id.settings_import_list
         layoutManager = LinearLayoutManager(context)
         adapter = this@NativeSettingsImportView.adapter
         itemAnimator = null
@@ -74,10 +74,10 @@ internal class NativeSettingsImportView(
 
     init {
         orientation = VERTICAL
-        pick.id = R.id.pickDocumentButton
-        scan.id = R.id.scanQrCodeButton
-        apply.id = R.id.importButton
-        finish.id = R.id.closeButton
+        pick.id = R.id.settings_import_pick_document_button
+        scan.id = R.id.settings_import_scan_qr_code_button
+        apply.id = R.id.settings_import_import_button
+        finish.id = R.id.settings_import_close_button
         addView(LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

@@ -99,8 +99,8 @@ class PasswordPromptDialogFragment : DialogFragment() {
         val outgoingField = fields.createField(context, ui.colors, getString(R.string.settings_import_outgoing_server_password_hint))
         incoming = incomingField
         outgoing = outgoingField
-        incomingField.editor.id = R.id.incomingServerPassword
-        outgoingField.editor.id = R.id.outgoingServerPassword
+        incomingField.editor.id = R.id.settings_import_incoming_server_password
+        outgoingField.editor.id = R.id.settings_import_outgoing_server_password
         incomingField.editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         outgoingField.editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         incomingField.editor.setSingleLine(true)
@@ -179,7 +179,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
         }
         same = NativeToggleRow(context, sameTitle, null, NativeMaterialSwitchView(context, ui.colors.switchPalette),
             onChanged = { checked -> state.samePassword = checked; bindSamePassword() }).apply {
-            id = R.id.useSamePasswordCheckbox
+            id = R.id.settings_import_use_same_password_checkbox
             visibility = if (inputIncomingServerPassword && inputOutgoingServerPassword) View.VISIBLE else View.GONE
         }
         val toggleGroup = appearance.groupSurfaces.settingsGroup.create(context).apply {
