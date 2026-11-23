@@ -57,7 +57,8 @@ class HomeOverviewCaptureTest {
         requiredScope = "isolated-demo-restoration",
     )
 
-    private fun captureOwnedAccountFixture(allowedFixtures: Set<String>, requiredScope: String) {
+    private fun captureOwnedAccountFixture(allowedFixtures: Set<String>, requiredScope: String): Unit =
+        IsolatedVisualDisplay.runIfRequested {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("Visual capture is opt-in.", arguments.getString("visualCapture") == "true")
         check(arguments.getString("visualFixtureScope") == requiredScope)
@@ -77,18 +78,18 @@ class HomeOverviewCaptureTest {
                 ownedSyntheticAccountIds = { listOf(session.accountId.toString()) },
             ) { session.assertOwnedAccountsOnly() }
             val home = if (fixture == "settings-mailbox-privacy") {
-                instrumentation.startActivitySync(
+                IsolatedVisualDisplay.startActivity(
                     Intent(instrumentation.targetContext, AccountSettingsActivity::class.java)
                         .putExtra("accountUuid", session.accountId.toString())
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } else if (fixture == "settings-main") {
-                instrumentation.startActivitySync(
+                IsolatedVisualDisplay.startActivity(
                     Intent(instrumentation.targetContext, SettingsActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } else {
-                instrumentation.startActivitySync(session.homeIntent())
+                IsolatedVisualDisplay.startActivity(session.homeIntent())
             }
             activity = home
             if (fixture == "settings-mailbox-privacy") {

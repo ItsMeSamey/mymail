@@ -29,7 +29,7 @@ import smallthingz.ui.components.NativeSegmentedControl
 /** Isolated settings controls only: no production Activity, controller, provider or mail store. */
 @RunWith(AndroidJUnit4::class)
 class McpSettingsInputTest {
-    @Test fun largeFontSelectorHasReachableTargetsAndCancelsTouch() {
+    @Test fun largeFontSelectorHasReachableTargetsAndCancelsTouch(): Unit = IsolatedVisualDisplay.runIfRequested {
         org.junit.Assume.assumeTrue(mcpFontScaleOverride() == 2.0f)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         val baseline = android.content.res.Configuration(app.resources.configuration)
@@ -65,7 +65,10 @@ class McpSettingsInputTest {
                 fun event(action: Int) {
                     val e = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
                     e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                    try { target.dispatchTouchEvent(e) } finally { e.recycle() }
+                    try {
+                        IsolatedVisualDisplay.beforeLocalInput(activity, target.rootView)
+                        target.dispatchTouchEvent(e)
+                    } finally { e.recycle() }
                 }
                 activity.policyChanges.set(0)
                 event(android.view.MotionEvent.ACTION_DOWN)
@@ -88,7 +91,10 @@ class McpSettingsInputTest {
                     val e = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
                         rect.exactCenterX(), target.height / 2f, 0)
                     e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                    try { target.dispatchTouchEvent(e) } finally { e.recycle() }
+                    try {
+                        IsolatedVisualDisplay.beforeLocalInput(activity, target.rootView)
+                        target.dispatchTouchEvent(e)
+                    } finally { e.recycle() }
                 }
                 assertEquals(0, activity.policyChanges.get())
                 assertEquals("ALLOW", activity.selectedPermission)
@@ -197,7 +203,8 @@ class McpSettingsInputTest {
         val context = InstrumentationRegistry.getInstrumentation().context
         val intent = Intent(context, McpSettingsInputTestActivity::class.java)
             .putExtra(McpSettingsInputTestActivity.LABEL, label).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<McpSettingsInputTestActivity>(intent).use { scenario ->
+        ActivityScenario.launch<McpSettingsInputTestActivity>(intent, IsolatedVisualDisplay.optionsFor(intent)).use { scenario ->
+            scenario.onActivity { IsolatedVisualDisplay.checkActivity(it) }
             awaitReady(scenario)
             block(scenario)
         }

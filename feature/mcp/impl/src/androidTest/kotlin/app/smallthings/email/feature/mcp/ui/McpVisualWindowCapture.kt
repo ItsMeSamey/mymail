@@ -106,6 +106,7 @@ internal class McpVisualWindowCapture(
                     .put("status", "captured-unreviewed").put("fixture", fixtureId)
                     .put("fixtureVersion", version).put("sourceRevision", revision)
                     .put("renderer", renderer).put("windowKind", kind)
+                    .put("ownedDisplay", baseline.ownedDisplay?.let(::JSONObject) ?: JSONObject.NULL)
                     .put("captureMethod", "PixelCopy.Window").put("wholeDisplayCapture", false)
                     .put("noMailBackendCalls", true).put("applicationId", owner.packageName)
                     .put("applicationUid", appInfo.uid).put("processUid", Process.myUid())
@@ -143,7 +144,7 @@ internal class McpVisualWindowCapture(
     private data class WindowState(
         val token: IBinder, val width: Int, val height: Int, val x: Int, val y: Int,
         val densityDpi: Int, val density: Float, val config: Configuration, val layoutDirection: Int,
-        val flags: Int, val type: Int, val timeZone: String,
+        val flags: Int, val type: Int, val timeZone: String, val ownedDisplay: String?,
     )
 
     private fun assertOwner(owner: ComponentActivity) {
@@ -174,7 +175,8 @@ internal class McpVisualWindowCapture(
         val resources = decor.resources
         WindowState(checkNotNull(decor.windowToken), decor.width, decor.height, position[0], position[1],
             resources.displayMetrics.densityDpi, resources.displayMetrics.density, Configuration(resources.configuration),
-            decor.layoutDirection, window.attributes.flags, window.attributes.type, TimeZone.getDefault().id)
+            decor.layoutDirection, window.attributes.flags, window.attributes.type, TimeZone.getDefault().id,
+            IsolatedVisualDisplay.snapshot(owner, decor))
     }
 
     private fun belongsTo(context: Context, owner: ComponentActivity): Boolean {
