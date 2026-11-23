@@ -178,7 +178,7 @@ private class NativeOAuthContent(
         setText(context.getString(R.string.settings_import_oauth_description))
     }
     private val error = paragraph(NativeTypographyRole.BODY_LARGE).apply {
-        id = R.id.error_text
+        id = R.id.settings_import_error_text
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = GONE
     }
@@ -190,14 +190,14 @@ private class NativeOAuthContent(
     }
     private val signIn = NativeMaterialButtonView(context, appearance.buttons.filled,
         ui.textDensity, ui.fontResolver, onClick = onSignIn).apply {
-        id = if (usingGoogle) R.id.google_sign_in_button else R.id.oauth_sign_in_button
+        id = if (usingGoogle) R.id.settings_import_google_sign_in_button else R.id.settings_import_oauth_sign_in_button
         bind(context.getString(signInLabel), true, ui.colors.buttonPalette)
     }
     private val signInTarget = NativeButtonTouchTarget(signIn)
     private val progress = NativeCircularProgress(context, ui.colors.primary,
         checkNotNull(frames[MonotonicFrameClock]), scope,
         { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }).apply {
-        id = R.id.sign_in_progress
+        id = R.id.settings_import_sign_in_progress
         visibility = GONE
     }
     private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
