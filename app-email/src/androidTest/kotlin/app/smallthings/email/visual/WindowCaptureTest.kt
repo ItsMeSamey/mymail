@@ -4,8 +4,10 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import android.view.Window
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.InputMethodManager
@@ -16,6 +18,8 @@ import androidx.fragment.app.FragmentManager
 import androidx.preference.PreferenceFragmentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,10 +42,11 @@ class WindowCaptureTest {
         VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
 
         var activityForGuard: Activity? = null
+        var windowForGuard: Window? = null
         lateinit var capture: WindowCapture
         capture = WindowCapture(instrumentation) {
             VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
-            assertBlankEditableFields(capture)
+            assertBlankEditableFields(capture, checkNotNull(activityForGuard), checkNotNull(windowForGuard))
             if (fixture == "import-results") check(capture.onMain { ImportResultsFixture.isApplied(checkNotNull(activityForGuard)) })
         }
         val intent = Intent().apply {
@@ -115,6 +120,9 @@ class WindowCaptureTest {
                 activity.getSystemService(InputMethodManager::class.java)
                     ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
             }
+            val retainedWindow = capture.onMain { dialog?.window ?: activity.window }
+            windowForGuard = retainedWindow
+            awaitOwnedWindowPrivacyReady(capture, activity, retainedWindow)
             if (dialog != null) {
                 capture.captureDialog(activity, checkNotNull(dialog), fixture)
             } else {
@@ -220,12 +228,72 @@ class WindowCaptureTest {
         error("Could not activate fixture control: $resource")
     }
 
-    private fun assertBlankEditableFields(capture: WindowCapture) {
-        check(withTargetRoot(capture) { root ->
-            descendants(root).filter { it.isVisibleToUser && it.isEditable }.all {
-                it.isShowingHintText || it.text.isNullOrEmpty()
+    private data class PrivacyState(val reason: String, val editableCount: Int = 0) {
+        val ready: Boolean get() = reason == "ready"
+    }
+
+    private fun awaitOwnedWindowPrivacyReady(capture: WindowCapture, owner: Activity, window: Window) {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        var state = PrivacyState("not-sampled")
+        while (SystemClock.uptimeMillis() < deadline) {
+            VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
+            state = inspectWindowPrivacy(capture, owner, window)
+            check(state.reason != "nonblank-owned-editor") {
+                "Fixture privacy rejected: ${state.reason}; editableCount=${state.editableCount}."
             }
-        }) { "Unexpected editable content or another foreground package; no capture is permitted." }
+            if (state.ready) return
+            SystemClock.sleep(100)
+        }
+        error("Fixture window readiness failed: ${state.reason}; editableCount=${state.editableCount}.")
+    }
+
+    private fun assertBlankEditableFields(capture: WindowCapture, owner: Activity, window: Window) {
+        val state = inspectWindowPrivacy(capture, owner, window)
+        check(state.ready) {
+            "Fixture privacy rejected: ${state.reason}; editableCount=${state.editableCount}."
+        }
+    }
+
+    /** Never inspect node text until the active root matches the retained fixture Window. */
+    private fun inspectWindowPrivacy(capture: WindowCapture, owner: Activity, window: Window): PrivacyState {
+        check(Looper.myLooper() != Looper.getMainLooper()) { "Accessibility checks must run off main." }
+        val expected = VisualFixtureAdapter.expectedPackage
+        val windowId = capture.onMain {
+            check(owner.packageName == expected && owner.applicationInfo.uid == android.os.Process.myUid()) {
+                "Fixture owner identity changed."
+            }
+            check(!owner.isFinishing && !owner.isDestroyed) { "Fixture owner ended." }
+            val decor = window.decorView
+            check(decor.context.packageName == expected) { "Fixture Window package changed." }
+            if (ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(owner) != Stage.RESUMED ||
+                !decor.isAttachedToWindow || !decor.isShown || decor.windowVisibility != View.VISIBLE ||
+                !decor.hasWindowFocus() || decor.width <= 0 || decor.height <= 0 || decor.windowToken == null
+            ) null else decor.createAccessibilityNodeInfo()?.windowId?.takeIf { it >= 0 }
+        } ?: return PrivacyState("owned-window-not-ready")
+        val root = capture.automation.rootInActiveWindow ?: return PrivacyState("active-root-missing")
+        if (root.packageName?.toString() != expected) return PrivacyState("active-root-not-owned")
+        if (root.windowId != windowId) return PrivacyState("active-root-window-mismatch")
+        var editableCount = 0
+        for (node in descendants(root)) {
+            if (node.packageName?.toString() != expected || node.windowId != windowId) {
+                return PrivacyState("descendant-identity-mismatch", editableCount)
+            }
+            if (node.isVisibleToUser && node.isEditable) {
+                editableCount++
+                if (!node.isShowingHintText && !node.text.isNullOrEmpty()) {
+                    return PrivacyState("nonblank-owned-editor", editableCount)
+                }
+            }
+        }
+        // Accessibility retrieval can outlive a focus transition. Recheck the retained Window,
+        // then let WindowCapture's independent before/after frame guards protect publication.
+        val stillOwned = capture.onMain {
+            !owner.isFinishing && !owner.isDestroyed &&
+                ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(owner) == Stage.RESUMED &&
+                window.decorView.isAttachedToWindow && window.decorView.hasWindowFocus() &&
+                window.decorView.createAccessibilityNodeInfo()?.windowId == windowId
+        }
+        return PrivacyState(if (stillOwned) "ready" else "owned-window-changed", editableCount)
     }
 
     private fun withTargetRoot(capture: WindowCapture, block: (AccessibilityNodeInfo) -> Boolean): Boolean {

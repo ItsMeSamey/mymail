@@ -40,6 +40,12 @@ class HomeOverviewCaptureTest {
         requiredScope = "isolated-demo-settings",
     )
 
+    @Test
+    fun verifyRestoredListAlias() = captureOwnedAccountFixture(
+        allowedFixtures = setOf("home-restored-list-alias"),
+        requiredScope = "isolated-demo-restoration",
+    )
+
     private fun captureOwnedAccountFixture(allowedFixtures: Set<String>, requiredScope: String) {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("Visual capture is opt-in.", arguments.getString("visualCapture") == "true")
@@ -100,7 +106,12 @@ class HomeOverviewCaptureTest {
                     }
                 }
             }
-            capture.captureActivity(home, fixture)
+            if (fixture == "home-restored-list-alias") {
+                check(home is MessageHomeActivity)
+                RestoredListAliasFixture.verify(home, session, capture)
+            } else {
+                capture.captureActivity(home, fixture)
+            }
         } finally {
             try {
                 activity?.let { host ->

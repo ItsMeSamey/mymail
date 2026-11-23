@@ -54,7 +54,19 @@ There is no full-display fallback. Preserve accessibility services. Before, betw
 
 The two identical frames are a within-capture stability guard, separate from cross-app visual acceptance. Do not weaken it to accommodate a redesign. Popup pixels do not establish the appearance of other windows or screen dimming.
 
-Artifacts stay under the isolated target's private files/visual-captures directory. Record source/build identity, PNG/APK hashes, fixture scope and actual window configuration; status remains captured-unreviewed until human review. Export only those known synthetic PNG/JSON pairs through CM. No full-display/private screenshot or base64 log is required. Retain the historical rejected screenshot record, but not its deleted image.
+Captures are initially written under the isolated target's private files/visual-captures directory. Immediately retain each known synthetic PNG/JSON pair outside app-private storage as described below. Record source/build identity, PNG/APK hashes, fixture scope and actual window configuration; status remains captured-unreviewed until visual review. Export only those verified synthetic files through CM. No full-display/private screenshot or base64 log is required. Retain the historical rejected screenshot record, but not its deleted image.
+
+## QA app lifecycle and cleanup
+
+- Use the smallest isolated package set required by the test. Reuse verified fixtures within a session while preserving any distinct security identities the test needs.
+- Immediately copy known synthetic PNG/JSON pairs to UID10533-owned evidence under `build/termux/evidence/`, outside app-private storage. Verify both copies against the capture receipt's SHA-256 and byte count before cleanup.
+- After evidence retention, uninstall only the exact owned QA packages whose package, UID, known APK hash and applicable fixture/isolation checks match the recorded installation. Do not use wildcard removal. Record each removed or already-absent package and the uninstall result.
+- Never instrument, clear or uninstall the personal `app.smallthings.email.debug` app. Verify its package identity remains unchanged without reading accounts or mail.
+- A later fresh QA installation needs fresh UID/provenance guards. Do not reuse deleted app journals, grants or stale installation assumptions.
+
+Cleanup completed on 2026-11-23: `app.smallthings.email.visual` (UID10624) was removed successfully after retaining three reviewed PNGs and their three JSON files under `build/termux/evidence/retained-visual-captures/`. Already absent: `app.smallthings.email.visual.tests`, `app.smallthings.email.sqlite.tests`, `app.smallthings.email.mcp.tests`, `app.smallthings.email.mcp.broker`, `app.smallthings.email.mcp.broker.other`, `net.thunderbird.android.visual` and `net.thunderbird.android.visual.tests`. The personal app's UID10605 and APK identity were unchanged.
+
+Receipt: `build/termux/device-verification/qa-cleanup-visual-20261123.json`; SHA-256 `acc85327f51ce309ce72086fc92d2c17743880f927dba5bcbef20ffccf11f0c1`. This records cleanup and evidence retention, not additional visual approval.
 
 ## Deferred execution
 

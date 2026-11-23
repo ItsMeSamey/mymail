@@ -60,14 +60,12 @@ class SyntheticWindowCaptureTest {
 
         var renderer: View? = null
         var dialog: Dialog? = null
-        var listFixture: MessageListVisualFixtures? = null
         try {
             val root = capture.onMain {
                 activity.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 activity.getSystemService(AutofillManager::class.java)?.cancel()
                 val frame = FrameLayout(activity).apply { isFocusableInTouchMode = true }
                 renderer = when (id) {
-                    "message-list" -> MessageListVisualFixtures().also { listFixture = it }.create(activity)
                     in ServerVisualFixtures.ids -> ServerVisualFixtures.create(activity, id)
                     in NotificationVisualFixtures.ids -> NotificationVisualFixtures.create(activity, id)
                     in ReaderVisualFixtures.ids -> ReaderVisualFixtures.create(activity, id)
@@ -93,13 +91,12 @@ class SyntheticWindowCaptureTest {
                 frame
             }
             awaitLayout(capture, root)
-            if (id == "message-list" || id in ExportVisualFixtures.ids) {
+            if (id in ExportVisualFixtures.ids) {
                 if (VisualFixtureAdapter.sourceKind == "reference") {
-                    awaitTextFragments(capture, if (id == "message-list") {
-                        setOf("Alex Example", "Project update", "09:41")
-                    } else {
-                        setOf("Personal preview", "alex@example.invalid", "Work preview", "alex@work.example.invalid")
-                    })
+                    awaitTextFragments(
+                        capture,
+                        setOf("Personal preview", "alex@example.invalid", "Work preview", "alex@work.example.invalid"),
+                    )
                 } else {
                     awaitItems(capture, checkNotNull(renderer), 3)
                 }
@@ -150,13 +147,12 @@ class SyntheticWindowCaptureTest {
                 }
             } finally {
                 instrumentation.waitForIdleSync()
-                listFixture?.close()
             }
         }
     }
 
     private val supportedIds: Set<String>
-        get() = setOf("message-list") + ServerVisualFixtures.ids + NotificationVisualFixtures.ids + ReaderVisualFixtures.ids + MessageRowVisualFixtures.ids + ExportVisualFixtures.ids
+        get() = ServerVisualFixtures.ids + NotificationVisualFixtures.ids + ReaderVisualFixtures.ids + MessageRowVisualFixtures.ids + ExportVisualFixtures.ids
 
     private fun assertOnlySyntheticEditableText(capture: WindowCapture, expected: Set<String>) {
         val root = checkNotNull(capture.automation.rootInActiveWindow) { "No focused app root." }

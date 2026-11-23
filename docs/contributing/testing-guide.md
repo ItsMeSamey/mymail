@@ -246,12 +246,11 @@ This section describes the different types of tests we use in the project. Each 
 
 **Frameworks:**
 - Espresso for Android UI testing
-- Compose UI testing for Jetpack Compose
 - JUnit 4 as the test runner
 
 **Location:**
-- In the `src/test` directory for Compose UI tests
-- In the `src/androidTest` directory for Espresso tests
+- In `src/test` for focused native/View lifecycle and interaction tests using Robolectric
+- In `src/androidTest` for Android-dependent Espresso tests and isolated window captures
 
 **Contributor Expectations:**
 - ✅ Add tests for new UI components and screens
@@ -263,7 +262,7 @@ This section describes the different types of tests we use in the project. Each 
 
 ### 📸 Screenshot Tests
 
-**⚠️ Work in Progress ⚠️**
+Coverage remains partial. Follow the [isolated capture harness](../visual-parity/HARNESS.md) for source/build binding, window safeguards, evidence retention and QA app cleanup. Never target the personal Email installation with synthetic fixtures.
 
 > **Screenshot tests verify the visual appearance of UI components.**
 
@@ -280,15 +279,15 @@ This section describes the different types of tests we use in the project. Each 
 
 **Frameworks:**
 - JUnit 4 as the test runner
-- Compose UI testing
-- Screenshot comparison tools (TBD)
+- Isolated Android View/window capture harness
+- PNG comparison tools for reviewed fixtures
 
 **Location:**
-- Same module as the code being tested
-- In the `src/test` directory
+- Isolated capture adapters in the relevant `src/androidTest` source set
+- Retained synthetic PNG/JSON evidence under `build/termux/evidence/`
 
 **Contributor Expectations:**
-- ✅ Add tests for new Composable UI components
+- ✅ Capture meaningful native UI changes using the guarded isolated harness
 - ✅ Verify correct rendering in different states
 - ✅ Update reference screenshots for intentional changes
 
@@ -399,7 +398,7 @@ Where to find reports:
 - XML: module/build/reports/kover/xml/report.xml
 
 Scope:
-- Filters are applied automatically to exclude common framework/generated code (Android, Compose, etc.).
+- Filters are applied automatically to exclude common framework/generated code.
 - Targets apply to the aggregated totals reported by Kover for each module/variant.
 
 Exemptions:
