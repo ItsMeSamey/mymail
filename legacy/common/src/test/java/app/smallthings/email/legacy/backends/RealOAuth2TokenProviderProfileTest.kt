@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.backends
 
 import android.net.Uri
+import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.oauth.AuthStateStorage
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -82,6 +83,37 @@ class RealOAuth2TokenProviderProfileTest {
 
         assertThrows(IOException::class.java) { provider(storage, service).getToken(100) }
         assertEquals("new-profile-authorization", storage.current)
+    }
+
+    @Test fun revokedRefreshCredentialRequiresSignInAndClearsOnlyItsCapturedState() {
+        val storage = Storage(state(expired = true))
+        val service = mock<AuthorizationService>()
+        doAnswer { call ->
+            call.getArgument<AuthorizationService.TokenResponseCallback>(2).onTokenRequestCompleted(
+                null, AuthorizationException.TokenRequestErrors.INVALID_GRANT,
+            )
+            null
+        }.whenever(service).performTokenRequest(any(), any<ClientAuthentication>(), any())
+
+        assertThrows(AuthenticationFailedException::class.java) { provider(storage, service).getToken(100) }
+        assertEquals(null, storage.current)
+        assertEquals(1, storage.successfulWrites)
+    }
+
+    @Test fun temporaryRefreshNetworkFailureKeepsAuthorizationForRetry() {
+        val captured = state(expired = true)
+        val storage = Storage(captured)
+        val service = mock<AuthorizationService>()
+        doAnswer { call ->
+            call.getArgument<AuthorizationService.TokenResponseCallback>(2).onTokenRequestCompleted(
+                null, AuthorizationException.GeneralErrors.NETWORK_ERROR,
+            )
+            null
+        }.whenever(service).performTokenRequest(any(), any<ClientAuthentication>(), any())
+
+        assertThrows(IOException::class.java) { provider(storage, service).getToken(100) }
+        assertEquals(captured, storage.current)
+        assertEquals(0, storage.successfulWrites)
     }
 
     private fun provider(storage: Storage, service: AuthorizationService) = RealOAuth2TokenProvider(

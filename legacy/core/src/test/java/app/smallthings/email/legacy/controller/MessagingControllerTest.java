@@ -13,12 +13,19 @@ import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
 import app.smallthings.email.core.featureflag.FeatureFlagProvider;
 import app.smallthings.email.core.featureflag.FeatureFlagResult.Disabled;
+import app.smallthings.email.core.featureflag.FeatureFlagResult.Enabled;
+import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey;
+import app.smallthings.email.feature.notification.api.content.AuthenticationErrorNotification;
+import app.smallthings.email.feature.notification.api.content.Notification;
+import org.mockito.ArgumentCaptor;
 import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener;
 import app.smallthings.email.legacy.LegacyMail;
 import app.smallthings.email.legacy.LegacyMailRobolectricTest;
 import app.smallthings.email.legacy.backend.BackendManager;
 import app.smallthings.email.legacy.backend.api.Backend;
 import app.smallthings.email.legacy.mail.AuthenticationFailedException;
+import app.smallthings.email.legacy.mail.AuthType;
+import app.smallthings.email.legacy.mail.ServerSettings;
 import app.smallthings.email.legacy.mail.CertificateChainException;
 import app.smallthings.email.legacy.mail.CertificateValidationException;
 import app.smallthings.email.core.common.mail.Flag;
@@ -67,6 +74,9 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -122,6 +132,8 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
 
     private LegacyAccountManager accountManager;
     private FeatureFlagProvider featureFlagProvider;
+    private NotificationManager notificationManager;
+    private boolean inAppAuthenticationNotifications;
 
     @Mock
     private Logger syncLogger;
@@ -134,13 +146,14 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
 
         final LocalDeleteOperationDecider noOpLocalDeleteOperationDecider = new StubLocalDeleteOperationDecider();
         final LocalMessageUidPrefixProvider fakeLocalMessageUidPrefixProvider = new FakeLocalMessageUidPrefixProvider();
-        featureFlagProvider = key -> Disabled.INSTANCE;
+        featureFlagProvider = key -> inAppAuthenticationNotifications &&
+            key.equals(GeneratedFeatureFlagKey.DISPLAY_IN_APP_NOTIFICATIONS) ? Enabled.INSTANCE : Disabled.INSTANCE;
 
-        final NotificationManager notificationManager = new FakeNotificationManager(
+        notificationManager = spy(new FakeNotificationManager(
             notification -> Outcome.Companion.success(new FakeInAppOnlyNotification()),
             notification -> Outcome.Companion.success(new FakeInAppOnlyNotification()),
             id -> Outcome.Companion.success(new FakeInAppOnlyNotification())
-        );
+        ));
 
         final OutboxFolderManager fakeOutboxFolderManager = new FakeOutboxFolderManager(FOLDER_ID);
         accountId = AccountIdFactory.INSTANCE.create();
@@ -393,6 +406,64 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
         controller.sendPendingMessagesSynchronous(accountId);
 
         verify(notificationController).showAuthenticationErrorNotification(accountId, false);
+    }
+
+    @Test
+    public void sendPendingMessagesSynchronous_withRevokedCredentials_shouldShowInAppErrorAndFinishFailure()
+            throws MessagingException {
+        inAppAuthenticationNotifications = true;
+        setupAccountWithMessageToSend();
+        doThrow(new AuthenticationFailedException("Login required")).when(backend).sendMessage(localMessageToSend1);
+
+        controller.sendPendingMessagesSynchronous(accountId);
+
+        ArgumentCaptor<Notification> notification = ArgumentCaptor.forClass(Notification.class);
+        verify(notificationManager).send(notification.capture());
+        assertTrue(notification.getValue() instanceof AuthenticationErrorNotification);
+        assertFalse(((AuthenticationErrorNotification) notification.getValue()).isIncomingServerError());
+        verify(notificationController).showAuthenticationErrorNotification(accountId, false);
+        verify(listener).synchronizeMailboxFailed(eq(accountId), eq(FOLDER_ID), anyString());
+        verify(localMessageToSend1).setFlag(Flag.X_SEND_FAILED, true);
+    }
+
+    @Test
+    public void handleException_withRevokedIncomingCredentials_shouldShowInAppAndSystemRecovery() {
+        inAppAuthenticationNotifications = true;
+
+        controller.handleException(accountId, new AuthenticationFailedException("Login required"));
+
+        ArgumentCaptor<Notification> notification = ArgumentCaptor.forClass(Notification.class);
+        verify(notificationManager).send(notification.capture());
+        assertTrue(notification.getValue() instanceof AuthenticationErrorNotification);
+        assertTrue(((AuthenticationErrorNotification) notification.getValue()).isIncomingServerError());
+        verify(notificationController).showAuthenticationErrorNotification(accountId, true);
+    }
+
+    @Test
+    public void checkAuthenticationProblem_afterAccountRemoval_shouldNotCrashOrPost() {
+        inAppAuthenticationNotifications = true;
+        when(accountManager.findById(accountId)).thenReturn(null);
+
+        controller.checkAuthenticationProblem(accountId);
+
+        verify(notificationManager, never()).send(ArgumentMatchers.any(Notification.class));
+        verify(notificationManager, never()).dismiss(ArgumentMatchers.any(Notification.class));
+    }
+
+    @Test
+    public void checkAuthenticationProblem_whenAccountDisappearsDuringCleanup_shouldNotCrash() {
+        inAppAuthenticationNotifications = true;
+        LegacyAccount authenticatedAccount = mock(LegacyAccount.class);
+        ServerSettings settings = mock(ServerSettings.class);
+        when(settings.getAuthenticationType()).thenReturn(AuthType.XOAUTH2);
+        when(authenticatedAccount.getIncomingServerSettings()).thenReturn(settings);
+        when(authenticatedAccount.getOAuthState()).thenReturn("captured-authorization");
+        when(accountManager.findById(accountId)).thenReturn(authenticatedAccount, authenticatedAccount, null);
+
+        controller.checkAuthenticationProblem(accountId);
+
+        verify(notificationManager, never()).send(ArgumentMatchers.any(Notification.class));
+        verify(notificationManager, never()).dismiss(ArgumentMatchers.any(Notification.class));
     }
 
     @Test

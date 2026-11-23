@@ -2919,20 +2919,16 @@ class MessagingController internal constructor(
         accountId: AccountId, incoming: Boolean, clearOnlyForOAuthAccounts: Boolean,
     ) {
         if (featureFlagProvider.provide(GeneratedFeatureFlagKey.DISPLAY_IN_APP_NOTIFICATIONS).isEnabled()) {
-            var shouldClear = true
-            val serverSettings = getServerSettings(accountId, incoming)
-            if (clearOnlyForOAuthAccounts && serverSettings!!.authenticationType != AuthType.XOAUTH2) {
-                shouldClear = false
+            val serverSettings = getServerSettings(accountId, incoming) ?: return
+            if (clearOnlyForOAuthAccounts && serverSettings.authenticationType != AuthType.XOAUTH2) {
+                return
             }
 
-            if (shouldClear) {
-                val notification = createAuthenticationErrorNotification(
-                    accountId, incoming,
-                )
-                notificationManager.dismiss(notification!!)
-                    .onEach { outcome -> logger.verbose(TAG) { "notificationDismisser outcome = $outcome" } }
-                    .launchIn(notificationScope)
-            }
+            // Account removal can race both lookups while sync completion is being delivered.
+            val notification = createAuthenticationErrorNotification(accountId, incoming) ?: return
+            notificationManager.dismiss(notification)
+                .onEach { outcome -> logger.verbose(TAG) { "notificationDismisser outcome = $outcome" } }
+                .launchIn(notificationScope)
         }
     }
 

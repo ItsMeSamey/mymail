@@ -19,7 +19,7 @@
     },
     {
       "key": "display_in_app_notifications",
-      "default": false,
+      "default": true,
       "description": "Enables in-app notifications."
     },
     {
