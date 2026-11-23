@@ -182,6 +182,11 @@ class NativeMailToolbarTest {
         assertEquals(4, editor.selectionStart)
         search.clearFocus()
         assertFalse(editor.hasFocus())
+        drain()
+        assertFalse(editor.hasFocus())
+        assertTrue(search.requestFocus())
+        assertTrue(editor.hasFocus())
+        assertEquals(4, editor.selectionStart)
     }
 
     @Test fun iconifyingExpandedActionUsesOwnersCollapseCallbackExactlyOnce() {
@@ -238,12 +243,20 @@ class NativeMailToolbarTest {
         val description = toolbar.collapseContentDescription ?: activity.getString(
             androidx.appcompat.R.string.abc_action_bar_up_description)
         val back = descendants(toolbar).filterIsInstance<NativeTopBarAction>()
-            .first { it.isShown && it.accessibilityAction.contentDescription == description }.accessibilityAction
-        back.performClick()
+            .first { action ->
+                if (!action.isShown) false else {
+                    // Native actions merge their semantic child's label into the node.
+                    val node = action.accessibilityAction.createAccessibilityNodeInfo()
+                    try { node?.contentDescription?.toString() == description.toString() }
+                    finally { node?.recycle() }
+                }
+            }.accessibilityAction
+        assertTrue(back.isEnabled)
+        assertTrue(back.performClick())
         assertEquals(1, collapses)
         assertTrue(item.isActionViewExpanded)
         allowsCollapse = true
-        back.performClick()
+        assertTrue(back.performClick())
         drain()
         assertEquals(2, collapses)
         assertFalse(item.isActionViewExpanded)
