@@ -1,6 +1,21 @@
 # Current fork status
 
-The [latest increment](latest-increment.md) records the Google/settings update, 48 actual unit-test passes, installed `08e6098` debug APK and the pending `8817db8` test-helper build. Version remains **0.1.0/code 4**. The historical baseline below retains its original artifact and test labels.
+The [latest increment](latest-increment.md) records the Google/settings update,
+48 actual unit-test passes and installed `08e6098` debug APK. At `8817db8`,
+release and corrected test APK assemblies succeeded; explicit full release lint
+failed with **132 errors, 4,249 warnings and two hints**. The reviewed corrections
+are committed as `462010de`; their next actual build/full-lint result is pending.
+The first isolated MCP install attempt stopped before starting due CM queue delay
+exceeding an overly strict 20-second freshness threshold. The corrected `8817db8`
+fixture installed as UID10679; its first instrumentation command exited 0 with
+empty output and no JUnit result, so validation failed. The cause is not yet
+established. Primary-display/IME boundaries stayed unchanged. QA was stopped,
+then all QA packages were uninstalled and verified absent. A targeted read-only
+Google callback resolver check found exactly one handler, the debug app's
+AppAuth receiver. No UI qualification or live-authentication success follows;
+actual physical UI checks and live-provider completion remain unverified.
+Version remains **0.1.0/code 4**. The historical baseline below retains its
+original artifact and test labels.
 
 ## Historical qualified baseline
 

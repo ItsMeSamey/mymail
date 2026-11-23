@@ -29,18 +29,24 @@ stay on CM.
 
 ## Status and verification
 
-The optimized release from `bf2c77b` builds, including release lint, and measures
-7,654,895 bytes unsigned or 7,664,047 bytes signed. The latest signed optimized
-debug remains the equivalent-production `b174a3c` artifact at 13,172,632 bytes.
-Both passed artifact-specific old-producer Java and real nested Bundle/Parcel
-compatibility checks. Package, registered callbacks and exact-license checks passed.
+Current source is `462010de`, containing reviewed corrections for the 132 errors
+reported by full release lint at `8817db8`. The next build/full-lint result is
+pending. The `8817db8` release and corrected test APK assemblies succeeded,
+but explicit `lintFossRelease` failed with 132 errors, 4,249 warnings and two hints.
 
-The targeted qualification contains **193 distinct passed cases, zero failures
-and zero skips**, assembled from recorded executions with equivalent production
-inputs. Earlier failed runs remain documented. This is focused coverage, not a
-full-suite or complete app/UI validation claim. New QA APKs remain uninstalled;
-physical UI captures and live-provider sign-in are unfinished. No startup,
-memory or complete visual-parity improvement is claimed.
+The installed optimized debug remains `08e6098`, version 0.1.0/code 4, at
+13,160,344 signed bytes. Its 48 selected unit-test bodies and artifact-specific
+old-producer Java/nested-Bundle proof passed. The historical `bf2c77b` release
+measured 7,654,895 unsigned or 7,664,047 signed bytes and passed assembly/
+`lintVital`; that was not a full release lint pass. Its separate 193-case
+qualification remains revision-bound evidence, not a current full-suite result.
+
+The first isolated MCP attempt stopped before installation after a queue/freshness
+timeout. The corrected fixture installed, but instrumentation returned no JUnit
+result; validation failed and QA packages were removed. A targeted Google
+callback lookup found only the debug app's AppAuth receiver. Actual physical UI
+and live-provider completion remain unverified. No speed, memory or complete visual-parity
+improvement is claimed.
 
 See [current fork status](docs/verification/current-fork-status.md) for artifact
 identities, exact test scope and remaining checks.

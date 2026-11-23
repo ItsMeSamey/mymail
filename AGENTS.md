@@ -116,17 +116,23 @@ User instructions take precedence over inherited upstream conventions.
 
 ## Current state
 
-Current source is bf2c77b. Its optimized release and release lint pass; the signed
-release is 7,664,047 bytes. The signed optimized debug remains b174a3c at
-13,172,632 bytes. Production and instrumentation equivalence is recorded across
-the intervening unit-fixture changes; keep artifact labels bound to their builds.
-Both actual APKs passed old-producer Java and real nested Bundle/Parcel proofs.
-The focused qualification has 193 distinct passed cases, zero failures and skips;
-it combines named executions with verified equivalent production inputs.
-Historical failed runs remain evidence, not rewritten successes. New QA APKs are
-uninstalled; physical UI, Activity/View lifecycle and live-provider validation
-remain incomplete. No complete-UI, all-bugs-fixed or speed claim follows from
-these bounded results. See docs/verification/current-fork-status.md.
+Current source is 462010de. The reviewed full-lint error fixes are committed;
+their next build/full-lint result is pending. At 8817db8, release and corrected
+test APK assemblies succeeded, but explicit lintFossRelease failed with 132
+errors, 4,249 warnings and two hints. Assembly/lintVital is not full lint success.
+The installed optimized debug remains 08e6098, version 0.1.0/code 4, at 13,160,344
+signed bytes; its 48 actual selected unit-test bodies and bounded old-producer
+Java/nested-Bundle proof passed. Keep the historical bf2c77b release metrics and
+193-case qualification bound to their original revisions; do not add overlapping
+case counts or relabel old APKs as current source. The first isolated MCP attempt
+stopped before installation due queue/freshness timeout. The corrected fixture
+installed, but instrumentation exited 0 with empty output/no JUnit result and
+was correctly marked failed. QA was stopped and all QA packages verified absent
+after uninstall; primary-display/IME boundaries were unchanged. A targeted
+read-only Google callback lookup found only the debug app's AppAuth receiver.
+The instrumentation cause is undetermined; actual UI/lifecycle and live-provider
+completion remain unverified. No full-UI, all-bugs-fixed or performance claim follows from these
+bounded results. See docs/verification/current-fork-status.md.
 
 ## Commit attribution
 
