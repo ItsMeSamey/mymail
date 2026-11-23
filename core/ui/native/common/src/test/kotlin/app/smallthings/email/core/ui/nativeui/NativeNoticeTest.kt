@@ -339,7 +339,7 @@ class NativeNoticeTest {
         notice.show()
         layout()
         notice.dismiss()
-        focusWindow(false)
+        loseWindowFocusBeforeMotionCompletes()
         assertNull(notice.view.parent)
     }
 
@@ -359,7 +359,7 @@ class NativeNoticeTest {
         }
         event(MotionEvent.ACTION_CANCEL, 88f).also { notice.view.onTouchEvent(it); it.recycle() }
         assertTrue(notice.view.translationX > 0f)
-        focusWindow(false)
+        loseWindowFocusBeforeMotionCompletes()
         assertEquals(0f, notice.view.translationX, 0f)
         assertEquals(1f, notice.view.alpha, 0f)
         assertNotNull(notice.view.parent)
@@ -452,6 +452,17 @@ class NativeNoticeTest {
         assertTrue(anchor.isAttachedToWindow)
         assertEquals("Layout must preserve existing window focus", beforeFocus, content.hasWindowFocus())
         assertEquals("Layout must not consume the notice timeout", beforeLayout, android.os.SystemClock.uptimeMillis())
+    }
+
+    private fun loseWindowFocusBeforeMotionCompletes() {
+        val before = android.os.SystemClock.uptimeMillis()
+        val decor = controller.get().window.decorView
+        focusWindow(false)
+        // API 28 posts focus behind any pending traversal barrier.
+        if (decor.hasWindowFocus()) idleFor(Duration.ofMillis(16))
+        assertFalse("Real window focus loss must be delivered", decor.hasWindowFocus())
+        assertTrue("Focus loss must settle before normal 190ms motion completion",
+            android.os.SystemClock.uptimeMillis() - before <= 16L)
     }
 
     private fun focusWindow(focused: Boolean) {
