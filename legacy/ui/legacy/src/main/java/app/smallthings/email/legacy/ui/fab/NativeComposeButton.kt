@@ -13,6 +13,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.compat.core.ui.legacy.designsystem.R as DesignSystemR
 import smallthingz.ui.components.NativeMaterialButtonView
 import kotlin.math.roundToInt
 
@@ -55,7 +56,7 @@ class NativeComposeButton @JvmOverloads constructor(
         isFocusable = false
         clipChildren = false
         clipToPadding = false
-        button.setLeadingIcon(ContextCompat.getDrawable(context, R.drawable.ic_edit)?.mutate())
+        button.setLeadingIcon(ContextCompat.getDrawable(context, DesignSystemR.drawable.ic_edit)?.mutate())
         addView(button, LayoutParams(sizePx(), sizePx()))
         initialized = true
         bindAppearance()
