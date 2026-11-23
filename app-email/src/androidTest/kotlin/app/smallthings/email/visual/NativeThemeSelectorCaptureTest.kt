@@ -30,7 +30,7 @@ import smallthingz.ui.components.NativeThemeSelector
 @RunWith(AndroidJUnit4::class)
 class NativeThemeSelectorCaptureTest {
     @Test
-    fun captureNativeSelector() {
+    fun captureNativeSelector(): Unit = IsolatedVisualDisplay.runIfRequested {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("visualCapture") == "true")
@@ -51,13 +51,14 @@ class NativeThemeSelectorCaptureTest {
             checkNotNull(fixture).assertUnchanged()
             activity?.let { host ->
                 instrumentation.runOnMainSync {
+                    IsolatedVisualDisplay.checkActivity(host)
                     check(views(host.window.decorView).filterIsInstance<EditText>().all { it.text.isNullOrEmpty() })
                 }
             }
         }
         try {
             fixture = capture.onMain { NativeThemeSelectorFixture(instrumentation.targetContext, dark) }
-            val host = instrumentation.startActivitySync(Intent().apply {
+            val host = IsolatedVisualDisplay.startActivity(Intent().apply {
                 component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.NativeThemeFixtureActivity")
                 putExtra("visualCapture", true)
                 putExtra("visualTheme", if (dark) "dark" else "light")
