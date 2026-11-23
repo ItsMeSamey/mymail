@@ -68,6 +68,10 @@ class NativeMessageItemView(
     }
     private var palette = context.nativePalette().copy(content = foregroundColor, muted = previewColor)
 
+    private var hasBoundContent = true
+    private var boundAccountIndicator = accountIndicator
+    private var boundFirstLineDescription = firstLineContentDescription
+
     private var gestureInProgress = false
     private var suppressGesture = false
     private var activeKeyCode: Int? = null
@@ -206,6 +210,9 @@ class NativeMessageItemView(
     ) {
         this.state = state
         this.preferences = preferences
+        boundAccountIndicator = accountIndicator
+        boundFirstLineDescription = firstLineContentDescription
+        hasBoundContent = true
         unread = state.state != MessageItemUi.State.Read
         colors = context.nativeColorScheme()
         foregroundColor = when {
@@ -349,6 +356,22 @@ class NativeMessageItemView(
         replacement.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshBoundPalette()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshBoundPalette()
+    }
+
+    private fun refreshBoundPalette() {
+        if (!hasBoundContent || colors == context.nativeColorScheme()) return
+        // Avoid a second content bind on normal RecyclerView attachment when the palette is unchanged.
+        bind(state, preferences, boundAccountIndicator, boundFirstLineDescription)
+    }
+
     /** Cancel input before changing message identity, never for same-message state updates. */
     fun cancelBindingInput() {
         if (gestureInProgress) {
@@ -415,6 +438,10 @@ class NativeMessageItemView(
 
     /** Keep structural views for reuse but release images, pending actions and displayed content. */
     fun unbind() {
+        // Stop lifecycle refresh before cancellation callbacks can run on this recycled row.
+        hasBoundContent = false
+        boundAccountIndicator = null
+        boundFirstLineDescription = null
         cancelBindingInput()
         (findViewById<View>(R.id.message_list_avatar_image) as? MessageAvatarImage)?.bind(null)
         for (id in intArrayOf(R.id.message_list_first_line, R.id.message_list_second_line,

@@ -3,6 +3,10 @@ package app.smallthings.email.legacy.ui.messagelist
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -909,6 +913,12 @@ class MessageListAdapterTest : RobolectricTest() {
             row.unbind()
             assertTrue(beforeRecycle.isCleared)
             assertNull(target.request)
+            context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
+            row.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+            root.removeView(row)
+            root.addView(row)
+            assertSame(image, row.findViewById<ImageView>(MessageListR.id.message_list_avatar_image))
+            assertNull(target.request)
             row.bind(first, prefs, null, null)
             val beforeDetach = requireNotNull(target.request)
             root.removeView(row)
@@ -918,6 +928,63 @@ class MessageListAdapterTest : RobolectricTest() {
             root.addView(row)
             assertTrue(image.isAttachedToWindow)
             assertNotSame(beforeDetach, requireNotNull(target.request))
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun paletteConfigurationDuringPress_shouldRetainRowStateAccountColorAndCallback() {
+        val adapter = createAdapter(showAccountIndicator = true, showContactPicture = false, stars = false)
+        val item = createMessageListItem().copy(isRead = false)
+        val root = adapter.createAndBindView(item) as ViewGroup
+        val row = root.getChildAt(0) as NativeMessageItemView
+        val retainedBackground = row.background
+        val retainedLabel = row.firstLineView
+        val description = retainedLabel.contentDescription
+        val accountColor = (root.accountIndicatorView.background as ColorDrawable).color
+        withAttachedRow(root) {
+            val down = beginRowPress(row)
+            context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
+            row.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+            assertSame(retainedBackground, row.background)
+            assertSame(retainedLabel, row.firstLineView)
+            assertThat(row.firstLineView.contentDescription).isEqualTo(description)
+            assertThat((root.accountIndicatorView.background as ColorDrawable).color).isEqualTo(accountColor)
+            val fill = ((row.background as RippleDrawable).getDrawable(0) as GradientDrawable).color
+            assertThat(requireNotNull(fill).defaultColor).isEqualTo(context.nativeColorScheme().surface)
+            assertTrue(row.isPressed)
+            assertTrue(row.sendTouch(MotionEvent.ACTION_UP, 100f, 20f, down))
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
+            verify(listItemListener).onMessageClicked(item)
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun recycledRow_shouldStayEmptyAcrossPaletteRefreshAndReattachUntilRebound() {
+        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val first = createMessageListItem()
+        val root = adapter.createAndBindView(first) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val row = root.getChildAt(0) as NativeMessageItemView
+        withAttachedRow(root) {
+            adapter.onViewRecycled(holder)
+            context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
+            row.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+            root.removeView(row)
+            root.addView(row)
+            for (label in listOf(row.firstLineView, row.secondLineView, row.dateView, row.threadCountView)) {
+                assertTrue(label.text.isEmpty())
+                assertNull(label.contentDescription)
+            }
+            row.performClick()
+            verifyNoInteractions(listItemListener)
+            val next = first.copy(uniqueId = 2, messageUid = "next")
+            holder.bind(next, false, false)
+            row.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+            assertTrue(row.firstLineView.text.isNotEmpty())
+            row.performClick()
+            verify(listItemListener).onMessageClicked(next)
         }
     }
 

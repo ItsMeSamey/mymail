@@ -20,6 +20,9 @@ internal class MessageListRemoteViewsFactory(
     private val settings: GeneralSettingsManager by inject()
 
     @Volatile
+    private var palette = MessageListWidgetPalette(context)
+
+    @Volatile
     private var messages: List<MessageListItem> = emptyList()
 
     override fun onCreate() = Unit
@@ -27,6 +30,7 @@ internal class MessageListRemoteViewsFactory(
     override fun onDataSetChanged() {
         val token = Binder.clearCallingIdentity()
         try {
+            palette = MessageListWidgetPalette(context)
             val search = createUnifiedInboxSearch(
                 title = resources.unifiedInboxTitle(),
                 detail = resources.unifiedInboxDetail(),
@@ -53,6 +57,7 @@ internal class MessageListRemoteViewsFactory(
     override fun getViewAt(position: Int): RemoteViews? {
         val item = messages.getOrNull(position) ?: return null
         return RemoteViews(context.packageName, R.layout.native_message_widget_item).apply {
+            palette.bindItem(this)
             setTextViewText(R.id.native_message_widget_subject, item.subject)
             setTextViewText(R.id.native_message_widget_sender, item.displayName)
             setTextViewText(R.id.native_message_widget_date, item.displayDate)
@@ -67,7 +72,9 @@ internal class MessageListRemoteViewsFactory(
     }
 
     override fun getLoadingView(): RemoteViews =
-        RemoteViews(context.packageName, R.layout.native_message_widget_loading)
+        RemoteViews(context.packageName, R.layout.native_message_widget_loading).apply {
+            palette.bindLoading(this)
+        }
 
     override fun getViewTypeCount(): Int = 1
 

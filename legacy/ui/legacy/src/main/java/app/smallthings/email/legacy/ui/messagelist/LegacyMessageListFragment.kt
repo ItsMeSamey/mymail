@@ -2,6 +2,13 @@ package app.smallthings.email.legacy.ui.messagelist
 
 import android.app.SearchManager
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.ColorStateList
+import android.widget.ImageView
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeBackdropBinding
+import smallthingz.ui.components.NativeTextRole
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -415,6 +422,8 @@ open class LegacyMessageListFragment :
         }
     }
 
+    private var nativeHomeBackdrop: NativeBackdropBinding? = null
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         return if (error == null) {
             inflater.inflate(R.layout.message_list_fragment, container, false).also { view ->
@@ -434,6 +443,7 @@ open class LegacyMessageListFragment :
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        bindNativeHomePalette(view)
         val menuHost: MenuHost = requireActivity()
 
         menuHost.addMenuProvider(
@@ -464,6 +474,34 @@ open class LegacyMessageListFragment :
         } else {
             initializeErrorLayout(view)
         }
+    }
+
+    private fun bindNativeHomePalette(view: View) {
+        val ui = view.context.reverbUiEnvironment()
+        val retained = nativeHomeBackdrop
+        if (retained == null) {
+            nativeHomeBackdrop = ui.appearance.backdrops.attachPage(view, ui.colors)
+        } else {
+            ui.appearance.backdrops.bindPage(retained, ui.colors)
+        }
+        view.findViewById<NativeXmlTextView>(R.id.message_list_empty_message)
+            ?.bindNativeTextRole(NativeTextRole.CONTENT)
+        view.findViewById<NativeXmlTextView>(R.id.message_list_empty_hint)
+            ?.bindNativeTextRole(NativeTextRole.MUTED)
+        view.findViewById<NativeXmlTextView>(R.id.message_list_error_message)
+            ?.bindNativeTextRole(NativeTextRole.CONTENT)
+        view.findViewById<ImageView>(R.id.message_list_error_icon)
+            ?.imageTintList = ColorStateList.valueOf(ui.colors.error)
+        view.findViewById<SwipeRefreshLayout>(R.id.swiperefresh)?.let { refresh ->
+            val recipe = ui.appearance.listDecorations.refresh
+            refresh.setColorSchemeColors(recipe.tint(ui.colors))
+            refresh.setProgressBackgroundColorSchemeColor(recipe.fill(ui.colors))
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        view?.let(::bindNativeHomePalette)
     }
 
     private fun initializeErrorLayout(view: View) {
@@ -801,6 +839,7 @@ open class LegacyMessageListFragment :
     }
 
     override fun onDestroyView() {
+        nativeHomeBackdrop = null
         coordinatorLayout = null
         recyclerView = null
         messageListSwipeCallback = null
@@ -863,6 +902,7 @@ open class LegacyMessageListFragment :
 
     override fun onResume() {
         super.onResume()
+        view?.let(::bindNativeHomePalette)
 
         if (hasConnectivity == null) {
             hasConnectivity = connectivityManager.isNetworkAvailable()

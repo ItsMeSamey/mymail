@@ -8,9 +8,9 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
-import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeGroupLayout
 
 /**
@@ -71,20 +71,22 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         val recipe = ui.appearance.groupSurfaces.settingsGroup
         // Plain retained TextViews change ink immediately, so their underlay must change atomically too.
         group.setPaletteImmediately(recipe.fillColor(ui.colors), recipe.borderColor(ui.colors))
-        bindTextAndDividers(content, ui.colors)
+        bindTextAndDividers(content, ui)
     }
 
-    private fun bindTextAndDividers(view: View, colors: NativeColorScheme) {
+    private fun bindTextAndDividers(view: View, ui: ReverbUiEnvironment) {
+        val colors = ui.colors
         when {
+            view is EditText -> view.bindNativeComposerPalette(ui)
             view is TextView -> {
-                val content = view is EditText || view.id == R.id.identity
+                val content = view.id == R.id.identity
                 view.setTextColor(if (content) colors.onSurface else colors.onSurfaceVariant)
                 view.setHintTextColor(colors.onSurfaceVariant)
                 // Do not replace text, token spans, cursor selection, focus or app listeners.
             }
             view.javaClass == View::class.java -> view.setBackgroundColor(colors.border)
             view is ViewGroup -> {
-                for (index in 0 until view.childCount) bindTextAndDividers(view.getChildAt(index), colors)
+                for (index in 0 until view.childCount) bindTextAndDividers(view.getChildAt(index), ui)
             }
         }
     }

@@ -1,5 +1,12 @@
 package app.smallthings.email.core.ui.nativeui
 
+import kotlin.math.roundToInt
+import smallthingz.ui.components.NativeUiAppearance
+import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeColorsR
+import smallthingz.ui.components.NativeTextRole
+import smallthingz.ui.controls.ControlStyle
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
 import android.content.Context
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import android.graphics.Color
@@ -232,6 +239,168 @@ class NativeXmlTextViewTest {
         assertSame(weighted, view.typeface)
         assertEquals(550, view.typeface.weight)
         assertTrue(view.typeface.isItalic)
+    }
+
+    @Test
+    fun ownerRoleFollowsTheNativeWindowPaletteWithoutLosingCallerOverridesOrSpans() {
+        val context = ContextThemeWrapper(context(), androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        val view = NativeXmlTextView(context)
+        val span = StyleSpan(Typeface.BOLD)
+        val rich = SpannableString("Native supporting text").apply {
+            setSpan(span, 0, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        view.text = rich
+        view.bindNativeTextRole(NativeTextRole.MUTED)
+        assertEquals(context.nativeColorScheme().pageControls.muted, view.currentTextColor)
+        view.isEnabled = false
+        val states = ControlStyle(context, context.nativePalette()).foregroundStates(
+            context.nativePalette().muted, context.nativePalette().muted,
+        )
+        assertEquals(states.getColorForState(view.drawableState, states.defaultColor), view.currentTextColor)
+        view.isEnabled = true
+        context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
+        view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+        assertEquals(context.nativeColorScheme().onSurfaceVariant, view.currentTextColor)
+        view.setTextColor(Color.MAGENTA)
+        view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+        assertEquals(Color.MAGENTA, view.currentTextColor)
+        view.bindNativeTextRole(NativeTextRole.ACCENT)
+        assertEquals(context.nativeColorScheme().primary, view.currentTextColor)
+        assertSame(span, (view.text as Spanned).getSpans(0, view.text.length, StyleSpan::class.java).single())
+    }
+
+    @Test
+    fun semanticAttributeIsCanonicalImmediatelyAndSecondaryKeepsItsLiteralRole() {
+        val context = context()
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textColor, "?android:attr/colorBackground")
+            .build()
+        val view = NativeXmlTextView(context, attrs)
+        assertEquals(context.nativeColorScheme().background, view.currentTextColor)
+        assertEquals(
+            context.nativeColorScheme().secondary,
+            nativeSemanticThemeColor(context, app.smallthings.email.core.ui.theme.api.R.attr.colorSecondary),
+        )
+        assertNull(nativeSemanticThemeColor(context, android.R.attr.textColor))
+    }
+
+    @Test
+    fun foreignResourceSelectorKeepsEveryOriginalStateAcrossRebinding() {
+        val context = context()
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textColor, "@android:color/secondary_text_light")
+            .build()
+        val view = NativeXmlTextView(context, attrs)
+        val original = context.getColorStateList(android.R.color.secondary_text_light)
+        view.bindNativePalette(context.nativePalette())
+        view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+        for (state in arrayOf(
+            intArrayOf(android.R.attr.state_enabled),
+            intArrayOf(-android.R.attr.state_enabled),
+            intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed),
+        )) {
+            assertEquals(original.getColorForState(state, original.defaultColor), view.textColors.getColorForState(state, view.textColors.defaultColor))
+        }
+    }
+
+    @Test
+    fun ownedSelectorProjectionRetainsAlphaStateOrderingAndSemanticRoles() {
+        val context = context()
+        val parser = android.util.Xml.newPullParser().apply {
+            setInput(java.io.StringReader(
+                """<selector xmlns:android="http://schemas.android.com/apk/res/android">
+                    <item android:state_enabled="false" android:alpha="0.38" android:color="#ff010203"/>
+                    <item android:color="#ff040506"/>
+                </selector>""",
+            ))
+        }
+        val colors = checkNotNull(NativeXmlTextColors.projectOwnedSelector(
+            context, OwnedTextSelector.SECONDARY_LIGHT, parser,
+        ))
+        val scheme = context.nativeColorScheme()
+        assertEquals(scheme.onSurfaceVariant, colors.defaultColor)
+        val disabled = colors.getColorForState(intArrayOf(-android.R.attr.state_enabled), colors.defaultColor)
+        assertEquals(scheme.onSurface and 0x00ffffff, disabled and 0x00ffffff)
+        assertEquals((Color.alpha(scheme.onSurface) * .38f).roundToInt(), Color.alpha(disabled))
+        assertTrue(colors.isStateful)
+
+    }
+
+    @Test
+    fun semanticHintsLinksAndSelectionRefreshWithoutReplacingExplicitColorsOrRichText() {
+        val context = context()
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textColorHint, "?android:attr/colorBackground")
+            .addAttribute(android.R.attr.textColorLink, "?android:attr/colorBackground")
+            .addAttribute(android.R.attr.textColorHighlight, "?android:attr/colorBackground")
+            .addAttribute(android.R.attr.textIsSelectable, "true")
+            .build()
+        val view = NativeXmlTextView(context, attrs)
+        val color = context.nativeColorScheme().background
+        assertEquals(color, view.hintTextColors.defaultColor)
+        assertEquals(color, view.linkTextColors.defaultColor)
+        assertEquals(color, view.highlightColor)
+        val link = android.text.style.URLSpan("https://example.invalid")
+        val rich = SpannableString("A preserved link").apply {
+            setSpan(link, 2, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        view.text = rich
+        val explicit = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(Color.GRAY, Color.CYAN),
+        )
+        view.setHintTextColor(explicit)
+        view.setLinkTextColor(explicit)
+        view.highlightColor = Color.YELLOW
+        view.bindNativeTextRole(NativeTextRole.MUTED)
+        view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+        assertEquals(Color.CYAN, view.hintTextColors.defaultColor)
+        assertEquals(Color.CYAN, view.linkTextColors.defaultColor)
+        assertEquals(Color.GRAY, view.linkTextColors.getColorForState(intArrayOf(-android.R.attr.state_enabled), 0))
+        assertEquals(Color.YELLOW, view.highlightColor)
+        assertTrue(view.isTextSelectable)
+        assertSame(link, (view.text as Spanned).getSpans(0, view.text.length, android.text.style.URLSpan::class.java).single())
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun appThemeAliasResourcesUseTheLiveNativeSchemeOnFirstFrameAndReconfiguration() {
+        val themed = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        val view = NativeXmlTextView(themed)
+        val light = themed.nativeColorScheme()
+        assertEquals(light.onSurface, view.textColors.defaultColor)
+        assertEquals(light.primary, view.linkTextColors.defaultColor)
+        assertEquals(light.primaryFixedDim, view.highlightColor)
+        themed.setTheme(ThemeColorsR.style.Theme2_Main_Dark)
+        view.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
+        val dark = themed.nativeColorScheme()
+        assertEquals(dark.onSurface, view.textColors.defaultColor)
+        assertEquals(dark.primary, view.linkTextColors.defaultColor)
+    }
+
+    @Test
+    fun inverseTextUsesTheOppositeExplicitResourceVariantOfTheThemedWindow() {
+        val themed = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textColor, "?android:attr/textColorPrimaryInverse")
+            .build()
+        val view = NativeXmlTextView(themed, attrs)
+        assertEquals(NativeUiAppearance.Default.resolveColorScheme(themed, true).onSurface, view.textColors.defaultColor)
+        themed.setTheme(ThemeColorsR.style.Theme2_Main_Dark)
+        view.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
+        assertEquals(NativeUiAppearance.Default.resolveColorScheme(themed, false).onSurface, view.textColors.defaultColor)
+    }
+
+    @Test
+    fun explicitNullHintAndLinkColorsRemainClearedAfterRoleAndConfigurationChanges() {
+        val context = context()
+        val view = NativeXmlTextView(context)
+        view.setHintTextColor(null)
+        view.setLinkTextColor(null)
+        view.bindNativeTextRole(NativeTextRole.CONTENT)
+        view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
+        assertNull(view.hintTextColors)
+        assertNull(view.linkTextColors)
     }
 
     private fun measure(view: View) {

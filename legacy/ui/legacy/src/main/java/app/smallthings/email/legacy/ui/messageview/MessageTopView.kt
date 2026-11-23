@@ -5,6 +5,8 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.os.Parcel
 import android.os.Parcelable
@@ -27,6 +29,8 @@ import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeTextRole
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.EmailAddress
@@ -96,6 +100,28 @@ class MessageTopView(
         renderPlainFormat = visualSettingsPrefManager.getConfig().bodyContentType == BodyContentType.TEXT_PLAIN
 
         hideHeaderView()
+        bindNativePalette()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        bindNativePalette()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        bindNativePalette()
+    }
+
+    private fun bindNativePalette() {
+        val ui = context.reverbUiEnvironment()
+        background = ui.appearance.backdrops.pageBackground(ui.colors)
+        if (!::progressBar.isInitialized) return
+        // Keep the real numeric download progress; only its app-owned paint follows the scheme.
+        progressBar.progressTintList = ColorStateList.valueOf(ui.colors.primary)
+        progressBar.secondaryProgressTintList = ColorStateList.valueOf(ui.colors.secondary)
+        progressBar.progressBackgroundTintList = ColorStateList.valueOf(ui.colors.border)
+        progressText.bindNativeTextRole(NativeTextRole.CONTENT)
     }
 
     fun setShowAccountIndicator(showAccountIndicator: Boolean) {

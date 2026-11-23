@@ -56,6 +56,13 @@ fun nativeHarmonizeWithPrimary(context: Context, color: Int): Int =
  * Unknown/custom attributes retain their resource lookup and caller-supplied fallback.
  */
 fun nativeThemeColor(context: Context, attribute: Int, fallback: Int): Int {
+    nativeSemanticThemeColor(context, attribute)?.let { return it }
+    val value = TypedValue()
+    return if (context.theme.resolveAttribute(attribute, value, true)) resolvedColor(context, value) else fallback
+}
+
+/** Recognizes native scalar roles without flattening an unknown attribute's stateful resource. */
+fun nativeSemanticThemeColor(context: Context, attribute: Int): Int? {
     val scheme = context.nativeColorScheme()
     return when (attribute) {
         AppCompatR.attr.colorPrimary -> scheme.primary
@@ -104,10 +111,7 @@ fun nativeThemeColor(context: Context, attribute: Int, fallback: Int): Int {
         R.attr.colorTertiaryFixedDim -> scheme.tertiaryFixedDim
         R.attr.colorOnTertiaryFixed -> scheme.onTertiaryFixed
         R.attr.colorOnTertiaryFixedVariant -> scheme.onTertiaryFixedVariant
-        else -> {
-            val value = TypedValue()
-            if (context.theme.resolveAttribute(attribute, value, true)) resolvedColor(context, value) else fallback
-        }
+        else -> null
     }
 }
 

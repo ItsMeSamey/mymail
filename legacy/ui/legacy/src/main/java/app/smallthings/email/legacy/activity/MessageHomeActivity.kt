@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.content.res.ColorStateList
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.os.Bundle
 import android.os.Parcelable
 import android.view.KeyEvent
@@ -183,6 +185,7 @@ open class MessageHomeActivity :
             }
         }
 
+        bindNativeHomeHostPalette()
         initializeActionBar()
         initializeDrawer()
 
@@ -602,8 +605,26 @@ open class MessageHomeActivity :
         }
     }
 
+    private fun bindNativeHomeHostPalette() {
+        val ui = reverbUiEnvironment()
+        findViewById<View>(R.id.message_list_divider)?.setBackgroundColor(ui.colors.outlineVariant)
+        findViewById<ProgressBar>(R.id.message_list_progress)?.let { progress ->
+            val recipe = ui.appearance.listDecorations.pendingSave
+            val ink = ColorStateList.valueOf(recipe.spinnerColor(ui.colors))
+            progress.progressTintList = ink
+            progress.indeterminateTintList = ink
+            progress.progressBackgroundTintList = ColorStateList.valueOf(recipe.overlayColor(ui.colors))
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        bindNativeHomeHostPalette()
+    }
+
     public override fun onResume() {
         super.onResume()
+        bindNativeHomeHostPalette()
 
         if (messageListActivityConfig == null) {
             messageListActivityConfig = MessageListActivityConfig.create(generalSettingsManager)
