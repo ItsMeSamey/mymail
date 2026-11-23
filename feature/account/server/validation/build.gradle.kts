@@ -33,6 +33,7 @@ dependencies {
     implementation(projects.feature.account.oauth)
     implementation(projects.feature.account.server.certificate)
     testImplementation(projects.core.android.testing)
+    testImplementation(libs.robolectric)
 }
 
 codeCoverage {

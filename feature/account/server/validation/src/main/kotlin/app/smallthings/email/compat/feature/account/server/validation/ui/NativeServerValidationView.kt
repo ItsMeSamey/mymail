@@ -58,6 +58,7 @@ internal class NativeServerValidationView(
     private var job: Job? = null
     private var loaded = false
     private var displayed: Any? = null
+    private var itemHost: ValidationItemTransition? = null
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = viewModel.event(Event.OnBackClicked)
     }
@@ -103,8 +104,10 @@ internal class NativeServerValidationView(
         }
         if (displayed == screenKey) return
         displayed = screenKey
-        removeAllViews()
         if (state.error is ServerValidationContract.Error.CertificateError) {
+            itemHost?.close()
+            itemHost = null
+            removeAllViews()
             val storeOwner = owner as? ViewModelStoreOwner ?: context.viewModelStoreOwner()
                 ?: error("Server validation requires a ViewModelStoreOwner")
             val certificateViewModel = ViewModelProvider(storeOwner, object : ViewModelProvider.Factory {
@@ -118,17 +121,29 @@ internal class NativeServerValidationView(
                 viewModel = certificateViewModel), LayoutParams(-1, -1))
             return
         }
-        val layout = ValidationPage(context)
-        layout.addView(ValidationToolbar(context, title), LinearLayout.LayoutParams(-1, -2))
+        if (itemHost == null) {
+            removeAllViews()
+            val layout = ValidationPage(context)
+            layout.addView(ValidationToolbar(context, title), LinearLayout.LayoutParams(-1, -2))
+            val host = ValidationItemTransition(context, owner)
+            itemHost = host
+            layout.addView(ScrollView(context).apply {
+                isFillViewport = true
+                addView(host, LayoutParams(-1, -1))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            layout.addView(LinearLayout(context).apply {
+                setPadding(dp(16), dp(8), dp(16), dp(12))
+                addView(button(context.getString(CommonR.string.account_common_button_back)) {
+                    viewModel.event(Event.OnBackClicked)
+                })
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(layout, LayoutParams(-1, -1))
+        }
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        layout.addView(ScrollView(context).apply {
-            isFillViewport = true
-            addView(content, LayoutParams(-1, -1))
-        }, LinearLayout.LayoutParams(-1, 0, 1f))
         when {
             state.error != null -> {
                 content.addView(text(context.getString(if (viewModel.isIncomingValidation)
@@ -158,14 +173,15 @@ internal class NativeServerValidationView(
                 content.addView(text(context.getString(label)))
             }
         }
-        layout.addView(LinearLayout(context).apply {
-            setPadding(dp(16), dp(8), dp(16), dp(12))
-            addView(button(context.getString(CommonR.string.account_common_button_back)) {
-                viewModel.event(Event.OnBackClicked)
-            })
-        }, LinearLayout.LayoutParams(-1, -2))
-        addView(layout, LayoutParams(-1, -1))
+        val itemKey = when {
+            state.error != null -> ValidationItemKey.ERROR
+            state.isSuccess -> ValidationItemKey.SUCCESS
+            state.needsAuthorization -> ValidationItemKey.OAUTH
+            else -> ValidationItemKey.LOADING
+        }
+        checkNotNull(itemHost).replace(itemKey, content)
     }
+
 }
 private fun Context.dispatcherOwner(): OnBackPressedDispatcherOwner? = when (this) {
     is OnBackPressedDispatcherOwner -> this
