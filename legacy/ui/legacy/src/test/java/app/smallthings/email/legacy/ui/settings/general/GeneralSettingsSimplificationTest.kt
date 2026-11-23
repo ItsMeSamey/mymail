@@ -35,6 +35,7 @@ class GeneralSettingsSimplificationTest {
             "privacy_hide_useragent", "privacy_hide_timezone", "client_id_preset_key",
             "quiet_time_enabled", "disable_notifications_during_quiet_time", "quiet_time_starts", "quiet_time_ends",
             "lock_screen_notification_visibility", "notification_summary_delete", "notification_show_contact_picture",
+            "show_compose_button", "messagelist_change_contact_name_color", "messagelist_contact_name_color",
         )
         assertFalse(index.entries.any { it.key in removed })
         assertFalse(index.entries.any { it.screen in setOf("notification_preferences", "privacy_preferences") })

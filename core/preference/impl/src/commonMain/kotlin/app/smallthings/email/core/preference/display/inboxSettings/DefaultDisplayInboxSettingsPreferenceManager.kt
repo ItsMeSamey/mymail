@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.thunderbird.components.core.logging.Logger
+import app.smallthings.email.core.preference.FixedSettingsPolicy
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
@@ -41,9 +42,10 @@ class DefaultDisplayInboxSettingsPreferenceManager(
     override fun getConfigFlow(): Flow<DisplayInboxSettings> = configState
 
     override fun save(config: DisplayInboxSettings) {
-        logger.debug(TAG) { "save() called with: config = $config" }
-        writeConfig(config)
-        configState.update { config }
+        val effective = FixedSettingsPolicy.normalize(config)
+        logger.debug(TAG) { "save() called with: config = $effective" }
+        writeConfig(effective)
+        configState.update { effective }
     }
 
     private fun loadConfig(): DisplayInboxSettings = DisplayInboxSettings(
@@ -71,7 +73,7 @@ class DefaultDisplayInboxSettingsPreferenceManager(
             DisplayInboxSettingKey.MessageListSenderAboveSubject.value,
             DISPLAY_SETTINGS_DEFAULT_IS_MESSAGE_LIST_SENDER_ABOVE_SUBJECT,
         ),
-    )
+    ).let { FixedSettingsPolicy.normalize(it) }
 
     private fun writeConfig(config: DisplayInboxSettings) {
         logger.debug(TAG) { "writeConfig() called with: config = $config" }

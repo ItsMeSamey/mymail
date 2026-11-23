@@ -23,6 +23,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.android.account.AccountDefaultsProvider
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
+import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
@@ -67,6 +69,31 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
             generalSettingsWriter = get(),
             unifiedInboxConfigurator = unifiedInboxConfigurator,
         )
+    }
+
+    @Test
+    fun `import cannot hide compose or override native contact name colors`() = runTest {
+        val input = """
+            <k9settings format="1" version="${Settings.VERSION}">
+              <global>
+                <value key="showComposeButtonOnMessageList">false</value>
+                <value key="changeRegisteredNameColor">true</value>
+                <value key="registeredNameColor">#ff0000</value>
+                <value key="confirmDelete">true</value>
+              </global>
+            </k9settings>
+        """.trimIndent().byteInputStream()
+
+        val result = settingsImporter.importSettings(input, globalSettings = true, accountUuids = emptyList())
+
+        assertThat(result.globalSettings).isTrue()
+        val values = get<StorageProvider>().storage.getAll()
+        assertThat(values["showComposeButtonOnMessageList"]).isEqualTo("true")
+        assertThat(values["changeRegisteredNameColor"]).isEqualTo("false")
+        assertThat(values["registeredNameColor"]).isEqualTo("-65536")
+        assertThat(values["confirmDelete"]).isEqualTo("true")
+        assertThat(get<DisplayInboxSettingsPreferenceManager>().getConfig().isShowComposeButtonOnMessageList).isTrue()
+        assertThat(get<MessageListPreferencesManager>().getConfig().isChangeContactNameColor).isFalse()
     }
 
     @Test

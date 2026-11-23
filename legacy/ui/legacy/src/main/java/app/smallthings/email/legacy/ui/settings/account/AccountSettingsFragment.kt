@@ -113,6 +113,11 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
         preferenceManager.preferenceDataStore = dataStore
         setPreferencesFromResource(R.xml.account_settings, rootKey)
+        // Notification style already belongs to Sync and notifications. Keep this screen
+        // addressable for that route and restored navigation, without a duplicate root row.
+        if (preferenceScreen.key == PREFERENCE_MAIN) {
+            findPreference<Preference>(PREFERENCE_NOTIFICATION_STYLE)?.isVisible = false
+        }
         title = preferenceScreen.title
 
         initializeGeneralSettings()
@@ -692,6 +697,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     companion object {
         internal const val PREFERENCE_OPENPGP = "openpgp"
         private const val ARG_ACCOUNT_UUID = "accountUuid"
+        private const val PREFERENCE_MAIN = "main"
         private const val PREFERENCE_GENERAL = "general"
 
         private const val PREFERENCE_READING_MAIL = "reading_mail"
