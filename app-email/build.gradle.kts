@@ -415,7 +415,7 @@ dependencies {
     androidTestImplementation(libs.androidx.core.ktx)
     androidTestImplementation(libs.androidx.recyclerview)
     androidTestImplementation(libs.fastadapter.extensions.drag)
-    androidTestImplementation("androidx.drawerlayout:drawerlayout:1.1.1")
+    androidTestImplementation("androidx.drawerlayout:drawerlayout:1.2.0")
     androidTestImplementation(platform(libs.koin.bom))
     androidTestImplementation(libs.koin.core)
     androidTestImplementation(libs.kotlinx.coroutines.core)
