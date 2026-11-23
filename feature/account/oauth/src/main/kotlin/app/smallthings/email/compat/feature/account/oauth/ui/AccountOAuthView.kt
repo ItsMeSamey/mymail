@@ -17,7 +17,6 @@ import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthRes
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.Effect
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.Event
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.ViewModel
-import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -40,11 +39,18 @@ private class NativeOAuthView(
     private val registry = requireNotNull(context.registryOwner()) {
         "OAuth requires an ActivityResultRegistryOwner context"
     }.activityResultRegistry
-    private val registryKey = with(viewModel.state.value) {
-        val identity = (hostname + "\u0000" + emailAddress).toByteArray(Charsets.UTF_8)
-        "email.oauth." + MessageDigest.getInstance("SHA-256").digest(identity).joinToString("") { "%02x".format(it) }
-    }
     private var launcher: ActivityResultLauncher<Intent>? = null
+    private var launcherAttemptId: String? = null
+
+    private fun launcherFor(attemptId: String): ActivityResultLauncher<Intent> {
+        if (launcherAttemptId == attemptId) return checkNotNull(launcher)
+        launcher?.unregister()
+        launcherAttemptId = attemptId
+        return registry.register("email.oauth.$attemptId", ActivityResultContracts.StartActivityForResult()) {
+            viewModel.event(Event.OnOAuthResult(it.resultCode, it.data, attemptId))
+        }.also { launcher = it }
+    }
+
     private var collection: Job? = null
     private val content = NativeOAuthContent(context, viewModel::event)
 
@@ -63,20 +69,19 @@ private class NativeOAuthView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // Register first so a pending LaunchOAuth always has a launcher.
-        launcher = registry.register(registryKey, ActivityResultContracts.StartActivityForResult()) {
-            viewModel.event(Event.OnOAuthResult(it.resultCode, it.data))
-        }
+        launcherFor(viewModel.attemptId)
         collection = owner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     viewModel.collectEffects { effect ->
+                        if (effect.attemptId != viewModel.attemptId) return@collectEffects
                         when (effect) {
-                            is Effect.NavigateNext -> onResult(OAuthResult.Success(effect.state))
-                            Effect.NavigateBack -> onResult(OAuthResult.Failure)
+                            is Effect.NavigateNext -> onResult(OAuthResult.Success(effect.state, effect.attemptId))
+                            is Effect.NavigateBack -> onResult(OAuthResult.Failure(effect.attemptId))
                             is Effect.LaunchOAuth -> try {
-                                checkNotNull(launcher).launch(effect.intent)
+                                launcherFor(effect.attemptId).launch(effect.intent)
                             } catch (_: ActivityNotFoundException) {
-                                viewModel.event(Event.OnBrowserUnavailable)
+                                viewModel.event(Event.OnBrowserUnavailable(effect.attemptId))
                             }
                         }
                     }
@@ -95,6 +100,7 @@ private class NativeOAuthView(
         collection = null
         launcher?.unregister()
         launcher = null
+        launcherAttemptId = null
         super.onDetachedFromWindow()
     }
 }

@@ -18,6 +18,9 @@ import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.Accou
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Event
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.State
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Validator
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
@@ -32,7 +35,26 @@ internal class AccountAutoDiscoveryViewModel(
     override val oAuthViewModel: AccountOAuthContract.ViewModel,
 ) : BaseViewModel<State, Event, Effect>(initialState, durableEffects = true), AccountAutoDiscoveryContract.ViewModel {
 
+    internal var configurationGeneration = 0L
+        private set
+    private var discoveryJob: Job? = null
+
+    private fun invalidateConfiguration(): Long {
+        configurationGeneration++
+        discoveryJob?.cancel()
+        discoveryJob = null
+        oAuthViewModel.invalidate()
+        return configurationGeneration
+    }
+
+    override suspend fun collectEffects(onEffect: (Effect) -> Unit) {
+        super.collectEffects { effect ->
+            if (effect.configurationGeneration == configurationGeneration) onEffect(effect)
+        }
+    }
+
     override fun initState(state: State) {
+        invalidateConfiguration()
         updateState {
             state.copy()
         }
@@ -55,12 +77,14 @@ internal class AccountAutoDiscoveryViewModel(
             Event.OnRetryClicked -> onRetry()
 
             Event.OnEditConfigurationClicked -> {
+                invalidateConfiguration()
                 navigateNext(isAutomaticConfig = false)
             }
         }
     }
 
     private fun changeEmailAddress(emailAddress: String) {
+        invalidateConfiguration()
         accountStateRepository.clear()
         updateState {
             State(
@@ -133,14 +157,18 @@ internal class AccountAutoDiscoveryViewModel(
     }
 
     private fun loadAutoDiscovery() {
-        viewModelScope.launch {
+        val generation = invalidateConfiguration()
+        val emailAddress = state.value.emailAddress.value
+        discoveryJob = viewModelScope.launch {
             updateState {
                 it.copy(
                     isLoading = true,
                 )
             }
 
-            val result = getAutoDiscovery.execute(state.value.emailAddress.value)
+            val result = getAutoDiscovery.execute(emailAddress)
+            currentCoroutineContext().ensureActive()
+            if (generation != configurationGeneration) return@launch
             when (result) {
                 AutoDiscoveryResult.NoUsableSettingsFound -> updateNoSettingsFound()
                 is AutoDiscoveryResult.Settings -> updateAutoDiscoverySettings(result)
@@ -235,6 +263,7 @@ internal class AccountAutoDiscoveryViewModel(
     }
 
     private fun onBack() {
+        invalidateConfiguration()
         when (state.value.configStep) {
             ConfigStep.EMAIL_ADDRESS -> {
                 if (state.value.error != null) {
@@ -253,6 +282,7 @@ internal class AccountAutoDiscoveryViewModel(
                 it.copy(
                     configStep = ConfigStep.EMAIL_ADDRESS,
                     password = StringInputField(),
+                    authorizationState = null,
                     isNextButtonVisible = true,
                 )
             }
@@ -260,6 +290,7 @@ internal class AccountAutoDiscoveryViewModel(
     }
 
     private fun onOAuthResult(result: OAuthResult) {
+        if (state.value.configStep != ConfigStep.OAUTH || result.attemptId != oAuthViewModel.attemptId) return
         if (result is OAuthResult.Success) {
             updateState {
                 it.copy(authorizationState = result.authorizationState)
@@ -273,13 +304,14 @@ internal class AccountAutoDiscoveryViewModel(
         }
     }
 
-    private fun navigateBack() = emitEffect(Effect.NavigateBack)
+    private fun navigateBack() = emitEffect(Effect.NavigateBack(configurationGeneration))
 
     private fun navigateNext(isAutomaticConfig: Boolean) {
         accountStateRepository.setState(state.value.toAccountState())
 
         emitEffect(
             Effect.NavigateNext(
+                configurationGeneration = configurationGeneration,
                 result = mapToAutoDiscoveryResult(
                     isAutomaticConfig = isAutomaticConfig,
                     incomingServerSettings = state.value.autoDiscoverySettings?.incomingServerSettings,

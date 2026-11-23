@@ -138,7 +138,7 @@ internal fun AccountAutoDiscoveryScreen(
     screen.retireWith(lifecycleOwner)
     screen.observeSetup(lifecycleOwner, viewModel, effect = {
         when (it) {
-            Effect.NavigateBack -> onBack()
+            is Effect.NavigateBack -> onBack()
             is Effect.NavigateNext -> onNext(it.result)
         }
     }, render = { state ->

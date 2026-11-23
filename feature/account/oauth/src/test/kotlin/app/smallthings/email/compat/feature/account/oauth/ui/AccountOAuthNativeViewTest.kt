@@ -74,12 +74,12 @@ class AccountOAuthNativeViewTest {
 
             replacementOwner.lifecycle.currentState = Lifecycle.State.STARTED
             shadowOf(Looper.getMainLooper()).idle()
-            assertThat(results).isEqualTo(listOf(OAuthResult.Failure))
+            assertThat(results).isEqualTo(listOf(OAuthResult.Failure(viewModel.attemptId)))
 
             replacementOwner.lifecycle.currentState = Lifecycle.State.CREATED
             replacementOwner.lifecycle.currentState = Lifecycle.State.STARTED
             shadowOf(Looper.getMainLooper()).idle()
-            assertThat(results).isEqualTo(listOf(OAuthResult.Failure))
+            assertThat(results).isEqualTo(listOf(OAuthResult.Failure(viewModel.attemptId)))
         } finally {
             activity.setContentView(FrameLayout(activity))
             if (firstOwner.lifecycle.currentState != Lifecycle.State.DESTROYED) {
@@ -141,8 +141,10 @@ class AccountOAuthNativeViewTest {
     >(AccountOAuthContract.State(hostname = "example.com", emailAddress = "user@example.com"), durableEffects = true),
         AccountOAuthContract.ViewModel {
         override fun initState(state: AccountOAuthContract.State) = updateState { state }
+        override val attemptId = "native-view-test"
+        override fun invalidate() = Unit
         override fun event(event: AccountOAuthContract.Event) = Unit
-        fun complete() = emitEffect(AccountOAuthContract.Effect.NavigateBack)
+        fun complete() = emitEffect(AccountOAuthContract.Effect.NavigateBack(attemptId))
     }
 
     private fun View.buttons(): List<NativeMaterialButtonView> = buildList {

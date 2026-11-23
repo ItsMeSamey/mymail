@@ -12,7 +12,13 @@ class FakeAccountOAuthViewModel(
 
     val events = mutableListOf<Event>()
 
+    override var attemptId: String = java.util.UUID.randomUUID().toString()
+        private set
+
+    override fun invalidate() { attemptId = java.util.UUID.randomUUID().toString() }
+
     override fun initState(state: State) {
+        invalidate()
         updateState { state }
     }
 

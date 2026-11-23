@@ -341,6 +341,8 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
     fun `eager native authorization render sees initialized OAuth account identity`() = runTest {
         val oauthState = MutableStateFlow(AccountOAuthContract.State())
         val oauthViewModel = object : AccountOAuthContract.ViewModel {
+            override val attemptId = "eager-render-attempt"
+            override fun invalidate() = Unit
             override val state = oauthState
             override val effect = MutableSharedFlow<AccountOAuthContract.Effect>()
             override fun event(event: AccountOAuthContract.Event) = Unit

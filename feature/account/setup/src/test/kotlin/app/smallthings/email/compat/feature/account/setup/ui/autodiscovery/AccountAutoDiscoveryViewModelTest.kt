@@ -292,6 +292,7 @@ class AccountAutoDiscoveryViewModelTest {
             ) {
                 isEqualTo(
                     Effect.NavigateNext(
+                    configurationGeneration = testSubject.configurationGeneration,
                         result = AutoDiscoveryUiResult(
                             isAutomaticConfig = false,
                             incomingProtocolType = null,
@@ -371,7 +372,7 @@ class AccountAutoDiscoveryViewModelTest {
             actual = turbines.effectTurbine.awaitItem(),
             turbines = turbines,
         ) {
-            isEqualTo(Effect.NavigateBack)
+            isEqualTo(Effect.NavigateBack(testSubject.configurationGeneration))
         }
     }
 
@@ -446,6 +447,7 @@ class AccountAutoDiscoveryViewModelTest {
         ) {
             isEqualTo(
                 Effect.NavigateNext(
+                    configurationGeneration = testSubject.configurationGeneration,
                     result = AutoDiscoveryUiResult(
                         isAutomaticConfig = false,
                         incomingProtocolType = IncomingProtocolType.IMAP,
