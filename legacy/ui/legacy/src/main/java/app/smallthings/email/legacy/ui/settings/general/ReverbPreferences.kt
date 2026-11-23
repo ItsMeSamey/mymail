@@ -107,6 +107,10 @@ private class ReverbPreferenceContent(
         val kind = when {
             forceAction -> "action"
             next is TwoStatePreference -> if (next.summary.isNullOrEmpty()) "toggle" else "toggle_detail"
+            // These contextual navigation choices need a full row rather than a compact accessory.
+            next is ListPreference && (
+                next.key == "post_remove_navigation" || next.key == "post_mark_as_unread_navigation"
+            ) -> "dropdown"
             next is ListPreference && next.entryValues.size in 2..4 -> "segments"
             next is ListPreference && next.entryValues.size > 4 -> "dropdown"
             else -> "action"
