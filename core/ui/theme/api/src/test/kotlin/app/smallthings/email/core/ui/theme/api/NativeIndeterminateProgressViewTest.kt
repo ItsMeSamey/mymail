@@ -1,9 +1,9 @@
 package app.smallthings.email.core.ui.theme.api
 
 import android.app.Activity
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -11,6 +11,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import java.time.Duration
 import kotlinx.coroutines.Job
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,10 +21,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
@@ -35,6 +39,9 @@ import smallthingz.ui.components.NativeCircularProgress
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeIndeterminateProgressViewTest {
+    @get:Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     private lateinit var controller: ActivityController<Activity>
     private lateinit var activity: Activity
     private lateinit var root: FrameLayout
@@ -52,6 +59,10 @@ class NativeIndeterminateProgressViewTest {
         controller.setup().visible()
         root = FrameLayout(activity)
         activity.setContentView(root)
+        // Complete the paused window traversal before testing native visibility admission.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        assertTrue(root.isAttachedToWindow)
+        assertEquals(View.VISIBLE, root.windowVisibility)
     }
 
     @After
@@ -166,9 +177,10 @@ class NativeIndeterminateProgressViewTest {
             id = android.R.id.empty
             contentDescription = "Loading accounts"
         }
-        val info = AccessibilityNodeInfo.obtain()
+        root.addView(native, FrameLayout.LayoutParams(40, 40))
+        assertTrue(native.isAttachedToWindow)
+        val info = requireNotNull(native.createAccessibilityNodeInfo())
         try {
-            native.onInitializeAccessibilityNodeInfo(info)
             assertEquals("android.widget.ProgressBar", info.className)
             assertEquals("Loading accounts", info.contentDescription)
             assertNull(info.rangeInfo)
@@ -206,6 +218,10 @@ class NativeIndeterminateProgressViewTest {
         val child = native.getChildAt(0) as NativeCircularProgress
         assertTrue(native.isAttachedToWindow)
         assertTrue(native.isShown)
+        assertTrue(child.isAttachedToWindow)
+        assertTrue(child.isShown)
+        assertEquals(View.VISIBLE, child.windowVisibility)
+        assertTrue(presentationActive(child))
         val first = requireNotNull(ReflectionHelpers.getField<Job?>(child, "frameJob"))
         assertTrue(first.isActive)
         root.removeView(native)
@@ -213,6 +229,10 @@ class NativeIndeterminateProgressViewTest {
         assertNull(ReflectionHelpers.getField<Job?>(child, "frameJob"))
         root.addView(native, FrameLayout.LayoutParams(40, 40))
         assertSame(child, native.getChildAt(0))
+        assertTrue(child.isAttachedToWindow)
+        assertTrue(child.isShown)
+        assertEquals(View.VISIBLE, child.windowVisibility)
+        assertTrue(presentationActive(child))
         val next = requireNotNull(ReflectionHelpers.getField<Job?>(child, "frameJob"))
         assertFalse(first === next)
         assertTrue(next.isActive)

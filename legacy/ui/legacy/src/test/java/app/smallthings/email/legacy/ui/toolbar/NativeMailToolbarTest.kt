@@ -12,8 +12,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.MenuProvider
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +33,7 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.annotation.ConscryptMode
 import smallthingz.ui.components.NativeTopBarAction
 
@@ -41,32 +44,59 @@ import smallthingz.ui.components.NativeTopBarAction
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeMailToolbarTest {
+    @get:org.junit.Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
+    private var previousChoreographerState: Pair<Boolean, Duration>? = null
     private lateinit var controller: ActivityController<AppCompatActivity>
     private lateinit var activity: AppCompatActivity
     private lateinit var toolbar: NativeMailToolbar
 
     @Before fun setUp() {
+        // Own virtual frames before native controls schedule their recurring work.
+        previousChoreographerState = ShadowChoreographer.isPaused() to ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         controller = Robolectric.buildActivity(AppCompatActivity::class.java)
         activity = controller.get()
         activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
-        controller.setup().visible().windowFocusChanged(true)
+        // Bootstrap the empty window, then keep native frame time under test control.
+        try {
+            ShadowChoreographer.setPaused(false)
+            controller.setup().visible().windowFocusChanged(true)
+        } finally {
+            ShadowChoreographer.setPaused(true)
+        }
         toolbar = NativeMailToolbar(activity)
         activity.setContentView(toolbar)
         activity.setSupportActionBar(toolbar)
         drain()
+        assertTrue("Toolbar must be attached", toolbar.isAttachedToWindow)
+        assertTrue("Toolbar ancestors must be shown", toolbar.isShown)
+        assertEquals("Toolbar window must be visible", View.VISIBLE, toolbar.windowVisibility)
+        assertTrue("Toolbar window must have focus", toolbar.hasWindowFocus())
     }
 
     @After fun tearDown() {
-        toolbar.close()
-        controller.pause().stop().destroy()
+        try {
+            if (::toolbar.isInitialized) toolbar.close()
+        } finally {
+            try {
+                if (::controller.isInitialized) controller.pause().stop().destroy()
+            } finally {
+                previousChoreographerState?.let { (paused, frameDelay) ->
+                    try { ShadowChoreographer.setFrameDelay(frameDelay) }
+                    finally { ShadowChoreographer.setPaused(paused) }
+                }
+            }
+        }
     }
 
     private fun drain() {
-        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         toolbar.measure(View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST))
         toolbar.layout(0, 0, toolbar.measuredWidth, toolbar.measuredHeight)
-        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     }
 
     private fun descendants(view: View): Sequence<View> = sequence {

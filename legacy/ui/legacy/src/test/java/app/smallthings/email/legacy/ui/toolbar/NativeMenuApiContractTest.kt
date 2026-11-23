@@ -10,9 +10,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +30,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadows.ShadowChoreographer
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -36,26 +39,53 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeMenuApiContractTest {
+    @get:org.junit.Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
+    private var previousChoreographerState: Pair<Boolean, Duration>? = null
     private lateinit var controller: ActivityController<AppCompatActivity>
     private lateinit var activity: AppCompatActivity
     private lateinit var toolbar: NativeComposerToolbar
 
     @Before
     fun setUp() {
+        // Own virtual frames before native controls schedule their recurring work.
+        previousChoreographerState = ShadowChoreographer.isPaused() to ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         controller = Robolectric.buildActivity(AppCompatActivity::class.java)
         activity = controller.get()
         activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
-        controller.setup().visible().windowFocusChanged(true)
+        // Bootstrap the empty window, then keep native frame time under test control.
+        try {
+            ShadowChoreographer.setPaused(false)
+            controller.setup().visible().windowFocusChanged(true)
+        } finally {
+            ShadowChoreographer.setPaused(true)
+        }
         toolbar = NativeComposerToolbar(activity)
         activity.setContentView(toolbar)
         activity.setSupportActionBar(toolbar)
         layout(toolbar)
+        assertTrue("Toolbar must be attached", toolbar.isAttachedToWindow)
+        assertTrue("Toolbar ancestors must be shown", toolbar.isShown)
+        org.junit.Assert.assertEquals("Toolbar window must be visible", View.VISIBLE, toolbar.windowVisibility)
+        assertTrue("Toolbar window must have focus", toolbar.hasWindowFocus())
     }
 
     @After
     fun tearDown() {
-        toolbar.close()
-        controller.pause().stop().destroy()
+        try {
+            if (::toolbar.isInitialized) toolbar.close()
+        } finally {
+            try {
+                if (::controller.isInitialized) controller.pause().stop().destroy()
+            } finally {
+                previousChoreographerState?.let { (paused, frameDelay) ->
+                    try { ShadowChoreographer.setFrameDelay(frameDelay) }
+                    finally { ShadowChoreographer.setPaused(paused) }
+                }
+            }
+        }
     }
 
     // Exercise the intentional AppCompat bridge, with an actual attached native popup.
@@ -119,12 +149,12 @@ class NativeMenuApiContractTest {
     }
 
     private fun layout(view: View) {
-        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         view.measure(
             View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST),
         )
         view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     }
 }
