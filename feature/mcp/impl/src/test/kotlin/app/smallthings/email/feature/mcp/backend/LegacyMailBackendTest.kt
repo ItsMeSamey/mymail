@@ -224,7 +224,7 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun targetedApprovalAllowsLargeAttachmentMetadataWithoutSerializingMime() = runBlocking {
+    fun targetedApprovalAllowsLargeAttachmentMetadataWithoutSerializingMime() = runBlocking<Unit> {
         val size = 40L * 1024 * 1024
         val attachments = listOf(MailAttachment("large.bin", "application/octet-stream", size))
         whenever(codec.attachments(message)).thenReturn(attachments)
@@ -251,7 +251,7 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun allowReadDoesNotRequireApprovalSnapshotOrSerializeMime() = runBlocking {
+    fun allowReadDoesNotRequireApprovalSnapshotOrSerializeMime() = runBlocking<Unit> {
         assertNull(subject.read(access, key).readRevision)
         currentFolder = DRAFTS
         assertNull(subject.readDraft(access, key).readRevision)
