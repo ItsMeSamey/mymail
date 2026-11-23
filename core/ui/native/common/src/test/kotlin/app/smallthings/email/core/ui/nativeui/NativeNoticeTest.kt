@@ -63,7 +63,13 @@ class NativeNoticeTest {
         assertFalse(ValueAnimator.areAnimatorsEnabled())
         assertEquals(0f, readCachedAnimatorDurationScale(app), 0f)
         controller = Robolectric.buildActivity(Activity::class.java)
-        controller.setup().visible().windowFocusChanged(true)
+        controller.setup().visible()
+        // Deliver the initial window traversal before publishing any timed notice.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        val decor = controller.get().window.decorView
+        assertTrue("Activity window must attach before focus dispatch", decor.isAttachedToWindow)
+        controller.windowFocusChanged(true)
+        assertTrue(decor.isShown && decor.hasWindowFocus())
         content = controller.get().findViewById(android.R.id.content)
         anchor = FrameLayout(controller.get())
         content.addView(anchor, FrameLayout.LayoutParams(-1, -2))
