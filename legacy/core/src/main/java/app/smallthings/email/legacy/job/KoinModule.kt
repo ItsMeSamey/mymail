@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
 import kotlin.time.ExperimentalTime
 import net.thunderbird.components.core.logging.Logger
 import org.koin.core.qualifier.named
@@ -50,6 +51,7 @@ val jobModule = module {
             debugLogConfigurator = get(),
             generalSettingsManager = get(),
             parameters = parameters,
+            isDebugBuild = get<PlatformConfigProvider>().isDebug,
         )
     }
 }
