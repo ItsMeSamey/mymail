@@ -129,6 +129,42 @@ class NativeMailToolbarTest {
         assertFalse(toolbar.isOverflowMenuShowPending())
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navigationGlyphsRemainCenteredInsideInsetNativeBounds() {
+        val bounds = android.graphics.Rect(20, 28, 44, 52)
+        val glyphs = listOf(
+            androidx.appcompat.graphics.drawable.DrawerArrowDrawable(activity).apply { progress = 1f },
+            checkNotNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(activity,
+                app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons.Outlined.Menu)),
+        )
+        for (glyph in glyphs) for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            toolbar.navigationIcon = glyph
+            toolbar.navigationContentDescription = "Synthetic Up"
+            toolbar.setNavigationOnClickListener { }
+            toolbar.layoutDirection = direction
+            drain()
+            val action = descendants(toolbar).filterIsInstance<NativeTopBarAction>().single { it.isShown }
+            val bitmap = android.graphics.Bitmap.createBitmap(72, 80, android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = android.graphics.Canvas(bitmap)
+                val saves = canvas.saveCount
+                checkNotNull(action.iconPainter).invoke(canvas, bounds, android.graphics.Color.BLACK)
+                assertEquals("Glyph rendering must restore the caller canvas", saves, canvas.saveCount)
+                val ink = android.graphics.Rect()
+                for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+                    if (android.graphics.Color.alpha(bitmap.getPixel(x, y)) > 0) ink.union(x, y, x + 1, y + 1)
+                }
+                assertFalse("Actual navigation glyph must render", ink.isEmpty)
+                assertTrue("Glyph must remain inside its native bounds", bounds.contains(ink))
+                assertEquals("Back and hamburger must share the native vertical center",
+                    bounds.exactCenterY(), ink.exactCenterY(), 2f)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
     @Test fun menuProviderPreparationUpdatesNativeActionAndRetainsCommandCallback() {
         var enabled = true
         var callbacks = 0

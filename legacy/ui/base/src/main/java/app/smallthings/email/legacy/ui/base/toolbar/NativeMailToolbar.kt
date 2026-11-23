@@ -200,7 +200,22 @@ class NativeMailToolbar @JvmOverloads constructor(
     }
 
     private fun glyph(button: NativeTopBarAction, drawable: Drawable?) {
-        drawable?.let { button.setGlyph(it.constantState?.newDrawable()?.mutate() ?: it.mutate(), ui.colors.ink) }
+        val glyph = drawable?.let { it.constantState?.newDrawable()?.mutate() ?: it.mutate() }
+        var appliedTint = ui.colors.ink
+        glyph?.setTint(appliedTint)
+        button.iconPainter = if (glyph == null) null else { canvas, bounds, tint ->
+            // DrawerArrowDrawable expects a local origin; the native action supplies an inset glyph rectangle.
+            glyph.layoutDirection = button.visual.layoutDirection
+            glyph.setBounds(0, 0, bounds.width(), bounds.height())
+            if (appliedTint != tint) { appliedTint = tint; glyph.setTint(tint) }
+            val save = canvas.save()
+            try {
+                canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+                glyph.draw(canvas)
+            } finally {
+                canvas.restoreToCount(save)
+            }
+        }
     }
 
     private fun describe(button: NativeTopBarAction, description: CharSequence?) {

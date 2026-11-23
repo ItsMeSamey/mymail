@@ -11,6 +11,8 @@ import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.FragmentManager
 import androidx.preference.Preference
+import androidx.preference.PreferenceGroup.PreferencePositionCallback
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -101,12 +103,22 @@ class HomeOverviewCaptureTest {
                             check(fragment.findPreference<Preference>("privacy_incognito_keyboard") == null) {
                                 "Incognito keyboard belongs only in global Interaction settings."
                             }
-                            mailboxPrivacyKeys.all { fragment.findPreference<Preference>(it) != null }
+                            mailboxPrivacyKeys.all { fragment.findPreference<Preference>(it) != null } &&
+                                fragment.listView.isAttachedToWindow && fragment.listView.adapter != null &&
+                                !fragment.listView.isComputingLayout
                         } == true
                     }
                 }
                 capture.onMain {
-                    checkNotNull(accountSettingsFragment(home)).scrollToPreference("account_client_identity")
+                    val list = checkNotNull(accountSettingsFragment(home)).listView
+                    val positions = checkNotNull(list.adapter as? PreferencePositionCallback)
+                    val position = positions.getPreferenceAdapterPosition("account_client_identity")
+                    check(position >= 0) { "Mailbox privacy row is absent from the active adapter." }
+                    val layout = checkNotNull(list.layoutManager as? LinearLayoutManager)
+                    check(layout.orientation == RecyclerView.VERTICAL && !layout.reverseLayout && !layout.stackFromEnd)
+                    // Preference scrolling only ensures one row is visible; it may anchor it at the bottom.
+                    // Align the first real privacy row to the top so the following two can share the frame.
+                    layout.scrollToPositionWithOffset(position, 0)
                 }
                 await("Mailbox privacy rows did not become visible together.") {
                     session.assertOwnedAccountsOnly()
