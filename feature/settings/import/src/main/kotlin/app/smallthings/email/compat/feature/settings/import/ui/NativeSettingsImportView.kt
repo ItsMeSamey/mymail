@@ -211,7 +211,7 @@ internal class NativeSettingsImportView(
             group.addRow(result, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         private fun activate() {
-            val position = bindingAdapterPosition
+            val position = list.getChildAdapterPosition(itemView)
             if (position != RecyclerView.NO_POSITION && listEnabled && rows.getOrNull(position)?.enabled == true) {
                 selectItem(position)
             }

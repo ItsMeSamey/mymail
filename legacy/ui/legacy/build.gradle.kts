@@ -10,6 +10,7 @@ dependencies {
     api(projects.core.ui.account)
     api(projects.legacy.ui.folder)
     api(projects.core.ui.legacy.designsystem)
+    api(libs.androidx.coordinatorlayout)
 
     implementation(projects.legacy.core)
     implementation(projects.legacy.logging)
@@ -43,6 +44,7 @@ dependencies {
     implementation(projects.plugins.openpgpApiLib.openpgpApi)
 
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.drawerlayout)
     implementation(libs.androidx.preference)
     implementation(libs.androidx.recyclerview)
     implementation(projects.uiUtils.linearLayoutManager)
@@ -57,7 +59,6 @@ dependencies {
     implementation(libs.safeContentResolver)
     implementation(libs.fastadapter)
     implementation(libs.fastadapter.extensions.drag)
-    implementation(libs.fastadapter.extensions.utils)
     implementation(libs.androidx.work.runtime)
 
     implementation(libs.commons.io)

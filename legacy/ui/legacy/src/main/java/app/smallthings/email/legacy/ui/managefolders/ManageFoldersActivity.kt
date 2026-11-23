@@ -4,12 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import androidx.navigation.NavController
-import androidx.navigation.ui.AppBarConfiguration
-import androidx.navigation.ui.setupActionBarWithNavController
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.extensions.findNavController
-import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.legacy.ui.navigation.bindNativeActionBarToNavigation
 
 class ManageFoldersActivity : BaseActivity() {
     private lateinit var navController: NavController
@@ -32,8 +31,7 @@ class ManageFoldersActivity : BaseActivity() {
         }
         navController.setGraph(R.navigation.navigation_manage_folders, fragmentArguments)
 
-        val appBarConfiguration = AppBarConfiguration(topLevelDestinationIds = emptySet())
-        setupActionBarWithNavController(navController, appBarConfiguration)
+        bindNativeActionBarToNavigation(navController)
     }
 
     override fun onSupportNavigateUp(): Boolean {

@@ -14,6 +14,9 @@ import android.text.TextUtils
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +26,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
+import com.bumptech.glide.request.target.DrawableImageViewTarget
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import app.smallthings.email.feature.mail.message.list.R
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
@@ -38,10 +42,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Native controls retaining the classic two-line compact mail-row contract. */
-internal class NativeMessageItemView(
+class NativeMessageItemView(
     context: Context,
-    private val state: MessageItemUi,
-    private val preferences: MessageListPreferences,
+    private var state: MessageItemUi,
+    private var preferences: MessageListPreferences,
     accountIndicator: MessageItemAccountIndicator?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -49,20 +53,27 @@ internal class NativeMessageItemView(
     onFavouriteChange: (Boolean) -> Unit,
     firstLineContentDescription: CharSequence? = null,
 ) : FrameLayout(context) {
-    private val unread = state.state != MessageItemUi.State.Read
-    private val colors = context.nativeColorScheme()
-    private val foregroundColor = when {
+    private var unread = state.state != MessageItemUi.State.Read
+    private var colors = context.nativeColorScheme()
+    private var foregroundColor = when {
         state.selected -> colors.onSurfaceVariant
         state.active -> colors.onSecondaryContainer
         !unread -> colors.outline
         else -> colors.onSurface
     }
-    private val previewColor = when {
+    private var previewColor = when {
         state.selected -> colors.onSurfaceVariant
         state.active -> colors.onSecondary
         else -> colors.outline
     }
-    private val palette = context.nativePalette().copy(content = foregroundColor, muted = previewColor)
+    private var palette = context.nativePalette().copy(content = foregroundColor, muted = previewColor)
+
+    private var gestureInProgress = false
+    private var suppressGesture = false
+    private var activeKeyCode: Int? = null
+    private var activeKeyDownTime = 0L
+    private var cancelledKeyCode: Int? = null
+    private var cancelledKeyDownTime = 0L
 
     init {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -167,6 +178,7 @@ internal class NativeMessageItemView(
         secondLine.addView(favourite, LinearLayout.LayoutParams(dp(24), dp(24)).apply { topMargin = dp(4) })
 
         addView(View(context).apply {
+            tag = DIVIDER_TAG
             setBackgroundColor(colors.outlineVariant)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1), Gravity.BOTTOM).apply {
@@ -184,6 +196,236 @@ internal class NativeMessageItemView(
         )
 
     }
+
+    /** Updates retained controls without replacing the row or its accessible hit targets. */
+    fun bind(
+        state: MessageItemUi,
+        preferences: MessageListPreferences,
+        accountIndicator: MessageItemAccountIndicator?,
+        firstLineContentDescription: CharSequence?,
+    ) {
+        this.state = state
+        this.preferences = preferences
+        unread = state.state != MessageItemUi.State.Read
+        colors = context.nativeColorScheme()
+        foregroundColor = when {
+            state.selected -> colors.onSurfaceVariant
+            state.active -> colors.onSecondaryContainer
+            !unread -> colors.outline
+            else -> colors.onSurface
+        }
+        previewColor = when {
+            state.selected -> colors.onSurfaceVariant
+            state.active -> colors.onSecondary
+            else -> colors.outline
+        }
+        palette = context.nativePalette().copy(content = foregroundColor, muted = previewColor)
+        isSelected = state.selected
+        isActivated = state.active
+        val fill = when {
+            state.selected -> colors.surfaceVariant
+            state.active -> colors.secondaryContainer
+            !unread && preferences.colorizeBackgroundWhenRead -> colors.surfaceContainerHigh
+            else -> colors.surface
+        }
+        (background as RippleDrawable).apply {
+            (getDrawable(0) as GradientDrawable).setColor(fill)
+            setColor(ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x22000000))
+        }
+        findViewById<View>(R.id.message_list_account_indicator).apply {
+            visibility = if (accountIndicator == null) GONE else VISIBLE
+            setBackgroundColor(accountIndicator?.color ?: Color.TRANSPARENT)
+        }
+        findViewById<ImageView>(R.id.message_list_status).apply {
+            val icon = when {
+                state.answered && state.forwarded -> R.drawable.message_list_compare_arrows
+                state.answered -> R.drawable.message_list_reply
+                state.forwarded -> R.drawable.message_list_forward
+                else -> null
+            }
+            visibility = if (icon == null) GONE else VISIBLE
+            if (icon == null) setImageDrawable(null) else setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(foregroundColor)
+        }
+        val firstText = if (preferences.senderAboveSubject) state.senders.displayName else state.subject
+        val firstSize = if (preferences.senderAboveSubject) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
+        updateLabel(R.id.message_list_first_line, boldWhenUnread(firstText), firstSize).contentDescription = firstLineContentDescription
+        updateLabel(
+            R.id.message_list_thread_count, String.format(Locale.US, "%d", state.threadCount),
+            preferences.typography.subjectSizeSp, palette.copy(content = colors.onSurfaceVariant),
+        ).visibility = if (preferences.groupConversations && state.threadCount > 1) VISIBLE else GONE
+        updateLabel(R.id.message_list_date, boldWhenUnread(state.formattedReceivedAt), preferences.typography.dateSizeSp)
+        findViewById<ImageView>(R.id.message_list_attachment).apply {
+            visibility = if (state.hasAttachments) VISIBLE else GONE
+            imageTintList = ColorStateList.valueOf(foregroundColor)
+        }
+        updateLabel(R.id.message_list_second_line, previewText(), preferences.typography.previewSizeSp).apply {
+            maxLines = preferences.excerptLines.coerceAtLeast(1)
+            val params = layoutParams as LinearLayout.LayoutParams
+            val margin = if (preferences.showFavouriteButton) dp(8) else 0
+            if (params.marginEnd != margin) { params.marginEnd = margin; layoutParams = params }
+        }
+        findViewById<ImageView>(R.id.message_list_star_image).apply {
+            setImageResource(if (state.starred) R.drawable.message_list_star_filled else R.drawable.message_list_star)
+            imageTintList = ColorStateList.valueOf(if (state.starred) 0xfff4c430.toInt() else foregroundColor)
+            isSelected = state.starred
+            visibility = if (preferences.showFavouriteButton) VISIBLE else GONE
+        }
+        findViewWithTag<View>(DIVIDER_TAG).apply {
+            setBackgroundColor(colors.outlineVariant)
+            val params = layoutParams as FrameLayout.LayoutParams
+            val margin = if (preferences.showMessageAvatar) dp(72) else 0
+            if (params.marginStart != margin) { params.marginStart = margin; layoutParams = params }
+        }
+        updateAction(R.id.message_list_avatar, preferences.showMessageAvatar, state.selected,
+            context.getString(if (state.selected) R.string.swipe_action_deselect else R.string.swipe_action_select))
+        updateAction(R.id.message_list_star, preferences.showFavouriteButton, state.starred,
+            context.getString(if (state.starred) R.string.swipe_action_remove_star else R.string.swipe_action_add_star))
+        updateAvatar()
+    }
+
+    private fun updateLabel(id: Int, value: CharSequence, size: Float?, colors: ControlPalette = palette): MessageRowText =
+        findViewById<MessageRowText>(id).apply {
+            updateStyle(colors, size)
+            text = value
+        }
+
+    private fun updateAction(id: Int, shown: Boolean, selected: Boolean, description: CharSequence) {
+        findViewById<View>(id).apply {
+            visibility = if (shown) VISIBLE else GONE
+            isSelected = selected
+            contentDescription = description
+        }
+    }
+
+    private fun updateAvatar() {
+        val frame = findViewById<FrameLayout>(R.id.message_list_avatar_graphic)
+        frame.visibility = if (preferences.showMessageAvatar) VISIBLE else GONE
+        frame.isSelected = state.selected
+        val tint = state.senders.color ?: palette.accent
+        val imageRequest = state.senders.avatar is Avatar.ImageRequest
+        (frame.background as GradientDrawable).apply {
+            setColor(when {
+                this@NativeMessageItemView.state.selected -> this@NativeMessageItemView.colors.secondaryContainer
+                imageRequest -> Color.TRANSPARENT
+                else -> (tint and 0x00ffffff) or 0x26000000
+            })
+            setStroke(if (!this@NativeMessageItemView.state.selected && !imageRequest) dp(1) else 0, tint)
+        }
+        frame.findViewById<ImageView>(R.id.message_list_selected).apply {
+            visibility = if (state.selected) VISIBLE else GONE
+            imageTintList = ColorStateList.valueOf(colors.onSecondaryContainer)
+        }
+        val old = frame.getChildAt(0)
+        if (state.selected || !preferences.showMessageAvatar) {
+            (old as? MessageAvatarImage)?.bind(null)
+            old.visibility = GONE
+            return
+        }
+        val avatar = state.senders.avatar
+        val replacement = when (avatar) {
+            is Avatar.Image, is Avatar.ImageRequest -> {
+                val model = if (avatar is Avatar.Image) avatar.url else (avatar as Avatar.ImageRequest).model
+                (old as? MessageAvatarImage ?: MessageAvatarImage(context, null)).apply { bind(model) }
+            }
+            is Avatar.Monogram -> (old as? MessageRowText ?: label("", null, large = true) as MessageRowText).apply {
+                updateStyle(palette, null)
+                text = avatar.value
+                gravity = Gravity.CENTER
+            }
+            is Avatar.Icon -> (old.takeIf { it is ImageView && it !is MessageAvatarImage } as? ImageView ?: ImageView(context)).apply {
+                setImageResource(avatar.drawableRes)
+                imageTintList = ColorStateList.valueOf(foregroundColor)
+            }
+            else -> old.takeIf { it.javaClass == View::class.java } ?: View(context)
+        }
+        if (replacement !== old) {
+            (old as? MessageAvatarImage)?.bind(null)
+            frame.removeViewAt(0)
+            frame.addView(replacement, 0, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+        replacement.id = R.id.message_list_avatar_image
+        replacement.visibility = VISIBLE
+        replacement.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    /** Cancel input before changing message identity, never for same-message state updates. */
+    fun cancelBindingInput() {
+        if (gestureInProgress) {
+            val now = SystemClock.uptimeMillis()
+            val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+            suppressGesture = true
+        }
+        activeKeyCode?.let {
+            cancelledKeyCode = it
+            cancelledKeyDownTime = activeKeyDownTime
+            activeKeyCode = null
+        }
+        cancelPendingInputEvents()
+        cancelLongPress()
+        clearPressed(this)
+    }
+
+    private fun clearPressed(view: View) {
+        view.isPressed = false
+        view.cancelLongPress()
+        view.jumpDrawablesToCurrentState()
+        if (view is ViewGroup) for (index in 0 until view.childCount) clearPressed(view.getChildAt(index))
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            suppressGesture = false
+            gestureInProgress = true
+        }
+        val terminal = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (suppressGesture) {
+            if (terminal) gestureInProgress = false
+            return true
+        }
+        val handled = super.dispatchTouchEvent(event)
+        if (terminal) gestureInProgress = false
+        return handled
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val freshDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        val cancelled = event.keyCode == cancelledKeyCode && event.downTime == cancelledKeyDownTime
+        if (cancelled && !freshDown) {
+            if (event.action == KeyEvent.ACTION_UP) cancelledKeyCode = null
+            return true
+        }
+        if (freshDown && event.keyCode == cancelledKeyCode) cancelledKeyCode = null
+        val handled = super.dispatchKeyEvent(event)
+        if (handled && freshDown && isActivationKey(event.keyCode)) {
+            activeKeyCode = event.keyCode
+            activeKeyDownTime = event.downTime
+        } else if (event.action == KeyEvent.ACTION_UP && event.keyCode == activeKeyCode) {
+            activeKeyCode = null
+        }
+        return handled
+    }
+
+    private fun isActivationKey(code: Int): Boolean = when (code) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+        KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> true
+        else -> false
+    }
+
+    /** Keep structural views for reuse but release images, pending actions and displayed content. */
+    fun unbind() {
+        cancelBindingInput()
+        (findViewById<View>(R.id.message_list_avatar_image) as? MessageAvatarImage)?.bind(null)
+        for (id in intArrayOf(R.id.message_list_first_line, R.id.message_list_second_line,
+            R.id.message_list_date, R.id.message_list_thread_count)) {
+            findViewById<NativeText>(id).apply { text = ""; contentDescription = null }
+        }
+        state = state.copy(id = "", messageReference = "", subject = "", excerpt = "",
+            formattedReceivedAt = "", senders = state.senders.copy(displayName = "", avatar = null))
+    }
+
+    private companion object { const val DIVIDER_TAG = "message-row-divider" }
 
     private fun label(value: CharSequence, sizeSp: Float?, large: Boolean = false): NativeText =
         MessageRowText(context, palette, sizeSp, large).apply {
@@ -284,7 +526,7 @@ internal class NativeMessageItemView(
 private class MessageRowText(
     context: Context,
     palette: ControlPalette,
-    private val configuredSizeSp: Float?,
+    private var configuredSizeSp: Float?,
     private val large: Boolean,
 ) : NativeText(context, palette, rowTextStyle(large)) {
     init {
@@ -296,10 +538,19 @@ private class MessageRowText(
         applyConfiguredSize()
     }
 
+    fun updateStyle(palette: ControlPalette, configuredSizeSp: Float?) {
+        applyPalette(palette)
+        if (this.configuredSizeSp != configuredSizeSp) {
+            this.configuredSizeSp = configuredSizeSp
+            applyConfiguredSize()
+        }
+    }
+
     private fun applyConfiguredSize() {
-        val size = configuredSizeSp ?: return
         val sourceStyle = rowTextStyle(large)
+        applyExtraLineSpacing(null)
         applyStyle(sourceStyle)
+        val size = configuredSizeSp ?: return
         val sourceLeading = lineSpacingExtra.coerceAtLeast(0f)
         applyStyle(sourceStyle.copy(sizeSp = size, lineHeightSp = null))
         applyExtraLineSpacing(sourceLeading)
@@ -407,17 +658,36 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
 }
 
 /** A recycled row must not keep an obsolete contact-image request alive. */
-private class MessageAvatarImage(context: Context, private val model: Any) : ImageView(context) {
+private class MessageAvatarImage(context: Context, private var model: Any?) : ImageView(context) {
     private var requests: RequestManager? = null
+    private val target = DrawableImageViewTarget(this)
     init { scaleType = ScaleType.CENTER_CROP }
+
+    fun bind(model: Any?) {
+        val request = target.request
+        if (this.model == model && (model == null || !isAttachedToWindow ||
+                request?.isRunning == true || request?.isComplete == true)) return
+        requests?.clear(target)
+        requests = null
+        setImageDrawable(null)
+        this.model = model
+        if (isAttachedToWindow) load()
+    }
+
+    private fun load() {
+        val value = model ?: return
+        requests = Glide.with(this).also {
+            it.load(value).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate().circleCrop().into(target)
+        }
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        requests = Glide.with(this).also { it.load(model).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate().circleCrop().into(this) }
+        load()
     }
 
     override fun onDetachedFromWindow() {
-        requests?.clear(this)
+        requests?.clear(target)
         requests = null
         super.onDetachedFromWindow()
     }

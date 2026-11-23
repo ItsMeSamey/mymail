@@ -1,12 +1,38 @@
 package app.smallthings.email.legacy.ui.messagelist
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.ViewConfiguration
+import android.widget.FrameLayout
+import android.widget.ImageView
+import com.bumptech.glide.request.target.DrawableImageViewTarget
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowPausedLooper
+import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
+import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
+import app.smallthings.email.feature.mail.message.list.ui.state.Account
+import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
+import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
+import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.text.Spanned
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.text.style.AbsoluteSizeSpan
+import android.view.MotionEvent
+import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
@@ -63,7 +89,8 @@ private const val DATE_DEFAULT_FONT_SIZE = 14f
 private val DATE_TIME_FORMAT = MessageListDateTimeFormat.Contextual
 
 class MessageListAdapterTest : RobolectricTest() {
-    val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
+    private val activityController = Robolectric.buildActivity(AppCompatActivity::class.java).create()
+    val activity = activityController.get()
     val context: Context = ContextThemeWrapper(activity, R.style.Theme_Legacy_Test)
 
     val contactImage: ContactImage = mock()
@@ -633,6 +660,297 @@ class MessageListAdapterTest : RobolectricTest() {
                 }
             }
         }
+    }
+
+    @Test
+    fun sameMessageRebind_shouldRetainViewsAndRefreshSelectionAndStar() {
+        val adapter = createAdapter()
+        val item = createMessageListItem()
+        val root = adapter.createAndBindView(item) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val descendants = root.descendants().toList()
+        val row = root.getChildAt(0)
+        val background = row.background
+
+        holder.bind(item.copy(isStarred = true), isActive = true, isSelected = true)
+
+        assertThat(root.descendants().toList() == descendants).isTrue()
+        assertThat(root.getChildAt(0) === row && row.background === background).isTrue()
+        assertThat(row.isSelected && row.isActivated && root.starView.isSelected).isTrue()
+        assertThat(root.contactPictureContainerView.contentDescription.toString())
+            .isEqualTo(context.getString(MessageListR.string.swipe_action_deselect))
+        assertThat(root.findViewById<View>(MessageListR.id.message_list_avatar_image).isGone).isTrue()
+    }
+
+    @Test
+    fun identityRebind_shouldUseCurrentMessageForEveryAction() {
+        val adapter = createAdapter()
+        val first = createMessageListItem(uniqueId = 1, messageUid = "first")
+        val second = first.copy(uniqueId = 2, messageUid = "second", subject = "Second")
+        val root = adapter.createAndBindView(first) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+
+        holder.bind(second, isActive = false, isSelected = false)
+        root.getChildAt(0).performClick()
+        root.getChildAt(0).performLongClick()
+        root.starView.performClick()
+
+        verify(listItemListener).onMessageClicked(second)
+        verify(listItemListener).onToggleMessageSelection(second)
+        verify(listItemListener).onToggleMessageFlag(second)
+        assertThat(holder.uniqueId).isEqualTo(2L)
+        assertThat(root.firstLineView.text.toString()).isEqualTo("Second")
+    }
+
+    @Test
+    fun sameIdentityRebind_shouldUseLatestContentForCallbacksAndEncryptedPreview() {
+        val adapter = createAdapter(previewLines = 1)
+        val first = createMessageListItem(subject = "First", previewText = "private old preview")
+        val second = first.copy(subject = "Updated", isMessageEncrypted = true)
+        val root = adapter.createAndBindView(first) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+
+        holder.bind(second, isActive = false, isSelected = false)
+        root.getChildAt(0).performClick()
+
+        verify(listItemListener).onMessageClicked(second)
+        assertThat(root.secondLineView.text.toString().contains("private old preview")).isEqualTo(false)
+        assertThat(root.secondLineView.text.toString().contains(context.getString(R.string.preview_encrypted))).isTrue()
+    }
+
+    @Test
+    fun mutableFontsRebind_shouldRestoreDefaultAfterCustomSize() {
+        val fonts = createFontSizes()
+        val adapter = createAdapter(fontSizes = fonts)
+        val item = createMessageListItem()
+        val root = adapter.createAndBindView(item) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val title = root.firstLineView
+
+        fonts.messageListSubject = LARGE
+        holder.bind(item, isActive = false, isSelected = false)
+        root.measureRow(320, View.LAYOUT_DIRECTION_RTL)
+        assertThat(title.textSize).isEqualTo(22f)
+        fonts.messageListSubject = FONT_DEFAULT
+        holder.bind(item, isActive = false, isSelected = false)
+        root.measureRow(320, View.LAYOUT_DIRECTION_RTL)
+
+        assertThat(root.firstLineView === title).isTrue()
+        assertThat(title.textSize).isEqualTo(FIRST_LINE_DEFAULT_FONT_SIZE)
+    }
+
+    @Test
+    fun recycle_shouldDisableCallbacksClearContentAndAllowRebind() {
+        val adapter = createAdapter()
+        val item = createMessageListItem()
+        val root = adapter.createAndBindView(item) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val row = root.getChildAt(0)
+
+        adapter.onViewRecycled(holder)
+        row.performClick()
+        row.performLongClick()
+        root.starView.performClick()
+
+        verifyNoInteractions(listItemListener)
+        assertThat(holder.uniqueId).isEqualTo(-1L)
+        assertThat(root.firstLineView.text.toString()).isEqualTo("")
+        assertThat(root.secondLineView.text.toString()).isEqualTo("")
+        holder.bind(item, isActive = false, isSelected = false)
+        assertThat(root.getChildAt(0) === row).isTrue()
+        row.performClick()
+        verify(listItemListener).onMessageClicked(item)
+    }
+
+    @Test
+    fun sameSenderRebind_shouldRetainImageAcrossStateAndIdentityChanges() {
+        val adapter = createAdapter()
+        val item = createMessageListItem()
+        val root = adapter.createAndBindView(item) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val image = root.findViewById<View>(MessageListR.id.message_list_avatar_image)
+
+        holder.bind(item.copy(isStarred = true), isActive = true, isSelected = false)
+        assertThat(root.findViewById<View>(MessageListR.id.message_list_avatar_image) === image).isTrue()
+        holder.bind(item.copy(uniqueId = 2, messageUid = "next"), isActive = false, isSelected = false)
+        assertThat(root.findViewById<View>(MessageListR.id.message_list_avatar_image) === image).isTrue()
+    }
+
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun identityRebindDuringPress_shouldConsumeOldUpWithoutAction() {
+        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val first = createMessageListItem(uniqueId = 1, messageUid = "first")
+        val second = first.copy(uniqueId = 2, messageUid = "second")
+        val root = adapter.createAndBindView(first) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val row = root.getChildAt(0)
+        withAttachedRow(root) {
+            val oldDown = beginRowPress(row)
+            holder.bind(second, false, false)
+            shadowOf(Looper.getMainLooper()).idleFor(
+                ViewConfiguration.getLongPressTimeout().toLong() + 1, TimeUnit.MILLISECONDS,
+            )
+            assertTrue(row.sendTouch(MotionEvent.ACTION_UP, 100f, 20f, oldDown))
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
+            assertFalse(row.isPressed)
+            verifyNoInteractions(listItemListener)
+            // Positive control: the same attached row still admits a new long press.
+            val freshDown = beginRowPress(row)
+            shadowOf(Looper.getMainLooper()).idleFor(
+                ViewConfiguration.getLongPressTimeout().toLong() + 1, TimeUnit.MILLISECONDS,
+            )
+            verify(listItemListener).onToggleMessageSelection(second)
+            row.sendTouch(MotionEvent.ACTION_CANCEL, 100f, 20f, freshDown)
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun sameIdentityRebindDuringPress_shouldRetainPressedFeedback() {
+        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val item = createMessageListItem()
+        val latest = item.copy(isStarred = true)
+        val root = adapter.createAndBindView(item) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val row = root.getChildAt(0)
+        withAttachedRow(root) {
+            val down = beginRowPress(row)
+            holder.bind(latest, false, false)
+            assertTrue(row.isPressed)
+            assertTrue(row.sendTouch(MotionEvent.ACTION_UP, 100f, 20f, down))
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
+            verify(listItemListener).onMessageClicked(latest)
+        }
+    }
+
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun identityRebindDuringKey_shouldCancelOnlyHeldActivationAndAllowFreshActivation() {
+        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val first = createMessageListItem(uniqueId = 1, messageUid = "first")
+        val second = first.copy(uniqueId = 2, messageUid = "second")
+        val root = adapter.createAndBindView(first) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val row = root.getChildAt(0)
+        withAttachedRow(root) {
+            assertTrue(row.requestFocus())
+            assertTrue(row.hasFocus())
+            val down = SystemClock.uptimeMillis()
+            fun key(action: Int, code: Int, repeat: Int = 0, start: Long = down) =
+                KeyEvent(start, SystemClock.uptimeMillis(), action, code, repeat)
+            assertTrue(row.dispatchKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)))
+            assertTrue(row.isPressed)
+            holder.bind(second, false, false)
+            // Unrelated host keys must continue through the normal parent dispatch path.
+            assertFalse(row.dispatchKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+            assertFalse(row.dispatchKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP)))
+            assertTrue(row.dispatchKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, repeat = 1)))
+            assertTrue(row.dispatchKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)))
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
+            verifyNoInteractions(listItemListener)
+            val fresh = SystemClock.uptimeMillis()
+            assertTrue(row.dispatchKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, start = fresh)))
+            assertTrue(row.isPressed)
+            assertTrue(row.dispatchKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, start = fresh)))
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
+            verify(listItemListener).onMessageClicked(second)
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun retainedImage_shouldReuseReplaceClearAndRestartRealGlideRequests() {
+        // In-memory models exercise real Glide ownership without contacts, a URI or network.
+        val firstBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val nextBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        val prefs = MessageListPreferences(UiDensity.Compact, true, false, true, true, false, 1, DATE_TIME_FORMAT)
+        val first = MessageItemUi(
+            state = MessageItemUi.State.Unread, id = "synthetic", messageReference = "synthetic",
+            account = Account(SOME_ACCOUNT_ID, Color.RED),
+            senders = ComposedAddressUi("Synthetic", avatar = Avatar.ImageRequest(firstBitmap)),
+            subject = "Subject", excerpt = "Preview", formattedReceivedAt = "12:34",
+            hasAttachments = false, starred = false, encrypted = false, answered = false,
+            forwarded = false, selected = false,
+        )
+        val row = NativeMessageItemView(context, first, prefs, null, {}, {}, {}, {})
+        val root = FrameLayout(context).apply { addView(row) }
+        withAttachedRow(root) {
+            val image = row.findViewById<ImageView>(MessageListR.id.message_list_avatar_image)
+            assertTrue(image.isAttachedToWindow)
+            val target = DrawableImageViewTarget(image)
+            val original = requireNotNull(target.request)
+            row.bind(first.copy(starred = true), prefs, null, null)
+            assertSame(original, target.request)
+            assertFalse(original.isCleared)
+            val next = first.copy(senders = first.senders.copy(avatar = Avatar.ImageRequest(nextBitmap)))
+            row.bind(next, prefs, null, null)
+            val replacement = requireNotNull(target.request)
+            assertNotSame(original, replacement)
+            assertTrue(original.isCleared)
+            // A cleared equal-model request must retry; only running/completed work is reusable.
+            replacement.clear()
+            row.bind(next, prefs, null, null)
+            val retry = requireNotNull(target.request)
+            assertNotSame(replacement, retry)
+            assertFalse(retry.isCleared)
+            row.bind(next.copy(selected = true), prefs, null, null)
+            assertTrue(retry.isCleared)
+            assertNull(target.request)
+            row.bind(next, prefs, null, null)
+            val resumed = requireNotNull(target.request)
+            row.bind(next, prefs.copy(showMessageAvatar = false), null, null)
+            assertTrue(resumed.isCleared)
+            assertNull(target.request)
+            row.bind(next, prefs, null, null)
+            val beforeRecycle = requireNotNull(target.request)
+            row.unbind()
+            assertTrue(beforeRecycle.isCleared)
+            assertNull(target.request)
+            row.bind(first, prefs, null, null)
+            val beforeDetach = requireNotNull(target.request)
+            root.removeView(row)
+            assertFalse(image.isAttachedToWindow)
+            assertTrue(beforeDetach.isCleared)
+            assertNull(target.request)
+            root.addView(row)
+            assertTrue(image.isAttachedToWindow)
+            assertNotSame(beforeDetach, requireNotNull(target.request))
+        }
+    }
+
+    private fun withAttachedRow(root: ViewGroup, block: () -> Unit) {
+        activity.setTheme(R.style.Theme_Legacy_Test)
+        activity.setContentView(root)
+        activityController.start().resume().visible()
+        val looper = shadowOf(Looper.getMainLooper()) as ShadowPausedLooper
+        try {
+            repeat(32) { if (!root.isAttachedToWindow) looper.runOneTask() }
+            assertTrue(root.isAttachedToWindow)
+            activityController.windowFocusChanged(true)
+            repeat(32) { if (!root.hasWindowFocus()) looper.runOneTask() }
+            assertTrue(root.hasWindowFocus())
+            root.measureRow(320, View.LAYOUT_DIRECTION_LTR)
+            block()
+        } finally {
+            activity.setContentView(View(activity))
+            activityController.pause().stop().destroy()
+        }
+    }
+
+    private fun beginRowPress(row: View): Long {
+        val down = SystemClock.uptimeMillis()
+        assertTrue(row.sendTouch(MotionEvent.ACTION_DOWN, 100f, 20f, down))
+        shadowOf(Looper.getMainLooper()).idleFor(ViewConfiguration.getTapTimeout().toLong(), TimeUnit.MILLISECONDS)
+        assertTrue(row.isPressed)
+        return down
+    }
+
+    private fun View.sendTouch(action: Int, x: Float, y: Float, downTime: Long): Boolean {
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+        return try { dispatchTouchEvent(event) } finally { event.recycle() }
     }
 
     private fun ViewGroup.measureRow(widthDp: Int, direction: Int) {

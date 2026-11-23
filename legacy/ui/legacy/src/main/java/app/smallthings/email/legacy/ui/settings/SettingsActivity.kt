@@ -4,11 +4,10 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import androidx.navigation.NavController
-import androidx.navigation.ui.AppBarConfiguration
-import androidx.navigation.ui.setupActionBarWithNavController
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.extensions.findNavController
+import app.smallthings.email.legacy.ui.navigation.bindNativeActionBarToNavigation
 
 class SettingsActivity : BaseActivity() {
     private lateinit var navController: NavController
@@ -21,11 +20,8 @@ class SettingsActivity : BaseActivity() {
     }
 
     private fun initializeActionBar() {
-        // Empty set of top level destinations so the app bar's "up" button is also displayed at the start destination
-        val appBarConfiguration = AppBarConfiguration(topLevelDestinationIds = emptySet())
-
         navController = findNavController(R.id.nav_host_fragment)
-        setupActionBarWithNavController(navController, appBarConfiguration)
+        bindNativeActionBarToNavigation(navController)
     }
 
     override fun onSupportNavigateUp(): Boolean {
