@@ -86,7 +86,7 @@ internal class NativeMessageItemView(
 
         // Product density is fixed compact; retain the classic 4dp/16dp padding.
         val row = LinearLayout(context).apply {
-            orientation = HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
             setPaddingRelative(dp(16), dp(4), dp(16), dp(4))
         }
@@ -97,7 +97,7 @@ internal class NativeMessageItemView(
         }
         row.addView(avatar, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16); topMargin = dp(4) })
 
-        val content = LinearLayout(context).apply { orientation = VERTICAL }
+        val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         row.addView(content, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         val header = MessageRowHeader(context)
         content.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -146,7 +146,7 @@ internal class NativeMessageItemView(
         }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
         val secondLine = LinearLayout(context).apply {
-            orientation = HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
         }
         content.addView(secondLine, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
