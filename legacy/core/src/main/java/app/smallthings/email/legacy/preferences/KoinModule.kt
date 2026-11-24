@@ -159,7 +159,6 @@ val preferencesModule = module {
     } bind GeneralSettingsManager::class
     single {
         DefaultDrawerConfigManager(
-            coroutineScope = get(named("AppCoroutineScope")),
             displayInboxSettingsPreferenceManager = get(),
             displayVisualSettingsPreferenceManager = get(),
         )
