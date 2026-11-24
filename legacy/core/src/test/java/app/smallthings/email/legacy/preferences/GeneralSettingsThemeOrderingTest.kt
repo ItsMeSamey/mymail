@@ -1,6 +1,21 @@
 package app.smallthings.email.legacy.preferences
 
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.preference.DefaultPreferenceChangeBroker
+import app.smallthings.email.core.preference.FixedSettingsPolicy
+import app.smallthings.email.core.preference.getPreferenceScope
+import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.display.coreSettings.DefaultDisplayCoreSettingsPreferenceManager
+import app.smallthings.email.core.preference.display.inboxSettings.DefaultDisplayInboxSettingsPreferenceManager
+import app.smallthings.email.core.preference.display.visualSettings.DefaultDisplayVisualSettingsPreferenceManager
+import app.smallthings.email.core.preference.display.visualSettings.message.list.DefaultMessageListPreferencesManager
+import app.smallthings.email.core.preference.interaction.DefaultInteractionSettingsPreferenceManager
+import app.smallthings.email.core.preference.storage.InMemoryStorage
+import app.smallthings.email.core.preference.storage.Storage
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import net.thunderbird.components.core.logging.testing.TestLogger
+import org.junit.Assert.assertTrue
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.GeneralSettings
 import app.smallthings.email.core.preference.PreferenceManager
@@ -43,7 +58,7 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
         val editor = mock<StorageEditor>()
         val storage = mock<StorageProvider> { on { createStorageEditor() } doReturn editor }
         val manager = DefaultGeneralSettingsManager(
-            storage, backgroundScope, mock(), section(initial.privacy), notification, display, core, inbox, visual,
+            storage, backgroundScope, section(initial.privacy), notification, display, core, inbox, visual,
             section(initial.display.visualSettings.messageListSettings), misc, section(initial.network),
             section(initial.debugging), section(initial.interaction), StandardTestDispatcher(testScheduler),
             initial.platformConfigProvider, mock(),
@@ -66,6 +81,208 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
         testScheduler.runCurrent()
         assertEquals(system, manager.getConfig().display.coreSettings)
         assertEquals(system, core.getConfig())
+    }
+
+    @Test
+    fun globalUpdatesPreserveDistinctChangesAndLastValueBeforeDiskRuns() = runTest {
+        val fixture = admissionFixture()
+        val initial = fixture.manager.getConfig().display.inboxSettings
+        val showUnified = !initial.isShowUnifiedInbox
+        val showStars = !initial.isShowStarredCount
+
+        fixture.manager.update { current ->
+            current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
+                isShowUnifiedInbox = showUnified,
+            )))
+        }
+        fixture.manager.update { current ->
+            current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
+                isShowStarredCount = showStars,
+            )))
+        }
+        assertEquals(initial.copy(isShowUnifiedInbox = showUnified, isShowStarredCount = showStars),
+            fixture.manager.getConfig().display.inboxSettings)
+
+        fixture.manager.update { current ->
+            current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
+                isShowUnifiedInbox = initial.isShowUnifiedInbox,
+            )))
+        }
+        assertTrue(fixture.storage.values.isEmpty())
+
+        testScheduler.runCurrent()
+
+        assertEquals(initial.isShowUnifiedInbox.toString(), fixture.storage.values["showUnifiedInbox"])
+        assertEquals(showStars.toString(), fixture.storage.values["showStarredCount"])
+        assertEquals(initial.copy(isShowStarredCount = showStars),
+            fixture.manager.getConfigFlow().first().display.inboxSettings)
+    }
+
+    @Test
+    fun delayedVisualWriteDoesNotRestoreOlderListFieldsOrTheme() = runTest {
+        val fixture = admissionFixture()
+        val initial = fixture.manager.getConfig().display
+        val firstTheme = if (initial.coreSettings.appTheme == AppTheme.LIGHT) AppTheme.DARK else AppTheme.LIGHT
+        val finalTheme = if (firstTheme == AppTheme.LIGHT) AppTheme.DARK else AppTheme.LIGHT
+        val fit = !initial.visualSettings.isAutoFitWidth
+        val lines = initial.visualSettings.messageListSettings.previewLines + 1
+
+        fixture.manager.update { current ->
+            current.copy(display = current.display.copy(
+                coreSettings = current.display.coreSettings.copy(appTheme = firstTheme),
+                visualSettings = current.display.visualSettings.copy(isAutoFitWidth = fit),
+            ))
+        }
+        fixture.manager.update { current ->
+            val visual = current.display.visualSettings
+            current.copy(display = current.display.copy(visualSettings = visual.copy(
+                messageListSettings = visual.messageListSettings.copy(previewLines = lines),
+            )))
+        }
+        fixture.core.save(fixture.core.getConfig().copy(appTheme = finalTheme))
+
+        val immediate = fixture.manager.getConfig().display
+        assertEquals(finalTheme, immediate.coreSettings.appTheme)
+        assertEquals(fit, immediate.visualSettings.isAutoFitWidth)
+        assertEquals(lines, immediate.visualSettings.messageListSettings.previewLines)
+        assertTrue(fixture.storage.values.isEmpty())
+
+        testScheduler.runCurrent()
+
+        assertEquals(finalTheme.name, fixture.storage.values["theme"])
+        assertEquals(fit.toString(), fixture.storage.values["autofitWidth"])
+        assertEquals(lines.toString(), fixture.storage.values["messageListPreviewLines"])
+        assertEquals(immediate, fixture.manager.getConfigFlow().first().display)
+    }
+
+    @Test
+    fun queuedGlobalUpdateLeavesKeyedImportInAnotherScopeIntact() = runTest {
+        val fixture = admissionFixture()
+        val initial = fixture.manager.getConfig()
+        val showUnified = !initial.display.inboxSettings.isShowUnifiedInbox
+        val confirmDelete = !initial.interaction.isConfirmDelete
+        fixture.manager.update { current ->
+            current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
+                isShowUnifiedInbox = showUnified,
+            )))
+        }
+        // Mirror the import writer's committed value and keyed publication while the display write is gated.
+        val changes = FixedSettingsPolicy.storageValues(isDebugBuild = false) +
+            ("confirmDelete" to confirmDelete.toString())
+        val editor = fixture.storage.createStorageEditor()
+        changes.forEach { (key, value) -> editor.putString(key, value) }
+        editor.commit()
+        changes.keys.map(::getPreferenceScope).distinct().forEach(fixture.broker::publish)
+
+        assertEquals(showUnified, fixture.manager.getConfig().display.inboxSettings.isShowUnifiedInbox)
+        assertEquals(confirmDelete, fixture.manager.getConfig().interaction.isConfirmDelete)
+        testScheduler.runCurrent()
+
+        assertEquals(showUnified.toString(), fixture.storage.values["showUnifiedInbox"])
+        assertEquals(confirmDelete.toString(), fixture.storage.values["confirmDelete"])
+        assertEquals(confirmDelete, fixture.manager.getConfigFlow().first().interaction.isConfirmDelete)
+    }
+
+    @Test
+    fun directVisualSaveStillAdmitsNestedListChanges() = runTest {
+        val fixture = admissionFixture()
+        val initial = fixture.visual.getConfig()
+        val lines = initial.messageListSettings.previewLines + 1
+
+        fixture.visual.save(initial.copy(messageListSettings = initial.messageListSettings.copy(previewLines = lines)))
+
+        assertEquals(lines, fixture.manager.getConfig().display.visualSettings.messageListSettings.previewLines)
+        assertTrue(fixture.storage.values.isEmpty())
+        testScheduler.runCurrent()
+        assertEquals(lines.toString(), fixture.storage.values["messageListPreviewLines"])
+    }
+
+    @Test
+    fun visualOnlyUpdateDoesNotUndoAListWriteAdmittedAfterItsSnapshot() = runTest {
+        val fixture = admissionFixture()
+        val initial = fixture.manager.getConfig().display.visualSettings
+        val lines = initial.messageListSettings.previewLines + 1
+
+        fixture.manager.update { snapshot ->
+            // Another writer admits its change after the aggregate has taken its initial snapshot.
+            fixture.list.save(initial.messageListSettings.copy(previewLines = lines))
+            snapshot.copy(display = snapshot.display.copy(
+                visualSettings = snapshot.display.visualSettings.copy(isAutoFitWidth = !initial.isAutoFitWidth),
+            ))
+        }
+
+        assertEquals(lines, fixture.list.getConfig().previewLines)
+        assertEquals(!initial.isAutoFitWidth, fixture.manager.getConfig().display.visualSettings.isAutoFitWidth)
+        assertTrue(fixture.storage.values.isEmpty())
+        testScheduler.runCurrent()
+        assertEquals(lines.toString(), fixture.storage.values["messageListPreviewLines"])
+        assertEquals((!initial.isAutoFitWidth).toString(), fixture.storage.values["autofitWidth"])
+    }
+
+    private fun TestScope.admissionFixture(): AdmissionFixture {
+        val storage = RecordingStorageProvider()
+        val broker = DefaultPreferenceChangeBroker()
+        val io = StandardTestDispatcher(testScheduler)
+        val scope = backgroundScope
+        val logger = TestLogger()
+        val initial = GeneralSettings(platformConfigProvider = mock())
+        val core = DefaultDisplayCoreSettingsPreferenceManager(logger, storage, io, scope, broker)
+        val inbox = DefaultDisplayInboxSettingsPreferenceManager(logger, storage, io, scope, broker)
+        val list = DefaultMessageListPreferencesManager(logger, storage, broker, io, scope)
+        val visual = DefaultDisplayVisualSettingsPreferenceManager(logger, storage, list, io, scope, broker)
+        val misc: DisplayMiscSettingsPreferenceManager = section(initial.display.miscSettings)
+        val interaction = DefaultInteractionSettingsPreferenceManager(logger, storage, io, scope, broker)
+        val display = DefaultDisplaySettingsPreferenceManager(logger, core, inbox, visual, misc)
+        val manager = DefaultGeneralSettingsManager(
+            storageProvider = storage,
+            coroutineScope = scope,
+            privacySettingsPreferenceManager = section(initial.privacy),
+            notificationPreferenceManager = section(initial.notification),
+            displaySettingsSettingsPreferenceManager = display,
+            displayCoreSettingsPreferenceManager = core,
+            displayInboxSettingsPreferenceManager = inbox,
+            displayVisualSettingsPreferenceManager = visual,
+            messageListPreferencesManager = list,
+            displayMiscSettingsPreferenceManager = misc,
+            networkSettingsPreferenceManager = section(initial.network),
+            debuggingSettingsPreferenceManager = section(initial.debugging),
+            interactionSettingsPreferenceManager = interaction,
+            backgroundDispatcher = io,
+            platformConfigProvider = initial.platformConfigProvider,
+            logger = logger,
+        )
+        return AdmissionFixture(manager, core, visual, list, broker, storage)
+    }
+
+    private data class AdmissionFixture(
+        val manager: GeneralSettingsManager,
+        val core: DisplayCoreSettingsPreferenceManager,
+        val visual: DisplayVisualSettingsPreferenceManager,
+        val list: DefaultMessageListPreferencesManager,
+        val broker: DefaultPreferenceChangeBroker,
+        val storage: RecordingStorageProvider,
+    )
+
+    private class RecordingStorageProvider : StorageProvider {
+        val values = mutableMapOf<String, String>()
+        override val storage: Storage
+            get() = InMemoryStorage(values.toMap(), TestLogger())
+
+        override fun createStorageEditor(): StorageEditor = object : StorageEditor {
+            private val pending = mutableMapOf<String, String?>()
+            override fun putString(key: String, value: String?): StorageEditor = apply { pending[key] = value }
+            override fun putBoolean(key: String, value: Boolean): StorageEditor = putString(key, value.toString())
+            override fun putInt(key: String, value: Int): StorageEditor = putString(key, value.toString())
+            override fun putLong(key: String, value: Long): StorageEditor = putString(key, value.toString())
+            override fun remove(key: String): StorageEditor = putString(key, null)
+
+            override fun commit(): Boolean {
+                pending.forEach { (key, value) ->
+                    if (value == null) values.remove(key) else values[key] = value
+                }
+                return true
+            }
+        }
     }
 
     private inline fun <T : Any, reified M : PreferenceManager<T>> section(value: T): M =

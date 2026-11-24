@@ -7,13 +7,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
+import app.smallthings.email.core.preference.OrderedPreferenceWrites
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
@@ -32,13 +30,14 @@ class DefaultDisplayMiscSettingsPreferenceManager(
         preferenceChangeBroker.subscribe(this)
     }
     private val configState: MutableStateFlow<DisplayMiscSettings> = MutableStateFlow(value = loadConfig())
-    private val mutex = Mutex()
+    private val admissionLock = Any()
+    private val writes = OrderedPreferenceWrites(scope, ioDispatcher)
     private val storage: Storage
         get() = storageProvider.storage
-    override fun save(config: DisplayMiscSettings) {
+    override fun save(config: DisplayMiscSettings) = synchronized(admissionLock) {
         logger.debug(TAG) { "save() called with: config = $config" }
-        writeConfig(config)
         configState.update { config }
+        writeConfig(config)
     }
 
     override fun getConfig(): DisplayMiscSettings = configState.value
@@ -58,24 +57,26 @@ class DefaultDisplayMiscSettingsPreferenceManager(
 
     private fun writeConfig(config: DisplayMiscSettings) {
         logger.debug(TAG) { "writeConfig() called with: config = $config" }
-        scope.launch(ioDispatcher) {
-            mutex.withLock {
-                val storageEditor = storageProvider.createStorageEditor()
-                storageEditor.putBoolean(
-                    DisplayMiscSettingKey.ShouldShowSetupArchiveFolderDialog.value,
-                    config.shouldShowSetupArchiveFolderDialog,
-                )
-                storageEditor.putBoolean(DisplayMiscSettingKey.ShowRecentChanges.value, config.showRecentChanges)
-                storageEditor.commit().also { commited ->
-                    logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
-                }
+        writes.enqueue {
+            val storageEditor = storageProvider.createStorageEditor()
+            storageEditor.putBoolean(
+                DisplayMiscSettingKey.ShouldShowSetupArchiveFolderDialog.value,
+                config.shouldShowSetupArchiveFolderDialog,
+            )
+            storageEditor.putBoolean(DisplayMiscSettingKey.ShowRecentChanges.value, config.showRecentChanges)
+            storageEditor.commit().also { commited ->
+                logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
             }
         }
     }
 
     override fun receive(scope: PreferenceScope) {
-        if (scope == PreferenceScope.ALL || scope == PreferenceScope.DISPLAY_MISC) {
-            configState.update { loadConfig() }
+        synchronized(admissionLock) {
+            // The admitted value is newer than a reload from storage while its write is pending.
+            if (writes.hasPendingWrites) return
+            if (scope == PreferenceScope.ALL || scope == PreferenceScope.DISPLAY_MISC) {
+                configState.update { loadConfig() }
+            }
         }
     }
 }

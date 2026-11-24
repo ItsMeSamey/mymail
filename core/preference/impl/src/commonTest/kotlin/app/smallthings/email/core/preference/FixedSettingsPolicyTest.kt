@@ -54,15 +54,19 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
-    fun `contact name color follows theme without losing inactive backup color or other choices`() {
+    fun `contact name color follows theme without losing inactive backup color or other choices`() = runTest {
         val provider = TestStorageProvider(mapOf("changeRegisteredNameColor" to "true", "registeredNameColor" to "-65536"))
-        val manager = DefaultMessageListPreferencesManager(TestLogger(), provider, DefaultPreferenceChangeBroker())
+        val manager = DefaultMessageListPreferencesManager(
+            TestLogger(), provider, DefaultPreferenceChangeBroker(), StandardTestDispatcher(testScheduler), this,
+        )
         assertFalse(manager.getConfig().isChangeContactNameColor)
         assertEquals(-65536, manager.getConfig().contactNameColor)
 
         manager.save(
             DisplayMessageListSettings(isChangeContactNameColor = true, contactNameColor = -16711936, previewLines = 4),
         )
+        assertEquals("true", provider.values["changeRegisteredNameColor"])
+        testScheduler.runCurrent()
         assertEquals("false", provider.values["changeRegisteredNameColor"])
         assertEquals("-16711936", provider.values["registeredNameColor"])
         assertFalse(manager.getConfig().isChangeContactNameColor)
@@ -75,12 +79,16 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
-    fun `old density is compact on load save and imported preference notification`() {
+    fun `old density is compact on load save and imported preference notification`() = runTest {
         val provider = TestStorageProvider(mapOf("messageListDensity" to "Relaxed"))
-        val manager = DefaultMessageListPreferencesManager(TestLogger(), provider, DefaultPreferenceChangeBroker())
+        val manager = DefaultMessageListPreferencesManager(
+            TestLogger(), provider, DefaultPreferenceChangeBroker(), StandardTestDispatcher(testScheduler), this,
+        )
 
         assertEquals(UiDensity.Compact, manager.getConfig().uiDensity)
         manager.save(DisplayMessageListSettings(uiDensity = UiDensity.Default, previewLines = 4))
+        assertEquals("Relaxed", provider.values["messageListDensity"])
+        testScheduler.runCurrent()
         assertEquals("Compact", provider.values["messageListDensity"])
         assertEquals(4, manager.getConfig().previewLines)
 

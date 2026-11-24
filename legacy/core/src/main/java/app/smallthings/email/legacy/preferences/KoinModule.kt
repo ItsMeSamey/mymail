@@ -141,7 +141,6 @@ val preferencesModule = module {
         DefaultGeneralSettingsManager(
             storageProvider = get(),
             coroutineScope = get(named("AppCoroutineScope")),
-            changePublisher = get(),
             privacySettingsPreferenceManager = get(),
             notificationPreferenceManager = get(),
             displaySettingsSettingsPreferenceManager = get(),

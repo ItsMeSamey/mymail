@@ -9,7 +9,6 @@ import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.logging.DebugLogConfigurator
 import app.smallthings.email.core.logging.SyncDebugLogExporter
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.update
 
 private const val TAG = "SyncDebugWorker"
 

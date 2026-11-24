@@ -11,7 +11,6 @@ import net.thunderbird.components.core.outcome.handle
 import net.thunderbird.components.core.outcome.handleAsync
 import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.update
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.message.list.domain.CreateArchiveFolderOutcome

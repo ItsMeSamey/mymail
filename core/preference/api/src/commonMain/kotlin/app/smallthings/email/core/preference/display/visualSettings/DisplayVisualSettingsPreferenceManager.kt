@@ -16,4 +16,7 @@ enum class DisplayVisualSettingKey(val value: String) {
     MessageViewSpamActionVisible("messageViewSpamActionVisible"),
 }
 
-interface DisplayVisualSettingsPreferenceManager : PreferenceManager<DisplayVisualSettings>
+interface DisplayVisualSettingsPreferenceManager : PreferenceManager<DisplayVisualSettings> {
+    /** Saves the visual values without replacing separately stored message-list preferences. */
+    fun saveVisualSettings(config: DisplayVisualSettings)
+}

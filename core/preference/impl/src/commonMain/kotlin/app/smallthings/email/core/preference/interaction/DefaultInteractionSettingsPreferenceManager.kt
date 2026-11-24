@@ -9,14 +9,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
+import app.smallthings.email.core.preference.OrderedPreferenceWrites
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
@@ -37,7 +35,8 @@ class DefaultInteractionSettingsPreferenceManager(
         preferenceChangeBroker.subscribe(this)
     }
     private val configState: MutableStateFlow<InteractionSettings> = MutableStateFlow(value = loadConfig())
-    private val mutex = Mutex()
+    private val admissionLock = Any()
+    private val writes = OrderedPreferenceWrites(scope, ioDispatcher)
 
     private val storage: Storage
         get() = storageProvider.storage
@@ -45,10 +44,10 @@ class DefaultInteractionSettingsPreferenceManager(
     override fun getConfig(): InteractionSettings = configState.value
     override fun getConfigFlow(): Flow<InteractionSettings> = configState
 
-    override fun save(config: InteractionSettings) {
+    override fun save(config: InteractionSettings) = synchronized(admissionLock) {
         val effective = FixedSettingsPolicy.normalize(config)
-        writeConfig(effective)
         configState.update { effective }
+        writeConfig(effective)
     }
 
     private fun loadConfig(): InteractionSettings = InteractionSettings(
@@ -102,48 +101,50 @@ class DefaultInteractionSettingsPreferenceManager(
 
     private fun writeConfig(config: InteractionSettings) {
         logger.debug(TAG) { "writeConfig() called with: config = $config" }
-        scope.launch(ioDispatcher) {
-            mutex.withLock {
-                val storageEditor = storageProvider.createStorageEditor()
-                storageEditor.putBoolean(
-                    InteractionSettingKey.UseVolumeKeysForNavigation.value,
-                    config.useVolumeKeysForNavigation,
-                )
-                storageEditor.putString(
-                    InteractionSettingKey.MessageViewPostDeleteAction.value,
-                    config.messageViewPostRemoveNavigation,
-                )
-                storageEditor.putEnum(
-                    InteractionSettingKey.MessageViewPostMarkAsRead.value,
-                    config.messageViewPostMarkAsUnreadNavigation,
-                )
-                storageEditor.putEnum(InteractionSettingKey.SwipeActionLeft.value, config.swipeActions.leftAction)
-                storageEditor.putEnum(InteractionSettingKey.SwipeActionRight.value, config.swipeActions.rightAction)
-                storageEditor.putBoolean(InteractionSettingKey.ConfirmDelete.value, config.isConfirmDelete)
-                storageEditor.putBoolean(
-                    InteractionSettingKey.ConfirmDiscardMessage.value,
-                    config.isConfirmDiscardMessage,
-                )
-                storageEditor.putBoolean(
-                    InteractionSettingKey.ConfirmDeleteStarred.value,
-                    config.isConfirmDeleteStarred,
-                )
-                storageEditor.putBoolean(InteractionSettingKey.ConfirmSpam.value, config.isConfirmSpam)
-                storageEditor.putBoolean(
-                    InteractionSettingKey.ConfirmDeleteFromNotification.value,
-                    config.isConfirmDeleteFromNotification,
-                )
-                storageEditor.putBoolean(InteractionSettingKey.ConfirmMarkAllRead.value, config.isConfirmMarkAllRead)
-                storageEditor.commit().also { commited ->
-                    logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
-                }
+        writes.enqueue {
+            val storageEditor = storageProvider.createStorageEditor()
+            storageEditor.putBoolean(
+                InteractionSettingKey.UseVolumeKeysForNavigation.value,
+                config.useVolumeKeysForNavigation,
+            )
+            storageEditor.putString(
+                InteractionSettingKey.MessageViewPostDeleteAction.value,
+                config.messageViewPostRemoveNavigation,
+            )
+            storageEditor.putEnum(
+                InteractionSettingKey.MessageViewPostMarkAsRead.value,
+                config.messageViewPostMarkAsUnreadNavigation,
+            )
+            storageEditor.putEnum(InteractionSettingKey.SwipeActionLeft.value, config.swipeActions.leftAction)
+            storageEditor.putEnum(InteractionSettingKey.SwipeActionRight.value, config.swipeActions.rightAction)
+            storageEditor.putBoolean(InteractionSettingKey.ConfirmDelete.value, config.isConfirmDelete)
+            storageEditor.putBoolean(
+                InteractionSettingKey.ConfirmDiscardMessage.value,
+                config.isConfirmDiscardMessage,
+            )
+            storageEditor.putBoolean(
+                InteractionSettingKey.ConfirmDeleteStarred.value,
+                config.isConfirmDeleteStarred,
+            )
+            storageEditor.putBoolean(InteractionSettingKey.ConfirmSpam.value, config.isConfirmSpam)
+            storageEditor.putBoolean(
+                InteractionSettingKey.ConfirmDeleteFromNotification.value,
+                config.isConfirmDeleteFromNotification,
+            )
+            storageEditor.putBoolean(InteractionSettingKey.ConfirmMarkAllRead.value, config.isConfirmMarkAllRead)
+            storageEditor.commit().also { commited ->
+                logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
             }
         }
     }
 
     override fun receive(scope: PreferenceScope) {
-        if (scope == PreferenceScope.ALL || scope == PreferenceScope.INTERACTION) {
-            configState.update { loadConfig() }
+        synchronized(admissionLock) {
+            // The admitted value is newer than a reload from storage while its write is pending.
+            if (writes.hasPendingWrites) return
+            if (scope == PreferenceScope.ALL || scope == PreferenceScope.INTERACTION) {
+                configState.update { loadConfig() }
+            }
         }
     }
 }

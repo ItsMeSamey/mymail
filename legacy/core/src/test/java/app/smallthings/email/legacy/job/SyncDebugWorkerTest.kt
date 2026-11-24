@@ -20,6 +20,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -86,9 +87,7 @@ class SyncDebugWorkerTest {
             platformConfigProvider = platformConfigProvider,
             debugging = DebuggingSettings(isDebugLoggingEnabled = false, isSyncLoggingEnabled = true),
         )
-        val settingsManager = mock<GeneralSettingsManager> {
-            on { getConfig() } doReturn initialSettings
-        }
+        val settingsManager = mock<GeneralSettingsManager>()
         val data = Data.Builder().putString("exportUriString", EXPORT_URI.toString()).build()
         val parameters = mock<WorkerParameters> {
             on { inputData } doReturn data
@@ -116,7 +115,9 @@ class SyncDebugWorkerTest {
     ) {
         fun assertLoggingDisabled() {
             verify(debugLogConfigurator).updateSyncLogging(false)
-            verify(settingsManager).save(
+            val admitted = argumentCaptor<(GeneralSettings) -> GeneralSettings>()
+            verify(settingsManager).update(admitted.capture())
+            assertThat(admitted.firstValue(initialSettings)).isEqualTo(
                 initialSettings.copy(debugging = initialSettings.debugging.copy(isSyncLoggingEnabled = false)),
             )
         }

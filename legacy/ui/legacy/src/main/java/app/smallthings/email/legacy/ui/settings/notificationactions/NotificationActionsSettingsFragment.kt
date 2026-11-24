@@ -9,7 +9,6 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.core.common.notification.NotificationActionTokens
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.notification.NOTIFICATION_PREFERENCE_DEFAULT_MESSAGE_ACTIONS_CUTOFF
-import app.smallthings.email.core.preference.update
 import org.koin.android.ext.android.inject
 
 /**

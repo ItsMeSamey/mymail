@@ -2,6 +2,10 @@ package app.smallthings.email.core.preference.display.visualSettings.message.lis
 
 import app.smallthings.email.core.preference.FixedSettingsPolicy
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -9,8 +13,8 @@ import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
+import app.smallthings.email.core.preference.OrderedPreferenceWrites
 import app.smallthings.email.core.preference.storage.Storage
-import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.core.preference.storage.getEnumOrDefault
 import app.smallthings.email.core.preference.storage.putEnum
@@ -21,20 +25,24 @@ class DefaultMessageListPreferencesManager(
     private val logger: Logger,
     private val storageProvider: StorageProvider,
     preferenceChangeBroker: PreferenceChangeBroker,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob()),
 ) : MessageListPreferencesManager, PreferenceChangeSubscriber {
 
     init {
         preferenceChangeBroker.subscribe(this)
     }
     private val preferences = MutableStateFlow(value = loadPreferences())
+    private val admissionLock = Any()
+    private val writes = OrderedPreferenceWrites(scope, ioDispatcher)
 
     private val storage: Storage
         get() = storageProvider.storage
 
-    override fun save(config: DisplayMessageListSettings) {
+    override fun save(config: DisplayMessageListSettings) = synchronized(admissionLock) {
         val effective = FixedSettingsPolicy.normalize(config)
-        write(effective)
         preferences.update { effective }
+        writes.enqueue { write(effective) }
     }
 
     private fun loadPreferences(): DisplayMessageListSettings = DisplayMessageListSettings(
@@ -116,8 +124,12 @@ class DefaultMessageListPreferencesManager(
     override fun getConfigFlow(): Flow<DisplayMessageListSettings> = preferences
 
     override fun receive(scope: PreferenceScope) {
-        if (scope == PreferenceScope.ALL || scope == PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST) {
-            preferences.update { loadPreferences() }
+        synchronized(admissionLock) {
+            // The admitted value is newer than a reload from storage while its write is pending.
+            if (writes.hasPendingWrites) return
+            if (scope == PreferenceScope.ALL || scope == PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST) {
+                preferences.update { loadPreferences() }
+            }
         }
     }
 }

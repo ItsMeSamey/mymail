@@ -16,7 +16,6 @@ import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.GeneralSettings
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.PreferenceChangePublisher
 import app.smallthings.email.core.preference.debugging.DebuggingSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.DisplaySettingsPreferenceManager
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
@@ -40,14 +39,12 @@ private const val TAG = "DefaultGeneralSettingsManager"
  * Currently general settings are split between [LegacyMail] and [GeneralSettings]. The goal is to move everything over to
  * [GeneralSettings] and get rid of [LegacyMail].
  *
- * The [GeneralSettings] instance managed by this class is updated with state from [LegacyMail] when [LegacyMail.saveSettingsAsync] is
- * called.
+ * Typed updates are admitted against the subgroup snapshots. Legacy-only values are persisted separately.
  */
 @Suppress("LongParameterList")
 internal class DefaultGeneralSettingsManager(
     private val storageProvider: StorageProvider,
     private val coroutineScope: CoroutineScope,
-    private val changePublisher: PreferenceChangePublisher,
     private val privacySettingsPreferenceManager: PrivacySettingsPreferenceManager,
     private val notificationPreferenceManager: NotificationPreferenceManager,
     private val displaySettingsSettingsPreferenceManager: DisplaySettingsPreferenceManager,
@@ -63,7 +60,8 @@ internal class DefaultGeneralSettingsManager(
     private val platformConfigProvider: PlatformConfigProvider,
     private val logger: Logger,
 ) : GeneralSettingsManager {
-    val mutex = Mutex()
+    private val admissionLock = Any()
+    private val legacyWriteMutex = Mutex()
     private val generalSettings = privacySettingsPreferenceManager.getConfigFlow()
         .map { privacy ->
             GeneralSettings(privacy = privacy, platformConfigProvider = platformConfigProvider)
@@ -103,7 +101,7 @@ internal class DefaultGeneralSettingsManager(
         }
         .stateIn(
             scope = coroutineScope,
-            // Synchronous readers need the latest preferences even when no UI is collecting.
+            // Keep a current aggregate for consumers that start collecting later.
             started = SharingStarted.Eagerly,
             initialValue = GeneralSettings(platformConfigProvider = platformConfigProvider),
         )
@@ -125,11 +123,23 @@ internal class DefaultGeneralSettingsManager(
     )
     override fun getSettingsFlow(): Flow<GeneralSettings> = generalSettings
 
-    override fun getConfig(): GeneralSettings {
-        val snapshot = generalSettings.value
-        val core = displayCoreSettingsPreferenceManager.getConfig()
-        return if (snapshot.display.coreSettings == core) snapshot
-        else snapshot.copy(display = snapshot.display.copy(coreSettings = core))
+    override fun getConfig(): GeneralSettings = readConfig()
+
+    private fun readConfig(): GeneralSettings {
+        val display = displaySettingsSettingsPreferenceManager.getConfig()
+        return GeneralSettings(
+            platformConfigProvider = platformConfigProvider,
+            privacy = privacySettingsPreferenceManager.getConfig(),
+            notification = notificationPreferenceManager.getConfig(),
+            display = display.copy(
+                visualSettings = display.visualSettings.copy(
+                    messageListSettings = messageListPreferencesManager.getConfig(),
+                ),
+            ),
+            network = networkSettingsPreferenceManager.getConfig(),
+            debugging = debuggingSettingsPreferenceManager.getConfig(),
+            interaction = interactionSettingsPreferenceManager.getConfig(),
+        )
     }
 
     override fun getConfigFlow(): Flow<GeneralSettings> = generalSettings
@@ -143,39 +153,51 @@ internal class DefaultGeneralSettingsManager(
 
     @Deprecated(message = "This only exists for collaboration with the K9 class")
     fun saveSettingsAsync() {
-        enqueueRemainingSettings(getConfig())
-    }
-
-    override fun save(config: GeneralSettings) {
-        // Admit the caller's explicit display change before dispatch. A later picker choice
-        // supersedes this revision even when the remaining storage work is still queued.
-        val core = config.display.coreSettings
-        if (core != displayCoreSettingsPreferenceManager.getConfig()) displayCoreSettingsPreferenceManager.save(core)
-        enqueueRemainingSettings(config)
-    }
-
-    private fun enqueueRemainingSettings(config: GeneralSettings) {
         coroutineScope.launch(backgroundDispatcher) {
-            mutex.withLock {
-                saveSettings()
-                privacySettingsPreferenceManager.save(config.privacy)
-                notificationPreferenceManager.save(config.notification)
-                displayInboxSettingsPreferenceManager.save(config.display.inboxSettings)
-                displayVisualSettingsPreferenceManager.save(config.display.visualSettings)
-                messageListPreferencesManager.save(config.display.visualSettings.messageListSettings)
-                displayMiscSettingsPreferenceManager.save(config.display.miscSettings)
-                networkSettingsPreferenceManager.save(config.network)
-                debuggingSettingsPreferenceManager.save(config.debugging)
-                interactionSettingsPreferenceManager.save(config.interaction)
+            legacyWriteMutex.withLock {
+                val editor = storageProvider.createStorageEditor()
+                LegacyMail.save(editor)
+                if (!editor.commit()) logger.warn(TAG) { "Legacy settings could not be saved" }
             }
         }
     }
 
-    @Synchronized
-    private fun saveSettings() {
-        val editor = storageProvider.createStorageEditor()
-        LegacyMail.save(editor)
-        editor.commit()
-        changePublisher.publish()
+    override fun update(updater: (GeneralSettings) -> GeneralSettings) {
+        synchronized(admissionLock) {
+            val current = readConfig()
+            admitConfig(updater(current), current)
+        }
+    }
+
+    override fun save(config: GeneralSettings) {
+        synchronized(admissionLock) {
+            admitConfig(config, previous = null)
+        }
+    }
+
+    private fun admitConfig(config: GeneralSettings, previous: GeneralSettings?) {
+        val display = config.display
+        val oldDisplay = previous?.display
+        val core = display.coreSettings
+        if (core != displayCoreSettingsPreferenceManager.getConfig() && core != oldDisplay?.coreSettings) {
+            displayCoreSettingsPreferenceManager.save(core)
+        }
+        if (config.privacy != previous?.privacy) privacySettingsPreferenceManager.save(config.privacy)
+        if (config.notification != previous?.notification) notificationPreferenceManager.save(config.notification)
+        if (display.inboxSettings != oldDisplay?.inboxSettings) {
+            displayInboxSettingsPreferenceManager.save(display.inboxSettings)
+        }
+        val visual = display.visualSettings
+        val oldVisual = oldDisplay?.visualSettings
+        if (visual.messageListSettings != oldVisual?.messageListSettings) {
+            messageListPreferencesManager.save(visual.messageListSettings)
+        }
+        if (oldVisual == null || visual.copy(messageListSettings = oldVisual.messageListSettings) != oldVisual) {
+            displayVisualSettingsPreferenceManager.saveVisualSettings(visual)
+        }
+        if (display.miscSettings != oldDisplay?.miscSettings) displayMiscSettingsPreferenceManager.save(display.miscSettings)
+        if (config.network != previous?.network) networkSettingsPreferenceManager.save(config.network)
+        if (config.debugging != previous?.debugging) debuggingSettingsPreferenceManager.save(config.debugging)
+        if (config.interaction != previous?.interaction) interactionSettingsPreferenceManager.save(config.interaction)
     }
 }
