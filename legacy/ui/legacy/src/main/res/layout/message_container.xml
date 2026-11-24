@@ -27,11 +27,12 @@
             >
 
             <View
+                android:id="@+id/unsigned_divider_start"
                 android:layout_width="16dp"
                 android:layout_height="4dp"
                 android:layout_marginTop="1dp"
                 android:layout_gravity="center_vertical"
-                android:background="#d55"
+                android:background="?attr/colorError"
                 />
 
             <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -41,15 +42,16 @@
                 android:layout_marginRight="8dp"
                 android:textAppearance="?android:textAppearanceSmall"
                 android:text="@string/unsigned_text_divider_label"
-                android:textColor="#d55"
+                android:textColor="?attr/colorError"
                 />
 
             <View
+                android:id="@+id/unsigned_divider_end"
                 android:layout_width="wrap_content"
                 android:layout_height="4dp"
                 android:layout_marginTop="1dp"
                 android:layout_gravity="center_vertical"
-                android:background="#d55"
+                android:background="?attr/colorError"
                 />
 
         </LinearLayout>
