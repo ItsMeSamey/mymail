@@ -9,6 +9,7 @@ package app.smallthings.email.legacy.message.html
 object MessageHtmlThemeSlot {
     private const val START = "<!--smallthings-email-native-defaults-start-->"
     private const val END = "<!--smallthings-email-native-defaults-end-->"
+    private const val LOCAL_IMAGES_ONLY = "<meta http-equiv=\"Content-Security-Policy\" content=\"img-src cid: data:\">"
     const val HEAD_PREFIX_HTML = START + END
     const val STATUS_COLOR_VARIABLE = "--smallthings-email-generated-status-color"
 
@@ -21,14 +22,24 @@ object MessageHtmlThemeSlot {
     }
 
     /** Project onto one display copy. Author rules follow the low-specificity reader defaults. */
-    fun projectReader(html: String, canvasCss: String, generatedCss: () -> String): String {
-        val head = headContentStart(html) ?: return html
+    fun projectReader(html: String, canvasCss: String, generatedCss: () -> String): String =
+        projectReader(html, canvasCss, allowRemoteImages = true, generatedCss = generatedCss) ?: html
+
+    /** A null result cannot establish the image policy on a recognized reader head. */
+    fun projectReader(
+        html: String,
+        canvasCss: String,
+        allowRemoteImages: Boolean,
+        generatedCss: () -> String,
+    ): String? {
+        val head = headContentStart(html) ?: return null
         val root = html.lastIndexOf("<html", head) + "<html".length
         val slot = skipWhitespace(html, head)
         return buildString(html.length + canvasCss.length + 600) {
             append(html, 0, root)
             append(" data-email-reader")
             append(html, root, head)
+            if (!allowRemoteImages) append(LOCAL_IMAGES_ONLY)
             append("<style>").append(canvasCss).append("</style>")
             if (html.startsWith(HEAD_PREFIX_HTML, slot)) {
                 append(html, head, slot)

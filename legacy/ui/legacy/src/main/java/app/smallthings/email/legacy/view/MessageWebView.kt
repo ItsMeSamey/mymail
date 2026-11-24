@@ -30,6 +30,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     private val cssVariableNameProvider: CssVariableNameProvider by inject()
 
     private var readerClient: LegacyMailWebViewClient? = null
+    private var readerRemoteImagesAllowed = false
     private var readerSerial = 0L
     var committedReaderDocumentUrl: String? = null
         private set
@@ -122,27 +123,42 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         // An opaque about: URL keeps relative references off the network. Both virtual history URL
         // and base identify this navigation on providers that report either in the commit callback.
         val documentUrl = "about:blank?email-reader=" + (++readerSerial)
+        setBackgroundColor(Color.TRANSPARENT)
+        val colors = context.nativeColorScheme()
+        val allowRemoteImages = readerRemoteImagesAllowed
+        val readerHtml = MessageHtmlThemeSlot.projectReader(
+            html, NativeMessageHtmlTheme.readerCanvas(colors), allowRemoteImages,
+        ) {
+            NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, reader = true)
+        }
+        val recognizedDocument = readerHtml != null
+        // Keep the old document fail-closed until this navigation owns the renderer.
+        blockNetworkData(true)
+        settings.blockNetworkImage = true
         client.onReaderCommit = { url ->
             if (readerClient === client && url == documentUrl) {
                 client.onReaderCommit = null
                 committedReaderDocumentUrl = url
+                if (recognizedDocument) {
+                    blockNetworkData(!allowRemoteImages)
+                    // Android's image gate defers CID too. This document now has its own CSP
+                    // when remote images are blocked, including for renderer cache hits.
+                    settings.blockNetworkImage = false
+                }
                 onCommit()
             }
         }
         webViewClient = client
-        setBackgroundColor(Color.TRANSPARENT)
-        val colors = context.nativeColorScheme()
-        val readerHtml = MessageHtmlThemeSlot.projectReader(html, NativeMessageHtmlTheme.readerCanvas(colors)) {
-            NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, reader = true)
-        }
-        loadDataWithBaseURL(documentUrl, readerHtml, "text/html", "utf-8", documentUrl)
+        loadDataWithBaseURL(documentUrl, readerHtml ?: html, "text/html", "utf-8", documentUrl)
         resumeTimers()
     }
 
     internal fun setReaderNetworkAllowed(allow: Boolean) {
-        // The image setting also covers HTTP images already in the provider cache; cid: remains local.
-        settings.blockNetworkImage = !allow
-        blockNetworkData(!allow)
+        readerRemoteImagesAllowed = allow
+        if (!allow) {
+            settings.blockNetworkImage = true
+            blockNetworkData(true)
+        }
     }
 
     internal fun retireReaderDocument() {

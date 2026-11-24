@@ -7,9 +7,14 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
@@ -20,17 +25,21 @@ import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.compat.backend.demo.DemoBackend
 import app.smallthings.email.core.android.account.FolderMode
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.backend.BackendManager
+import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
 import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,8 +47,11 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import java.io.DataInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -110,12 +122,14 @@ class ReaderCacheIsolationTest {
             store(primary.accountId, subjectA, firstText, true)
             store(second, subjectB, secondText, false)
             val attachmentUid = "09-owned-attachment"
+            val pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAEgAAAAYCAIAAADWASznAAAAQklEQVR4nO3PwRAAIBAAwGMIIIdAU8ghgoMJIYEkrt/OrMDGGbNEy1Xi7l4ixMTExMTExMTExMTExMTExMTExH7FHkQj2RfWq0bFAAAAAElFTkSuQmCC"
+            val expectedPng = Base64.decode(pngBase64, Base64.DEFAULT)
             val attachmentMime = listOf("From: author@example.invalid", "To: reader@example.invalid", "Subject: " + attachmentSubject,
                 "Date: Tue, 1 Jan 2030 12:01:00 +0000", "Message-ID: <attachment@example.invalid>", "MIME-Version: 1.0",
                 "Content-Type: multipart/mixed; boundary=outer-qa", "", "--outer-qa", "Content-Type: multipart/related; boundary=inner-qa", "",
                 "--inner-qa", "Content-Type: text/html; charset=utf-8", "", "<p>" + attachmentMarker + "</p><img src='cid:qa-image'>",
                 "--inner-qa", "Content-Type: image/png", "Content-ID: <qa-image>", "Content-Disposition: inline", "Content-Transfer-Encoding: base64", "",
-                "iVBORw0KGgoAAAANSUhEUgAAAEgAAAAYCAIAAADWASznAAAAQklEQVR4nO3PwRAAIBAAwGMIIIdAU8ghgoMJIYEkrt/OrMDGGbNEy1Xi7l4ixMTExMTExMTExMTExMTExMTExH7FHkQj2RfWq0bFAAAAAElFTkSuQmCC", "--inner-qa--",
+                pngBase64, "--inner-qa--",
                 "--outer-qa", "Content-Type: text/plain; name=qa-document.txt", "Content-Disposition: attachment; filename=qa-document.txt", "",
                 "An inert local attachment.", "--outer-qa--", "").joinToString("\r\n")
             val attachFolder = koin.get<BackendStorageFactory>().createBackendStorage(primary.accountId).getFolder("inbox")
@@ -123,6 +137,22 @@ class ReaderCacheIsolationTest {
             guard()
             runBlocking { attachFolder.saveMessage(attachMessage, MessageDownloadState.FULL) }
             check(attachmentUid in attachFolder.getMessageServerIds())
+            // Establish that the renderer receives a resolvable, stored inline part, not merely a valid seed string.
+            guard()
+            val storedAttachment = MessagingController.getInstance()
+                .loadMessage(primary.accountId, primary.inboxFolderId, attachmentUid)
+            val viewInfo = koin.get<MessageViewInfoExtractorFactory>()
+                .create(HtmlSettings(useDarkMode = false, useFixedWidthFont = false))
+                .extractMessageForView(storedAttachment, null, false)
+            check(viewInfo.text.contains("src=\"cid:qa-image\"") && !viewInfo.isMessageIncomplete)
+            val attachmentUri = checkNotNull(viewInfo.attachmentResolver.getAttachmentUriForContentId("qa-image"))
+            check(context.contentResolver.getType(attachmentUri) == "image/png")
+            val actualPng = ByteArray(expectedPng.size)
+            DataInputStream(checkNotNull(context.contentResolver.openInputStream(attachmentUri))).use { stream ->
+                stream.readFully(actualPng)
+                check(stream.read() == -1)
+            }
+            check(actualPng.contentEquals(expectedPng))
             IsolatedVisualDisplay.runIfRequested {
                 val capture = WindowCapture(instrumentation, { ids.map { it.toString() } }, { guard() })
                 val search = LocalMessageSearch().apply {
@@ -203,17 +233,26 @@ class ReaderCacheIsolationTest {
                     }
                 }
                 val web = await("current owned CID body", capture) { body(attachmentSubject) }
-                val before = capture.onMain { visibleBodyInWindow(web) }
+                val before = capture.onMain {
+                    check(web.settings.blockNetworkLoads && !web.settings.blockNetworkImage && !web.settings.javaScriptEnabled)
+                    visibleBodyInWindow(web)
+                }
                 val screenshot = capture.captureActivity(home, "reader-cache-cid-attachment")
                 check(capture.onMain { body(attachmentSubject) === web && visibleBodyInWindow(web) == before })
                 assertInlineImageRendered(screenshot, before)
+                instrumentation.sendStatus(0, Bundle().apply {
+                    putString("emailReaderCidLocal", "stored PNG bytes and rendered pixels verified with network blocked")
+                })
                 back(attachmentSubject)
+                guard()
+                verifyBlockedImageCache(home, capture, expectedPng)
                 guard()
                 instrumentation.sendStatus(0, Bundle().apply { putString("emailReaderReuse", JSONObject()
                     .put("rendererIdentities", JSONArray(rendererIds)).put("bindings", rendererIds.size)
                     .put("uniqueRenderers", rendererIds.toSet().size).put("accountCount", ids.size)
                     .put("sameUidDifferentAccounts", true).put("sameUidChangedContent", true)
                     .put("freshDocumentTokenPerRebind", true).put("postCommitAttachmentBound", true).put("inlineCidPixelsVerified", true)
+                    .put("localCidBytesVerified", true).put("cachedRemoteImageBlocked", true)
                     .put("wrongMarkersAbsentInVisibleWebViews", true).put("survivedAppLocalTrimCallback", true).toString()) })
                 check(rendererIds.take(4).toSet().size < 4) { "No renderer was reused on four settled opens before trim" }
             }
@@ -233,7 +272,88 @@ class ReaderCacheIsolationTest {
         return bounds
     }
 
+    private fun verifyBlockedImageCache(home: MessageHomeActivity, capture: WindowCapture, png: ByteArray) {
+        // Every request is owned and synthetic. Chromium never gets a network-capable loader.
+        val origin = "https://reader-image-cache-probe.invalid"
+        val imageUrl = "$origin/pixel.png"
+        val supplyWarmImage = AtomicBoolean(true)
+        val requests = AtomicInteger()
+        val probe = capture.onMain {
+            WebView(home).apply {
+                settings.blockNetworkLoads = true
+                settings.allowContentAccess = false
+                settings.allowFileAccess = false
+                settings.loadsImagesAutomatically = true
+                settings.javaScriptEnabled = false
+                setBackgroundColor(Color.WHITE)
+                home.findViewById<FrameLayout>(android.R.id.content).addView(
+                    this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+                )
+            }
+        }
+
+        fun loadAndMeasure(stage: String, allowRemoteImages: Boolean): Boolean {
+            val expected = "$origin/$stage"
+            val html = "<html><head></head><body><img src=\"$imageUrl\"></body></html>"
+            val projected = checkNotNull(MessageHtmlThemeSlot.projectReader(html, "", allowRemoteImages) { "" })
+            val visual = CountDownLatch(1)
+            capture.onMain {
+                probe.webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                        val url = request.url.toString()
+                        if (request.isForMainFrame && url == expected) return null
+                        if (url == imageUrl) {
+                            requests.incrementAndGet()
+                            if (supplyWarmImage.get()) {
+                                return WebResourceResponse(
+                                    "image/png", null, 200, "OK",
+                                    mapOf("Cache-Control" to "public, max-age=3600"), png.inputStream(),
+                                )
+                            }
+                        }
+                        return WebResourceResponse(null, null, null)
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String) {
+                        if (url == expected) probe.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                            override fun onComplete(requestId: Long) = visual.countDown()
+                        })
+                    }
+                }
+                probe.loadDataWithBaseURL(expected, projected, "text/html", "utf-8", expected)
+            }
+            check(visual.await(15, TimeUnit.SECONDS)) { "Synthetic cache probe did not commit $stage" }
+            val bounds = capture.onMain { visibleBodyInWindow(probe) }
+            return hasSyntheticInlineImage(capture.captureActivity(home, "reader-cache-policy-$stage"), bounds)
+        }
+
+        try {
+            check(loadAndMeasure("warm", true) && requests.get() > 0) { "Synthetic image cache could not be primed" }
+            supplyWarmImage.set(false)
+            val warmRequests = requests.get()
+            check(!loadAndMeasure("blocked", false) && requests.get() == warmRequests) {
+                "Blocked document loaded or requested a warmed remote image"
+            }
+            // No second response is available. The allowed control must prove reuse before passing.
+            check(loadAndMeasure("allowed-control", true) && requests.get() == warmRequests) {
+                "WebView did not reuse the warmed synthetic remote image"
+            }
+        } finally {
+            capture.onMain {
+                probe.stopLoading()
+                (probe.parent as? ViewGroup)?.removeView(probe)
+                probe.destroy()
+            }
+        }
+    }
+
     private fun assertInlineImageRendered(png: java.io.File, webBounds: Rect) {
+        check(hasSyntheticInlineImage(png, webBounds)) {
+            "The three-color synthetic CID bitmap was not rendered inside the current reader body"
+        }
+    }
+
+    private fun hasSyntheticInlineImage(png: java.io.File, webBounds: Rect): Boolean {
         val bitmap = checkNotNull(BitmapFactory.decodeFile(png.path))
         try {
             val bounds = Rect(webBounds)
@@ -252,11 +372,11 @@ class ReaderCacheIsolationTest {
                         if (colors.indices.all { index ->
                                 matches(bitmap.getPixel(x + index * spacing, y), colors[index]) &&
                                     matches(bitmap.getPixel(x + index * spacing, y + 2), colors[index])
-                            }) return
+                            }) return true
                     }
                 }
             }
-            error("The three-color synthetic CID bitmap was not rendered inside the current reader body")
+            return false
         } finally {
             bitmap.recycle()
         }
