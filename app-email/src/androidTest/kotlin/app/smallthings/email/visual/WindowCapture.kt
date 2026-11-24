@@ -80,6 +80,9 @@ internal class WindowCapture(
                 check(before == after) { "Target window identity, focus, size or lifecycle changed." }
                 assertFixturePrivacy()
                 check(first.width == second.width && first.height == second.height && first.sameAs(second)) {
+                    if (first.width == second.width && first.height == second.height) {
+                        reportChangedPixels(first, second)
+                    }
                     "Fixture pixels have not settled; no screenshot was saved."
                 }
                 check(first.width > 0 && first.height > 0)
@@ -218,6 +221,35 @@ internal class WindowCapture(
         } finally {
             previous?.recycle()
         }
+    }
+
+    /** Report only the geometry of a failed stability comparison, without retaining failed frames. */
+    private fun reportChangedPixels(first: Bitmap, second: Bitmap) {
+        val width = first.width
+        val height = first.height
+        fun pixels(bitmap: Bitmap): IntArray {
+            val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
+                checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false))
+            } else bitmap
+            return try {
+                IntArray(width * height).also { software.getPixels(it, 0, width, 0, 0, width, height) }
+            } finally {
+                if (software !== bitmap) software.recycle()
+            }
+        }
+        val a = pixels(first)
+        val b = pixels(second)
+        val bounds = android.graphics.Rect()
+        var count = 0
+        for (i in a.indices) if (a[i] != b[i]) {
+            val x = i % width
+            val y = i / width
+            bounds.union(x, y, x + 1, y + 1)
+            count++
+        }
+        instrumentation.sendStatus(0, Bundle().apply {
+            putString("visualUnstablePixels", "count=$count bounds=${bounds.toShortString()} frame=${width}x$height")
+        })
     }
 
     private data class WindowState(

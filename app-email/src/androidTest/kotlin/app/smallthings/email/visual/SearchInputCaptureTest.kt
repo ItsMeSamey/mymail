@@ -18,6 +18,7 @@ import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import smallthingz.ui.components.NativeTopBarAction
 
 /** Captures the actual toolbar after a window-local tap even when automatic editor focus fails. */
 @RunWith(AndroidJUnit4::class)
@@ -53,18 +54,15 @@ class SearchInputCaptureTest {
                 )
                 val decor = owner.window.decorView as ViewGroup
                 val deadline = SystemClock.uptimeMillis() + 10_000
-                // Select the owned actionable Search control through the same native accessibility node
-                // used to label the button. Dispatch a real local gesture to its current drawing bounds.
+                // The native button retains its label on a descendant. The concrete leaf owns touch;
+                // its separate merged accessibility node may be absent on a private display.
                 var tapped = false
                 while (!tapped && SystemClock.uptimeMillis() < deadline) {
                     tapped = capture.onMain {
-                        val target = decor.descendants.firstOrNull { view ->
-                            if (!view.isShown || !view.isAttachedToWindow || !view.isEnabled || !view.isLaidOut) return@firstOrNull false
-                            val node = view.createAccessibilityNodeInfo()
-                            node.isClickable && listOf(node.text, node.contentDescription).any {
-                                it?.toString() == owner.getString(R.string.search_action)
-                            }
-                        } ?: return@onMain false
+                        val target = decor.descendants.filterIsInstance<NativeTopBarAction>().singleOrNull { button ->
+                            button.isShown && button.isAttachedToWindow && button.isLaidOut &&
+                                button.descendants.any { it.contentDescription?.toString() == owner.getString(R.string.search_action) }
+                        }?.accessibilityAction?.takeIf { it.isClickable && it.isEnabled } ?: return@onMain false
                         if (!decor.hasWindowFocus()) return@onMain false
                         tap(owner, decor, target)
                         true
