@@ -2,6 +2,8 @@ package app.smallthings.email.visual
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
@@ -113,7 +115,7 @@ class ReaderCacheIsolationTest {
                 "Content-Type: multipart/mixed; boundary=outer-qa", "", "--outer-qa", "Content-Type: multipart/related; boundary=inner-qa", "",
                 "--inner-qa", "Content-Type: text/html; charset=utf-8", "", "<p>" + attachmentMarker + "</p><img src='cid:qa-image'>",
                 "--inner-qa", "Content-Type: image/png", "Content-ID: <qa-image>", "Content-Disposition: inline", "Content-Transfer-Encoding: base64", "",
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+km3sAAAAASUVORK5CYII=", "--inner-qa--",
+                "iVBORw0KGgoAAAANSUhEUgAAAEgAAAAYCAIAAADWASznAAAAQklEQVR4nO3PwRAAIBAAwGMIIIdAU8ghgoMJIYEkrt/OrMDGGbNEy1Xi7l4ixMTExMTExMTExMTExMTExMTExH7FHkQj2RfWq0bFAAAAAElFTkSuQmCC", "--inner-qa--",
                 "--outer-qa", "Content-Type: text/plain; name=qa-document.txt", "Content-Disposition: attachment; filename=qa-document.txt", "",
                 "An inert local attachment.", "--outer-qa--", "").joinToString("\r\n")
             val attachFolder = koin.get<BackendStorageFactory>().createBackendStorage(primary.accountId).getFolder("inbox")
@@ -200,14 +202,18 @@ class ReaderCacheIsolationTest {
                         label?.toString()?.contains(attachedName) == true && v.isAttachedToWindow
                     }
                 }
-                capture.captureActivity(home, "reader-cache-cid-attachment")
+                val web = await("current owned CID body", capture) { body(attachmentSubject) }
+                val before = capture.onMain { visibleBodyInWindow(web) }
+                val screenshot = capture.captureActivity(home, "reader-cache-cid-attachment")
+                check(capture.onMain { body(attachmentSubject) === web && visibleBodyInWindow(web) == before })
+                assertInlineImageRendered(screenshot, before)
                 back(attachmentSubject)
                 guard()
                 instrumentation.sendStatus(0, Bundle().apply { putString("emailReaderReuse", JSONObject()
                     .put("rendererIdentities", JSONArray(rendererIds)).put("bindings", rendererIds.size)
                     .put("uniqueRenderers", rendererIds.toSet().size).put("accountCount", ids.size)
                     .put("sameUidDifferentAccounts", true).put("sameUidChangedContent", true)
-                    .put("freshDocumentTokenPerRebind", true).put("postCommitAttachmentBound", true)
+                    .put("freshDocumentTokenPerRebind", true).put("postCommitAttachmentBound", true).put("inlineCidPixelsVerified", true)
                     .put("wrongMarkersAbsentInVisibleWebViews", true).put("survivedAppLocalTrimCallback", true).toString()) })
                 check(rendererIds.take(4).toSet().size < 4) { "No renderer was reused on four settled opens before trim" }
             }
@@ -216,6 +222,43 @@ class ReaderCacheIsolationTest {
             if (manager.findById(second) != null) koin.get<AccountRemover>().removeAccount(second)
             primary.assertOwnedAccountsOnly()
             primary.close()
+        }
+    }
+
+    private fun visibleBodyInWindow(web: WebView): Rect {
+        val bounds = Rect()
+        check(web.isShown && web.isAttachedToWindow && web.getLocalVisibleRect(bounds))
+        val xy = IntArray(2).also(web::getLocationInWindow)
+        bounds.offset(xy[0], xy[1])
+        return bounds
+    }
+
+    private fun assertInlineImageRendered(png: java.io.File, webBounds: Rect) {
+        val bitmap = checkNotNull(BitmapFactory.decodeFile(png.path))
+        try {
+            val bounds = Rect(webBounds)
+            check(bounds.intersect(0, 0, bitmap.width, bitmap.height))
+            // The attached PNG has three solid stripes. Require the same ordered colors on multiple rows in
+            // the WebView's visible pixels. Text, a broken-image glyph or an attachment row cannot satisfy it.
+            val colors = intArrayOf(Color.rgb(227, 49, 141), Color.rgb(18, 191, 158), Color.rgb(243, 177, 30))
+            fun matches(pixel: Int, expected: Int): Boolean =
+                kotlin.math.abs(Color.red(pixel) - Color.red(expected)) <= 12 &&
+                    kotlin.math.abs(Color.green(pixel) - Color.green(expected)) <= 12 &&
+                    kotlin.math.abs(Color.blue(pixel) - Color.blue(expected)) <= 12
+            for (y in bounds.top until bounds.bottom - 2 step 2) {
+                for (x in bounds.left until bounds.right - 12 step 2) {
+                    if (!matches(bitmap.getPixel(x, y), colors[0])) continue
+                    for (spacing in 5..minOf(100, (bounds.right - 1 - x) / 2)) {
+                        if (colors.indices.all { index ->
+                                matches(bitmap.getPixel(x + index * spacing, y), colors[index]) &&
+                                    matches(bitmap.getPixel(x + index * spacing, y + 2), colors[index])
+                            }) return
+                    }
+                }
+            }
+            error("The three-color synthetic CID bitmap was not rendered inside the current reader body")
+        } finally {
+            bitmap.recycle()
         }
     }
 
