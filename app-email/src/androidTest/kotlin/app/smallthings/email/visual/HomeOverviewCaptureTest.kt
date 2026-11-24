@@ -63,6 +63,12 @@ class HomeOverviewCaptureTest {
     )
 
     @Test
+    fun measureReaderOpen() = captureOwnedAccountFixture(
+        allowedFixtures = setOf("home-reader-timing"),
+        requiredScope = "isolated-demo-reader-timing",
+    )
+
+    @Test
     fun verifyRestoredListAlias() = captureOwnedAccountFixture(
         allowedFixtures = setOf("home-restored-list-alias"),
         requiredScope = "isolated-demo-restoration",
@@ -178,7 +184,10 @@ class HomeOverviewCaptureTest {
                 check(home is MessageHomeActivity)
                 verifyOpenMessageFromInbox(home, session, capture)
             }
-            if (fixture == "home-restored-list-alias") {
+            if (fixture == "home-reader-timing") {
+                check(home is MessageHomeActivity && IsolatedVisualDisplay.isActive())
+                ReaderOpenTimingFixture.measure(home, session, capture)
+            } else if (fixture == "home-restored-list-alias") {
                 check(home is MessageHomeActivity)
                 RestoredListAliasFixture.verify(home, session, capture)
             } else {

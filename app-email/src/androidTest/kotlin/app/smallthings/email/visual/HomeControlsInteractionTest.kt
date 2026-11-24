@@ -11,7 +11,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
+import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.descendants
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
@@ -45,7 +47,8 @@ class HomeControlsInteractionTest {
         check(!args.getString("visualSourceRevision").isNullOrBlank())
         check(args.getString("visualDisplayIsolation") == "private-own-focus")
         val id = checkNotNull(args.getString("visualFixture"))
-        check(id in setOf("home-sort-control", "settings-display-controls", "settings-interaction-controls"))
+        val toolbarFixtures = setOf("home-overflow", "reader-overflow", "home-search-field", "settings-search-field")
+        check(id in toolbarFixtures || id in setOf("home-sort-control", "settings-display-controls", "settings-interaction-controls"))
         VisualFixtureAdapter.assertIsolatedPackage(context)
         instrumentation.runOnMainSync { check(liveActivities().isEmpty()) }
         val session = HomeOverviewVisualFixtures.seed(context)
@@ -56,8 +59,8 @@ class HomeControlsInteractionTest {
                 }
                 check(capture.onMain { liveActivities().isEmpty() })
                 val intent = when (id) {
-                    "home-sort-control" -> session.homeIntent()
-                    "settings-display-controls" -> GeneralSettingsActivity.getIntent(context, "display_preferences")
+                    "home-sort-control", "home-overflow", "reader-overflow", "home-search-field" -> session.homeIntent()
+                    "settings-display-controls", "settings-search-field" -> GeneralSettingsActivity.getIntent(context, "display_preferences")
                     else -> GeneralSettingsActivity.getIntent(context, "interaction_preferences")
                 }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val owner = IsolatedVisualDisplay.startActivity(intent)
@@ -73,7 +76,9 @@ class HomeControlsInteractionTest {
                         }
                     }
                 }
-                if (id == "home-sort-control") {
+                if (id in toolbarFixtures) {
+                    exerciseToolbar(owner, capture, id, ::popup)
+                } else if (id == "home-sort-control") {
                     val manager = GlobalContext.get().get<LegacyAccountManager>()
                     val original = checkNotNull(manager.findById(session.accountId)).sortType
                     val next = if (original == SortType.SORT_SUBJECT) SortType.SORT_SENDER else SortType.SORT_SUBJECT
@@ -174,6 +179,61 @@ class HomeControlsInteractionTest {
             instrumentation.runOnMainSync { clear = liveActivities().isEmpty() }
             check(clear) { "A live visual activity still owns the account." }
             session.close()
+        }
+    }
+
+    private fun exerciseToolbar(owner: Activity, capture: WindowCapture, id: String, popup: () -> View) {
+        val decor = owner.window.decorView as ViewGroup
+        if (id.startsWith("home-") || id == "reader-overflow") {
+            awaitValue("populated inbox") {
+                capture.onMain { owner.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.message_list)
+                    ?.takeIf { it.childCount > 0 && it.isShown && decor.hasWindowFocus() } }
+            }
+        }
+        if (id.endsWith("overflow")) {
+            if (id == "reader-overflow") {
+                val subject = "Localpart of email address exceeds 64 characters"
+                clickLabel(owner, decor, subject, capture)
+                awaitValue("selected reader subject") {
+                    capture.onMain { owner.findViewById<ViewGroup>(R.id.message_view_container)?.descendants
+                        ?.filterIsInstance<TextView>()?.firstOrNull { it.isShown && it.text.toString() == subject } }
+                }
+            }
+            clickLabel(owner, decor, owner.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description), capture)
+            capture.captureViewWindow(owner, popup(), id)
+            return
+        }
+
+        clickLabel(owner, decor, owner.getString(R.string.search_action), capture)
+        val editor = awaitValue("expanded search field") {
+            capture.onMain { decor.descendants.filterIsInstance<EditText>().singleOrNull {
+                it.isAttachedToWindow && it.isShown && it.hasFocus() && it.hint?.isNotBlank() == true
+            } }
+        }
+        if (owner is GeneralSettingsActivity) {
+            awaitValue("settings search results fragment") {
+                capture.onMain { owner.supportFragmentManager.findFragmentByTag("settings_search")?.takeIf { it.isVisible } }
+            }
+        }
+        // Only suppress the insertion cursor while comparing captured frames. Keep real focus and input state.
+        val cursorVisible = capture.onMain { editor.isCursorVisible.also { editor.isCursorVisible = false } }
+        try {
+            capture.captureActivity(owner, "$id-empty")
+            capture.onMain {
+                IsolatedVisualDisplay.beforeLocalInput(owner, decor)
+                editor.text.replace(0, editor.length(), if (id == "home-search-field") "Localpart" else "contact")
+            }
+            capture.captureActivity(owner, "$id-entered")
+            clickLabel(owner, decor, owner.getString(androidx.appcompat.R.string.abc_searchview_description_clear), capture)
+            check(capture.onMain { editor.isShown && editor.text.isNullOrEmpty() })
+            if (owner is GeneralSettingsActivity) {
+                capture.onMain { owner.onBackPressedDispatcher.onBackPressed() }
+                awaitValue("return to preferences") {
+                    capture.onMain { owner.takeIf { it.supportFragmentManager.findFragmentByTag("settings_search") == null } }
+                }
+            }
+        } finally {
+            capture.onMain { editor.isCursorVisible = cursorVisible }
         }
     }
 
