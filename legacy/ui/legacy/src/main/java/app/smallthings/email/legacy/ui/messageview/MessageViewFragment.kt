@@ -158,11 +158,7 @@ class MessageViewFragment :
 
     private val fileNameSuggester: MessageFileNameSuggester by inject()
 
-    /**
-     * Used to temporarily store the destination folder for refile operations if a confirmation
-     * dialog is shown.
-     */
-    private var destinationFolderId: Long? = null
+    private var pendingSpamConfirmation: Bundle? = null
     private lateinit var fragmentListener: MessageViewFragmentListener
 
     private lateinit var account: LegacyAccount
@@ -210,6 +206,7 @@ class MessageViewFragment :
         if (savedInstanceState != null) {
             wasMessageMarkedAsOpened = savedInstanceState.getBoolean(STATE_WAS_MESSAGE_MARKED_AS_OPENED)
             isActive = savedInstanceState.getBoolean(STATE_IS_ACTIVE)
+            pendingSpamConfirmation = savedInstanceState.getBundle(STATE_SPAM_CONFIRMATION)
             pendingDocumentRequest = savedInstanceState.getBundle(STATE_DOCUMENT_REQUEST)
                 ?.let(ReaderDocumentRequest::fromBundle)
         }
@@ -397,6 +394,7 @@ class MessageViewFragment :
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_WAS_MESSAGE_MARKED_AS_OPENED, wasMessageMarkedAsOpened)
         outState.putBoolean(STATE_IS_ACTIVE, isActive)
+        outState.putBundle(STATE_SPAM_CONFIRMATION, pendingSpamConfirmation)
         outState.putBundle(STATE_DOCUMENT_REQUEST, pendingDocumentRequest?.toBundle())
     }
 
@@ -731,18 +729,20 @@ class MessageViewFragment :
         }
 
         if (destinationFolderId == account.spamFolderId && interactionSettings.isConfirmSpam) {
-            this.destinationFolderId = destinationFolderId
+            pendingSpamConfirmation = Bundle().apply {
+                putString(ARG_REFERENCE, messageReference.toIdentityString())
+                putLong(SPAM_DESTINATION, destinationFolderId)
+            }
             showDialog(R.id.dialog_confirm_spam)
         } else {
             refileMessage(destinationFolderId)
         }
     }
 
-    private fun refileMessage(destinationFolderId: Long) {
+    private fun refileMessage(destinationFolderId: Long, reference: MessageReference = messageReference) {
         fragmentListener.performNavigationAfterMessageRemoval()
 
-        val sourceFolderId = messageReference.folderId
-        messagingController.moveMessage(account.id, sourceFolderId, messageReference, destinationFolderId)
+        messagingController.moveMessage(reference.accountId, reference.folderId, reference, destinationFolderId)
     }
 
     fun onReply(forceReplyAction: Boolean = false) {
@@ -1095,16 +1095,26 @@ class MessageViewFragment :
         if (dialogId == R.id.dialog_confirm_delete) {
             delete()
         } else if (dialogId == R.id.dialog_confirm_spam) {
-            val destinationFolderId = checkNotNull(this.destinationFolderId)
+            val request = pendingSpamConfirmation ?: return
+            pendingSpamConfirmation = null
+            val reference = messageReference
+            val pager = parentFragment as? MessageViewContainerFragment ?: return
+            if (!isActive || !pager.isActive || pager.messageReference != reference ||
+                request.getString(ARG_REFERENCE) != reference.toIdentityString()) return
+            val destination = request.getLong(SPAM_DESTINATION, -1L)
+            val currentAccount = accountManager.findById(reference.accountId) ?: return
+            if (destination <= 0 || destination == reference.folderId || currentAccount.spamFolderId != destination ||
+                !messagingController.isMoveCapable(reference.accountId) || !messagingController.isMoveCapable(reference)) return
 
-            refileMessage(destinationFolderId)
-            this.destinationFolderId = null
+            refileMessage(destination, reference)
         }
     }
 
-    override fun doNegativeClick(dialogId: Int) = Unit
+    override fun doNegativeClick(dialogId: Int) {
+        if (dialogId == R.id.dialog_confirm_spam) pendingSpamConfirmation = null
+    }
 
-    override fun dialogCancelled(dialogId: Int) = Unit
+    override fun dialogCancelled(dialogId: Int) = doNegativeClick(dialogId)
 
     private val isOutbox: Boolean
         get() = message?.folder?.type == FolderType.OUTBOX
@@ -1346,6 +1356,8 @@ class MessageViewFragment :
 
         private const val STATE_WAS_MESSAGE_MARKED_AS_OPENED = "wasMessageMarkedAsOpened"
         private const val STATE_IS_ACTIVE = "isActive"
+        private const val STATE_SPAM_CONFIRMATION = "spamConfirmation"
+        private const val SPAM_DESTINATION = "destinationFolderId"
         private const val STATE_DOCUMENT_REQUEST = "documentRequest"
 
         fun newInstance(reference: MessageReference, showAccountIndicator: Boolean): MessageViewFragment {
