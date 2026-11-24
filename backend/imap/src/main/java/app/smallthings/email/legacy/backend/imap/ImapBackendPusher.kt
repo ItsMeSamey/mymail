@@ -33,9 +33,11 @@ internal class ImapBackendPusher(
     private val callback: BackendPusherCallback,
     private val accountName: String,
     backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : BackendPusher, ImapPusherCallback {
+    private val folderPusherFactory: ((String, ImapPusherCallback) -> ImapFolderPusher)? = null,
+) : BackendPusher {
     private val coroutineScope = CoroutineScope(backgroundDispatcher)
     private val lock = Any()
+    private var stopped = false
     private val pushFolders = mutableMapOf<String, ImapFolderPusher>()
     private var currentFolderServerIds: Collection<String> = emptySet()
     private val pushFolderSleeping = mutableMapOf<String, IdleRefreshTimer>()
@@ -76,29 +78,24 @@ internal class ImapBackendPusher(
     }
 
     override fun updateFolders(folderServerIds: Collection<String>) {
-        updateFolders(folderServerIds, currentMaxPushFolders)
+        reconcileFolders(folderServerIds.toList())
     }
 
-    private fun updateFolders() {
-        val currentFolderServerIds = synchronized(lock) { currentFolderServerIds }
-        updateFolders(currentFolderServerIds, currentMaxPushFolders)
-    }
+    private fun updateFolders() = reconcileFolders()
 
-    private fun updateFolders(folderServerIds: Collection<String>, maxPushFolders: Int) {
-        Log.v(TAG, "ImapBackendPusher.updateFolders(): %s", folderServerIds)
-
-        val pushFolderServerIds = if (folderServerIds.size > maxPushFolders) {
-            folderServerIds.take(maxPushFolders).also { pushFolderServerIds ->
-                Log.v(TAG, "..limiting Push to %d folders: %s", maxPushFolders, pushFolderServerIds)
-            }
-        } else {
-            folderServerIds
-        }
-
+    private fun reconcileFolders(newFolderServerIds: Collection<String>? = null) {
         val stopFolderPushers: List<ImapFolderPusher>
         val startFolderPushers: List<ImapFolderPusher>
         synchronized(lock) {
-            currentFolderServerIds = folderServerIds
+            if (stopped) return
+            if (newFolderServerIds != null) currentFolderServerIds = newFolderServerIds
+
+            val maxPushFolders = currentMaxPushFolders
+            val pushFolderServerIds = if (currentFolderServerIds.size > maxPushFolders) {
+                currentFolderServerIds.take(maxPushFolders)
+            } else {
+                currentFolderServerIds
+            }
 
             val oldRunningFolderServerIds = pushFolders.keys
             val oldFolderServerIds = oldRunningFolderServerIds + pushFolderSleeping.keys
@@ -135,6 +132,11 @@ internal class ImapBackendPusher(
     override fun stop() {
         Log.v(TAG, "ImapBackendPusher.stop()")
 
+        synchronized(lock) {
+            if (stopped) return
+            stopped = true
+        }
+
         coroutineScope.cancel()
 
         synchronized(lock) {
@@ -156,6 +158,7 @@ internal class ImapBackendPusher(
         Log.v(TAG, "ImapBackendPusher.reconnect()")
 
         synchronized(lock) {
+            if (stopped) return
             for (pushFolder in pushFolders.values) {
                 pushFolder.stop()
             }
@@ -173,41 +176,59 @@ internal class ImapBackendPusher(
     }
 
     private fun createImapFolderPusher(folderServerId: String): ImapFolderPusher {
-        return ImapFolderPusher(
+        lateinit var owner: ImapFolderPusher
+        val folderCallback = object : ImapPusherCallback {
+            override fun onPushEvent(folderServerId: String) {
+                if (!isCurrentWorker(folderServerId, owner)) return
+                callback.onPushEvent(folderServerId)
+                if (isCurrentWorker(folderServerId, owner)) idleRefreshManager.resetTimers()
+            }
+
+            override fun onPushError(folderServerId: String, exception: Exception) {
+                handlePushError(folderServerId, owner, exception)
+            }
+
+            override fun onPushNotSupported() {
+                coroutineScope.launch {
+                    if (isCurrentWorker(folderServerId, owner)) callback.onPushNotSupported()
+                }
+            }
+        }
+        owner = folderPusherFactory?.invoke(folderServerId, folderCallback) ?: ImapFolderPusher(
             imapStore = imapStore,
             powerManager = powerManager,
             idleRefreshManager = idleRefreshManager,
-            callback = this,
+            callback = folderCallback,
             accountName = accountName,
             folderServerId = folderServerId,
             idleRefreshTimeoutProvider = idleRefreshTimeoutProvider,
         )
+        return owner
     }
 
-    override fun onPushEvent(folderServerId: String) {
-        callback.onPushEvent(folderServerId)
-        idleRefreshManager.resetTimers()
-    }
+    private fun isCurrentWorker(folderServerId: String, worker: ImapFolderPusher): Boolean =
+        synchronized(lock) { !stopped && pushFolders[folderServerId] === worker }
 
-    override fun onPushError(folderServerId: String, exception: Exception) {
+    private fun handlePushError(folderServerId: String, worker: ImapFolderPusher, exception: Exception) {
         synchronized(lock) {
+            if (stopped || pushFolders[folderServerId] !== worker) return
             pushFolders.remove(folderServerId)
 
             when (exception) {
                 is AuthenticationFailedException -> {
-                    Log.v(TAG, exception, "Authentication failure when attempting to use IDLE")
+                    Log.v(TAG, "Authentication failure when attempting to use IDLE")
                     // TODO: This could be happening because of too many connections to the host. Ideally we'd want to
                     //  detect this case and use a lower timeout.
 
                     startRetryTimer(folderServerId, UNEXPECTED_ERROR_TIMEOUT)
                 }
                 is IOException -> {
-                    Log.v(TAG, exception, "I/O error while trying to use IDLE")
+                    Log.v(TAG, "I/O error while trying to use IDLE")
 
                     startRetryTimer(folderServerId, IO_ERROR_TIMEOUT)
                 }
                 is MessagingException -> {
-                    Log.v(TAG, exception, "MessagingException")
+                    Log.v(TAG, "MessagingException")
 
                     if (exception.isPermanentFailure) {
                         startRetryTimer(folderServerId, UNEXPECTED_ERROR_TIMEOUT)
@@ -216,7 +237,7 @@ internal class ImapBackendPusher(
                     }
                 }
                 else -> {
-                    Log.v(TAG, exception, "Unexpected error")
+                    Log.v(TAG, "Unexpected error")
                     startRetryTimer(folderServerId, UNEXPECTED_ERROR_TIMEOUT)
                 }
             }
@@ -224,12 +245,6 @@ internal class ImapBackendPusher(
             if (pushFolders.isEmpty()) {
                 callback.onPushError(exception)
             }
-        }
-    }
-
-    override fun onPushNotSupported() {
-        coroutineScope.launch {
-            callback.onPushNotSupported()
         }
     }
 

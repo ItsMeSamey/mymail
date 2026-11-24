@@ -30,6 +30,8 @@ class ImapFolderPusher(
     private var stopPushing = false
 
     fun start() {
+        if (stopPushing) return
+
         Log.v(TAG, "Starting ImapFolderPusher for %s / %s", accountName, folderServerId)
 
         thread(name = "ImapFolderPusher-$accountName-$folderServerId") {
@@ -54,33 +56,31 @@ class ImapFolderPusher(
         folderIdler?.stop()
     }
 
-    private fun runPushLoop() {
-        val wakeLock = powerManager.newWakeLock("ImapFolderPusher-$accountName-$folderServerId")
+    internal fun runPushLoop() {
+        if (stopPushing) return
+
+        val wakeLock = powerManager.newWakeLock("ImapFolderPusher")
         wakeLock.acquire()
-
-        performInitialSync()
-
-        val folderIdler = ImapFolderIdler.create(
-            idleRefreshManager,
-            wakeLock,
-            imapStore,
-            folderServerId,
-            idleRefreshTimeoutProvider,
-        ).also {
-            folderIdler = it
-        }
-
         try {
+            if (stopPushing) return
+            callback.onPushEvent(folderServerId)
+            if (stopPushing) return
+
+            val idler = ImapFolderIdler.create(
+                idleRefreshManager,
+                wakeLock,
+                imapStore,
+                folderServerId,
+                idleRefreshTimeoutProvider,
+            )
+            folderIdler = idler
+
             while (!stopPushing) {
-                when (folderIdler.idle()) {
-                    IdleResult.SYNC -> {
-                        callback.onPushEvent(folderServerId)
-                    }
-                    IdleResult.STOPPED -> {
-                        // ImapFolderIdler only stops when we ask it to.
-                        // But it can't hurt to make extra sure we exit the loop.
-                        stopPushing = true
-                    }
+                val result = idler.idle()
+                if (stopPushing) break
+                when (result) {
+                    IdleResult.SYNC -> callback.onPushEvent(folderServerId)
+                    IdleResult.STOPPED -> stopPushing = true
                     IdleResult.NOT_SUPPORTED -> {
                         stopPushing = true
                         callback.onPushNotSupported()
@@ -88,16 +88,13 @@ class ImapFolderPusher(
                 }
             }
         } catch (e: Exception) {
-            Log.v(TAG, e, "Exception in ImapFolderPusher")
-
-            this.folderIdler = null
-            callback.onPushError(folderServerId, e)
+            if (!stopPushing) {
+                Log.v(TAG, "IMAP push worker failed")
+                callback.onPushError(folderServerId, e)
+            }
+        } finally {
+            folderIdler = null
+            wakeLock.release()
         }
-
-        wakeLock.release()
-    }
-
-    private fun performInitialSync() {
-        callback.onPushEvent(folderServerId)
     }
 }
