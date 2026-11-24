@@ -5,6 +5,7 @@ object FetchingMailSettingsId {
     const val SYNC_MESSAGE_FROM = "sync_message_from"
     const val FETCH_MESSAGE_UP_TO = "fetch_message_up_to"
     const val FOLDER_POLL_FREQUENCY = "folder_poll_frequency"
+    const val RETRY_POLL_SCHEDULING = "retry_poll_scheduling"
     const val SYNC_SERVER_DELETIONS = "sync_server_deletions"
     const val MARK_AS_READ_WHEN_DELETED = "mark_as_read_when_deleted"
     const val WHEN_I_DELETE_A_MESSAGE = "when_i_delete_a_message"

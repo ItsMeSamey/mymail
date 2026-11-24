@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import net.thunderbird.components.core.outcome.Outcome
+import app.smallthings.email.core.android.account.AccountMailSyncScheduler
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Expunge
 import app.smallthings.email.core.android.account.Identity
@@ -26,6 +27,7 @@ import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
 
 internal class UpdateFetchingMailSettingsTest {
+    private val unusedScheduler = AccountMailSyncScheduler { error("Unexpected mail sync scheduling") }
 
     private fun createAccount(): LegacyAccount {
         val id = AccountIdFactory.create()
@@ -93,7 +95,7 @@ internal class UpdateFetchingMailSettingsTest {
     private fun repoWith(account: LegacyAccount) = object : LegacyAccountRepository {
         var updated: LegacyAccount? = null
 
-        override fun observeById(id: AccountId): Flow<LegacyAccount?> = flowOf(account)
+        override fun observeById(id: AccountId): Flow<LegacyAccount?> = flowOf(updated ?: account)
 
         override suspend fun update(
             accountId: AccountId,
@@ -113,7 +115,7 @@ internal class UpdateFetchingMailSettingsTest {
                 observeById(accountId).firstOrNull()?.let(transform)
         }
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         val result = useCase(
             AccountIdFactory.create(),
@@ -128,7 +130,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         val result = useCase(
             account.id,
@@ -146,7 +148,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         useCase(
             account.id,
@@ -162,7 +164,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         useCase(
             account.id,
@@ -178,7 +180,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         useCase(
             account.id,
@@ -195,7 +197,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         useCase(
             account.id,
@@ -211,7 +213,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         useCase(
             account.id,
@@ -230,7 +232,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         useCase(
             account.id,
@@ -246,7 +248,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         useCase(
             account.id,
@@ -262,7 +264,7 @@ internal class UpdateFetchingMailSettingsTest {
         val account = createAccount()
         val repo = repoWith(account)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
 
         useCase(
             account.id,
@@ -274,18 +276,66 @@ internal class UpdateFetchingMailSettingsTest {
     }
 
     @Test
-    fun `should update folder poll frequency`() = runTest {
-        val account = createAccount()
+    fun `poll frequency changes reconcile committed work including enabling and disabling`() = runTest {
+        val account = createAccount().copy(automaticCheckIntervalMinutes = -1)
         val repo = repoWith(account)
+        val appliedIntervals = mutableListOf<Int>()
+        val scheduler = AccountMailSyncScheduler { savedAccount ->
+            assertThat(savedAccount).isEqualTo(repo.updated)
+            appliedIntervals += savedAccount.automaticCheckIntervalMinutes
+        }
+        val useCase = UpdateFetchingMailSettings(repo, scheduler)
 
-        val useCase = UpdateFetchingMailSettings(repo)
+        listOf(30, 60, -1).forEach { interval ->
+            val result = useCase(
+                account.id,
+                AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(interval),
+            )
+            assertThat(result).isInstanceOf(Outcome.Success::class)
+        }
 
-        useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(60),
-        )
+        assertThat(appliedIntervals).isEqualTo(listOf(30, 60, -1))
+        assertThat(repo.updated?.automaticCheckIntervalMinutes).isEqualTo(-1)
+    }
 
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.automaticCheckIntervalMinutes).isEqualTo(60)
+    @Test
+    fun `a failed scheduling attempt can be retried at the same saved frequency`() = runTest {
+        val account = createAccount().copy(automaticCheckIntervalMinutes = -1)
+        val repo = repoWith(account)
+        var attempts = 0
+        val scheduler = AccountMailSyncScheduler { savedAccount ->
+            assertThat(savedAccount).isEqualTo(repo.updated)
+            attempts++
+            if (attempts == 1) error("Work scheduling failed")
+        }
+        val useCase = UpdateFetchingMailSettings(repo, scheduler)
+        val command = AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(60)
+
+        assertThat(useCase(account.id, command)).isInstanceOf(Outcome.Failure::class)
+        assertThat(repo.updated?.automaticCheckIntervalMinutes).isEqualTo(60)
+        assertThat(useCase.observePendingFrequency(account.id).firstOrNull()).isEqualTo(60)
+        assertThat(useCase.retry(account.id)).isEqualTo(Outcome.success(60))
+        assertThat(useCase.observePendingFrequency(account.id).firstOrNull()).isEqualTo(null)
+        assertThat(attempts).isEqualTo(2)
+    }
+
+    @Test
+    fun `a failed frequency write does not reconcile mail work`() = runTest {
+        val account = createAccount()
+        val repo = object : LegacyAccountRepository {
+            override fun observeById(id: AccountId): Flow<LegacyAccount?> = flowOf(account)
+
+            override suspend fun update(
+                accountId: AccountId,
+                transform: (LegacyAccount) -> LegacyAccount,
+            ): LegacyAccount? = error("Account write failed")
+        }
+        var attempts = 0
+        val scheduler = AccountMailSyncScheduler { attempts++ }
+        val useCase = UpdateFetchingMailSettings(repo, scheduler)
+        val command = AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(60)
+
+        assertThat(useCase(account.id, command)).isInstanceOf(Outcome.Failure::class)
+        assertThat(attempts).isEqualTo(0)
     }
 }

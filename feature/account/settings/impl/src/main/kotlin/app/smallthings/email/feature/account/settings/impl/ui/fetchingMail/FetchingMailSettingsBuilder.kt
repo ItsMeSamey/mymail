@@ -23,6 +23,7 @@ internal class FetchingMailSettingsBuilder(
         settings += syncMessageFrom(value = state.syncMessageFrom)
         settings += fetchMessageUpTo(value = state.fetchMessageUpTo)
         settings += folderPollFrequency(value = state.folderPollFrequency)
+        if (state.pendingPollFrequency != null) settings += retryPollScheduling(onEvent)
         settings += syncServerDeletions(value = state.syncServerDeletions)
         settings += markAsReadWhenDeleted(value = state.markAsReadWhenDeleted)
         settings += whenIDeleteAMessage(value = state.whenIDeleteAMessage)
@@ -84,6 +85,15 @@ internal class FetchingMailSettingsBuilder(
         value = value,
         options = fetchingMailSettingsOptionsMapper.folderPollFrequencyOptions(),
     )
+
+    private fun retryPollScheduling(onEvent: (FetchingMailSettingsContract.Event) -> Unit): Setting =
+        SettingValue.ActionText(
+            id = FetchingMailSettingsId.RETRY_POLL_SCHEDULING,
+            title = { resources.stringResource(R.string.account_settings_retry_poll_scheduling) },
+            description = { resources.stringResource(R.string.account_settings_poll_scheduling_failed) },
+            value = "",
+            onClick = { onEvent(FetchingMailSettingsContract.Event.OnRetryPollScheduling) },
+        )
 
     private fun syncServerDeletions(value: Boolean): Setting = SettingValue.Switch(
         id = FetchingMailSettingsId.SYNC_SERVER_DELETIONS,

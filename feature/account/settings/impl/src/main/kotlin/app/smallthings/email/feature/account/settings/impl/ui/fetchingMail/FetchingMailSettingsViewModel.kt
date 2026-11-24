@@ -24,6 +24,7 @@ internal class FetchingMailSettingsViewModel(
     private val getAccountName: UseCase.GetAccountName,
     private val getLegacyAccount: UseCase.GetLegacyAccount,
     private val updateFetchingMailSettings: UseCase.UpdateFetchingMailSettings,
+    private val pollingReconciliation: UseCase.PollingReconciliation,
     private val fetchingMailSettingsOptionsMapper: FetchingMailSettingsOptionsMapper,
     initialState: State = State(
         localFolderSize = fetchingMailSettingsOptionsMapper.defaultLocalFolderSizeOption(),
@@ -41,6 +42,7 @@ internal class FetchingMailSettingsViewModel(
 
     init {
         observeFetchingMailSettings()
+        observePendingPollFrequency()
         observeAccountName()
     }
 
@@ -123,6 +125,20 @@ internal class FetchingMailSettingsViewModel(
                         onFailure = {
                             handleError(it)
                         },
+                    )
+                }
+            }
+
+            Event.OnRetryPollScheduling -> {
+                viewModelScope.launch {
+                    pollingReconciliation.retry(accountId).handle(
+                        onSuccess = { interval ->
+                            if (interval != null) {
+                                val option = fetchingMailSettingsOptionsMapper.folderPollFrequencyOption(interval)
+                                updateState { state -> state.copy(folderPollFrequency = option) }
+                            }
+                        },
+                        onFailure = ::handleError,
                     )
                 }
             }
@@ -285,7 +301,8 @@ internal class FetchingMailSettingsViewModel(
                             localFolderSize = localFolderSize,
                             syncMessageFrom = syncMessageFrom,
                             fetchMessageUpTo = fetchMessageUpTo,
-                            folderPollFrequency = folderPollFrequency,
+                            folderPollFrequency = state.pendingPollFrequency
+                                ?.let(fetchingMailSettingsOptionsMapper::folderPollFrequencyOption) ?: folderPollFrequency,
                             syncServerDeletions = syncServerDeletions,
                             markAsReadWhenDeleted = markReadWhenDeleted,
                             whenIDeleteAMessage = whenIDeleteAMessage,
@@ -300,6 +317,19 @@ internal class FetchingMailSettingsViewModel(
                 },
             )
         }
+    }
+
+    private fun observePendingPollFrequency() {
+        pollingReconciliation.observePendingFrequency(accountId)
+            .onEach { pending ->
+                updateState { state ->
+                    state.copy(
+                        pendingPollFrequency = pending,
+                        folderPollFrequency = pending?.let(fetchingMailSettingsOptionsMapper::folderPollFrequencyOption)
+                            ?: state.folderPollFrequency,
+                    )
+                }
+            }.launchIn(viewModelScope)
     }
 
     private fun observeAccountName() {

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import app.smallthings.email.core.android.account.AccountMailSyncScheduler
 import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
 import kotlin.time.ExperimentalTime
 import net.thunderbird.components.core.logging.Logger
@@ -30,6 +31,10 @@ val jobModule = module {
             syncDebugLogger = get<Logger>(named("syncDebug")),
             generalSettingsManager = get(),
         )
+    }
+    factory<AccountMailSyncScheduler> {
+        val workerManager = get<MailSyncWorkerManager>()
+        AccountMailSyncScheduler(workerManager::reconcileMailSync)
     }
     factory { (parameters: WorkerParameters) ->
         MailSyncWorker(

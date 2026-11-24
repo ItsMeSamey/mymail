@@ -67,11 +67,14 @@ val featureAccountSettingsModule = module {
         )
     }
 
-    factory<UseCase.UpdateFetchingMailSettings> {
+    single {
         UpdateFetchingMailSettings(
             repository = get(),
+            mailSyncScheduler = get(),
         )
     }
+    factory<UseCase.UpdateFetchingMailSettings> { get<UpdateFetchingMailSettings>() }
+    factory<UseCase.PollingReconciliation> { get<UpdateFetchingMailSettings>() }
 
     factory<UseCase.UpdateSendingMailSettings> {
         UpdateSendingMailSettings(
@@ -209,6 +212,7 @@ val featureAccountSettingsModule = module {
             getAccountName = get(),
             getLegacyAccount = get(),
             updateFetchingMailSettings = get(),
+            pollingReconciliation = get(),
             fetchingMailSettingsOptionsMapper = get(),
         )
     }
