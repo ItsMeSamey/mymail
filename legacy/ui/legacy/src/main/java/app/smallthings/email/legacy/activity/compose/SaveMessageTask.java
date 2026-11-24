@@ -1,41 +1,57 @@
 package app.smallthings.email.legacy.activity.compose;
 
-
 import android.os.AsyncTask;
-import android.os.Handler;
-
-import app.smallthings.email.core.android.account.LegacyAccount;
-import app.smallthings.email.legacy.activity.MessageCompose;
-import app.smallthings.email.legacy.controller.MessagingController;
-import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.feature.account.AccountId;
+import app.smallthings.email.legacy.controller.MessagingController;
+import app.smallthings.email.legacy.logging.Log;
+import app.smallthings.email.legacy.mail.Message;
 
+public class SaveMessageTask extends AsyncTask<Void, Void, Long> {
+    public interface Callback {
+        void onDraftSaved(Long messageId);
+    }
 
-public class SaveMessageTask extends AsyncTask<Void, Void, Void> {
     private final MessagingController messagingController;
     private final AccountId accountId;
-    private final Handler handler;
     private final Message message;
     private final Long existingDraftId;
     private final String plaintextSubject;
+    private Callback owner;
+    private boolean completed;
+    private Long result;
 
-    public SaveMessageTask(MessagingController messagingController, AccountId accountId, Handler handler, Message message,
+    public SaveMessageTask(MessagingController messagingController, AccountId accountId, Message message,
             Long existingDraftId, String plaintextSubject) {
         this.messagingController = messagingController;
         this.accountId = accountId;
-        this.handler = handler;
         this.message = message;
         this.existingDraftId = existingDraftId;
         this.plaintextSubject = plaintextSubject;
     }
 
+    public void attach(Callback callback) {
+        owner = callback;
+        if (completed) callback.onDraftSaved(result);
+    }
+
+    public void detach(Callback callback) {
+        if (owner == callback) owner = null;
+    }
+
     @Override
-    protected Void doInBackground(Void... params) {
-        Long messageId = messagingController.saveDraft(accountId, message, existingDraftId, plaintextSubject);
+    protected Long doInBackground(Void... params) {
+        try {
+            return messagingController.saveDraft(accountId, message, existingDraftId, plaintextSubject);
+        } catch (Exception e) {
+            Log.e("SaveMessageTask", e, "Unable to save draft");
+            return null;
+        }
+    }
 
-        android.os.Message msg = android.os.Message.obtain(handler, MessageCompose.MSG_SAVED_DRAFT, messageId);
-        handler.sendMessage(msg);
-
-        return null;
+    @Override
+    protected void onPostExecute(Long messageId) {
+        result = messageId;
+        completed = true;
+        if (owner != null) owner.onDraftSaved(messageId);
     }
 }

@@ -382,6 +382,29 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
     }
 
     @Test
+    public void sendMessage_whenOutboxWriteFails_doesNotScheduleDelivery() {
+        MessagingController sender = spy(controller);
+        doThrow(new IllegalStateException("Outbox write failed"))
+            .when(sender).queueMessageForSending(accountId, localMessageToSend1, null);
+
+        assertFalse(sender.sendMessage(accountId, localMessageToSend1, null, listener));
+        verify(sender, never()).sendPendingMessages(accountId, listener);
+    }
+
+    @Test
+    public void sendMessage_whenSchedulingFailsAfterCommit_returnsQueueAcknowledgement() {
+        MessagingController sender = spy(controller);
+        org.mockito.Mockito.doReturn(42L).when(sender).queueMessageForSending(accountId, localMessageToSend1, null);
+        doThrow(new IllegalStateException("Scheduling failed")).when(sender).sendPendingMessages(accountId, listener);
+
+        assertTrue(sender.sendMessage(accountId, localMessageToSend1, null, listener));
+        InOrder writes = inOrder(sender);
+        writes.verify(sender).queueMessageForSending(accountId, localMessageToSend1, null);
+        writes.verify(sender).sendPendingMessages(accountId, listener);
+        verify(sender).queueMessageForSending(accountId, localMessageToSend1, null);
+    }
+
+    @Test
     public void clearFolderSynchronous_shouldOpenFolderForWriting() throws MessagingException {
         controller.clearFolderSynchronous(accountId, FOLDER_ID);
 
