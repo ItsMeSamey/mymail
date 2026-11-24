@@ -31,6 +31,7 @@ import java.net.UnknownHostException
 import net.thunderbird.components.core.logging.testing.TestLogger
 import app.smallthings.email.legacy.logging.Log
 import okio.ByteString.Companion.encodeUtf8
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 
@@ -237,10 +238,10 @@ class RealImapConnectionTest {
         }
         val imapConnection = startServerAndCreateImapConnection(server, authType = AuthType.PLAIN)
 
-        assertFailure {
-            imapConnection.open()
-        }.isInstanceOf<NegativeImapResponseException>()
-            .message().isNotNull().contains("Maximum number of connections from user+IP exceeded")
+        val failure = assertThrows(NegativeImapResponseException::class.java) { imapConnection.open() }
+        assertThat(failure.message).isEqualTo("IMAP command AUTHENTICATE failed: NO")
+        assertThat(failure.responseText).isEqualTo("Maximum number of connections from user+IP exceeded")
+        assertThat(ResponseCodeExtractor.getResponseCode(failure.lastResponse)).isEqualTo("UNAVAILABLE")
 
         assertThat(imapConnection.isConnected).isFalse()
         server.verifyConnectionClosed()
