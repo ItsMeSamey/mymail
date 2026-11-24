@@ -72,6 +72,11 @@ dependencies {
     testImplementation(projects.core.testing)
     testImplementation(projects.core.android.testing)
     testImplementation(projects.core.configstore.testing)
+    testImplementation(projects.core.ui.contract)
+    testImplementation(projects.feature.account.common)
+    testImplementation(projects.feature.account.edit)
+    testImplementation(projects.feature.account.server.settings)
+    testImplementation(projects.feature.account.server.validation)
     testImplementation(projects.legacy.storage)
 
     testImplementation(libs.robolectric)
