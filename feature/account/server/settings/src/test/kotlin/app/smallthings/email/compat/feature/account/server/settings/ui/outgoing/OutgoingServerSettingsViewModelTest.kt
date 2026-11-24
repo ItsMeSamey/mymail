@@ -48,6 +48,21 @@ class OutgoingServerSettingsViewModelTest {
     }
 
     @Test
+    fun `binding keeps the stored username until the user edits it`() {
+        val username = " padded identity "
+        val subject = createTestSubject(
+            initialState = State(username = StringInputField(value = username), originalUsername = username),
+        )
+
+        subject.event(Event.UsernameChanged(username))
+        assertThat(subject.state.value.toServerSettings().username).isEqualTo(username)
+
+        subject.event(Event.UsernameChanged("different"))
+        subject.event(Event.UsernameChanged(username))
+        assertThat(subject.state.value.toServerSettings().username).isEqualTo("padded identity")
+    }
+
+    @Test
     fun `should load account setup state when LoadAccountState event is received`() = runMviTest {
         val accountState = AccountState(
             emailAddress = "test@example.com",

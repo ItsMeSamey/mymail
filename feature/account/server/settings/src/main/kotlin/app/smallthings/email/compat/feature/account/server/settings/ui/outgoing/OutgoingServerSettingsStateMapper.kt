@@ -18,7 +18,7 @@ fun AccountState.toOutgoingServerSettingsState(): State {
     val outgoingSettings = outgoingServerSettings?.takeIf { OutgoingProtocolType.fromNameOrNull(it.type) != null }
     val password = getOutgoingServerPassword(outgoingSettings)
 
-    return outgoingSettings?.toOutgoingServerSettingsState(password)
+    return outgoingSettings?.toOutgoingServerSettingsState(password, isPersisted = id != null)
         ?: State(
             username = StringInputField(value = emailAddress ?: ""),
             password = StringInputField(value = password),
@@ -34,26 +34,28 @@ private fun AccountState.getOutgoingServerPassword(outgoingSettings: ServerSetti
     }
 }
 
-private fun ServerSettings.toOutgoingServerSettingsState(password: String): State {
+private fun ServerSettings.toOutgoingServerSettingsState(password: String, isPersisted: Boolean): State {
     return State(
         server = StringInputField(value = host),
         security = connectionSecurity.toConnectionSecurity(),
         port = NumberInputField(value = port.toLong()),
         authenticationType = authenticationType.toAuthenticationType(),
         username = StringInputField(value = username),
+        originalUsername = username.takeIf { isPersisted && it != it.trim() },
         password = StringInputField(value = password),
         clientCertificateAlias = clientCertificateAlias,
     )
 }
 
 internal fun State.toServerSettings(): ServerSettings {
+    val normalizedUsername = originalUsername?.takeIf { it == username.value } ?: username.value.trim()
     return ServerSettings(
         type = "smtp",
         host = server.value.trim(),
         port = checkNotNull(port.value) { "Missing port" }.toInt(),
         connectionSecurity = security.toMailConnectionSecurity(),
         authenticationType = authenticationType.toAuthType(),
-        username = if (authenticationType.isUsernameRequired) username.value.trim() else "",
+        username = if (authenticationType.isUsernameRequired) normalizedUsername else "",
         password = if (authenticationType.isPasswordRequired) password.value else null,
         clientCertificateAlias = clientCertificateAlias,
     )

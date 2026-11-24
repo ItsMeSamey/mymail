@@ -6,6 +6,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Connect
 import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
+import app.smallthings.email.feature.account.AccountIdFactory
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -169,6 +170,23 @@ class OutgoingServerSettingsStateMapperKtTest {
         val state = OUTGOING_STATE.copy(authenticationType = AuthenticationType.OAuth2)
 
         assertThat(state.toServerSettings().password).isNull()
+    }
+
+    @Test
+    fun `password-only edit preserves stored padded identity fields`() {
+        val settings = SMTP_SERVER_SETTINGS.copy(
+            username = " padded identity ",
+        )
+        val account = AccountState(id = AccountIdFactory.create(), outgoingServerSettings = settings)
+        val state = account.toOutgoingServerSettingsState()
+        val result = state.copy(password = StringInputField(value = "replacement")).toServerSettings()
+
+        assertThat(result.username).isEqualTo(" padded identity ")
+        val directlyChangedUser = state.copy(username = StringInputField(value = " Other ")).toServerSettings()
+        assertThat(directlyChangedUser.username).isEqualTo("Other")
+
+        val setupResult = account.copy(id = null).toOutgoingServerSettingsState().toServerSettings()
+        assertThat(setupResult.username).isEqualTo("padded identity")
     }
 
     private companion object {
