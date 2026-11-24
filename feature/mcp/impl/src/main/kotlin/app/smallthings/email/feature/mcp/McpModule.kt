@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mcp
 
 import app.smallthings.email.feature.mcp.android.McpEndpoint
+import app.smallthings.email.feature.mcp.api.McpAccountRemoval
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.feature.mcp.backend.LegacyMailBackend
 import app.smallthings.email.feature.mcp.backend.MailBackend
@@ -33,6 +34,7 @@ val featureMcpModule = module {
         )
     }
     single<McpEndpoint> { get<McpRuntime>() }
+    single<McpAccountRemoval> { get<McpRuntime>() }
     single<McpLocalServices> { get<McpRuntime>() }
     single<McpUiController> { DefaultMcpUiController(services = get()) }
     single<McpSettingsNavigation> { DefaultMcpSettingsNavigation() }

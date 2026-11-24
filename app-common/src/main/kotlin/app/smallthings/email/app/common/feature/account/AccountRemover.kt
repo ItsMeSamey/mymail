@@ -31,9 +31,19 @@ class AccountRemover(
     private val avatarImageRepository: AvatarImageRepository,
     private val messageStoreManager: MessageStoreManager,
     private val logger: Logger,
+    private val removalGate: AccountRemovalGate? = null,
 ) {
 
     fun removeAccount(accountId: AccountId) {
+        val gate = removalGate
+        if (gate == null) {
+            removeAccountData(accountId)
+        } else {
+            gate.remove(accountId.toString()) { removeAccountData(accountId) }
+        }
+    }
+
+    private fun removeAccountData(accountId: AccountId) {
         val account = accountManager.findById(accountId)
         if (account == null) {
             logger.warn(TAG) { "Can't remove account with UUID $accountId because it doesn't exist." }
