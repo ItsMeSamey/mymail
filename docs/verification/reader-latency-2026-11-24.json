@@ -1,0 +1,207 @@
+{
+  "device": "M2101K7BG",
+  "api": 36,
+  "abi": "arm64-v8a",
+  "webview": "com.android.webview 153.0.8010.36",
+  "fixture": "offline demo inbox; selected plain message",
+  "driver_sha256": "908df82dc4b1843a730965cb5e0893fbbcdda5affa448dfbd04c9d3647c87956",
+  "definition": "Uptime from real bound message row performClick through expected selected subject, body DOM find, absence of running ancestor view animation, cleared find highlight, WebView visual state callback and next animation frame. First open in fresh fixture process vs two reopens in same process.",
+  "results": {
+    "baseline": {
+      "app_revision": "d11864438ac17d36aa5e478ac2ee12743f307803",
+      "app_sha256": "27d375fcad79a0243993fb374e8a12b55da2d8bee99427d42fd31c0a01d9de64",
+      "runs": [
+        [
+          {
+            "pid": 8601,
+            "opening": 1,
+            "visible_subject_ms": 629,
+            "verified_drawable_body_ms": 1096
+          },
+          {
+            "pid": 8601,
+            "opening": 2,
+            "visible_subject_ms": 434,
+            "verified_drawable_body_ms": 750
+          },
+          {
+            "pid": 8601,
+            "opening": 3,
+            "visible_subject_ms": 442,
+            "verified_drawable_body_ms": 759
+          }
+        ],
+        [
+          {
+            "pid": 8773,
+            "opening": 1,
+            "visible_subject_ms": 607,
+            "verified_drawable_body_ms": 1068
+          },
+          {
+            "pid": 8773,
+            "opening": 2,
+            "visible_subject_ms": 440,
+            "verified_drawable_body_ms": 757
+          },
+          {
+            "pid": 8773,
+            "opening": 3,
+            "visible_subject_ms": 436,
+            "verified_drawable_body_ms": 753
+          }
+        ],
+        [
+          {
+            "pid": 8953,
+            "opening": 1,
+            "visible_subject_ms": 603,
+            "verified_drawable_body_ms": 1066
+          },
+          {
+            "pid": 8953,
+            "opening": 2,
+            "visible_subject_ms": 435,
+            "verified_drawable_body_ms": 768
+          },
+          {
+            "pid": 8953,
+            "opening": 3,
+            "visible_subject_ms": 449,
+            "verified_drawable_body_ms": 748
+          }
+        ]
+      ],
+      "cold": {
+        "visible_subject_ms": {
+          "median": 607,
+          "range": [
+            603,
+            629
+          ]
+        },
+        "verified_drawable_body_ms": {
+          "median": 1068,
+          "range": [
+            1066,
+            1096
+          ]
+        }
+      },
+      "warm": {
+        "visible_subject_ms": {
+          "median": 438,
+          "range": [
+            434,
+            449
+          ]
+        },
+        "verified_drawable_body_ms": {
+          "median": 755,
+          "range": [
+            748,
+            768
+          ]
+        }
+      }
+    },
+    "candidate": {
+      "app_revision": "d7726f8230a76364c3c7acc58b50fb83cc9844fc",
+      "app_sha256": "64bd435a72ef4c993bd9b6ac43a80617afe5ed5c244a3dc225cde8bbe80d6e06",
+      "runs": [
+        [
+          {
+            "pid": 9608,
+            "opening": 1,
+            "visible_subject_ms": 564,
+            "verified_drawable_body_ms": 756
+          },
+          {
+            "pid": 9608,
+            "opening": 2,
+            "visible_subject_ms": 439,
+            "verified_drawable_body_ms": 474
+          },
+          {
+            "pid": 9608,
+            "opening": 3,
+            "visible_subject_ms": 437,
+            "verified_drawable_body_ms": 470
+          }
+        ],
+        [
+          {
+            "pid": 9768,
+            "opening": 1,
+            "visible_subject_ms": 547,
+            "verified_drawable_body_ms": 741
+          },
+          {
+            "pid": 9768,
+            "opening": 2,
+            "visible_subject_ms": 410,
+            "verified_drawable_body_ms": 444
+          },
+          {
+            "pid": 9768,
+            "opening": 3,
+            "visible_subject_ms": 410,
+            "verified_drawable_body_ms": 444
+          }
+        ],
+        [
+          {
+            "pid": 9929,
+            "opening": 1,
+            "visible_subject_ms": 557,
+            "verified_drawable_body_ms": 716
+          },
+          {
+            "pid": 9929,
+            "opening": 2,
+            "visible_subject_ms": 441,
+            "verified_drawable_body_ms": 475
+          },
+          {
+            "pid": 9929,
+            "opening": 3,
+            "visible_subject_ms": 448,
+            "verified_drawable_body_ms": 482
+          }
+        ]
+      ],
+      "cold": {
+        "visible_subject_ms": {
+          "median": 557,
+          "range": [
+            547,
+            564
+          ]
+        },
+        "verified_drawable_body_ms": {
+          "median": 741,
+          "range": [
+            716,
+            756
+          ]
+        }
+      },
+      "warm": {
+        "visible_subject_ms": {
+          "median": 438,
+          "range": [
+            410,
+            448
+          ]
+        },
+        "verified_drawable_body_ms": {
+          "median": 472,
+          "range": [
+            444,
+            482
+          ]
+        }
+      }
+    }
+  }
+}
