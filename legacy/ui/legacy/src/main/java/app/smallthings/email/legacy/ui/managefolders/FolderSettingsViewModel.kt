@@ -31,11 +31,8 @@ class FolderSettingsViewModel(
     private val actionLiveData = SingleLiveEvent<Action>()
     private var folderSettingsLiveData: LiveData<FolderSettingsResult>? = null
 
-    private lateinit var accountId: AccountId
-    private var folderId: Long = NO_FOLDER_ID
-
-    val showClearFolderInMenu: Boolean
-        get() = this::accountId.isInitialized && folderId != NO_FOLDER_ID
+    var showClearFolderInMenu = false
+        private set
 
     fun getFolderSettingsLiveData(accountId: AccountId, folderId: Long): LiveData<FolderSettingsResult> {
         return folderSettingsLiveData ?: createFolderSettingsLiveData(accountId, folderId).also {
@@ -55,8 +52,7 @@ class FolderSettingsViewModel(
                 return@liveData
             }
 
-            this@FolderSettingsViewModel.accountId = accountId
-            this@FolderSettingsViewModel.folderId = folderId
+            showClearFolderInMenu = folderId != NO_FOLDER_ID
 
             val folderSettingsData = FolderSettingsData(
                 folder = folderDetails.folder,
@@ -81,8 +77,8 @@ class FolderSettingsViewModel(
         sendActionEvent(Action.ShowClearFolderConfirmationDialog)
     }
 
-    fun onClearFolderConfirmation() {
-        messagingController.clearFolder(accountId, folderId)
+    fun onClearFolderConfirmation(accountId: AccountId, folderId: Long) {
+        if (folderId != NO_FOLDER_ID) messagingController.clearFolder(accountId, folderId)
     }
 
     fun getActionEvents(): LiveData<Action> = actionLiveData

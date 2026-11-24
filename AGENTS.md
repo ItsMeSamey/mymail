@@ -35,6 +35,9 @@ User instructions take precedence over inherited upstream conventions.
 - Show swipe actions directly within Interactions, without a separate submenu.
 - The application-wide background-sync switch is fixed on. Preserve account-specific
   polling intervals, folder synchronization rules and Android scheduling constraints.
+- Opening the active message marks it read. Preserve explicit manual unread actions
+  and leave adjacent preloaded messages unread; old account settings and compatible
+  backups must not disable the fixed mark-on-open behavior.
 - Debugging menus, search results and entry points are available only in debug builds.
   Release builds must never enable sensitive logging, including through imported
   preferences or old persisted settings.
@@ -118,12 +121,9 @@ User instructions take precedence over inherited upstream conventions.
 
 ## Current state
 
-Email remains 0.1.0, version code 4. The installed app was built from df2d255ac4.
-Isolated physical runs checked inbox and reader rendering, sort, drawer,
-and general and account settings controls at their recorded revisions.
-The optimized FOSS debug build and packaged APK audit passed at df2d255ac4,
-as did the 31-case JVM rerun. The 13,189,802-byte signed optimized APK was
-installed with the existing package, signer, UID and version retained.
+Email remains 0.1.0, version code 4. The verification documents below record the
+actual installed revision, artifact identity and bounded build/device results.
+Keep each result attached to the revision and variant that produced it.
 GitHub's default and only remote branch is main. Former tips have archive tags.
 The historical ART serialization replay requires a producer APK and
 compiled verifier that were absent from the available checkout artifacts.

@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general
 
 import androidx.lifecycle.viewModelScope
+import com.eygraber.uri.Uri
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -41,15 +42,18 @@ internal class GeneralSettingsViewModel(
             is Event.OnColorChange -> updateSetting(UpdateGeneralSettingCommand.UpdateColor(event.color))
             is Event.OnNameChange -> updateSetting(UpdateGeneralSettingCommand.UpdateName(event.name))
             is Event.OnSelectAvatarImageClick -> emitEffect(Effect.OpenAvatarImagePicker)
-            is Event.OnAvatarImagePicked -> onAvatarImagePicked(event)
+            is Event.OnAvatarImagePicked -> saveAvatarImage(event.uri)
         }
     }
 
-    private fun onAvatarImagePicked(event: Event.OnAvatarImagePicked) {
+    fun saveAvatarImage(uri: Uri, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            updateAvatarImage(accountId, event.uri).handle(
-                onSuccess = { /* The use case already committed the profile; its flow updates the screen. */ },
-                onFailure = { handleError(it) },
+            updateAvatarImage(accountId, uri).handle(
+                onSuccess = { onComplete(true) },
+                onFailure = {
+                    handleError(it)
+                    onComplete(false)
+                },
             )
         }
     }
@@ -77,7 +81,10 @@ internal class GeneralSettingsViewModel(
                             )
                         }
                     },
-                    onFailure = { handleError(it) },
+                    onFailure = {
+                        updateState { state -> state.copy(avatar = null) }
+                        handleError(it)
+                    },
                 )
             }.launchIn(viewModelScope)
     }

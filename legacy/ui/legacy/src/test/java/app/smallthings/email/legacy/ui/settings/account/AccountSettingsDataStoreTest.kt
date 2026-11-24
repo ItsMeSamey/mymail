@@ -50,6 +50,15 @@ class AccountSettingsDataStoreTest {
     )
 
     @Test
+    fun `legacy mark read on view preference cannot disable marking as read`() {
+        testSubject.putBoolean("mark_message_as_read_on_view", false)
+
+        assertThat(testSubject.getBoolean("mark_message_as_read_on_view", false)).isTrue()
+        assertThat(accountManager.findById(account.id)).isNotNull()
+            .prop(LegacyAccount::isMarkMessageAsReadOnView).isTrue()
+    }
+
+    @Test
     fun `renaming account updates name and profile name before saving`() {
         // Act
         testSubject.putString("account_description", "New name")

@@ -47,7 +47,7 @@ class AccountSettingsDataStore(
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean {
         return when (key) {
-            "mark_message_as_read_on_view" -> account.isMarkMessageAsReadOnView
+            "mark_message_as_read_on_view" -> true
             "mark_message_as_read_on_delete" -> account.isMarkMessageAsReadOnDelete
             "account_sync_remote_deletetions" -> account.isSyncRemoteDeletions
             "always_show_cc_bcc" -> account.isAlwaysShowCcBcc
@@ -74,7 +74,6 @@ class AccountSettingsDataStore(
 
     override fun putBoolean(key: String, value: Boolean) {
         when (key) {
-            "mark_message_as_read_on_view" -> updateValue { it.copy(isMarkMessageAsReadOnView = value) }
             "mark_message_as_read_on_delete" -> updateValue { it.copy(isMarkMessageAsReadOnDelete = value) }
             "account_sync_remote_deletetions" -> updateValue { it.copy(isSyncRemoteDeletions = value) }
             "always_show_cc_bcc" -> updateValue { it.copy(isAlwaysShowCcBcc = value) }

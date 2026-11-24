@@ -6,8 +6,13 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.MotionEvent
+import android.view.inspector.WindowInspector
+import android.widget.EditText
 import android.widget.TextView
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
+import androidx.preference.Preference
+import androidx.core.view.descendants
 import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +24,7 @@ import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
+import app.smallthings.email.legacy.ui.R
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,7 +45,7 @@ class AccountControlsInteractionTest {
         check(args.getString("visualFixtureScope") == "isolated-demo-account-controls")
         check(!args.getString("visualSourceRevision").isNullOrBlank())
         val id = checkNotNull(args.getString("visualFixture"))
-        check(id in setOf("account-root-notifications", "account-avatar-editor", "account-quote-controls"))
+        check(id in setOf("account-root-notifications", "account-avatar-editor", "account-avatar-dialogs", "account-quote-controls"))
         VisualFixtureAdapter.assertIsolatedPackage(context)
         fun assertNoActivity() = instrumentation.runOnMainSync {
             check(Stage.values().filter { it != Stage.DESTROYED }.all { stage ->
@@ -77,13 +83,25 @@ class AccountControlsInteractionTest {
                     val main = section("main")
                     reveal(main, "general", capture)
                     captureSettled("account-root")
-                    val last = reveal(main, "remove_account", capture)
                     capture.onMain {
-                        val adapter = checkNotNull(main.listView.adapter)
-                        check((adapter as PreferencePositionCallback).getPreferenceAdapterPosition("remove_account") == adapter.itemCount - 1)
-                        check(last.isShown && last.getLocalVisibleRect(Rect()))
+                        fun pref(key: String) = checkNotNull(main.findPreference<Preference>(key))
+                        check(main.findPreference<Preference>("remove_account") == null)
+                        check(main.findPreference<Preference>("mark_message_as_read_on_view") == null)
+                        check(pref("composing").parent === pref("show_pictures_enum").parent)
+                        check(pref("openpgp").parent === pref("account_client_identity").parent)
+                        check(listOf("notifications", "manage_folders", "folders", "fetching_mail", "composing", "openpgp").all { pref(it).icon != null })
+                        val remove = checkNotNull(host.findViewById<View>(R.id.delete_account))
+                        val bounds = visibleBounds(remove)
+                        check(bounds.centerX() > host.window.decorView.width / 2 && bounds.centerY() < host.window.decorView.height / 3)
+                        tap(host, host.window.decorView, remove)
                     }
-                    captureSettled("account-actions-bottom")
+                    val dialog = popup(host, capture)
+                    capture.captureViewWindow(host, dialog, "account-remove-confirmation")
+                    capture.onMain { tap(host, dialog, checkNotNull(label(dialog, resourceLabel("cancel_action")))) }
+                    await("cancelled deletion") { capture.onMain { true.takeIf { host.window.decorView.hasWindowFocus() } } }
+                    session.assertOwnedAccountsOnly()
+                    reveal(main, "folders", capture)
+                    captureSettled("account-sections")
                     val link = reveal(main, "notifications", capture)
                     capture.onMain {
                         IsolatedVisualDisplay.beforeLocalInput(host, host.window.decorView)
@@ -115,6 +133,46 @@ class AccountControlsInteractionTest {
                         if (capture.onMain { checkbox.isChecked }) toggle(false)
                     }
                     session.assertOwnedAccountsOnly()
+                } else if (id == "account-avatar-dialogs") {
+                    val original = account().profile
+                    val decor = host.window.decorView
+                    val previewLabel = resourceLabel("account_settings_avatar_preview")
+                    val color = resourceLabel("account_settings_notification_light_account_color")
+                    val edit = resourceLabel("account_settings_avatar")
+                    val icon = resourceLabel("account_settings_avatar_mode_icon")
+                    val image = resourceLabel("account_settings_avatar_mode_image")
+                    fun control(window: View, name: String) = await("control $name") {
+                        capture.onMain { label(window, name)?.takeIf { it.getLocalVisibleRect(Rect()) } }
+                    }
+                    val preview = control(decor, previewLabel)
+                    val colorAction = control(decor, color)
+                    val editAction = control(decor, edit)
+                    val mode = control(decor, icon)
+                    capture.onMain {
+                        val avatar = visibleBounds(preview)
+                        check(kotlin.math.abs(avatar.exactCenterX() - decor.width / 2f) <= 2 * context.resources.displayMetrics.density)
+                        check(visibleBounds(colorAction).centerX() < avatar.left && visibleBounds(editAction).centerX() > avatar.right)
+                        check(visibleBounds(mode).top >= avatar.bottom)
+                    }
+                    captureSettled("account-avatar-header")
+                    for ((name, action) in listOf("color" to color, "monogram" to edit, "icon" to icon, "image" to image)) {
+                        val target = control(decor, action)
+                        capture.onMain { tap(host, decor, target) }
+                        val sheet = popup(host, capture)
+                        control(sheet, previewLabel)
+                        if (name == "monogram") {
+                            capture.onMain {
+                                val editor = (sheet as ViewGroup).descendants.filterIsInstance<EditText>().single { it.isShown }
+                                check(editor.text.toString() == original.avatar.avatarMonogram)
+                                editor.setText("QA")
+                            }
+                        }
+                        val cancel = control(sheet, resourceLabel("account_settings_cancel_action"))
+                        capture.captureViewWindow(host, sheet, "account-avatar-$name-sheet")
+                        capture.onMain { tap(host, sheet, cancel) }
+                        await("avatar dialog closed") { capture.onMain { true.takeIf { decor.hasWindowFocus() && !sheet.isAttachedToWindow } } }
+                        check(account().profile == original) { "Cancelling an avatar draft changed the saved profile." }
+                    }
                 } else if (id == "account-avatar-editor") {
                     val color = resourceLabel("account_settings_general_color_title")
                     val monogram = resourceLabel("account_settings_general_avatar_monogram_title")
@@ -178,7 +236,41 @@ class AccountControlsInteractionTest {
         return context.getString(resource)
     }
 
-    private fun label(host: Activity, wanted: String): View? {
+    private fun popup(host: Activity, capture: WindowCapture) = await("owned settings dialog") {
+        capture.onMain {
+            IsolatedVisualDisplay.checkActivity(host)
+            WindowInspector.getGlobalWindowViews().singleOrNull { view ->
+                view !== host.window.decorView && view.display?.displayId == host.display?.displayId &&
+                    view.context.packageName == context.packageName && view.isAttachedToWindow &&
+                    view.hasWindowFocus() && view.isShown && view.isLaidOut
+            }
+        }
+    }
+
+    private fun visibleBounds(view: View) = Rect().also { check(view.getGlobalVisibleRect(it) && !it.isEmpty) }
+
+    private fun tap(host: Activity, window: View, target: View) {
+        IsolatedVisualDisplay.beforeLocalInput(host, window)
+        check(target.rootView === window)
+        val position = IntArray(2).also(target::getLocationInWindow)
+        val origin = IntArray(2).also(window::getLocationInWindow)
+        val bounds = Rect().also { check(target.getLocalVisibleRect(it)) }
+        val x = position[0] - origin[0] + bounds.exactCenterX()
+        val y = position[1] - origin[1] + bounds.exactCenterY()
+        check(x >= 0 && x < window.width && y >= 0 && y < window.height)
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+            try {
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                check(window.dispatchTouchEvent(event))
+            } finally { event.recycle() }
+        }
+    }
+
+    private fun label(host: Activity, wanted: String): View? = label(host.window.decorView, wanted)
+
+    private fun label(root: View, wanted: String): View? {
         fun find(view: View): View? {
             if (!view.isShown) return null
             val text = when (view) {
@@ -192,7 +284,7 @@ class AccountControlsInteractionTest {
             }
             return null
         }
-        return find(host.window.decorView)
+        return find(root)
     }
 
     private fun <T : Any> await(description: String, block: () -> T?): T {

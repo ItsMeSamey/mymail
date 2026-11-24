@@ -4,7 +4,7 @@ import android.content.Context
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
-import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -58,6 +58,7 @@ internal class McpConnectionFormView(
         addView(broker, LayoutParams(-1, -2).apply { bottomMargin = style.dp(16) })
         name.editor.filters = arrayOf(InputFilter.LengthFilter(80))
         name.editor.setSingleLine(true)
+        name.editor.imeOptions = EditorInfo.IME_ACTION_DONE
         name.editor.addTextChangedListener(watcher)
         addView(fields.view, LayoutParams(-1, -2))
         addSection(context.getString(R.string.mcp_accounts), accounts)
@@ -104,7 +105,8 @@ internal class McpConnectionFormView(
         } else snapshot.connections.any { it.id == form.id && it.revision == form.revision && it.revoked == form.revoked }
         val busy = form.id in state.busy
         editable = live && snapshot.available && !busy && !form.revoked
-        name.editor.isEnabled = editable
+        name.setEditorEnabled(editable)
+        name.setError(if (editable && form.name.isBlank()) context.getString(R.string.mcp_enter_name) else null)
         binding = true
         try {
             if (name.editor.text.toString() != form.name) {
@@ -135,7 +137,7 @@ internal class McpConnectionFormView(
         }
         accounts.requestLayout()
         noAccounts.setText(context.getString(if (choices.isEmpty()) R.string.mcp_no_accounts else R.string.mcp_select_account))
-        noAccounts.visibility = if (form.policy.accountIds.isEmpty()) VISIBLE else GONE
+        noAccounts.visibility = if (snapshot.available && form.policy.accountIds.isEmpty()) VISIBLE else GONE
         selectors.forEach { (capability, selector) ->
             selector.isEnabled = editable
             selector.bind(
@@ -145,8 +147,8 @@ internal class McpConnectionFormView(
                 environment.colors.settingsControls, environment.textDensity.density,
             )
         }
-        changed.visibility = if (live) GONE else VISIBLE
-        reload.view.visibility = if (live) GONE else VISIBLE
+        changed.visibility = if (snapshot.available && !live) VISIBLE else GONE
+        reload.view.visibility = changed.visibility
         style.bind(reload, !busy)
         val knownAccountIds = snapshot.accounts.map { it.id }.toSet()
         save.view.visibility = if (form.revoked) GONE else VISIBLE

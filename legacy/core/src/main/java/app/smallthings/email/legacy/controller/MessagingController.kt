@@ -321,22 +321,6 @@ class MessagingController internal constructor(
         return cache.isMessageHidden(messageId, folderId)
     }
 
-    private fun setFlagInCache(
-        accountId: AccountId, messageIds: List<Long>,
-        flag: Flag, newState: Boolean,
-    ) {
-        val cache = MessageListCache.getCache(accountId)
-        cache.setFlagForMessages(messageIds, flag, newState)
-    }
-
-    private fun removeFlagFromCache(
-        accountId: AccountId, messageIds: List<Long>,
-        flag: Flag,
-    ) {
-        val cache = MessageListCache.getCache(accountId)
-        cache.removeFlagForMessages(messageIds, flag)
-    }
-
     private fun setFlagForThreadsInCache(
         accountId: AccountId, threadRootIds: List<Long>,
         flag: Flag, newState: Boolean,
@@ -1111,9 +1095,10 @@ class MessagingController internal constructor(
         accountId: AccountId, messageIds: List<Long>, flag: Flag,
         newState: Boolean,
     ) {
-        setFlagInCache(accountId, messageIds, flag, newState)
-
-        putBackground("setFlag", null) { setFlagSynchronous(accountId, messageIds, flag, newState, false) }
+        val complete = MessageListCache.getCache(accountId).setFlagForMessages(messageIds, flag, newState)
+        putBackground("setFlag", null) {
+            setFlagSynchronous(accountId, messageIds, flag, newState, threadedList = false, complete = complete)
+        }
     }
 
     fun setFlagForThreads(
@@ -1122,17 +1107,22 @@ class MessagingController internal constructor(
     ) {
         setFlagForThreadsInCache(accountId, threadRootIds, flag, newState)
 
-        putBackground("setFlagForThreads", null) { setFlagSynchronous(accountId, threadRootIds, flag, newState, true) }
+        putBackground("setFlagForThreads", null) {
+            setFlagSynchronous(accountId, threadRootIds, flag, newState, threadedList = true) {
+                removeFlagForThreadsFromCache(accountId, threadRootIds, flag)
+            }
+        }
     }
 
     private fun setFlagSynchronous(
         accountId: AccountId, ids: List<Long>,
-        flag: Flag, newState: Boolean, threadedList: Boolean,
+        flag: Flag, newState: Boolean, threadedList: Boolean, complete: () -> Unit,
     ) {
         val localStore: LocalStore?
         try {
             localStore = localStoreProvider.getInstance(accountId)
         } catch (e: MessagingException) {
+            complete()
             logger.error(TAG, e) { "Couldn't get LocalStore instance" }
             return
         }
@@ -1142,13 +1132,13 @@ class MessagingController internal constructor(
         try {
             if (threadedList) {
                 localStore.setFlagForThreads(ids, flag, newState)
-                removeFlagForThreadsFromCache(accountId, ids, flag)
             } else {
                 localStore.setFlag(ids, flag, newState)
-                removeFlagFromCache(accountId, ids, flag)
             }
         } catch (e: MessagingException) {
             logger.error(TAG, e) { "Couldn't set flags in local database" }
+        } finally {
+            complete()
         }
 
         // Read folder ID and UID of messages from the database
@@ -1347,57 +1337,30 @@ class MessagingController internal constructor(
             )
         }
 
-        if (message.isSet(Flag.SEEN)) {
-            // Nothing to do if the message is already marked as read
-            return
-        }
+        if (accountManager.findById(accountId) == null) return
 
-        val account = accountManager.findById(accountId) ?: return
-
-        val markMessageAsRead = account.isMarkMessageAsReadOnView
-        if (markMessageAsRead) {
-            // Mark the message itself as read right away
-            try {
-                message.setFlagInternal(Flag.SEEN, true)
-            } catch (e: MessagingException) {
-                logger.error(TAG, e) { "Error while marking message as read" }
+        val id = message.databaseId
+        val pendingRead = MessageListCache.getCache(accountId).getFlagForMessage(id, Flag.SEEN)
+        if (message.isSet(Flag.SEEN) && pendingRead != false) {
+            // Metadata may have loaded before a manual unread finished. Check in the same queue as flag writes.
+            putBackground("verifyOpenedMessageRead", null) {
+                if (localStoreProvider.getInstance(accountId).isMessageUnread(id)) {
+                    setFlagSynchronous(accountId, listOf(id), Flag.SEEN, true, threadedList = false) {}
+                }
             }
-
-            // Also mark the message as read in the cache
-            val messageIds = listOf(message.databaseId)
-            setFlagInCache(accountId, messageIds, Flag.SEEN, true)
-        }
-
-        putBackground(
-            "markMessageAsOpened", null,
-        ) {
-            markMessageAsOpenedBlocking(accountId, message, markMessageAsRead)
-        }
-    }
-
-    private fun markMessageAsOpenedBlocking(
-        accountId: AccountId, message: LocalMessage,
-        markMessageAsRead: Boolean,
-    ) {
-        if (markMessageAsRead) {
-            markMessageAsRead(accountId, message)
         } else {
-            // Marking a message as read will automatically mark it as "not new". But if we don't mark the message
-            // as read on opening, we have to manually mark it as "not new".
-            markMessageAsNotNew(accountId, message)
+            setMessageRead(accountId, message, true)
         }
     }
 
-    private fun markMessageAsRead(accountId: AccountId, message: LocalMessage) {
-        val messageIds = listOf(message.databaseId)
-        setFlagSynchronous(accountId, messageIds, Flag.SEEN, true, false)
-    }
-
-    private fun markMessageAsNotNew(accountId: AccountId, message: LocalMessage) {
-        val messageStore = messageStoreManager.getMessageStore(accountId)
-        val folderId = message.folder.databaseId
-        val messageServerId = message.uid
-        messageStore.setNewMessageState(folderId, messageServerId, false)
+    /** Keeps the active reader in sync while opening and explicit read changes commit in order. */
+    fun setMessageRead(accountId: AccountId, message: LocalMessage, read: Boolean) {
+        try {
+            message.setFlagInternal(Flag.SEEN, read)
+        } catch (e: MessagingException) {
+            logger.error(TAG, e) { "Error updating message read state" }
+        }
+        setFlag(accountId, listOf(message.databaseId), Flag.SEEN, read)
     }
 
     fun clearNewMessages(accountId: AccountId) {

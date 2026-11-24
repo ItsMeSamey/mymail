@@ -32,6 +32,7 @@ class MessageViewContainerFragment : Fragment() {
         set(value) {
             field = value
             setMenuVisibility(value)
+            if (value) messageViewFragment?.markMessageAsOpened()
             (requireActivity() as MenuHost).invalidateMenu()
         }
 

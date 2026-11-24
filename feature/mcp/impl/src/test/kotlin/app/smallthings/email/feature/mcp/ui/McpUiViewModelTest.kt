@@ -20,6 +20,45 @@ import org.junit.Test
 class McpUiViewModelTest {
     @After fun tearDown() { Dispatchers.resetMain() }
 
+    @Test fun resumeAndRetryShareTheInFlightRefresh() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val controller = FakeController()
+        controller.snapshots.value = McpUiSnapshot(available = false)
+        val gate = CompletableDeferred<Unit>()
+        controller.refreshGate = gate
+        val vm = McpUiViewModel(controller, dispatcher)
+        vm.refresh()
+        runCurrent()
+        assertEquals(1, controller.refreshes)
+        assertTrue(vm.state.value.loading)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(false, vm.state.value.loading)
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(2, controller.refreshes)
+    }
+
+    @Test fun unavailableSnapshotKeepsTheDraftAndExpiredRequestReloadReturnsHome() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val controller = FakeController()
+        val vm = McpUiViewModel(controller, dispatcher)
+        val request = McpUiConnectionRequest("request", 7, "Agent", McpUiBroker("Broker", "example.broker"), Long.MAX_VALUE)
+        vm.openConnectionRequest(request)
+        vm.editName("Unsaved name")
+        vm.editPermission(McpUiCapability.SEND, McpUiDecision.DENY)
+        val draft = vm.state.value.form
+        controller.snapshots.value = McpUiSnapshot(available = false)
+        vm.reloadForm()
+        assertEquals(draft, vm.state.value.form)
+        controller.snapshots.value = McpUiSnapshot(connectionRequests = listOf(request.copy(expiresAtMillis = 0)))
+        vm.reloadForm()
+        assertNull(vm.state.value.form)
+        assertTrue(controller.saves.isEmpty())
+    }
+
     @Test fun approvalCompletionDoesNotDismissAnotherReview() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
@@ -236,7 +275,13 @@ class McpUiViewModelTest {
         var bodyRequests = 0
         var enabledRequest: Pair<Boolean, Long>? = null
 
-        override suspend fun refresh() = Unit
+        var refreshGate: CompletableDeferred<Unit>? = null
+        var refreshes = 0
+
+        override suspend fun refresh() {
+            refreshes++
+            refreshGate?.await()
+        }
         override suspend fun setEnabled(enabled: Boolean, expectedRevision: Long): McpUiOutcome {
             enabledRequest = enabled to expectedRevision
             return McpUiOutcome.STALE

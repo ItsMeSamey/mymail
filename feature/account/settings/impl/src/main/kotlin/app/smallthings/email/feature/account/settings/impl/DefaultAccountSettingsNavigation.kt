@@ -3,6 +3,7 @@ package app.smallthings.email.feature.account.settings.impl
 import android.view.View
 import app.smallthings.email.core.ui.navigation.NativeRouteRegistry
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigation
 import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsScreen
@@ -13,7 +14,9 @@ import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.Sendin
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.advanced.AdvancedFetchingMailSettingsScreen
 import app.smallthings.email.feature.account.settings.impl.ui.search.SearchSettingsScreen
 
-internal class DefaultAccountSettingsNavigation : AccountSettingsNavigation {
+internal class DefaultAccountSettingsNavigation(
+    private val avatarEditor: AccountAvatarEditor,
+) : AccountSettingsNavigation {
     override fun registerRoutes(
         navGraphBuilder: NativeRouteRegistry,
         onBack: () -> Unit,
@@ -26,6 +29,7 @@ internal class DefaultAccountSettingsNavigation : AccountSettingsNavigation {
                 viewModelStoreOwner = scope.viewModelStoreOwner,
                 accountId = AccountIdFactory.of(requireNotNull(scope.arguments.getString("accountId"))),
                 onBack = onBack,
+                avatarEditor = avatarEditor,
             )
         }
         navGraphBuilder.register(AccountSettingsRoute.ReadingMailSettings.BASE_PATH, listOf("accountId")) { scope ->

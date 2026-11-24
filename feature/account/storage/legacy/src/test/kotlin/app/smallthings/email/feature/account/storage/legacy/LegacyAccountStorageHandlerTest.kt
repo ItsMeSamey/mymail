@@ -210,6 +210,19 @@ class LegacyAccountStorageHandlerTest {
     }
 
     @Test
+    fun `opening messages stays read-enabled when loading or saving the legacy false setting`() {
+        val key = "$ACCOUNT_ID.markMessageAsReadOnView"
+        val storage = createStorageWithAccount(ACCOUNT_ID, mapOf(key to "false"))
+        val account = testSubject.load(ACCOUNT_ID, storage)
+        val editor = FakeStorageEditor()
+
+        testSubject.save(account.copy(isMarkMessageAsReadOnView = false), storage, editor)
+
+        assertThat(account.isMarkMessageAsReadOnView).isTrue()
+        assertThat(editor.values[key]).isEqualTo("true")
+    }
+
+    @Test
     fun `legacy reply placement should load and save with reply above the quote`() {
         val key = "$ACCOUNT_ID.replyAfterQuote"
         val storage = createStorageWithAccount(ACCOUNT_ID, mapOf(key to "true"))
@@ -481,7 +494,6 @@ class LegacyAccountStorageHandlerTest {
             isOpenPgpHideSignOnly = false,
             isOpenPgpEncryptSubject = false,
             isOpenPgpEncryptAllDrafts = false,
-            isMarkMessageAsReadOnView = false,
             isMarkMessageAsReadOnDelete = false,
             isAlwaysShowCcBcc = true,
             isRemoteSearchFullText = true,

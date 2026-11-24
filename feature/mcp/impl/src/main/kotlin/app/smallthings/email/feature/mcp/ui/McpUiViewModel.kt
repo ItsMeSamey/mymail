@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.smallthings.email.feature.mcp.impl.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,11 +43,14 @@ internal class McpUiViewModel(
     val state = mutable.asStateFlow()
     val snapshots = controller.snapshots
     private var reviewGeneration = 0L
+    private var refreshJob: Job? = null
 
     init { refresh() }
 
     fun refresh() {
-        viewModelScope.launch {
+        if (refreshJob?.isActive == true) return
+        if (!snapshots.value.available) mutable.update { it.copy(loading = true, notice = null) }
+        refreshJob = viewModelScope.launch {
             try {
                 withContext(ioDispatcher) { controller.refresh() }
             } catch (cancelled: CancellationException) {
@@ -106,8 +110,10 @@ internal class McpUiViewModel(
     fun reloadForm() {
         val form = mutable.value.form ?: return
         val snapshot = snapshots.value
+        if (!snapshot.available || form.id in mutable.value.busy) return
         if (form.request) {
-            snapshot.connectionRequests.find { it.id == form.id }?.let(::openConnectionRequest) ?: home()
+            snapshot.connectionRequests.find { it.id == form.id && it.expiresAtMillis > System.currentTimeMillis() }
+                ?.let(::openConnectionRequest) ?: home()
         } else {
             snapshot.connections.find { it.id == form.id }?.let(::openConnection) ?: home()
         }

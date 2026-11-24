@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import android.content.Context;
 
@@ -19,6 +21,7 @@ import app.smallthings.email.feature.notification.api.content.AuthenticationErro
 import app.smallthings.email.feature.notification.api.content.Notification;
 import org.mockito.ArgumentCaptor;
 import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener;
+import app.smallthings.email.compat.legacy.message.controller.MessageReference;
 import app.smallthings.email.legacy.LegacyMail;
 import app.smallthings.email.legacy.LegacyMailRobolectricTest;
 import app.smallthings.email.legacy.backend.BackendManager;
@@ -35,6 +38,7 @@ import app.smallthings.email.legacy.mailstore.LocalFolder;
 import app.smallthings.email.legacy.mailstore.LocalMessage;
 import app.smallthings.email.legacy.mailstore.LocalStore;
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider;
+import app.smallthings.email.legacy.mailstore.MessageListCache;
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager;
 import app.smallthings.email.legacy.mailstore.OutboxState;
 import app.smallthings.email.legacy.mailstore.OutboxStateRepository;
@@ -76,7 +80,10 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.timeout;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -189,6 +196,108 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
     public void tearDown() throws Exception {
         controller.stop();
         autoClose();
+    }
+
+    @Test
+    public void openingUnreadMessageWithLegacyReadSettingDisabled_marksOnlyThatMessageRead() throws MessagingException {
+        LegacyAccount legacyAccount = mock(LegacyAccount.class);
+        when(legacyAccount.getId()).thenReturn(accountId);
+        when(legacyAccount.isMarkMessageAsReadOnView()).thenReturn(false);
+        when(accountManager.findById(accountId)).thenReturn(legacyAccount);
+        when(localNewMessage1.getDatabaseId()).thenReturn(41L);
+        when(localNewMessage1.makeMessageReference()).thenReturn(new MessageReference(accountId, FOLDER_ID, "41"));
+
+        controller.markMessageAsOpened(accountId, localNewMessage1);
+
+        verify(localNewMessage1).setFlagInternal(Flag.SEEN, true);
+        verify(localStore, timeout(3000)).setFlag(Collections.singletonList(41L), Flag.SEEN, true);
+        verify(localStore, never()).setFlagForThreads(ArgumentMatchers.anyList(), eq(Flag.SEEN), eq(true));
+    }
+
+    @Test
+    public void manualUnreadAfterOpen_preservesLatestReadStateUntilBothWritesComplete() throws Exception {
+        long id = 41L;
+        List<Long> ids = Collections.singletonList(id);
+        when(localNewMessage1.getDatabaseId()).thenReturn(id);
+        when(localNewMessage1.makeMessageReference()).thenReturn(new MessageReference(accountId, FOLDER_ID, "41"));
+        MessageListCache cache = MessageListCache.getCache(accountId);
+
+        CountDownLatch readStarted = new CountDownLatch(1);
+        CountDownLatch allowRead = new CountDownLatch(1);
+        CountDownLatch unreadStarted = new CountDownLatch(1);
+        CountDownLatch allowUnread = new CountDownLatch(1);
+        CountDownLatch drained = new CountDownLatch(1);
+        doAnswer(call -> {
+            readStarted.countDown();
+            allowRead.await();
+            return null;
+        }).when(localStore).setFlag(ids, Flag.SEEN, true);
+        doAnswer(call -> {
+            unreadStarted.countDown();
+            allowUnread.await();
+            return null;
+        }).when(localStore).setFlag(ids, Flag.SEEN, false);
+
+        try {
+            controller.markMessageAsOpened(accountId, localNewMessage1);
+            assertTrue(readStarted.await(3, TimeUnit.SECONDS));
+            controller.setMessageRead(accountId, localNewMessage1, false);
+            verify(localNewMessage1).setFlagInternal(Flag.SEEN, false);
+            assertEquals(Boolean.FALSE, cache.getFlagForMessage(id, Flag.SEEN));
+
+            allowRead.countDown();
+            assertTrue(unreadStarted.await(3, TimeUnit.SECONDS));
+            assertEquals(Boolean.FALSE, cache.getFlagForMessage(id, Flag.SEEN));
+            controller.putBackground("drain", null, drained::countDown);
+        } finally {
+            allowRead.countDown();
+            allowUnread.countDown();
+        }
+        assertTrue(drained.await(3, TimeUnit.SECONDS));
+        assertNull(cache.getFlagForMessage(id, Flag.SEEN));
+    }
+
+    @Test
+    public void reopeningBeforeManualUnreadCommits_marksReadEvenWhenLoadedModelStillSaysRead() throws Exception {
+        long id = 41L;
+        List<Long> ids = Collections.singletonList(id);
+        when(localNewMessage1.getDatabaseId()).thenReturn(id);
+        when(localNewMessage2.getDatabaseId()).thenReturn(id);
+        when(localNewMessage2.isSet(Flag.SEEN)).thenReturn(true);
+        when(localNewMessage2.makeMessageReference()).thenReturn(new MessageReference(accountId, FOLDER_ID, "41"));
+        CountDownLatch allowUnread = new CountDownLatch(1);
+        doAnswer(call -> {
+            allowUnread.await();
+            return null;
+        }).when(localStore).setFlag(ids, Flag.SEEN, false);
+
+        try {
+            controller.setMessageRead(accountId, localNewMessage1, false);
+            controller.markMessageAsOpened(accountId, localNewMessage2);
+            assertEquals(Boolean.TRUE, MessageListCache.getCache(accountId).getFlagForMessage(id, Flag.SEEN));
+        } finally {
+            allowUnread.countDown();
+        }
+        verify(localStore, timeout(3000)).setFlag(ids, Flag.SEEN, true);
+    }
+
+    @Test
+    public void openingFromStaleReadMetadata_checksCommittedStateAndSkipsAlreadyReadWrites() throws Exception {
+        long id = 41L;
+        List<Long> ids = Collections.singletonList(id);
+        when(localNewMessage1.getDatabaseId()).thenReturn(id);
+        when(localNewMessage1.isSet(Flag.SEEN)).thenReturn(true);
+        when(localNewMessage1.makeMessageReference()).thenReturn(new MessageReference(accountId, FOLDER_ID, "41"));
+        when(localStore.isMessageUnread(id)).thenReturn(true, false);
+
+        controller.markMessageAsOpened(accountId, localNewMessage1);
+        controller.markMessageAsOpened(accountId, localNewMessage1);
+        CountDownLatch drained = new CountDownLatch(1);
+        controller.putBackground("drain", null, drained::countDown);
+
+        assertTrue(drained.await(3, TimeUnit.SECONDS));
+        verify(localStore).setFlag(ids, Flag.SEEN, true);
+        verify(localStore, org.mockito.Mockito.times(2)).isMessageUnread(id);
     }
 
     @Test

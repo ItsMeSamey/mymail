@@ -8,9 +8,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Space
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -29,6 +31,7 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeTopBarAction
+import smallthingz.ui.components.NativeToolbarActionTone
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
@@ -53,9 +56,11 @@ internal class McpSettingsActivity : BaseActivity() {
     private lateinit var root: McpSettingsRoot
     private lateinit var body: LinearLayout
     private lateinit var notice: ParagraphView
-    private lateinit var title: ParagraphView
-    private lateinit var back: NativeTopBarAction
-    private lateinit var topBar: NativeCenteredTopBarLayout
+    private lateinit var topBar: McpSettingsToolbar
+    private lateinit var scroll: ScrollView
+    private lateinit var retry: McpButton
+    private lateinit var style: McpNativeStyle
+    private var listScrollY = 0
     private lateinit var environment: ReverbUiEnvironment
     private var page: View? = null
     private var pageKey: Pair<String, Boolean>? = null
@@ -73,18 +78,14 @@ internal class McpSettingsActivity : BaseActivity() {
         environment = reverbUiEnvironment()
         restoredId = savedInstanceState?.getString(ROUTE_ID)
         restoredRequest = savedInstanceState?.getBoolean(ROUTE_REQUEST) ?: false
-        root = McpSettingsRoot(this).apply { orientation = LinearLayout.VERTICAL }
-        val env = environment
-        title = ParagraphView(this, env.appearance.typography[NativeTypographyRole.TITLE_LARGE],
-            env.textDensity, env.fontResolver, env.colors.onSurface)
-        back = NativeTopBarAction(this, env.textDensity.density, inputRoot = { null },
-            description = getString(R.string.mcp_back), initialTint = env.colors.onSurface).apply {
-            filterTouchesWhenObscured = true
-            setGlyph(requireNotNull(ContextCompat.getDrawable(this@McpSettingsActivity, R.drawable.mcp_arrow_back)),
-                env.colors.onSurface)
+        root = McpSettingsRoot(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
         }
-        topBar = NativeCenteredTopBarLayout(this, env.textDensity.density, back, title, View(this))
-        root.addView(topBar, LinearLayout.LayoutParams(-1, -2))
+        val env = environment
+        style = McpNativeStyle(this, env)
+        topBar = McpSettingsToolbar(this, env) { onBackPressedDispatcher.onBackPressed() }
+        root.addView(topBar.view, LinearLayout.LayoutParams(-1, -2))
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val inset = (16 * env.textDensity.density).roundToInt()
@@ -95,7 +96,10 @@ internal class McpSettingsActivity : BaseActivity() {
         body.addView(notice, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = (12 * env.textDensity.density).roundToInt()
         })
-        val scroll = ScrollView(this).apply {
+        notice.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        retry = style.button(getString(R.string.mcp_reload), false) { vm.refresh() }
+        body.addView(retry.view, LinearLayout.LayoutParams(-2, -2))
+        scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             addView(body)
@@ -148,27 +152,34 @@ internal class McpSettingsActivity : BaseActivity() {
 
     private fun render(snapshot: McpUiSnapshot, state: McpUiViewState) {
         val env = environment
-        topBar.bindDensity(env.textDensity.density)
-        title.setTypography(env.appearance.typography[NativeTypographyRole.TITLE_LARGE], env.textDensity, env.fontResolver)
-        title.animateTextColor(env.colors.onSurface)
-        title.setText(getString(if (state.form == null) app.smallthings.email.feature.mcp.api.R.string.mcp_agent_access
-            else R.string.mcp_connections))
-        back.bindAction(env.textDensity.density, state.form?.id !in state.busy,
-            env.colors.onSurface, env.colors.onSurface) { onBackPressedDispatcher.onBackPressed() }
+        topBar.bind(env, getString(if (state.form == null) app.smallthings.email.feature.mcp.api.R.string.mcp_agent_access
+            else R.string.mcp_connection_settings), state.form?.id !in state.busy)
+        style.bind(env)
         notice.setTypography(env.appearance.typography[NativeTypographyRole.BODY_MEDIUM], env.textDensity, env.fontResolver)
         notice.animateTextColor(env.colors.onSurfaceVariant)
-        val message = state.notice ?: if (!snapshot.available) R.string.mcp_unavailable
-            else if (state.loading || state.reviewLoadingId != null) R.string.mcp_loading else null
+        val message = when {
+            state.loading -> R.string.mcp_loading
+            !snapshot.available -> R.string.mcp_unavailable
+            state.notice != null -> state.notice
+            state.reviewLoadingId != null -> R.string.mcp_loading
+            else -> null
+        }
         notice.visibility = if (message == null) View.GONE else View.VISIBLE
         notice.setText(message?.let(::getString).orEmpty())
+        retry.view.visibility = if (!snapshot.available && !state.loading) View.VISIBLE else View.GONE
         val form = state.form
         val key = form?.let { it.id to it.request }
         if (page == null || key != pageKey) {
+            if (page is McpConnectionsView) listScrollY = scroll.scrollY
+            if (page is McpConnectionFormView) WindowCompat.getInsetsController(window, root).hide(WindowInsetsCompat.Type.ime())
+            root.requestFocus()
             (page as? AutoCloseable)?.close()
             page?.let(body::removeView)
             page = if (form == null) McpConnectionsView(this, env, vm, ::openBrokerConsent) else McpConnectionFormView(this, env, form, vm)
             pageKey = key
             body.addView(page, LinearLayout.LayoutParams(-1, -2))
+            val scrollY = if (form == null) listScrollY else 0
+            scroll.doOnNextLayout { if (pageKey == key) scroll.scrollTo(0, scrollY) }
         }
         when (val current = page) {
             is McpConnectionsView -> current.bind(snapshot, state, env)
@@ -233,7 +244,8 @@ internal class McpSettingsActivity : BaseActivity() {
     }
 
     private fun cancelSettingsInput() {
-        if (::back.isInitialized) back.cancelInput()
+        if (::topBar.isInitialized) topBar.cancelInput()
+        if (::style.isInitialized) style.cancelInput()
         when (val current = page) {
             is McpConnectionsView -> current.cancelInput()
             is McpConnectionFormView -> current.cancelInput()
@@ -263,7 +275,8 @@ internal class McpSettingsActivity : BaseActivity() {
         recoverySheet = null
         (page as? AutoCloseable)?.close()
         page = null
-        if (::back.isInitialized) back.cancelInput()
+        if (::topBar.isInitialized) topBar.cancelInput()
+        if (::style.isInitialized) style.close()
         super.onDestroy()
     }
 
@@ -271,6 +284,35 @@ internal class McpSettingsActivity : BaseActivity() {
         const val ROUTE_ID = "mcp.route.id"
         const val ROUTE_REQUEST = "mcp.route.request"
     }
+}
+
+internal class McpSettingsToolbar(context: Context, env: ReverbUiEnvironment, private val onBack: () -> Unit) {
+    private val title = ParagraphView(context, env.appearance.typography[env.appearance.toolbars.centeredTitleRole],
+        env.textDensity, env.fontResolver, env.colors.onSurface).also { ViewCompat.setAccessibilityHeading(it, true) }
+    private val back = NativeTopBarAction(context, env.textDensity.density, inputRoot = { null },
+        description = context.getString(R.string.mcp_back), selectionWrapper = true, rolePresent = true,
+        initialTint = env.colors.onSurface).apply {
+        val glyph = requireNotNull(ContextCompat.getDrawable(context, R.drawable.mcp_arrow_back)).mutate()
+        glyph.setTint(env.colors.onSurface)
+        setGlyph(glyph, env.colors.onSurface)
+        filterTouchesWhenObscured = true
+    }
+    // The shared bar measures both slots with AT_MOST. An empty Space has zero intrinsic width.
+    val view = NativeCenteredTopBarLayout(context, env.textDensity.density, back, title, Space(context))
+
+    fun bind(env: ReverbUiEnvironment, label: String, backEnabled: Boolean) {
+        val recipe = env.appearance.toolbars
+        val ink = recipe.contentColor(env.colors)
+        view.bindStyle(env.textDensity.density, recipe)
+        title.setTypography(env.appearance.typography[recipe.centeredTitleRole], env.textDensity, env.fontResolver)
+        title.animateTextColor(ink)
+        title.setText(label)
+        back.bindStyle(recipe.action)
+        back.setSurfacePaletteImmediately(recipe.actionFill(env.colors), recipe.actionOutline(env.colors, NativeToolbarActionTone.NEUTRAL))
+        back.bindAction(env.textDensity.density, backEnabled, ink, ink, onBack)
+    }
+
+    fun cancelInput() = back.cancelInput()
 }
 
 /** Blocks obscured input before descendants dispatch native actions. */

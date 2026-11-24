@@ -131,7 +131,14 @@ class AccountSettingsDescriptions {
                 new V(80, null)
         ));
         s.put("markMessageAsReadOnView", Settings.versions(
-                new V(7, new BooleanSetting(true))
+                new V(7, new BooleanSetting(true) {
+                    @Override
+                    public Boolean fromString(String value) throws InvalidSettingValueException {
+                        // Older backups and unsaved legacy preferences may contain false.
+                        super.fromString(value);
+                        return true;
+                    }
+                })
         ));
         s.put("markMessageAsReadOnDelete", Settings.versions(
                 new V(63, new BooleanSetting(true))

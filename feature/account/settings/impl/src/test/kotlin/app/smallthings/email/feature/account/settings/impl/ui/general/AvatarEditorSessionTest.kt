@@ -1,0 +1,83 @@
+package app.smallthings.email.feature.account.settings.impl.ui.general
+
+import android.net.Uri
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
+import com.eygraber.uri.toKmpUri
+import kotlin.test.Test
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.avatar.Avatar
+import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract.Event
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+internal class AvatarEditorSessionTest {
+    private val saved = Avatar.Image(AccountIdFactory.create(), "file:///account-avatars/saved.png")
+    private val picked = Uri.parse("content://test-images/new.png")
+
+    @Test
+    fun `image picker cancellation leaves the saved image and draft unchanged`() {
+        val editor = AvatarEditorSession()
+        val draft = AvatarEditorDraft.Image(saved, 0).also { editor.draft = it }
+
+        assertThat(editor.beginImageSelection(draft)).isEqualTo(true)
+        editor.finishImageSelection(null)
+
+        assertThat(draft.awaitingImage).isEqualTo(false)
+        assertThat(draft.toEvent()).isNull()
+        assertThat(draft.avatar).isEqualTo(saved)
+    }
+
+    @Test
+    fun `replacement result builds a save event without replacing the saved image in the draft`() {
+        val editor = AvatarEditorSession()
+        val draft = AvatarEditorDraft.Image(saved, 0).also { editor.draft = it }
+
+        assertThat(editor.beginImageSelection(draft)).isEqualTo(true)
+        editor.finishImageSelection(picked)
+
+        assertThat(draft.toEvent()).isEqualTo(Event.OnAvatarImagePicked(picked.toKmpUri()))
+        assertThat(draft.avatar).isEqualTo(saved)
+    }
+
+    @Test
+    fun `failed save keeps picked preview available and success retires the draft`() {
+        val editor = AvatarEditorSession()
+        val draft = AvatarEditorDraft.Image(saved, 0).also { editor.draft = it }
+        assertThat(editor.beginImageSelection(draft)).isEqualTo(true)
+        editor.finishImageSelection(picked)
+
+        editor.commitImage(draft) { complete ->
+            assertThat(draft.saving).isEqualTo(true)
+            complete(false)
+        }
+
+        assertThat(editor.draft).isEqualTo(draft)
+        assertThat(draft.saving).isEqualTo(false)
+        assertThat(draft.saveFailed).isEqualTo(true)
+        assertThat(draft.selectedImage).isEqualTo(picked)
+
+        editor.commitImage(draft) { complete -> complete(true) }
+
+        assertThat(editor.draft).isNull()
+    }
+
+    @Test
+    fun `result delivered after closing the requesting draft cannot reach a new editor`() {
+        val editor = AvatarEditorSession()
+        val original = AvatarEditorDraft.Image(saved, 0).also { editor.draft = it }
+        assertThat(editor.beginImageSelection(original)).isEqualTo(true)
+
+        val reopened = AvatarEditorDraft.Image(saved, 0).also { editor.draft = it }
+        assertThat(editor.beginImageSelection(reopened)).isEqualTo(false)
+        editor.finishImageSelection(picked)
+
+        assertThat(original.toEvent()).isNull()
+        assertThat(reopened.toEvent()).isNull()
+        assertThat(editor.beginImageSelection(reopened)).isEqualTo(true)
+    }
+}

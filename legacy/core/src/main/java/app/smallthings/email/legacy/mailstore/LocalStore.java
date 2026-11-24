@@ -823,6 +823,15 @@ public class LocalStore {
         void postDbWork();
     }
 
+    public boolean isMessageUnread(long messageId) throws MessagingException {
+        return database.execute(false, db -> {
+            try (Cursor cursor = db.rawQuery("SELECT 1 FROM messages WHERE id = ? AND empty = 0 AND read = 0",
+                    new String[] { Long.toString(messageId) })) {
+                return cursor.moveToFirst();
+            }
+        });
+    }
+
     /**
      * Change the state of a flag for a list of messages.
      *

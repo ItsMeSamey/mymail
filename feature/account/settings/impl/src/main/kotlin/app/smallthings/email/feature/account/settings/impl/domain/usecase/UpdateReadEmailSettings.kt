@@ -23,10 +23,6 @@ internal class UpdateReadEmailSettings(
 
     private fun LegacyAccount.updatedWith(command: UpdateReadMessageSettingsCommand): LegacyAccount {
         return when (command) {
-            is UpdateReadMessageSettingsCommand.UpdateIsMarkMessageAsReadOnView -> {
-                copy(isMarkMessageAsReadOnView = command.value)
-            }
-
             is UpdateReadMessageSettingsCommand.UpdateShowPictures -> {
                 when (command.value) {
                     ShowPictures.NEVER.name -> copy(showPictures = ShowPictures.NEVER)
