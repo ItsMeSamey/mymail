@@ -75,6 +75,10 @@ internal object IsolatedVisualDisplay {
 
     fun checkActivity(activity: Activity) { active?.checkActivity(activity) }
 
+    fun checkChild(owner: Activity, child: Activity, component: String) {
+        checkNotNull(active).checkChild(owner, child, component)
+    }
+
     fun snapshot(activity: Activity, decor: View): String? = active?.snapshot(activity, decor)
 
     fun beforeLocalInput(activity: Activity, decor: View) {
@@ -229,6 +233,17 @@ internal object IsolatedVisualDisplay {
             check(activity.packageName == EXPECTED_PACKAGE && activity.applicationInfo.uid == Process.myUid())
             check(!activity.isFinishing && !activity.isDestroyed && activity.taskId >= 0)
             check(activity.display?.displayId == displayId)
+        }
+
+        /** A child opened normally by an owned Activity must share its newly created private task. */
+        fun checkChild(owner: Activity, child: Activity, component: String) {
+            checkActivity(owner)
+            check(child !== owner && child !in baseline && child.taskId == owner.taskId && child.taskId !in baselineTasks)
+            check(child.display?.displayId == displayId && child.packageName == EXPECTED_PACKAGE &&
+                child.applicationInfo.uid == Process.myUid() && child.javaClass.name == component &&
+                child.intent.component?.className == component)
+            launched.add(child)
+            checkActivity(child)
         }
 
         fun snapshot(activity: Activity, decor: View): String {
