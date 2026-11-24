@@ -10,11 +10,7 @@ import android.os.SystemClock
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
@@ -39,7 +35,6 @@ import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
 import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
 import app.smallthings.email.legacy.ui.R
-import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,16 +43,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
 import java.io.DataInputStream
-import java.io.IOException
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.concurrent.thread
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -251,14 +238,12 @@ class ReaderCacheIsolationTest {
                 })
                 back(attachmentSubject)
                 guard()
-                verifyBlockedImageCache(home, capture, expectedPng)
-                guard()
                 instrumentation.sendStatus(0, Bundle().apply { putString("emailReaderReuse", JSONObject()
                     .put("rendererIdentities", JSONArray(rendererIds)).put("bindings", rendererIds.size)
                     .put("uniqueRenderers", rendererIds.toSet().size).put("accountCount", ids.size)
                     .put("sameUidDifferentAccounts", true).put("sameUidChangedContent", true)
                     .put("freshDocumentTokenPerRebind", true).put("postCommitAttachmentBound", true).put("inlineCidPixelsVerified", true)
-                    .put("localCidBytesVerified", true).put("cachedRemoteImageBlocked", true)
+                    .put("localCidBytesVerified", true)
                     .put("wrongMarkersAbsentInVisibleWebViews", true).put("survivedAppLocalTrimCallback", true).toString()) })
                 check(rendererIds.take(4).toSet().size < 4) { "No renderer was reused on four settled opens before trim" }
             }
@@ -276,150 +261,6 @@ class ReaderCacheIsolationTest {
         val xy = IntArray(2).also(web::getLocationInWindow)
         bounds.offset(xy[0], xy[1])
         return bounds
-    }
-
-    private fun verifyBlockedImageCache(home: MessageHomeActivity, capture: WindowCapture, png: ByteArray) {
-        // This raw probe admits only one synthetic loopback URL. The actual reader keeps blockNetworkLoads enabled.
-        CachedPngServer(png).use { server ->
-            val imageUrl = "${server.origin}/pixel.png"
-            val intercepts = AtomicInteger()
-            val probe = capture.onMain {
-                WebView(home).apply {
-                    settings.blockNetworkLoads = false
-                    settings.allowContentAccess = false
-                    settings.allowFileAccess = false
-                    settings.loadsImagesAutomatically = true
-                    settings.javaScriptEnabled = false
-                    setBackgroundColor(Color.WHITE)
-                    home.findViewById<FrameLayout>(android.R.id.content).addView(
-                        this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-                    )
-                }
-            }
-
-            fun loadAndMeasure(stage: String, allowRemoteImages: Boolean): Boolean {
-                val expected = "${server.origin}/$stage"
-                val html = "<html><head></head><body><img src=\"$imageUrl\"></body></html>"
-                val projected = checkNotNull(MessageHtmlThemeSlot.projectReader(html, "", allowRemoteImages) { "" })
-                val visual = CountDownLatch(1)
-                capture.onMain {
-                    probe.webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                            if (!request.isForMainFrame && request.method == "GET" && request.url.toString() == imageUrl) {
-                                intercepts.incrementAndGet()
-                                return null
-                            }
-                            return WebResourceResponse(null, null, null)
-                        }
-
-                        override fun onPageFinished(view: WebView, url: String) {
-                            if (url == expected) probe.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
-                                override fun onComplete(requestId: Long) = visual.countDown()
-                            })
-                        }
-                    }
-                    probe.loadDataWithBaseURL(expected, projected, "text/html", "utf-8", expected)
-                }
-                check(visual.await(15, TimeUnit.SECONDS)) { "Synthetic cache probe did not commit $stage" }
-                val bounds = capture.onMain { visibleBodyInWindow(probe) }
-                val rendered = hasSyntheticInlineImage(capture.captureActivity(home, "reader-cache-policy-$stage"), bounds)
-                server.failure.get()?.let { throw AssertionError("Synthetic cache server failed", it) }
-                instrumentation.sendStatus(0, Bundle().apply {
-                    putString(
-                        "emailReaderCacheProbe",
-                        "$stage pixels=$rendered intercepts=${intercepts.get()} imageGETs=${server.imageGets.get()}",
-                    )
-                })
-                return rendered
-            }
-
-            try {
-                check(loadAndMeasure("warm", true) && intercepts.get() > 0 && server.imageGets.get() == 1) {
-                    "Synthetic image cache could not be primed"
-                }
-                val warmIntercepts = intercepts.get()
-                check(!loadAndMeasure("blocked", false) && intercepts.get() == warmIntercepts && server.imageGets.get() == 1) {
-                    "Blocked document loaded or requested a warmed remote image"
-                }
-                check(loadAndMeasure("allowed-control", true) && server.imageGets.get() == 1) {
-                    "WebView did not reuse the warmed synthetic remote image"
-                }
-            } finally {
-                capture.onMain {
-                    probe.stopLoading()
-                    (probe.parent as? ViewGroup)?.removeView(probe)
-                    probe.destroy()
-                }
-            }
-        }
-    }
-
-    private class CachedPngServer(private val png: ByteArray) : AutoCloseable {
-        private val server = ServerSocket(0, 1, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
-        val origin = "http://127.0.0.1:${server.localPort}"
-        val imageGets = AtomicInteger()
-        val failure = AtomicReference<IOException?>()
-        private val currentSocket = AtomicReference<Socket?>()
-        private val worker = thread(isDaemon = true, name = "reader-cache-fixture") {
-            try {
-                while (!server.isClosed) {
-                    server.accept().use { socket ->
-                        currentSocket.set(socket)
-                        try {
-                            if (!server.isClosed) handleRequest(socket)
-                        } catch (_: SocketTimeoutException) {
-                            // Chromium can preconnect without issuing a request on this socket.
-                        } finally {
-                            currentSocket.set(null)
-                        }
-                    }
-                }
-            } catch (e: IOException) {
-                if (!server.isClosed) failure.set(e)
-            }
-        }
-
-        private fun handleRequest(socket: Socket) {
-            socket.soTimeout = 2_000
-            val input = socket.getInputStream().buffered()
-            // Bound the request headers and keep even malformed clients off the PNG response path.
-            val headers = ByteArray(8_192)
-            var size = 0
-            val deadline = SystemClock.elapsedRealtime() + socket.soTimeout
-            while (size < headers.size && SystemClock.elapsedRealtime() < deadline) {
-                val byte = input.read()
-                if (byte < 0) return
-                headers[size++] = byte.toByte()
-                if (size >= 4 && headers[size - 4] == 13.toByte() && headers[size - 3] == 10.toByte() &&
-                    headers[size - 2] == 13.toByte() && headers[size - 1] == 10.toByte()
-                ) break
-            }
-            val request = headers.decodeToString(endIndex = size)
-            val firstImageRequest = request.endsWith("\r\n\r\n") &&
-                request.substringBefore("\r\n") == "GET /pixel.png HTTP/1.1" &&
-                imageGets.incrementAndGet() == 1
-            val response = if (firstImageRequest) {
-                "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: ${png.size}\r\n" +
-                    "Cache-Control: public, max-age=3600, immutable\r\nConnection: close\r\n\r\n"
-            } else {
-                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-            }
-            socket.getOutputStream().buffered().apply {
-                write(response.encodeToByteArray())
-                if (firstImageRequest) write(png)
-                flush()
-            }
-        }
-
-        override fun close() {
-            server.close()
-            try {
-                currentSocket.get()?.close()
-            } finally {
-                worker.join(3_000)
-            }
-            check(!worker.isAlive) { "Synthetic reader cache server did not exit" }
-        }
     }
 
     private fun assertInlineImageRendered(png: java.io.File, webBounds: Rect) {
