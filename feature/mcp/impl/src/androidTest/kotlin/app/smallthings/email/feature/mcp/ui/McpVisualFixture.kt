@@ -71,7 +71,7 @@ internal class McpVisualFixture private constructor(
             isAppearanceLightStatusBars = !darkTheme
             isAppearanceLightNavigationBars = !darkTheme
         }
-        root = LinearLayout(host).apply {
+        root = McpSettingsRoot(host).apply {
             orientation = LinearLayout.VERTICAL
             background = environment.appearance.backdrops.pageBackground(environment.colors)
             isFocusableInTouchMode = true
@@ -201,7 +201,12 @@ internal class McpVisualFixture private constructor(
             requireLargeMcpFont(window.context)
             mcpLargeTextMetrics(window.decorView)
         }
+        val header = checkNotNull(toolbar).view
+        val location = IntArray(2).also(header::getLocationInWindow)
         return JSONObject()
+            // The outermost toolbar gutter is unobstructed by the inset Back action in either direction.
+            .put("backdropSampleX", location[0] + 1)
+            .put("backdropSampleY", location[1] + header.height / 2)
             .put("largeTextMetrics", largeText ?: JSONObject.NULL)
             .put("sourceRevision", sourceRevision)
             .put("fixtureVersion", 2)

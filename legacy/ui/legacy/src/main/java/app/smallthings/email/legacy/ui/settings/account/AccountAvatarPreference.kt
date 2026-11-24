@@ -115,7 +115,7 @@ private class AccountAvatarHeader(context: Context) : LinearLayout(context), Def
             addView(editAction, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(16) })
         }
         addView(hero, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        addView(selectorTarget, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        addView(selectorTarget, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(12)
         })
         selector.onSelectionRequest = { id ->

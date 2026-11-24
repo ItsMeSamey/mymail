@@ -86,6 +86,14 @@ internal class McpVisualWindowCapture(
                 }
             }
             val image = checkNotNull(stable)
+            if (kind == "activity") {
+                val actual = image.getPixel(supplied.getInt("backdropSampleX"), supplied.getInt("backdropSampleY"))
+                val surface = supplied.getJSONObject("palette").getInt("surface")
+                // The shared background grain varies each sRGB channel by at most 17.
+                check(listOf(16, 8, 0).all { shift ->
+                    kotlin.math.abs(((actual ushr shift) and 255) - ((surface ushr shift) and 255)) <= 18
+                }) { "Rendered toolbar backdrop differs from the selected palette." }
+            }
             assertPrivacy()
             val appInfo = owner.applicationInfo
             val testInfo = instrumentation.context.applicationInfo

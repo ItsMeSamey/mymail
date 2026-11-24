@@ -8,18 +8,23 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import app.smallthings.email.backend.api.BackendStorageFactory
+import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.managefolders.FolderSettingsFragment
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 import smallthingz.ui.text.view.ParagraphView
 
 /** Real production screens, opened only in the synthetic offline visual application. */
@@ -36,14 +41,14 @@ class SettingsScreenCaptureTest {
         check(args.getString("visualFixtureScope") == "isolated-demo-settings-screens")
         check(!args.getString("visualSourceRevision").isNullOrBlank())
         val id = checkNotNull(args.getString("visualFixture"))
-        check(id in setOf("settings-agent", "settings-agent-baseline", "manage-folders"))
+        check(id in setOf("settings-agent", "settings-agent-baseline", "manage-folders", "manage-folder-actions"))
         VisualFixtureAdapter.assertIsolatedPackage(context)
         assertNoActivities()
         val session = HomeOverviewVisualFixtures.seed(context)
         try {
             IsolatedVisualDisplay.runIfRequested {
                 val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
-                if (id == "manage-folders") {
+                if (id == "manage-folders" || id == "manage-folder-actions") {
                     val intent = Intent(context, ManageFoldersActivity::class.java).putExtra("account", session.accountId.toString())
                     val host = IsolatedVisualDisplay.startActivity(intent)
                     val list = await("populated folder list") {
@@ -54,6 +59,12 @@ class SettingsScreenCaptureTest {
                     capture.onMain { tap(host, host.window.decorView, inbox) }
                     await("folder settings") { capture.onMain { label(host.window.decorView, host.getString(R.string.folder_settings_in_top_group_label))?.takeIf(::visible) } }
                     capture.captureActivity(host, "manage-folder-detail")
+                    if (id == "manage-folder-actions") {
+                        checkFolderActions(host as ManageFoldersActivity, capture)
+                        val storedIds = GlobalContext.get().get<BackendStorageFactory>().createBackendStorage(session.accountId)
+                            .getFolder("inbox").getMessageServerIds()
+                        check(storedIds == HomeOverviewVisualFixtures.expectedInboxMessageIds)
+                    }
                 } else {
                     val host = IsolatedVisualDisplay.startActivity(Intent(context, SettingsActivity::class.java))
                     val title = string("mcp_agent_access")
@@ -93,6 +104,39 @@ class SettingsScreenCaptureTest {
         }
     }
 
+    private fun checkFolderActions(host: ManageFoldersActivity, capture: WindowCapture) {
+        val decor = host.window.decorView
+        val more = host.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description)
+        val overflow = await("folder settings overflow") { capture.onMain { label(decor, more)?.takeIf(::visible) } }
+        capture.onMain { tap(host, decor, overflow) }
+        val clear = host.getString(R.string.folder_settings_clear_local_folder_action)
+        val menu = await("focused folder action menu") {
+            capture.onMain {
+                WindowInspector.getGlobalWindowViews().singleOrNull { root ->
+                    root !== decor && root.display?.displayId == decor.display?.displayId &&
+                        root.context.packageName == context.packageName && root.hasWindowFocus() && visible(root) &&
+                        label(root, clear)?.let(::visible) == true
+                }
+            }
+        }
+        capture.captureViewWindow(host, menu, "manage-folder-options")
+        capture.onMain { tap(host, menu, checkNotNull(label(menu, clear))) }
+        val dialog = await("retained clear folder confirmation") {
+            capture.onMain {
+                val nav = host.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+                nav?.childFragmentManager?.fragments?.filterIsInstance<ConfirmationDialogFragment>()
+                    ?.singleOrNull { it.activity === host && it.targetFragment is FolderSettingsFragment }
+                    ?.dialog?.takeIf { it.isShowing && it.window?.decorView?.hasWindowFocus() == true }
+            }
+        }
+        capture.captureDialog(host, dialog, "manage-folder-clear-confirmation")
+        capture.onMain {
+            val sheet = checkNotNull(dialog.window).decorView
+            tap(host, sheet, checkNotNull(label(sheet, string("cancel_action"))))
+        }
+        await("folder clear cancelled") { capture.onMain { host.takeIf { !dialog.isShowing && decor.hasWindowFocus() } } }
+    }
+
     private fun assertNoActivities() = instrumentation.runOnMainSync {
         val monitor = ActivityLifecycleMonitorRegistry.getInstance()
         check(Stage.values().filter { it != Stage.DESTROYED }.all { s ->
@@ -120,10 +164,11 @@ class SettingsScreenCaptureTest {
         IsolatedVisualDisplay.beforeLocalInput(owner, decor)
         check(target.rootView === decor)
         val rect = Rect()
-        check(target.getGlobalVisibleRect(rect))
-        val origin = IntArray(2).also(decor::getLocationOnScreen)
-        val x = rect.exactCenterX() - origin[0]
-        val y = rect.exactCenterY() - origin[1]
+        check(target.getLocalVisibleRect(rect))
+        val position = IntArray(2).also(target::getLocationInWindow)
+        val origin = IntArray(2).also(decor::getLocationInWindow)
+        val x = position[0] - origin[0] + rect.exactCenterX()
+        val y = position[1] - origin[1] + rect.exactCenterY()
         check(x in 0f..decor.width.toFloat() && y in 0f..decor.height.toFloat())
         val t = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
