@@ -116,33 +116,35 @@ User instructions take precedence over inherited upstream conventions.
 
 ## Current state
 
-Current source is 0c48b9bc, committed and pushed. Production remains 058929ec;
-the five-file successor changes AndroidTests only. Neither revision has a new
-build result; the prepared 058929ec run was superseded before launch. Latest completed 54f10a7e produced five APKs and passed full release
-lint (zero errors, 4,088 warnings, two hints). Its 13 selected bodies completed:
-11 passed, two failed, none skipped; normal exit 1. Both original popup
-assertions and all five menu-contract cases passed. The search-focus production
-fix and Back test-selector correction are in 058929ec; eight toolbar cases
-await rerun. First run those eight cases and app FossVisualAndroidTest Kotlin
-compilation, then assemble five APKs and run full lint if that phase passes.
+The built application revision is b41b3dbd; subsequent changes are limited to
+dependency baselines and documentation. Version remains 0.1.0/code 4. All five
+APK assemblies succeeded across the QA/main phases. Main finished exit 0 in
+28m1s; full release lint passed with zero errors, 4,087 warnings and two hints.
+The build ran no new runtime tests; retain the historical nine toolbar cases
+only within their recorded bounded source-equivalence scope.
 
-54f10a7e signed candidates are release 7,627,183 bytes and optimized debug
-13,148,056 bytes; neither is installed over the personal app. Installed debug
-remains 08e6098, version 0.1.0/code 4, 13,160,344 signed bytes. Keep historical
-48-case, 193-case and saved-state results bound to their actual artifacts.
+Signed release is 7,619,047 bytes. Signed optimized debug is 13,144,044 bytes
+(SHA-256 5d39ab3ffede1b8ad1c85a9884c1d868edd0ef13eaa46e0852a33f2eb6b6176f).
+That debug APK passed one actual Java/nested-Bundle compatibility run and was
+installed using pm install -r. Package, signer, UID 10605 and version were retained;
+no data clear, uninstall, new app or personal-app launch occurred. All eight QA
+packages were verified absent after the update. Callback resolution matched
+exactly one expected AppAuth receiver; this is registration evidence, not live login.
 
-Actual retained captures passed for the DBF private-display MCP preview and
-54f10a7e Home/standalone light/dark theme selectors; root and council reviewed
-the images. Display capture failed because UiAutomation excludes the private display;
-Motion stopped on a known read-only fixture label before animation. Neither
-produced a PNG or established a product defect. The reviewed AndroidTest
-corrections now validate retained windows for named fixtures and permit only
-the known localized no-certificate placeholder. A distinct google-signin-entry
-fixture renders the initial email-address screen with inert blank input.
-Compilation/runtime verification remain pending. A main-settings preflight
-stopped before instrumentation on unavailable foreground-window metadata;
-it supplies no Settings result. The visual QA pair remains installed and was
-last observed stopped; fresh reconciliation is pending. MCP QA was removed. No full settings/UI, live Google, real-send or performance pass follows.
+The b41 Interaction capture passed and root/council accepted its full-width
+native dropdown rows in the observed dark 360x504dp/font0.9/en-AU/API 36 view.
+Popup selection, below-fold Notification actions and full UI remain unqualified.
+Earlier 4a1cf067 and 4894cc1 captures retain their own labels; the latter's
+Interaction capture passed but visual crowding prompted the final correction.
+Back centering came from the 3705 local-origin painter; crisp dropdown chevrons
+came from 4894's shared vector. The 4a Motion capture failed and is not animation proof.
+
+Six dependency baselines were regenerated with the official offline task;
+this metadata-only update does not create new APKs. The interrupted 4894 main
+build has unknown exit/full-lint status; its stale release/MCP APKs are not
+4894 outputs. Preserve licensing, current-format data, compatible backups and
+requested OAuth values. Live Google completion, full UI/animation coverage,
+all-bug resolution and speed/memory gains remain unverified.
 See docs/verification/latest-increment.md and current-fork-status.md.
 
 ## Commit attribution

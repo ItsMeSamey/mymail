@@ -1,34 +1,37 @@
 # Current fork status
 
-Source `0c48b9bc` is committed and pushed. Its five AndroidTest corrections
-leave production at `058929ec`. The earlier prepared run never launched;
-compilation and the eight-case toolbar rerun remain pending.
-The latest completed `54f10a7e` build produced all five APKs and passed full
-release lint (zero errors, 4,088 warnings, two hints). Its 13 focused bodies
-completed normally: 11 passed, two failed. Both original popup assertions and
-all five menu-contract cases passed. The remaining search-focus defect and
-Back test-selector failure have source corrections; eight toolbar tests await
-rerun before the next APK build.
+The built application revision is `b41b3dbd`; subsequent changes are limited
+to dependency baselines and documentation. Version remains **0.1.0/code 4**.
+All five APK assemblies passed across the QA/main phases; full release lint
+passed with zero errors, 4,087 warnings and two hints.
 
-The signed `54f10a7e` release is **7,627,183 bytes**; optimized debug is
-**13,148,056 bytes**. These are candidates. The personal app remains
-`08e6098`, **0.1.0/code 4**, at 13,160,344 signed bytes.
+The signed release is **7,619,047 bytes**. The **13,144,044-byte** signed
+optimized debug passed its actual Java/nested-Bundle compatibility proof and
+is installed on CM with the same package, certificate, UID and version.
+The update did not clear data or launch the personal app. All eight QA packages
+were verified absent afterward.
 
-Actual isolated captures passed for the DBF MCP preview and the `54f10a7e`
-Home and standalone light/dark theme selectors; root and council reviewed the
-retained images. Display capture failed because UiAutomation excludes the private display;
-Motion stopped on a known read-only fixture label before animation. Neither
-produced a PNG or establishes a product defect. Reviewed AndroidTest fixes and
-a distinct initial Google-button fixture are committed but uncompiled.
-A main-settings preflight stopped before instrumentation on unavailable
-foreground-window metadata; it supplies no Settings result. The visual QA pair
-remains installed and was last observed stopped, pending fresh reconciliation;
-the MCP fixture was removed.
+Root and council accepted the final Interaction capture: the two navigation
+choices fit as native dropdown rows. This was a dark 360×504dp/font0.9/en-AU/API 36
+static check, not popup execution or full UI coverage. Back centering was fixed
+in `3705e1b8`; `4894cc1` supplied crisp dropdown chevrons and shorter copy.
+Earlier evidence remains tied to its revision:
 
-The [latest increment](latest-increment.md) gives the exact scope. Settings,
-initial Google entry, complete UI parity and live Google completion remain
-unverified. The [settings ledger](settings-simplification.md) lists removed and
-retained controls. Historical evidence below keeps its original labels.
+- `4a1cf067`: six reviewed captures passed (Home, mailbox privacy, Display,
+  Interaction, later Google OAuth and initial Google entry). Two main-Settings
+  settling attempts and one Motion capture failed.
+- `4894cc1`: four static captures passed. Main Settings, Display and later
+  Google OAuth were visually accepted; Interaction still needed the final
+  dropdown change. Its interrupted main build has unknown exit/full-lint status.
+- `b41b3dbd`: one actual Interaction invocation passed and its appearance
+  was accepted; other screens were not relabeled as current-revision runs.
+
+The [latest increment](latest-increment.md) records receipts and limits;
+the [settings ledger](settings-simplification.md) lists removed, automatic
+and moved controls. Licensing, compatible backups/current-format data and
+requested OAuth identities remain preserved. Live Google completion, complete
+UI/animation coverage, all open bugs resolved and performance gains remain
+unverified. Historical evidence below retains its original labels.
 
 ## Historical qualified baseline
 

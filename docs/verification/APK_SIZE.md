@@ -1,12 +1,63 @@
 # APK size evidence
 
-## Latest completed candidate: 54f10a7e
+## Built and signed application: b41b3dbd
+
+Version remains **0.1.0/code 4**. Subsequent dependency-baseline/documentation
+commits do not change the built application.
+
+| Variant | Unsigned bytes | Signed bytes | Signed SHA-256 |
+| --- | ---: | ---: | --- |
+| Optimized release | 7,612,467 | 7,619,047 | `b873bf7e9f25d76769017bfdc0bd9c4c42038d5aa5920fe833b6369c87cc9e9a` |
+| Optimized debug, installed | 13,585,296 | 13,144,044 | `5d39ab3ffede1b8ad1c85a9884c1d868edd0ef13eaa46e0852a33f2eb6b6176f` |
+
+Both were signed on CM with the existing certificate; every ZIP entry payload
+remained unchanged. Signing/alignment removes unreferenced archive gaps, so
+the unsigned-to-signed debug difference is not removed code. All four ABIs,
+supported locales and exact required legal assets remain.
+
+| Compressed signed-release contributor | Bytes | APK share |
+| --- | ---: | ---: |
+| Resources | 3,685,698 | 48.37% |
+| DEX | 3,451,814 | 45.31% |
+| Native libraries | 194,836 | 2.56% |
+| Assets | 75,085 | 0.99% |
+
+Resources and DEX account for 93.68% of the signed release. Relative to the
+same-variant `54f10a7e` candidates below, signed release is 8,136 bytes smaller
+and signed debug 4,012 bytes smaller. No per-change APK delta isolates those
+savings, and no speed or installed-space improvement is inferred.
+
+Debug contains 8,501,229 compressed DEX bytes and 3,932,909 resource bytes.
+Its 5,524,997-byte gap from release is 91.39% explained by the 5,049,415 additional
+compressed DEX bytes. Both variants retain the same 194,836 native-library bytes.
+A deeper name/debug-metadata analysis exists for historical `54f10a7e`; it is
+not presented as a fresh breakdown of this artifact.
+
+All five assemblies passed across QA/main phases. Full release lint passed
+with zero errors, 4,087 warnings and two hints. The fresh release dependency
+inventory and packaged DEX/original mapping checks exclude the checked Compose,
+Glance, Google Material and NavigationUI families. The release inventory is
+160 external/109 project artifacts; no fresh debug dependency inventory is claimed.
+Twenty required legal assets are exact and five retired notices are absent.
+
+The exact signed debug passed the existing Java/nested-Bundle compatibility
+proof and is installed without clearing user data. QA sizes are unminified test
+artifacts, not release-size measurements. Source-line/resource deletions are
+also not APK measurements.
+
+Current receipts:
+`build/termux/evidence/rd-qualification-b41b3db-main/signing-index.json`;
+`signed-size-summary.json` (SHA-256 `3f4db93f2327ebd232a7fdd5e19d80a07e56fa21283a50303c5cb7421141aaff`);
+`extracted/completed-receipt.json`; and `installed-receipt.json`.
+A controlled same-source optimized upstream/fork comparison remains unavailable.
+
+## Historical candidate: 54f10a7e
 
 The optimized release is **7,620,475 bytes unsigned**, **7,627,183 bytes signed**.
 Signed optimized debug is **13,148,056 bytes**. Version remains **0.1.0/code 4**.
 These candidates were signed on CM with the existing certificate and unchanged
-ZIP payloads; neither is installed over the personal app. The `0c48b9bc`
-source (production `058929ec`, plus AndroidTest corrections) awaits a new build.
+ZIP payloads; neither was installed over the personal app. These are historical
+measurements and do not describe the current source.
 
 | Compressed release contributor | Bytes | Unsigned APK share |
 | --- | ---: | ---: |
@@ -22,8 +73,8 @@ entries one). Archive layout balances that growth; equal totals are not a new
 code-size reduction.
 
 All five assemblies and full release lint passed; the focused test batch
-finished 11 passed/two failed. Its search-focus and Back-selector corrections
-await rerun. Artifact existence is not complete product qualification.
+finished 11 passed/two failed. The affected search-focus and toolbar cases subsequently passed at
+`3705e1b8`; these measured APKs retain their original revision. Artifact existence is not complete product qualification.
 Exact build/signing/size evidence is in
 `build/termux/evidence/rd-qualification-54f10a7/`, particularly
 `signing-index.json`, `extracted/completed-receipt.json` and
@@ -108,11 +159,11 @@ overhead, with no orphan gaps. Equal totals are not a new size-reduction result.
 The older unsigned report remains in its original artifact evidence directory;
 its hash and source must not be overwritten with current results.
 
-## Installed debug: 08e6098
+## Previously installed debug: 08e6098
 
 The signed optimized debug is **13,160,344 bytes**, SHA-256
 `cf121333939b85c34d8ff52978a43391a6966595ff408c5e0264584797735fdd`.
-It is **12,288 bytes smaller** than the preceding signed `b174a3c` debug.
+It was **12,288 bytes smaller** than the preceding signed `b174a3c` debug.
 The original unsigned APK is 13,592,672 bytes, SHA-256
 `a6fbec34ed963b7e7a33db28298faa770b77afc7e22f2d5934fd6045d017e778`.
 It contains 455,132 bytes of unreferenced ZIP gaps. Actual packaged payload

@@ -23,17 +23,24 @@ replacement, other-provider/untrusted discovery, stale discovery, Back
 invalidating a queued launch, and cancellation followed by explicit retry.
 They use synthetic intents and actual setup/OAuth view models; no browser,
 credentials or personal account data are accessed. All five passed within
-48 selected bodies at `08e6098`, whose optimized debug remains installed.
+48 selected bodies at `08e6098`, the previously installed optimized debug.
 
-The isolated APKs compile at `54f10a7e`. The existing
-`oauth-google-signin` fixture renders a later OAuth screen, so it cannot
-verify the initial **Sign in with Google** button. A separate `google-signin-entry`
-fixture is committed at `0c48b9bc`: it renders the actual initial email-address
-screen with inert blank input. It is source-reviewed but uncompiled and has no
-capture result. No capture pass is claimed for either Google screen.
+The distinct `google-signin-entry` fixture renders the actual initial
+email-address screen with inert blank input. Its `4a1cf067` capture passed
+and was viewed by root and council. The separate `oauth-google-signin` fixture
+renders the later OAuth screen; it passed at `4a1cf067` and again at
+`4894cc1` after redundant support copy was removed. These are synthetic static
+UI checks, not live authorization.
 
-A read-only package-manager lookup found one matching callback handler,
-the debug app's AppAuth receiver. That verifies registration only. It neither
-proves browser return nor explains why the user's Google page stayed open.
-Live Google completion and native Play Services authorization remain
-unverified. See [the recorded increment](latest-increment.md).
+The built application revision is `b41b3dbd`; subsequent commits only refresh
+dependency baselines and documentation. The final optimized debug APK built,
+passed its separate saved-state compatibility proof and was installed on CM
+without clearing data. Initial-button and later-OAuth screenshots retain the
+earlier revision labels above; no fresh live Google flow was exercised.
+
+After installation, a read-only package-manager lookup found exactly one
+matching debug callback handler: the expected AppAuth receiver. That verifies
+registration only; it does not establish successful browser return or resolve
+the user's reported Google page staying open. Live Google completion and
+native Play Services authorization remain unverified.
+See [the recorded increment](latest-increment.md).
