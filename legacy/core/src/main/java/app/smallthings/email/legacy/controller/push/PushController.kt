@@ -214,10 +214,10 @@ class PushController internal constructor(
                 Log.v(TAG, "..Starting PushController for accounts: %s", startPushAccountUuids)
                 for (accountUuid in startPushAccountUuids) {
                     val accountId = AccountIdFactory.of(accountUuid)
-                    pushers[accountUuid] =
-                        accountPushControllerFactory.create(accountId).also { accountPushController ->
-                            accountPushController.start()
-                        }
+                    val accountPushController = accountPushControllerFactory.create(accountId)
+                    if (accountPushController.start()) {
+                        pushers[accountUuid] = accountPushController
+                    }
                 }
             }
 
@@ -262,7 +262,7 @@ class PushController internal constructor(
     private fun getPushCapableAccounts(): Set<LegacyAccount> {
         return accountManager.findAll()
             .asSequence()
-            .filter { account -> backendManager.getBackend(account.id).isPushCapable }
+            .filter { account -> backendManager.getActiveBackendOrNull(account.id)?.isPushCapable == true }
             .toSet()
     }
 

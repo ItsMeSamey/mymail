@@ -6,6 +6,8 @@ import java.util.concurrent.CopyOnWriteArraySet
 import app.smallthings.email.backend.api.BackendFactory
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.LegacyAccountNotFoundException
+import app.smallthings.email.core.android.account.requireAccount
 import app.smallthings.email.feature.account.AccountId
 
 class BackendManager(
@@ -24,31 +26,42 @@ class BackendManager(
         return true
     }
 
-    fun getBackend(accountId: AccountId): Backend {
+    fun getBackend(accountId: AccountId): Backend = checkNotNull(getBackend(accountId, activeOnly = false))
+
+    // Pending removal hides the account before deleting its stores.
+    fun getActiveBackendOrNull(accountId: AccountId): Backend? = getBackend(accountId, activeOnly = true)
+
+    private fun getBackend(accountId: AccountId, activeOnly: Boolean): Backend? {
         val newBackend = synchronized(backendCache) {
             val container = backendCache[accountId]
-            val account = getAccountById(accountId)
+            val account = if (activeOnly) {
+                accountManager.findById(accountId)?.takeIf { it.isFinishedSetup } ?: return null
+            } else {
+                accountManager.requireAccount(accountId)
+            }
             if (container != null && isBackendStillValid(container, account)) {
                 return container.backend
             }
 
-            createBackend(account).also { backend ->
-                backendCache[account.id] = BackendContainer(
-                    backend,
-                    account.incomingServerSettings,
-                    account.outgoingServerSettings,
-                )
+            val backend = try {
+                createBackend(account)
+            } catch (e: LegacyAccountNotFoundException) {
+                if (activeOnly && e.accountId == accountId) return null
+                throw e
             }
+            if (activeOnly && accountManager.findById(accountId)?.isFinishedSetup != true) return null
+
+            backendCache[account.id] = BackendContainer(
+                backend,
+                account.incomingServerSettings,
+                account.outgoingServerSettings,
+            )
+            backend
         }
 
         notifyListeners(accountId)
 
         return newBackend
-    }
-
-    private fun getAccountById(accountId: AccountId): LegacyAccount {
-        return accountManager.findById(accountId)
-            ?: error("Account not found: $accountId")
     }
 
     private fun isBackendStillValid(container: BackendContainer, account: LegacyAccount): Boolean {

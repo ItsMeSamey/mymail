@@ -7,6 +7,7 @@ import app.smallthings.email.legacy.mailstore.NotifierMessageStore
 import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
 import app.smallthings.email.legacy.message.extractors.BasicPartInfoExtractor
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.requireAccount
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
@@ -21,7 +22,7 @@ class DefaultMessageStoreFactory(
 ) : MessageStoreFactory {
 
     override fun create(accountId: AccountId): ListenableMessageStore {
-        val account = accountManager.findById(accountId) ?: error("Account not found: $accountId")
+        val account = accountManager.requireAccount(accountId)
         val localStore = localStoreProvider.getInstance(accountId)
         if (account.incomingServerSettings.host.isGoogle() ||
             account.outgoingServerSettings.host.isGoogle()

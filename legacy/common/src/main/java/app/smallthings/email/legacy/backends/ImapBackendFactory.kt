@@ -20,6 +20,7 @@ import app.smallthings.email.backend.api.BackendFactory
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.requireAccount
 import app.smallthings.email.feature.account.AccountId
 
 interface ImapBackendFactory : BackendFactory
@@ -36,7 +37,7 @@ class DefaultImapBackendFactory(
     private val clientInfoAppVersion: String,
 ) : ImapBackendFactory, SnapshotFolderDeleteFactory {
     override fun createBackend(accountId: AccountId): Backend {
-        val account = accountManager.findById(accountId) ?: error("Account not found: $accountId")
+        val account = accountManager.requireAccount(accountId)
         return createBackend(account, createImapStore(account))
     }
 

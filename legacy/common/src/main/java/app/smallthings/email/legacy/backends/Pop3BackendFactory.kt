@@ -10,6 +10,7 @@ import app.smallthings.email.backend.api.BackendFactory
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.requireAccount
 import app.smallthings.email.feature.account.AccountId
 
 interface Pop3BackendFactory : BackendFactory
@@ -21,8 +22,7 @@ class DefaultPop3BackendFactory(
 ) : Pop3BackendFactory {
 
     override fun createBackend(accountId: AccountId): Backend {
-        val account = accountManager.findById(accountId)
-            ?: error("Account not found: $accountId")
+        val account = accountManager.requireAccount(accountId)
         // TODO: should we pass the account name or userId here?
         val accountName = account.profile.name
         val backendStorage = backendStorageFactory.createBackendStorage(accountId)
