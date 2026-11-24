@@ -16,6 +16,8 @@ import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.mail.MessageDownloadState
@@ -46,6 +48,13 @@ class ScrollRoutePerformanceTest {
         check(route in setOf("scroll-inbox", "scroll-reader", "scroll-account"))
         val context = ins.targetContext
         VisualFixtureAdapter.assertIsolatedPackage(context)
+        fun noLiveActivity() = ins.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            check(Stage.values().filter { it != Stage.DESTROYED }.all { stage ->
+                monitor.getActivitiesInStage(stage).none { it.packageName == context.packageName }
+            })
+        }
+        noLiveActivity()
         val session = HomeOverviewVisualFixtures.seed(context)
         try {
             if (route == "scroll-inbox") seedInbox(session)
@@ -75,30 +84,41 @@ class ScrollRoutePerformanceTest {
                     try {
                         SystemClock.sleep(450)
                         val traveled = mutableListOf<Int>()
-                        listOf(true, true, false, false, true, false).forEachIndexed { index, forward ->
+                        // A short Preferences screen can reach its end in one drag. Reverse at each boundary.
+                        val directions = if (route == "scroll-account") listOf(true, false, true, false, true, false)
+                            else listOf(true, true, false, false, true, false)
+                        directions.forEachIndexed { index, forward ->
                             val fling = index >= 4
                             session.assertOwnedAccountsOnly()
                             val entry = Swipe(capture, host, view, forward, fling) { if (list != null) observedDelta else view.scrollY }.measure()
                             val displacement = entry.last - entry.initial
                             val signed = if (forward) displacement else -displacement
-                            check(signed >= (entry.viewportHeight * .12f).toInt()) { "Gesture did not move intended scroll owner: " + displacement }
+                            val atBoundary = capture.onMain { !view.canScrollVertically(if (forward) 1 else -1) }
+                            check(signed > 0 && (signed >= entry.viewportHeight * .12f || (route == "scroll-account" && atBoundary))) {
+                                "Gesture did not move intended scroll owner: " + displacement
+                            }
                             traveled.add(displacement)
                             val pass = index + 1
                             val gesture = if (fling) "-fling" else "-drag"
                             frames.report(route + gesture + if (forward) "-forward" else "-backward", pass, entry.start, entry.firstMove, entry.end)
                             ins.sendStatus(0, Bundle().apply { putString("emailScrollPerf", JSONObject().put("route", route)
                                 .put("pass", pass).put("forward", forward).put("viewportHeightPx", entry.viewportHeight)
-                                .put("gesture", if (fling) "fling" else "drag").put("postReleaseDistancePx", entry.last - entry.releaseOffset)
+                                .put("reachedBoundary", atBoundary).put("gesture", if (fling) "fling" else "drag").put("postReleaseDistancePx", entry.last - entry.releaseOffset)
                                 .put("distancePx", displacement).put("firstMovementMs", (entry.firstMove - entry.start) / 1e6)
                                 .put("vsyncCallbacks", entry.draws).put("movingCallbacks", entry.moves)
                                 .put("maxCallbackGapMs", entry.largestGap / 1e6).put("owner", view.javaClass.simpleName)
                                 .put("adapterItems", capture.onMain { list?.adapter?.itemCount ?: -1 }).toString()) })
                         }
-                        check(traveled.take(2).sum() > capture.onMain { view.height } * .72) { "Forward gestures did not traverse content" }
+                        if (route != "scroll-account") {
+                            check(traveled.take(2).sum() > capture.onMain { view.height } * .72) { "Forward gestures did not traverse content" }
+                        }
                     } finally { capture.onMain { list?.removeOnScrollListener(observer) } }
                 }
             }
-        } finally { session.close() }
+        } finally {
+            noLiveActivity()
+            session.close()
+        }
     }
 
     private fun seedInbox(session: HomeOverviewVisualFixtures.Session) {
