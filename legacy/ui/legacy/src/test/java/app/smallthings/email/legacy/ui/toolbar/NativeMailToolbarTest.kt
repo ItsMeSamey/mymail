@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.ui.toolbar
 
 import android.annotation.SuppressLint
 import android.graphics.Rect
+import android.graphics.drawable.AnimationDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Menu
@@ -22,6 +24,7 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import app.smallthings.email.legacy.ui.messageview.ReaderToggleIcons
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -288,9 +291,12 @@ class NativeMailToolbarTest {
 
     @Test fun freshTapUsesReplacementButAnAdmittedPressCannotSwitchOwners() {
         val calls = mutableListOf<MenuItem>()
+        val readerIcons = ReaderToggleIcons(activity)
+        val unreadIcon = requireNotNull(readerIcons.forMessage(isRead = true))
+        assertTrue(unreadIcon !== ReaderToggleIcons(activity).forMessage(isRead = true))
         fun addCommand(id: Int, title: String, order: Int = 0): MenuItem =
             toolbar.menu.add(Menu.NONE, id, order, title).apply {
-                setIcon(android.R.drawable.ic_popup_sync)
+                icon = readerIcons.forMessage(isRead = true)
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 setOnMenuItemClickListener { calls.add(it); true }
             }
@@ -352,7 +358,10 @@ class NativeMailToolbarTest {
         tap()
         assertEquals(3, calls.size)
         disabled.isEnabled = true
-        replace().setIcon(android.R.drawable.ic_delete)
+        replace().icon = readerIcons.forMessage(isRead = false)
+        tap()
+        assertEquals(3, calls.size)
+        replace().setIcon(android.R.drawable.ic_popup_sync) // Unrelated animated glyph.
         tap()
         assertEquals(3, calls.size)
         replace("Delete")
@@ -360,6 +369,18 @@ class NativeMailToolbarTest {
         assertEquals(3, calls.size)
         toolbar.menu.removeItem(id)
         tap()
+        assertEquals(3, calls.size)
+        fun newAnimation() = AnimationDrawable().apply {
+            addFrame(ColorDrawable(android.graphics.Color.BLACK), 100)
+            addFrame(ColorDrawable(android.graphics.Color.WHITE), 100)
+        }
+        val firstAnimation = newAnimation()
+        val secondAnimation = newAnimation()
+        assertTrue(firstAnimation.constantState == null || firstAnimation.constantState !== secondAnimation.constantState)
+        replace().icon = firstAnimation
+        drain()
+        replace().icon = secondAnimation
+        tap() // The fresh gesture cannot adopt an independently owned animation.
         assertEquals(3, calls.size)
     }
 
