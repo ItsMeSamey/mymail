@@ -101,7 +101,7 @@ class ThemeRouteTimingTest {
                         if (mode != AppTheme.FOLLOW_SYSTEM && index < 2) {
                             capture.captureActivity(restored, "settings-theme-" + choice(mode).lowercase())
                             captureReader(session, capture, mode)
-                            await("returned to theme controls", capture) { active()?.takeIf { control(it)?.selectedId == choice(mode) } }
+                            await<GeneralSettingsActivity>("returned to theme controls", capture) { active()?.takeIf { control(it)?.selectedId == choice(mode) } }
                         }
                     }
                 }

@@ -47,6 +47,7 @@ import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.android.contact.ContactIntentHelper
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
@@ -528,8 +529,16 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         if (!messageViewInfo.extraText.isNullOrEmpty()) {
             unsignedTextContainer.isVisible = true
             unsignedTextDivider.isGone = hideUnsignedTextDivider
+            bindUnsignedDividerPalette()
             unsignedText.text = messageViewInfo.extraText
         }
+    }
+
+    private fun bindUnsignedDividerPalette() {
+        if (!unsignedTextContainer.isVisible || !unsignedTextDivider.isVisible) return
+        val warningInk = context.nativeColorScheme().error
+        unsignedTextDivider.findViewById<View>(R.id.unsigned_divider_start).setBackgroundColor(warningInk)
+        unsignedTextDivider.findViewById<View>(R.id.unsigned_divider_end).setBackgroundColor(warningInk)
     }
 
     private fun refreshDisplayedContent() {
@@ -677,6 +686,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!released && currentHtmlText != null) {
+            bindUnsignedDividerPalette()
             // Reproject theme defaults from the new reader window while preserving its image decision.
             refreshDisplayedContent()
         }
