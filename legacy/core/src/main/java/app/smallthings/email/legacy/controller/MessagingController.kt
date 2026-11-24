@@ -1901,6 +1901,22 @@ class MessagingController internal constructor(
         return getBackend(accountId).supportsMove
     }
 
+    internal fun queueMove(description: String, accountId: AccountId, messages: List<LocalMessage>, action: () -> Unit) {
+        val release = MessageListCache.getCache(accountId).hideForMove(messages)
+        try {
+            putBackground(description, null) {
+                try {
+                    action()
+                } finally {
+                    release()
+                }
+            }
+        } catch (e: IllegalStateException) {
+            release()
+            throw e
+        }
+    }
+
     fun moveMessages(
         srcAccountId: AccountId, srcFolderId: Long,
         messageReferences: List<MessageReference>, destFolderId: Long,
@@ -1908,8 +1924,7 @@ class MessagingController internal constructor(
         actOnMessageGroup(
             srcAccountId, srcFolderId, messageReferences,
         ) { accountId, _, messages ->
-            suppressMessages(accountId, messages)
-            putBackground("moveMessages", null) {
+            queueMove("moveMessages", accountId, messages) {
                 moveOrCopyMessageSynchronous(
                     accountId,
                     srcFolderId,
@@ -1928,8 +1943,7 @@ class MessagingController internal constructor(
         actOnMessageGroup(
             srcAccountId, srcFolderId, messageReferences,
         ) { accountId, _, messages ->
-            suppressMessages(accountId, messages)
-            putBackground("moveMessagesInThread", null) {
+            queueMove("moveMessagesInThread", accountId, messages) {
                 try {
                     val messagesInThreads = collectMessagesInThreads(accountId, messages)
                     moveOrCopyMessageSynchronous(
@@ -2076,8 +2090,6 @@ class MessagingController internal constructor(
             }
         } else {
             resultIdMapping = messageStore.moveMessages(messageIds, destFolderId)
-
-            unsuppressMessages(accountId, messages)
 
             if (unreadCountAffected) {
                 // If this move operation changes the unread count, notify the listeners

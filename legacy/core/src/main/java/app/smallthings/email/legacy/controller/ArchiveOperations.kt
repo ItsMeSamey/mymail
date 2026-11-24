@@ -57,8 +57,7 @@ internal class ArchiveOperations(
                 }
 
                 else -> {
-                    messagingController.suppressMessages(accountId, messagesInFolder)
-                    messagingController.putBackground(description, null) {
+                    messagingController.queueMove(description, accountId, messagesInFolder) {
                         action(accountId, sourceFolderId, messagesInFolder, archiveFolderId)
                     }
                 }
