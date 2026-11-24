@@ -20,6 +20,7 @@ interface FetchingMailSettingsContract {
         val eraseDeletedMessageOnServer: SelectOption,
         val maxFolderToCheckWithPush: SelectOption,
         val refreshIdleConnection: SelectOption,
+        val pendingPollFrequency: Int? = null,
     )
 
     sealed interface Event {
@@ -28,6 +29,7 @@ interface FetchingMailSettingsContract {
         data class OnSyncMessageFromChange(val syncMessageFrom: SelectOption) : Event
         data class OnFetchMessageUpToChange(val fetchMessageUpTo: SelectOption) : Event
         data class OnFolderPollFrequencyChange(val folderPollFrequency: SelectOption) : Event
+        data object OnRetryPollScheduling : Event
         data class OnSyncServerDeletionsToggle(
             val syncServerDeletions: Boolean,
         ) : Event

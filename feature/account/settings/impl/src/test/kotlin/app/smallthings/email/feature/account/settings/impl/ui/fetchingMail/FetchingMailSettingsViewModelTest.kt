@@ -9,6 +9,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -16,14 +17,17 @@ import kotlinx.coroutines.test.runTest
 import net.thunderbird.components.core.logging.testing.TestLogger
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.testing.coroutines.MainDispatcherHelper
+import app.smallthings.email.core.android.account.AccountMailSyncScheduler
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Expunge
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountRepository
 import app.smallthings.email.core.ui.setting.SettingValue.Select.SelectOption
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract
+import app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateFetchingMailSettings
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
@@ -52,6 +56,12 @@ internal class FetchingMailSettingsViewModelTest {
     }
 
     private val fetchingMailSettingsOptionsMapper = FetchingMailSettingsOptionsMapper(resources)
+    private val idlePollingReconciliation = object : AccountSettingsDomainContract.UseCase.PollingReconciliation {
+        override fun observePendingFrequency(accountId: AccountId): Flow<Int?> = flowOf(null)
+        override suspend fun retry(
+            accountId: AccountId,
+        ): Outcome<Int?, AccountSettingsDomainContract.AccountSettingError> = Outcome.success(null)
+    }
 
     private fun defaultState() = FetchingMailSettingsContract.State(
         subtitle = null,
@@ -139,15 +149,67 @@ internal class FetchingMailSettingsViewModelTest {
         ) -> Outcome<Unit, AccountSettingsDomainContract.AccountSettingError> = { _, _ ->
             Outcome.success(Unit)
         },
+        pollingReconciliation: AccountSettingsDomainContract.UseCase.PollingReconciliation = idlePollingReconciliation,
     ) = FetchingMailSettingsViewModel(
         accountId = accountId,
         logger = TestLogger(),
         getAccountName = { flowOf(Outcome.success("Subtitle")) },
         getLegacyAccount = getLegacyAccount,
         updateFetchingMailSettings = updateFetchingMailSettings,
+        pollingReconciliation = pollingReconciliation,
         initialState = initialState,
         fetchingMailSettingsOptionsMapper = fetchingMailSettingsOptionsMapper,
     )
+
+    @Test
+    fun `reopened screen shows the saved frequency and can retry scheduling without saving again`() = runTest {
+        val accountId = AccountIdFactory.create()
+        var saved = dummyLegacyAccount(accountId)
+        var writes = 0
+        val scheduledIntervals = mutableListOf<Int>()
+        val repository = object : LegacyAccountRepository {
+            override fun observeById(accountId: AccountId): Flow<LegacyAccount?> = flowOf(saved)
+            override suspend fun update(
+                accountId: AccountId,
+                transform: (LegacyAccount) -> LegacyAccount,
+            ): LegacyAccount {
+                writes++
+                saved = transform(saved)
+                return saved
+            }
+        }
+        val useCase = UpdateFetchingMailSettings(repository, AccountMailSyncScheduler { account ->
+            scheduledIntervals += account.automaticCheckIntervalMinutes
+            if (scheduledIntervals.size == 1) error("Scheduling failed")
+        })
+        fun open() = createViewModel(
+            accountId,
+            getLegacyAccount = { Outcome.success(saved) },
+            updateFetchingMailSettings = useCase::invoke,
+            pollingReconciliation = useCase,
+        )
+
+        val first = open()
+        advanceUntilIdle()
+        first.event(FetchingMailSettingsContract.Event.OnFolderPollFrequencyChange(SelectOption("60") { "" }))
+        advanceUntilIdle()
+        assertThat(first.state.value.folderPollFrequency.id).isEqualTo("60")
+        assertThat(first.state.value.pendingPollFrequency).isEqualTo(60)
+
+        val reopened = open()
+        advanceUntilIdle()
+        assertThat(reopened.state.value.folderPollFrequency.id).isEqualTo("60")
+        assertThat(reopened.state.value.pendingPollFrequency).isEqualTo(60)
+
+        // A different account owner changed the persisted interval before retry.
+        saved = saved.copy(automaticCheckIntervalMinutes = 120)
+        reopened.event(FetchingMailSettingsContract.Event.OnRetryPollScheduling)
+        advanceUntilIdle()
+        assertThat(reopened.state.value.pendingPollFrequency).isEqualTo(null)
+        assertThat(reopened.state.value.folderPollFrequency.id).isEqualTo("120")
+        assertThat(writes).isEqualTo(1)
+        assertThat(scheduledIntervals).isEqualTo(listOf(60, 120))
+    }
 
     @Test
     fun `should navigate back when back pressed`() = runTest {
@@ -262,6 +324,7 @@ internal class FetchingMailSettingsViewModelTest {
                 Outcome.success(Unit)
             },
             initialState = defaultState(),
+            pollingReconciliation = idlePollingReconciliation,
             fetchingMailSettingsOptionsMapper = fetchingMailSettingsOptionsMapper,
         )
 

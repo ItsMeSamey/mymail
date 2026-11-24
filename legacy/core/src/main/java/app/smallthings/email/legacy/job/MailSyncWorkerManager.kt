@@ -4,8 +4,10 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.Operation
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.await
 import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
@@ -29,15 +31,26 @@ constructor(
 ) {
 
     fun cancelMailSync(account: LegacyAccount) {
-        Log.v(TAG, "Canceling mail sync worker for %s", account)
-        val uniqueWorkName = createUniqueWorkName(account.id)
-        workManager.cancelUniqueWork(uniqueWorkName)
+        cancelMailSyncWork(account)
     }
 
     fun scheduleMailSync(account: LegacyAccount) {
-        if (isNeverSyncInBackground()) return
+        enqueueMailSyncWork(account)
+    }
 
-        getSyncIntervalIfEnabled(account)?.let { syncIntervalMinutes ->
+    suspend fun reconcileMailSync(account: LegacyAccount) {
+        (enqueueMailSyncWork(account) ?: cancelMailSyncWork(account)).await()
+    }
+
+    private fun cancelMailSyncWork(account: LegacyAccount): Operation {
+        Log.v(TAG, "Canceling mail sync worker for %s", account)
+        return workManager.cancelUniqueWork(createUniqueWorkName(account.id))
+    }
+
+    private fun enqueueMailSyncWork(account: LegacyAccount): Operation? {
+        if (isNeverSyncInBackground()) return null
+
+        return getSyncIntervalIfEnabled(account)?.let { syncIntervalMinutes ->
             Log.v(TAG, "Scheduling mail sync worker for %s", account)
             Log.v(TAG, "  sync interval: %d minutes", syncIntervalMinutes)
             syncDebugLogger.info(TAG, null) { "Scheduling mail sync worker $account" }
@@ -80,7 +93,7 @@ constructor(
 
     private fun getSyncIntervalIfEnabled(account: LegacyAccount): Long? {
         val intervalMinutes = account.automaticCheckIntervalMinutes
-        if (intervalMinutes <= INTERVAL_MINUTES_NEVER) {
+        if (intervalMinutes <= 0) {
             return null
         }
 

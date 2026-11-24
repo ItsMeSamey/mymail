@@ -52,6 +52,11 @@ internal interface AccountSettingsDomainContract {
             ): Outcome<Unit, AccountSettingError>
         }
 
+        interface PollingReconciliation {
+            fun observePendingFrequency(accountId: AccountId): Flow<Int?>
+            suspend fun retry(accountId: AccountId): Outcome<Int?, AccountSettingError>
+        }
+
         fun interface UpdateSendingMailSettings {
             suspend operator fun invoke(
                 accountId: AccountId,

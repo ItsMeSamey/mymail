@@ -75,6 +75,19 @@ internal class FetchingMailSettingsBuilderTest {
     }
 
     @Test
+    fun `retry action is available for pending scheduling`() {
+        val events = mutableListOf<FetchingMailSettingsContract.Event>()
+        val settings = builder.buildCoreFetchingMailSettings(createState().copy(pendingPollFrequency = 60)) {
+            events += it
+        }
+        val retry = settings.single { it.id == FetchingMailSettingsId.RETRY_POLL_SCHEDULING } as SettingValue.ActionText
+
+        retry.onClick()
+
+        assertThat(events).containsExactly(FetchingMailSettingsContract.Event.OnRetryPollScheduling)
+    }
+
+    @Test
     fun `buildAdvancedFetchingMailSettings should build settings in correct order`() {
         val settings = builder.buildAdvancedFetchingMailSettings(createState()) {}
 
