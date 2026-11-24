@@ -163,12 +163,13 @@ open class IncomingServerSettingsViewModel(
 
         if (!hasError) {
             val settings = state.value.toServerSettings()
-            val previous = accountStateRepository.getState().incomingServerSettings
+            val accountState = accountStateRepository.getState()
+            val previous = accountState.incomingServerSettings
             val registrationChanged = previous?.clientIdPresetKey != settings.clientIdPresetKey ||
                 previous?.clientIdOauthClientId != settings.clientIdOauthClientId ||
                 previous?.clientIdOauthRedirectUri != settings.clientIdOauthRedirectUri
-            if (registrationChanged) {
-                // This repository is the unsaved editing transaction. The stored account stays usable until save.
+            if (registrationChanged && accountState.authorizationState?.value != null) {
+                // Clear only the draft authorization. The stored account stays usable until save.
                 accountStateRepository.setAuthorizationState(
                     app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState(null),
                 )
