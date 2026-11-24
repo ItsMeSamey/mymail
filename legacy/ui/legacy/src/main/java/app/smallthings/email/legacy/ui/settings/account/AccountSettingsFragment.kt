@@ -383,21 +383,13 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
             findPreference<NotificationsPreference>(PREFERENCE_NOTIFICATION_SETTINGS_MESSAGES)?.let {
                 it.notificationChannelIdProvider = {
-                    notificationChannelManager.getChannelIdFor(
-                        account.id,
-                        ChannelType.MESSAGES,
-                        account.messagesNotificationChannelVersion,
-                    )
+                    notificationChannelManager.getCurrentChannelIdFor(account.id, ChannelType.MESSAGES)
                 }
             }
 
             findPreference<NotificationsPreference>(PREFERENCE_NOTIFICATION_SETTINGS_MISCELLANEOUS)?.let {
                 it.notificationChannelIdProvider = {
-                    notificationChannelManager.getChannelIdFor(
-                        account.id,
-                        ChannelType.MISCELLANEOUS,
-                        account.messagesNotificationChannelVersion,
-                    )
+                    notificationChannelManager.getCurrentChannelIdFor(account.id, ChannelType.MISCELLANEOUS)
                 }
             }
 

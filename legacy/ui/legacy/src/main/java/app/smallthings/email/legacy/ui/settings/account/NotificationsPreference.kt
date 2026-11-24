@@ -14,7 +14,7 @@ import androidx.core.content.ContextCompat.startActivity
 import androidx.core.content.res.TypedArrayUtils
 import androidx.preference.Preference
 
-typealias NotificationChannelIdProvider = () -> String
+typealias NotificationChannelIdProvider = () -> String?
 
 @SuppressLint("RestrictedApi")
 @RequiresApi(Build.VERSION_CODES.O)
@@ -41,18 +41,16 @@ constructor(
     var notificationChannelIdProvider: NotificationChannelIdProvider? = null
 
     override fun onClick() {
-        notificationChannelIdProvider.let { provider ->
-            val intent = if (provider == null) {
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            } else {
-                val notificationChannelId = provider.invoke()
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_CHANNEL_ID, notificationChannelId)
-                }
+        val notificationChannelId = notificationChannelIdProvider?.invoke()
+        val intent = if (notificationChannelId == null) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        } else {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_CHANNEL_ID, notificationChannelId)
             }
-            intent.putExtra(Settings.EXTRA_APP_PACKAGE, this.context.packageName)
-            context.startActivity(intent)
         }
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        context.startActivity(intent)
     }
 
 }

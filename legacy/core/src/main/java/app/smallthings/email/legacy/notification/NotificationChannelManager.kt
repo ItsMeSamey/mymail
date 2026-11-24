@@ -170,6 +170,13 @@ class NotificationChannelManager(
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun getCurrentChannelIdFor(accountId: AccountId, channelType: ChannelType): String? {
+        val account = accountManager.findById(accountId) ?: return null
+        val channelId = getChannelIdFor(accountId, channelType, account.messagesNotificationChannelVersion)
+        return channelId.takeIf { notificationManager.getNotificationChannel(it) != null }
+    }
+
     private fun getMessagesChannelId(accountId: AccountId, channelVersion: Int): String {
         val suffix = channelVersion.let { version -> if (version == 0) "" else "_$version" }
         return "messages_channel_$accountId$suffix"

@@ -75,6 +75,29 @@ class NotificationChannelManagerTest {
     }
 
     @Test
+    fun `current channel ID follows a recreated messages channel`() {
+        val type = NotificationChannelManager.ChannelType.MESSAGES
+        assertThat(testSubject.getCurrentChannelIdFor(accountId, type)).isEqualTo(channelId)
+
+        accountManager.updateSync(accountId) {
+            it.copy(notificationSettings = it.notificationSettings.copy(ringtone = "content://notification-sounds/new"))
+        }
+        testSubject.recreateMessagesNotificationChannel(accountId)
+
+        val recreatedChannelId = testSubject.getChannelIdFor(accountId, type, channelVersion = 1)
+        assertThat(notificationManager.getNotificationChannel(channelId)).isNull()
+        assertThat(testSubject.getCurrentChannelIdFor(accountId, type)).isEqualTo(recreatedChannelId)
+    }
+
+    @Test
+    fun `current channel ID is unavailable after platform channel removal`() {
+        val type = NotificationChannelManager.ChannelType.MESSAGES
+        notificationManager.deleteNotificationChannel(channelId)
+
+        assertThat(testSubject.getCurrentChannelIdFor(accountId, type)).isNull()
+    }
+
+    @Test
     fun `deleted message channel has no configuration`() {
         assertThat(notificationManager.getNotificationChannel(channelId)).isNotNull()
         notificationManager.deleteNotificationChannel(channelId)
