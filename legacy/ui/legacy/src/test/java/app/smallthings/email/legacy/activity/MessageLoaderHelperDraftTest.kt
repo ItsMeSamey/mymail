@@ -92,6 +92,22 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun draftEditorCannotReuseAnOrdinaryReadOfTheSameReference() {
+        val raw = complete()
+        val edited = complete()
+        val initial = app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead { raw }
+        whenever(controller.loadDraftForEditing(accountId, reference.folderId, reference.uid)).thenReturn(edited)
+        val loader = app.smallthings.email.legacy.ui.message.LocalMessageLoader(
+            ApplicationProvider.getApplicationContext(), controller, accountId, reference, false, initial, true,
+        )
+
+        org.junit.Assert.assertFalse(loader.isCreatedFor(reference, false))
+        org.junit.Assert.assertTrue(loader.isCreatedFor(reference, true))
+        org.junit.Assert.assertSame(edited, loader.loadInBackground())
+        verify(controller, never()).loadMessage(accountId, reference.folderId, reference.uid)
+    }
+
+    @Test
     fun incompleteDraftRequestsFullBodyBeforeDecoderStarts() {
         helper.asyncStartOrResumeLoadingMessage(reference, null, true)
         deliverLocal(partial())

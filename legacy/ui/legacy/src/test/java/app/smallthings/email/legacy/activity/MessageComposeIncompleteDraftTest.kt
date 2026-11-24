@@ -585,6 +585,25 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun sendUsesRevisionOfTheDecodedReopenedDraft() {
+        val activityController = start()
+        val activity = activityController.get()
+        val text = "Reopened draft body"
+        val original = viewInfo(text).message as MimeMessage
+        val local = mock<LocalMessage>(defaultAnswer = org.mockito.AdditionalAnswers.delegatesTo<Any?>(original))
+        doReturn("decoded revision").whenever(local).loadedDraftRevision
+        doReturn(mock<app.smallthings.email.legacy.mailstore.LocalFolder>()).whenever(local).folder
+        val info = MessageViewInfo(local, false, original, "Large draft", false, text, null, emptyList(),
+            null, null, null, emptyList(), null)
+        sessions.single().local(complete())
+        sessions.single().decoded(info)
+        activity.performSendAfterChecks()
+        drainTasks()
+        verify(mail).prepareComposerSend(eq(accountId), any(), any(), eq(42L), eq("decoded revision"))
+        activityController.pause().stop().destroy()
+    }
+
+    @Test
     fun failedOutboxWriteKeepsEditedDraftAndDoesNotMarkItReplied() {
         val controller = start()
         val activity = controller.get()

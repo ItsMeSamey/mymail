@@ -258,7 +258,7 @@ public class MessageLoaderHelper {
     private void startOrResumeLocalMessageLoader() {
         LocalMessageLoader loader =
             (LocalMessageLoader) loaderManager.<LocalMessage>getLoader(LOCAL_MESSAGE_LOADER_ID);
-        boolean isLoaderStale = (loader == null) || !loader.isCreatedFor(messageReference);
+        boolean isLoaderStale = (loader == null) || !loader.isCreatedFor(messageReference, requireCompleteMessage);
 
         if (isLoaderStale) {
             Log.d(TAG, "Creating new local message loader");
@@ -333,7 +333,7 @@ public class MessageLoaderHelper {
             }
 
             MessagingController messagingController = MessagingController.getInstance();
-            return new LocalMessageLoader(context, messagingController, account.getId(), messageReference, onlyLoadMetadata, initialReaderRead);
+            return new LocalMessageLoader(context, messagingController, account.getId(), messageReference, onlyLoadMetadata, initialReaderRead, requireCompleteMessage);
         }
 
         @Override

@@ -121,6 +121,7 @@ import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.legacy.mail.Message.RecipientType;
 import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.mail.internet.MimeMessage;
+import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation;
 import app.smallthings.email.legacy.mailstore.LocalMessage;
 import app.smallthings.email.legacy.mailstore.MessageViewInfo;
 import app.smallthings.email.legacy.message.AutocryptStatusInteractor;
@@ -1807,7 +1808,7 @@ public class MessageCompose extends BaseActivity implements
 
     private void processDraftMessage(MessageViewInfo messageViewInfo) {
         Message message = messageViewInfo.message;
-        draftRevision = null; // Decode supplied no transactional source revision.
+        draftRevision = null;
         draftMessageId = messagingController.getId(message);
         checkPreviousSend();
         subjectView.setText(messageViewInfo.subject);
@@ -1904,6 +1905,13 @@ public class MessageCompose extends BaseActivity implements
         replyToPresenter.setIdentity(identity);
 
         quotedMessagePresenter.processDraftMessage(messageViewInfo, k9identity);
+        if (message instanceof LocalMessage && !messageViewInfo.isMessageIncomplete && messageViewInfo.attachments != null) {
+            for (CryptoResultAnnotation result = messageViewInfo.cryptoResultAnnotation; result != null;
+                    result = result.getEncapsulatedResult()) {
+                if (result.getErrorType() != CryptoResultAnnotation.CryptoError.OPENPGP_OK) return;
+            }
+            draftRevision = ((LocalMessage) message).getLoadedDraftRevision();
+        }
     }
 
     private static final class DraftKey {

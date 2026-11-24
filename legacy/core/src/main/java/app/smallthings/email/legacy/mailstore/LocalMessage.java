@@ -34,6 +34,7 @@ public class LocalMessage extends MimeMessage {
     private final LocalStore localStore;
 
     private long databaseId;
+    private String loadedDraftRevision;
     private long rootId;
     private long threadId;
     private long messagePartId;
@@ -235,6 +236,14 @@ public class LocalMessage extends MimeMessage {
 
     public void setFlagInternal(Flag flag, boolean set) throws MessagingException {
         super.setFlag(flag, set);
+    }
+
+    public String getLoadedDraftRevision() {
+        return loadedDraftRevision;
+    }
+
+    public void setLoadedDraftRevision(String revision) {
+        loadedDraftRevision = revision;
     }
 
     public long getDatabaseId() {
