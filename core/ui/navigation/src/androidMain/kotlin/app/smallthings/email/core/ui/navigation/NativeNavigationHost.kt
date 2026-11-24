@@ -150,15 +150,7 @@ public class NativeNavigationHost(
 
     public fun popBackStack(): Boolean {
         if (closed || entries.size <= 1) return false
-        val animate = canAnimateRoute()
-        routeMotion.finish()
-        val removed = entries.removeAt(entries.lastIndex)
-        removed.owner.moveTo(Lifecycle.State.CREATED)
-        removeAllViews()
-        releaseEntry(removed)
-        addView(entries.last().view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        if (animate) routeMotion.enter(entries.last().view, forward = false, layoutDirection = layoutDirection)
-        updateLifecycles()
+        popToSize(entries.size - 1)
         return true
     }
 
@@ -167,8 +159,20 @@ public class NativeNavigationHost(
         if (index < 0) return false
         val keep = if (inclusive) index else index + 1
         if (keep == 0 || keep >= entries.size) return false
-        while (entries.size > keep) popBackStack()
+        popToSize(keep)
         return true
+    }
+
+    private fun popToSize(keep: Int) {
+        val animate = canAnimateRoute()
+        routeMotion.finish()
+        entries.last().owner.moveTo(Lifecycle.State.CREATED)
+        removeAllViews()
+        while (entries.size > keep) releaseEntry(entries.removeAt(entries.lastIndex))
+        val destination = entries.last().view
+        addView(destination, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (animate) routeMotion.enter(destination, forward = false, layoutDirection = layoutDirection)
+        updateLifecycles()
     }
 
     public fun saveState(): Bundle = Bundle().apply {

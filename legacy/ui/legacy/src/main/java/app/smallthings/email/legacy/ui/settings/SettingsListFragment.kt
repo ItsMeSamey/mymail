@@ -30,7 +30,6 @@ import com.mikepenz.fastadapter.GenericItem
 import com.mikepenz.fastadapter.adapters.ItemAdapter
 import com.mikepenz.fastadapter.drag.ItemTouchCallback
 import com.mikepenz.fastadapter.drag.SimpleDragCallback
-import app.smallthings.email.core.android.account.LegacyAccount
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import app.smallthings.email.compat.feature.settings.importing.R as SettingsImportR
@@ -94,7 +93,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         }
     }
 
-    private fun populateSettingsList(accounts: List<LegacyAccount>) {
+    private fun populateSettingsList(accounts: List<SettingsAccount>) {
         val listItems = buildSettingsList {
             addSettingsScreen("display_preferences", R.string.display_preferences, Icons.Outlined.Monitor)
             addSettingsScreen("interaction_preferences", R.string.interaction_preferences, Icons.Outlined.TouchApp)
@@ -160,7 +159,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         }
     }
 
-    private fun moveAccountBy(account: LegacyAccount, offset: Int): Boolean {
+    private fun moveAccountBy(account: SettingsAccount, offset: Int): Boolean {
         val accounts = itemAdapter.adapterItems.filterIsInstance<AccountItem>()
         val oldPosition = accounts.indexOfFirst { it.account.id == account.id }
         val nextPosition = oldPosition + offset
@@ -169,7 +168,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         return true
     }
 
-    private fun launchAccountSettings(account: LegacyAccount) {
+    private fun launchAccountSettings(account: SettingsAccount) {
         AccountSettingsActivity.start(requireActivity(), account.id.toString())
     }
 
@@ -197,7 +196,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
             settingsList.add(SettingsCallbackItem(itemId, text, icon, action))
         }
 
-        fun addAccount(account: LegacyAccount, isDraggable: Boolean, moveBy: (Int) -> Boolean) {
+        fun addAccount(account: SettingsAccount, isDraggable: Boolean, moveBy: (Int) -> Boolean) {
             settingsList.add(AccountItem(account, isDraggable, moveBy))
         }
 

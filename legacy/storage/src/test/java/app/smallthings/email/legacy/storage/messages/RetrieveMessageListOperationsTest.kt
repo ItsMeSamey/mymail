@@ -36,6 +36,24 @@ class RetrieveMessageListOperationsTest : RobolectricTest() {
     }
 
     @Test
+    fun `thread rows report the representative message's stored outbox role`() {
+        val regular = sqliteDatabase.createFolder(type = "unknown")
+        val outbox = sqliteDatabase.createFolder(type = "outbox")
+        val first = sqliteDatabase.createMessage(regular, uid = "a", date = 1L)
+        val root = sqliteDatabase.createThread(first)
+        val last = sqliteDatabase.createMessage(outbox, uid = "b", date = 2L)
+        sqliteDatabase.createThread(last, root = root)
+
+        val role = MessageMapper { message -> message.folderId to message.isInOutbox }
+        assertThat(retrieveMessageListOperations.getMessages("1", emptyArray(), "date ASC", role))
+            .containsExactly(regular to false, outbox to true)
+        assertThat(retrieveMessageListOperations.getThread(root, "date ASC", role))
+            .containsExactly(regular to false, outbox to true)
+        assertThat(retrieveMessageListOperations.getThreadedMessages("1", emptyArray(), "date ASC", role))
+            .containsExactly(outbox to true)
+    }
+
+    @Test
     fun `getMessages() on empty folder`() {
         val folderId = sqliteDatabase.createFolder()
 

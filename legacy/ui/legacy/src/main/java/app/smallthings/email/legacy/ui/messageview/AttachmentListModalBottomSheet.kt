@@ -14,6 +14,7 @@ import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import kotlinx.collections.immutable.ImmutableList
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.acceptsReaderSheetAction
 import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.showReaderSheet
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
@@ -36,6 +37,7 @@ internal fun AttachmentListModalBottomSheet(
     onSaveClick: (AttachmentViewInfo) -> Unit,
     onSaveAllClick: () -> Unit,
 ): Dialog {
+    var dialog: Dialog? = null
     val context = anchor.context
     val ui = context.reverbUiEnvironment()
     val groupRecipe = ui.appearance.groupSurfaces.settingsGroup
@@ -90,7 +92,7 @@ internal fun AttachmentListModalBottomSheet(
                 title = title,
                 detail = detail,
                 icon = ContextCompat.getDrawable(context, if (item.isLocked) Icons.Outlined.Lock else Icons.Outlined.Description),
-                onClick = { onAttachmentClick(attachment) },
+                onClick = { if (dialog?.acceptsReaderSheetAction() == true) onAttachmentClick(attachment) },
             )
             setAccessory(actions) { ink -> accessoryButtons.forEach { it.setLeadingImageTint(ink) } }
         }
@@ -126,5 +128,5 @@ internal fun AttachmentListModalBottomSheet(
             }
         },
         onDispose = { buttons.forEach { (button, _) -> button.close() } },
-    )
+    ).also { dialog = it }
 }

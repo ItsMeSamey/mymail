@@ -45,6 +45,7 @@ import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.Confirma
 import app.smallthings.email.legacy.helper.HttpsUnsubscribeUri
 import app.smallthings.email.legacy.helper.MailtoUnsubscribeUri
 import app.smallthings.email.legacy.helper.UnsubscribeUri
+import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
@@ -86,7 +87,6 @@ import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
-import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.mail.message.export.MessageExporter
 import app.smallthings.email.feature.mail.message.export.MessageFileNameSuggester
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
@@ -118,7 +118,6 @@ class MessageViewFragment :
     private val attachmentLoadingController: AttachmentLoadingController by inject()
     private val shareIntentBuilder: ShareIntentBuilder by inject()
     private val generalSettingsManager: GeneralSettingsManager by inject()
-    private val outboxFolderManager: OutboxFolderManager by inject()
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val appNameProvider: AppNameProvider by inject()
     private val messageReaderViewModel: MessageReaderViewContract.ViewModel<Part> by viewModel()
@@ -282,6 +281,7 @@ class MessageViewFragment :
             Lifecycle.State.RESUMED,
         )
 
+        messageLoaderHelper.setIncludePlainText(messageTopView.renderPlainFormat)
         loadMessage(messageReference)
     }
 
@@ -420,7 +420,7 @@ class MessageViewFragment :
             isEnabled = !isDeleteMenuItemDisabled
         }
 
-        val showToggleUnread = !isOutbox
+        val showToggleUnread = message != null && !isOutbox
         menu.findItem(R.id.toggle_unread).isVisible = showToggleUnread
 
         if (showToggleUnread) {
@@ -668,7 +668,11 @@ class MessageViewFragment :
 
     private fun onDisplayPlainText() {
         messageTopView.renderPlainFormat = true
-        mMessageViewInfo?.let { showMessage(it) }
+        messageLoaderHelper.setIncludePlainText(true)
+        val info = mMessageViewInfo
+        if (info != null && (info.textPlainFormatted != null || info.text == null)) {
+            showMessage(info)
+        }
     }
 
     private fun onDisplayHTML() {
@@ -1080,16 +1084,16 @@ class MessageViewFragment :
     override fun dialogCancelled(dialogId: Int) = Unit
 
     private val isOutbox: Boolean
-        get() = messageReference.folderId == outboxFolderManager.getOutboxFolderIdSync(account.id)
+        get() = message?.folder?.type == FolderType.OUTBOX
 
     private val isMessageRead: Boolean
         get() = message?.isSet(Flag.SEEN) == true
 
     private val isCopyCapable: Boolean
-        get() = !isOutbox && messagingController.isCopyCapable(account.id)
+        get() = message != null && !isOutbox && messagingController.isCopyCapable(account.id)
 
     private val isMoveCapable: Boolean
-        get() = !isOutbox && messagingController.isMoveCapable(account.id)
+        get() = message != null && !isOutbox && messagingController.isMoveCapable(account.id)
 
     private fun canMessageBeArchived(): Boolean {
         val archiveFolderId = account.archiveFolderId ?: return false

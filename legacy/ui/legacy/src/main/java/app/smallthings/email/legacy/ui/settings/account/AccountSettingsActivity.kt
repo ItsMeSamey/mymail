@@ -90,7 +90,12 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
     }
 
     private fun loadAccount() {
-        accountViewModel.getAccount(accountId).observe(this) { account ->
+        val accountData = accountViewModel.getAccount(accountId)
+        accountData.value?.let { account ->
+            accountSpinner.selection = account
+            addAccountSettingsFragment()
+        }
+        accountData.observe(this) { account ->
             if (account == null) {
                 Log.w(TAG, "Account with ID %s not found", accountId)
                 finish()

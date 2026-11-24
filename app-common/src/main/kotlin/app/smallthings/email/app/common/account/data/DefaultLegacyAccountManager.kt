@@ -4,7 +4,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
@@ -22,21 +21,26 @@ internal class DefaultLegacyAccountManager(
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : LegacyAccountManager {
 
-    override fun observeAll(): Flow<List<LegacyAccount>> = accountCache.observeAll()
-        .onStart { synchronized(accountLock) { loadAccountsIfNeeded() } }
+    override fun observeAll(): Flow<List<LegacyAccount>> = observeLoadedAccounts()
         .map { accounts -> accounts.filter { it.isFinishedSetup } }
-        .flowOn(backgroundDispatcher)
         .distinctUntilChanged()
 
     override fun observeById(accountId: AccountId): Flow<LegacyAccount?> =
-        accountCache.observeAll()
-            .onStart { synchronized(accountLock) { loadAccountsIfNeeded() } }
+        observeLoadedAccounts()
             .map { accounts -> accounts.firstOrNull { it.id == accountId } }
-            .flowOn(backgroundDispatcher)
             .distinctUntilChanged()
 
     private val accountLock = Any()
+    @Volatile
     private var accountsLoaded = false
+
+    private fun observeLoadedAccounts() = accountCache.observeAll().onStart {
+        if (!accountsLoaded) {
+            withContext(backgroundDispatcher) {
+                synchronized(accountLock) { loadAccountsIfNeeded() }
+            }
+        }
+    }
 
     override fun findAll(): List<LegacyAccount> = synchronized(accountLock) {
         loadAccountsIfNeeded()

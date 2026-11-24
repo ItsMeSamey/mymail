@@ -3,6 +3,7 @@ package app.smallthings.email.core.ui.navigation
 import android.content.Intent
 import android.os.Looper
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -156,6 +157,41 @@ class NativeNavigationHostTest {
         }
     }
 
+
+    @Test
+    fun `independently detached target restores its presentation before the first draw`() = withMotionScale(1f) {
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val parent = android.widget.FrameLayout(activity)
+            activity.setContentView(parent)
+            val target = android.view.View(activity).apply { alpha = 0.75f; translationX = 8f }
+            parent.addView(target)
+            NativeRouteMotion().enter(target, forward = true, layoutDirection = parent.layoutDirection)
+            assertEquals(0f, target.alpha, 0f)
+            parent.removeView(target)
+            assertEquals(0.75f, target.alpha, 0f)
+            assertEquals(8f, target.translationX, 0f)
+        }
+    }
+
+    @Test
+    fun `popping multiple routes never restarts a skipped screen`() {
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            activity.host.navigate(NavigationHostTestActivity.DETAILS)
+            activity.host.navigate(NavigationHostTestActivity.WIZARD)
+            var skippedStarts = 0
+            activity.owners.getValue(NavigationHostTestActivity.DETAILS).lifecycle
+                .addObserver(LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_START) skippedStarts++
+                })
+
+            assertTrue(activity.host.popBackStack(NavigationHostTestActivity.FORM))
+            assertEquals(NavigationHostTestActivity.FORM, activity.host.currentRoute)
+            assertEquals(0, skippedStarts)
+            assertEquals(1, activity.models.getValue(NavigationHostTestActivity.DETAILS).clearCount)
+        }
+    }
 
     @Test
     fun `forward and back move in opposite directions without retaining old active content`() = withMotionScale(1f) {

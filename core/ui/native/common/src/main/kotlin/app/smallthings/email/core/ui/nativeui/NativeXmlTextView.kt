@@ -8,7 +8,6 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.widget.TextView
 import app.smallthings.email.compat.core.ui.nativeui.common.R
-import app.smallthings.email.core.ui.theme.api.nativePalette
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeTextStyle
@@ -25,10 +24,11 @@ import smallthingz.ui.unit.Density
 open class NativeXmlTextView private constructor(
     context: Context,
     private val xml: XmlText,
-) : NativeText(context, context.nativePalette(), xml.nativeStyle) {
+    initialColors: NativeXmlTextColors,
+) : NativeText(context, initialColors.windowScheme.pageControls, xml.nativeStyle) {
     @JvmOverloads
     constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = android.R.attr.textViewStyle) :
-        this(context, XmlText(context, attrs, defStyleAttr))
+        this(context, XmlText(context, attrs, defStyleAttr), NativeXmlTextColors(context))
 
     private var ready = false
     private var nativeRefresh = false
@@ -129,20 +129,29 @@ open class NativeXmlTextView private constructor(
         }
         ready = true
         xml.releaseSource()
-        bindNativePalette(context.nativePalette())
+        bindNativePalette(initialColors.windowScheme.pageControls, initialColors)
     }
 
     /** Palette binding for XML nodes also retains explicit XML/programmatic text colors. */
     fun bindNativePalette(palette: ControlPalette) {
+        bindNativePalette(palette, NativeXmlTextColors(context))
+    }
+
+    private fun bindWindowPalette() {
+        val colors = NativeXmlTextColors(context)
+        bindNativePalette(colors.windowScheme.pageControls, colors)
+    }
+
+    private fun bindNativePalette(palette: ControlPalette, sources: NativeXmlTextColors) {
         captureExternalChannelColors()
         refreshing { applyPalette(palette) }
         val colors = explicitColors ?: boundNativeRole?.let {
-            NativeXmlTextColors.role(context, palette, it)
-        } ?: xml.resolveColors(context)
+            sources.role(palette, it)
+        } ?: xml.inkColors.resolve(sources)
         super.setTextColor(colors)
-        super.setHintTextColor(if (hasExplicitHintColors) explicitHintColors else xml.hintColors.resolve(context))
-        super.setLinkTextColor(if (hasExplicitLinkColors) explicitLinkColors else xml.linkColors.resolve(context))
-        super.setHighlightColor(explicitHighlightColor ?: xml.highlightColors.resolve(context).defaultColor)
+        super.setHintTextColor(if (hasExplicitHintColors) explicitHintColors else xml.hintColors.resolve(sources))
+        super.setLinkTextColor(if (hasExplicitLinkColors) explicitLinkColors else xml.linkColors.resolve(sources))
+        super.setHighlightColor(explicitHighlightColor ?: xml.highlightColors.resolve(sources).defaultColor)
         appliedHintColors = hintTextColors
         appliedLinkColors = linkTextColors
         channelSnapshotReady = true
@@ -153,7 +162,7 @@ open class NativeXmlTextView private constructor(
         explicitColors = null
         boundNativeRole = role
         refreshing { setRole(role) }
-        bindNativePalette(context.nativePalette())
+        bindWindowPalette()
     }
 
     override fun setTextSize(unit: Int, size: Float) {
@@ -356,7 +365,7 @@ open class NativeXmlTextView private constructor(
         if (!lineHeightOverridden) retainedLineHeight = xml.lineHeight(context)
         refreshing {
             super.onConfigurationChanged(newConfig)
-            bindNativePalette(context.nativePalette())
+            bindWindowPalette()
         }
     }
 
@@ -371,7 +380,7 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
     private var parsed: TextView? = TextView(context, attrs, defStyleAttr)
     val source: TextView get() = checkNotNull(parsed)
     private val appearance: Int
-    private val inkColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColor)
+    val inkColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColor)
     val hintColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorHint)
     val linkColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorLink)
     val highlightColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorHighlight)
@@ -438,5 +447,4 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
         else null
     }
 
-    fun resolveColors(context: Context): ColorStateList = inkColors.resolve(context)
 }

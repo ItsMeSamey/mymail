@@ -344,6 +344,26 @@ class NativeXmlTextViewTest {
     }
 
     @Test
+    fun oneBindingResolvesEachRequestedSchemeOnceAcrossTextChannels() {
+        val context = context()
+        val calls = mutableListOf<Boolean>()
+        val colors = NativeXmlTextColors(context) { dark ->
+            calls += dark
+            NativeUiAppearance.Default.resolveColorScheme(context, dark)
+        }
+        assertNull(nativeSemanticThemeColor(android.R.attr.textColor) { error("Unknown scalar role") })
+        colors.resource(android.R.color.secondary_text_light)
+        assertTrue(calls.isEmpty())
+
+        colors.attribute(android.R.attr.colorBackground)
+        colors.resource(ThemeColorsR.color.email_default_color_primary_text)
+        colors.resource(ThemeColorsR.color.email_dark_default_color_secondary_text)
+        colors.resource(ThemeColorsR.color.email_dark_hint_foreground)
+        colors.resource(ThemeColorsR.color.email_native_text_link)
+        assertEquals(listOf(false, true), calls)
+    }
+
+    @Test
     fun foreignResourceSelectorKeepsEveryOriginalStateAcrossRebinding() {
         val context = context()
         val attrs = Robolectric.buildAttributeSet()
@@ -373,8 +393,8 @@ class NativeXmlTextViewTest {
                 </selector>""",
             ))
         }
-        val colors = checkNotNull(NativeXmlTextColors.projectOwnedSelector(
-            context, OwnedTextSelector.SECONDARY_LIGHT, parser,
+        val colors = checkNotNull(NativeXmlTextColors(context).projectOwnedSelector(
+            OwnedTextSelector.SECONDARY_LIGHT, parser,
         ))
         val scheme = context.nativeColorScheme()
         assertEquals(scheme.onSurfaceVariant, colors.defaultColor)

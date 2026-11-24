@@ -14,13 +14,13 @@ import java.util.concurrent.ForkJoinPool
 
 private var providerStartupRequested = false
 
-/** Load the provider while the first reader prepares its document. No WebView or page is retained. */
+/** Prepare the provider at inbox idle, or on reader attachment for a direct open. No WebView or page is retained. */
 @MainThread
 fun prepareWebViewProvider(context: Context) {
     if (providerStartupRequested) return
     providerStartupRequested = true
     val config = WebViewStartUpConfig.Builder(ForkJoinPool.commonPool())
-        .setShouldRunUiThreadStartUpTasks(false)
+        .setShouldRunUiThreadStartUpTasks(true)
         .build()
     WebViewCompat.startUpWebView(
         context.applicationContext,

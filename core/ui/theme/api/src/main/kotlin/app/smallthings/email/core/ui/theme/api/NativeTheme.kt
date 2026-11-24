@@ -16,7 +16,7 @@ import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.controls.ControlPalette
 
 /** Honor the window's explicit theme before falling back to its configuration. */
-internal fun Context.nativeThemeIsDark(): Boolean {
+fun Context.nativeThemeIsDark(): Boolean {
     val value = TypedValue()
     if (theme.resolveAttribute(AppCompatR.attr.isLightTheme, value, true) &&
         value.type == TypedValue.TYPE_INT_BOOLEAN

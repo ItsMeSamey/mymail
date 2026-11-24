@@ -8,11 +8,12 @@ import android.content.res.Configuration
 import android.content.res.ColorStateList
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.os.Bundle
+import android.os.Looper
 import android.os.Parcelable
 import android.view.KeyEvent
 import android.view.MenuItem
 import android.view.View
-import android.view.animation.AnimationUtils
+import android.widget.ViewAnimator
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -20,6 +21,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.ActionBar
 import androidx.appcompat.view.ActionMode
 import androidx.core.view.isGone
+import androidx.core.view.doOnPreDraw
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.drawerlayout.widget.DrawerLayout.DrawerListener
 import androidx.fragment.app.Fragment
@@ -28,6 +30,10 @@ import androidx.fragment.app.FragmentTransaction
 import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import app.smallthings.email.core.android.common.view.prepareWebViewProvider
+import app.smallthings.email.core.ui.navigation.NativeRouteMotion
+import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
 import app.smallthings.email.compat.core.android.common.contact.CachingRepository
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
@@ -54,8 +60,6 @@ import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment.
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment.MessageViewFragmentListener
 import app.smallthings.email.legacy.ui.messageview.PlaceholderFragment
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
-import app.smallthings.email.legacy.view.ViewSwitcher
-import app.smallthings.email.legacy.view.ViewSwitcher.OnSwitchCompleteListener
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import kotlinx.coroutines.launch
@@ -112,8 +116,7 @@ open class MessageHomeActivity :
     MessageListFragmentListener,
     MessageViewFragmentListener,
     MessageViewContainerListener,
-    FragmentManager.OnBackStackChangedListener,
-    OnSwitchCompleteListener {
+    FragmentManager.OnBackStackChangedListener {
 
     private val accountManager: LegacyAccountManager by inject()
     private val defaultFolderProvider: DefaultFolderProvider by inject()
@@ -157,7 +160,9 @@ open class MessageHomeActivity :
      */
     private var messageViewOnly = false
     private var messageListWasDisplayed = false
-    private var viewSwitcher: ViewSwitcher? = null
+    private var viewSwitcher: ViewAnimator? = null
+    private val routeMotion = NativeRouteMotion()
+    private var readerWarmUpRequested = false
     private val nativeSelectionModes by lazy {
         NativeMailActionMode.Controller(this) { findViewById(R.id.toolbar) }
     }
@@ -176,13 +181,7 @@ open class MessageHomeActivity :
             setLayout(R.layout.split_message_list)
         } else {
             setLayout(R.layout.message_list)
-            viewSwitcher = findViewById<ViewSwitcher>(R.id.container).apply {
-                firstInAnimation = AnimationUtils.loadAnimation(this@MessageHomeActivity, R.anim.slide_in_left)
-                firstOutAnimation = AnimationUtils.loadAnimation(this@MessageHomeActivity, R.anim.slide_out_right)
-                secondInAnimation = AnimationUtils.loadAnimation(this@MessageHomeActivity, R.anim.slide_in_right)
-                secondOutAnimation = AnimationUtils.loadAnimation(this@MessageHomeActivity, R.anim.slide_out_left)
-                setOnSwitchCompleteListener(this@MessageHomeActivity)
-            }
+            viewSwitcher = findViewById(R.id.container)
         }
 
         bindNativeHomeHostPalette()
@@ -639,6 +638,19 @@ open class MessageHomeActivity :
 
     override fun onPostResume() {
         super.onPostResume()
+        if (!readerWarmUpRequested && displayMode != DisplayMode.MESSAGE_VIEW) {
+            window.decorView.doOnPreDraw {
+                Looper.myQueue().addIdleHandler {
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        !isFinishing && displayMode != DisplayMode.MESSAGE_VIEW
+                    ) {
+                        readerWarmUpRequested = true
+                        prepareWebViewProvider(applicationContext)
+                    }
+                    false
+                }
+            }
+        }
     }
 
     override fun onStart() {
@@ -781,7 +793,7 @@ open class MessageHomeActivity :
             "Don't call performSearch() while there are fragments on the back stack"
         }
 
-        val openFolderTransaction = fragmentManager.beginTransaction()
+        val openFolderTransaction = fragmentManager.beginTransaction().withRouteMotion()
         val messageListFragment = messageListFragmentFactory.newInstance(
             search = search,
             isThreadDisplay = false,
@@ -1069,15 +1081,16 @@ open class MessageHomeActivity :
                 reference = messageReference,
                 isShowAccountIndicator = isShowAccountIndicator,
             )
+            // Supply the current mailbox before the pager installs its initial adapter.
+            messageListFragment?.let { fragment.setViewModel(it.legacyViewModel) }
             supportFragmentManager.commitNow {
+                if (displayMode == DisplayMode.SPLIT_VIEW && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    withRouteMotion()
+                }
                 replace(R.id.message_view_container, fragment, FRAGMENT_TAG_MESSAGE_VIEW_CONTAINER)
             }
 
             messageViewContainerFragment = fragment
-
-            messageListFragment?.let { messageListFragment ->
-                fragment.setViewModel(messageListFragment.legacyViewModel)
-            }
 
             if (displayMode == DisplayMode.SPLIT_VIEW) {
                 fragment.isActive = true
@@ -1130,6 +1143,7 @@ open class MessageHomeActivity :
         messageListFragment?.isActive = false
 
         supportFragmentManager.commit {
+            withRouteMotion()
             replace(R.id.message_list_container, fragment as Fragment)
 
             setReorderingAllowed(true)
@@ -1306,7 +1320,9 @@ open class MessageHomeActivity :
         messageListFragment!!.isActive = true
         messageListFragment!!.setActiveMessage(null)
 
-        viewSwitcher!!.showFirstView()
+        switchPane(0)
+        removeMessageViewContainerFragment()
+        messageListFragment?.onFullyActive()
 
         setDrawerLockState()
 
@@ -1332,10 +1348,7 @@ open class MessageHomeActivity :
         messageListFragment?.isActive = false
         messageViewContainerFragment.isActive = true
 
-        if (!messageListWasDisplayed) {
-            viewSwitcher!!.animateFirstView = false
-        }
-        viewSwitcher!!.showSecondView()
+        switchPane(1)
 
         if (isDrawerEnabled) {
             lockDrawer()
@@ -1354,11 +1367,19 @@ open class MessageHomeActivity :
         setActionBarTitle("")
     }
 
-    override fun onSwitchComplete(displayedChild: Int) {
-        if (displayedChild == 0) {
-            removeMessageViewContainerFragment()
-            messageListFragment?.onFullyActive()
+    private fun switchPane(index: Int) {
+        val switcher = requireNotNull(viewSwitcher)
+        if (switcher.displayedChild == index) return
+        routeMotion.finish()
+        switcher.displayedChild = index
+        if (messageListWasDisplayed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            routeMotion.enter(switcher.currentView, forward = index == 1, layoutDirection = switcher.layoutDirection)
         }
+    }
+
+    override fun onPause() {
+        routeMotion.finish()
+        super.onPause()
     }
 
     private fun onMessageListDisplayed() {

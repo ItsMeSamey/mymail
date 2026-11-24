@@ -395,6 +395,7 @@ class MessageListRepositoryTest {
         return messages.mapNotNull { message ->
             mapper.map(
                 object : MessageDetailsAccessor {
+                    override val isInOutbox = false
                     override val id = message.messageId
                     override val messageServerId = "irrelevant"
                     override val folderId = message.folderId

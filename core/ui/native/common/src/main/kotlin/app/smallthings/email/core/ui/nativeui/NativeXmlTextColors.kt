@@ -7,20 +7,30 @@ import android.util.TypedValue
 import androidx.annotation.StyleableRes
 import app.smallthings.email.compat.core.ui.nativeui.common.R
 import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeColorsR
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
 import kotlin.math.roundToInt
 import org.xmlpull.v1.XmlPullParser
+import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.controls.ControlPalette
 import smallthingz.ui.controls.ControlStyle
 
-/** Keeps color provenance until binding; resource IDs, never resolved RGB, identify owned selectors. */
-internal object NativeXmlTextColors {
-    private const val ANDROID = "http://schemas.android.com/apk/res/android"
+private const val ANDROID = "http://schemas.android.com/apk/res/android"
 
-    fun role(context: Context, palette: ControlPalette, role: NativeTextRole): ColorStateList {
+/** Keeps color provenance until binding; resource IDs, never resolved RGB, identify owned selectors. */
+internal class NativeXmlTextColors(
+    val context: Context,
+    resolveScheme: (Boolean) -> NativeColorScheme = { NativeUiAppearance.Default.resolveColorScheme(context, it) },
+) {
+    // One instance per inflation or bind. A later bind observes even in-place window theme changes.
+    private val darkWindow = context.nativeThemeIsDark()
+    private val light by lazy(LazyThreadSafetyMode.NONE) { resolveScheme(false) }
+    private val dark by lazy(LazyThreadSafetyMode.NONE) { resolveScheme(true) }
+    val windowScheme: NativeColorScheme get() = if (darkWindow) dark else light
+
+    fun role(palette: ControlPalette, role: NativeTextRole): ColorStateList {
         val ink = when (role) {
             NativeTextRole.CONTENT -> palette.content
             NativeTextRole.MUTED -> palette.muted
@@ -30,34 +40,34 @@ internal object NativeXmlTextColors {
         return ControlStyle(context, palette).foregroundStates(ink, ink)
     }
 
-    fun attribute(context: Context, attribute: Int, depth: Int = 0): ColorStateList? {
+    fun attribute(attribute: Int, depth: Int = 0): ColorStateList? {
         if (depth >= 16) return null
-        nativeSemanticThemeColor(context, attribute)?.let { return ColorStateList.valueOf(it) }
+        nativeSemanticThemeColor(attribute) { windowScheme }?.let { return ColorStateList.valueOf(it) }
         val value = TypedValue()
         if (!context.theme.resolveAttribute(attribute, value, false)) return null
         if (value.type == TypedValue.TYPE_ATTRIBUTE && value.data == attribute) return null
-        return fromValue(context, value, depth + 1)
+        return fromValue(value, depth + 1)
     }
 
-    fun style(context: Context, style: Int, attribute: Int = android.R.attr.textColor): ColorStateList? {
+    fun style(style: Int, attribute: Int = android.R.attr.textColor): ColorStateList? {
         // An empty theme preserves unresolved semantic attributes and inherited style precedence.
         val values = context.resources.newTheme().obtainStyledAttributes(style, intArrayOf(attribute))
         return try {
-            values.peekValue(0)?.let { fromValue(context, it) }
+            values.peekValue(0)?.let { fromValue(it) }
         } finally {
             values.recycle()
         }
     }
 
-    private fun fromValue(context: Context, value: TypedValue, depth: Int = 0): ColorStateList? = when {
-        value.type == TypedValue.TYPE_ATTRIBUTE -> attribute(context, value.data, depth + 1)
-        value.resourceId != 0 -> resource(context, value.resourceId)
-        value.type == TypedValue.TYPE_REFERENCE && value.data != 0 -> resource(context, value.data)
+    private fun fromValue(value: TypedValue, depth: Int = 0): ColorStateList? = when {
+        value.type == TypedValue.TYPE_ATTRIBUTE -> attribute(value.data, depth + 1)
+        value.resourceId != 0 -> resource(value.resourceId)
+        value.type == TypedValue.TYPE_REFERENCE && value.data != 0 -> resource(value.data)
         value.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT -> ColorStateList.valueOf(value.data)
         else -> null
     }
 
-    fun resource(context: Context, resource: Int): ColorStateList {
+    fun resource(resource: Int): ColorStateList {
         val selector = when (resource) {
             ThemeColorsR.color.email_default_color_primary_text -> OwnedTextSelector.PRIMARY_LIGHT
             ThemeColorsR.color.email_dark_default_color_primary_text -> OwnedTextSelector.PRIMARY_DARK
@@ -76,7 +86,7 @@ internal object NativeXmlTextColors {
         }
         if (selector != null) {
             context.resources.getXml(resource).use { parser ->
-                projectOwnedSelector(context, selector, parser)?.let { return it }
+                projectOwnedSelector(selector, parser)?.let { return it }
             }
         }
         return context.getColorStateList(resource)
@@ -86,12 +96,10 @@ internal object NativeXmlTextColors {
      * Project only these app-owned selector contracts. Their item ordering, state specs and
      * alpha remain in XML; an unexpected new form stays with Android's original inflater.
      */
-    internal fun projectOwnedSelector(context: Context, selector: OwnedTextSelector, parser: XmlPullParser): ColorStateList? {
+    internal fun projectOwnedSelector(selector: OwnedTextSelector, parser: XmlPullParser): ColorStateList? {
         // These existing resources name an explicit light/dark variant. Themes swap
         // them for inverse text; do not accidentally project both to the window's ink.
-        val scheme = selector.darkTheme?.let {
-            NativeUiAppearance.Default.resolveColorScheme(context, it)
-        } ?: context.nativeColorScheme()
+        val scheme = if (selector.darkTheme ?: darkWindow) dark else light
         val states = mutableListOf<IntArray>()
         val colors = mutableListOf<Int>()
         var rootDepth = -1
@@ -194,24 +202,25 @@ internal class NativeXmlColorSource(
         }
     }
 
-    fun resolve(context: Context): ColorStateList {
-        if (directAttribute != 0) NativeXmlTextColors.attribute(context, directAttribute)?.let { return it }
-        if (directResource != 0) return NativeXmlTextColors.resource(context, directResource)
+    fun resolve(colors: NativeXmlTextColors): ColorStateList {
+        val context = colors.context
+        if (directAttribute != 0) colors.attribute(directAttribute)?.let { return it }
+        if (directResource != 0) return colors.resource(directResource)
         literal?.let { return it }
         val defaultStyle = TypedValue().let {
             if (context.theme.resolveAttribute(defStyleAttr, it, true)) it.resourceId else 0
         }
         for (style in intArrayOf(resolveStyle(context, styleResource), defaultStyle)) {
-            if (style != 0) NativeXmlTextColors.style(context, style, attribute)?.let { return it }
+            if (style != 0) colors.style(style, attribute)?.let { return it }
         }
-        NativeXmlTextColors.attribute(context, attribute)?.let { return it }
-        if (appearance != 0) NativeXmlTextColors.style(context, appearance, attribute)?.let { return it }
-        val palette = context.nativeColorScheme().pageControls
+        colors.attribute(attribute)?.let { return it }
+        if (appearance != 0) colors.style(appearance, attribute)?.let { return it }
+        val palette = colors.windowScheme.pageControls
         return when (attribute) {
-            android.R.attr.textColorHint -> NativeXmlTextColors.role(context, palette, NativeTextRole.MUTED)
+            android.R.attr.textColorHint -> colors.role(palette, NativeTextRole.MUTED)
             android.R.attr.textColorLink -> ColorStateList.valueOf(palette.accent)
             android.R.attr.textColorHighlight -> ColorStateList.valueOf(palette.selection)
-            else -> NativeXmlTextColors.role(context, palette, NativeTextRole.CONTENT)
+            else -> colors.role(palette, NativeTextRole.CONTENT)
         }
     }
 

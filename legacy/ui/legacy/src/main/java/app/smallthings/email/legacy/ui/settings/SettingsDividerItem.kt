@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.settings
 
 import android.view.View
 import app.smallthings.email.legacy.ui.R
-import android.widget.TextView
 import com.mikepenz.fastadapter.FastAdapter
 import com.mikepenz.fastadapter.items.AbstractItem
 
@@ -14,7 +13,7 @@ internal class SettingsDividerItem(
 
     override val layoutRes = R.layout.text_divider_list_item
 
-    override fun getViewHolder(v: View) = ViewHolder(createReverbSettingsSectionTitle(v as TextView))
+    override fun getViewHolder(v: View) = ViewHolder(createReverbSettingsSectionTitle(v))
 
     class ViewHolder(view: View) : FastAdapter.ViewHolder<SettingsDividerItem>(view) {
         val text: smallthingz.ui.text.view.ParagraphView = view.findViewById(R.id.text)

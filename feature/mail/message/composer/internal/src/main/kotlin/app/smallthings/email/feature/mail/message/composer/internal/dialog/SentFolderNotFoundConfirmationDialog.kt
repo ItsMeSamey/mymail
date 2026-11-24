@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -39,7 +40,7 @@ internal class SentFolderNotFoundConfirmationDialog(
     )
     private val closeGlyph = closeIcon.view
     private var ownedSheet: NativeActionSheet? = null
-    val dialog = NativeActionSheet(
+    val dialog = reverbActionSheet(
         anchor,
         ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         anchor.context.getString(R.string.sent_folder_not_found_dialog_title),
@@ -73,7 +74,7 @@ internal class SentFolderNotFoundConfirmationDialog(
     }
     private val cancel = NativeMaterialButtonView(
         context, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-        onClick = { requestAction(onDismiss) },
+        onClick = ::requestDirectDismissal,
     )
     private val send = NativeMaterialButtonView(
         context, ui.appearance.buttons.destructive, ui.textDensity, ui.fontResolver,
@@ -131,7 +132,7 @@ internal class SentFolderNotFoundConfirmationDialog(
     private fun interactiveWindow(): Boolean {
         val window = dialog.window?.decorView ?: return false
         return !closed && !actionRequested && ownerResumed && dialog.isShowing &&
-            dialog.hasCurrentWindowFocus && window.isShown && window.windowVisibility == View.VISIBLE
+            dialog.hasCurrentWindowFocus && dialog.acceptsContentActions && window.isShown && window.windowVisibility == View.VISIBLE
     }
 
     // Pinned NativeStandardIconButtonView owns the supplied glyph inside its public ActionVisual.
@@ -149,7 +150,7 @@ internal class SentFolderNotFoundConfirmationDialog(
 
     private fun requestDirectDismissal() {
         if (!interactiveWindow() || !closeGlyph.isShown || closeGlyph.windowVisibility != View.VISIBLE) return
-        requestAdmittedDismissal()
+        dialog.requestAnimatedDismiss()
     }
 
     /** Native Back/scrim/drag already admitted a hide. Let its completion retire the same route,

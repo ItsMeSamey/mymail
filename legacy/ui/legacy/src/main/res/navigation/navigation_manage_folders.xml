@@ -17,6 +17,8 @@
         <action
             android:id="@+id/action_manageFoldersScreen_to_folderSettingsScreen"
             app:destination="@id/folderSettingsScreen"
+            app:enterAnim="@animator/email_route_forward"
+            app:popEnterAnim="@animator/email_route_back"
             />
 
     </fragment>

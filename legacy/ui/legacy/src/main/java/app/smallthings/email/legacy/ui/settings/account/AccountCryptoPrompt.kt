@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RadioButton
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -43,7 +44,7 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
     private val initial = anchor.context.reverbUiEnvironment()
     private var closed = false
     private var built = false
-    val dialog = NativeActionSheet(
+    val dialog = reverbActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title,
@@ -109,7 +110,7 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
     fun addChoice(label: String, icon: Drawable?, selected: Boolean, onSelected: Runnable) {
         check(!built)
         val row = NativeSettingsRow(dialog.context, initial.colors.settingsControls).apply {
-            bind(title = label, icon = icon) { if (!closed) onSelected.run() }
+            bind(title = label, icon = icon) { if (!closed && dialog.acceptsContentActions) onSelected.run() }
             isSelected = selected
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -145,7 +146,7 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
             dialog.context, title, null,
             NativeMaterialSwitchView(dialog.context, initial.colors.switchPalette),
             onChanged = { value ->
-                if (!closed) {
+                if (!closed && dialog.acceptsContentActions) {
                     current = value
                     onChanged.accept(value)
                     bind()

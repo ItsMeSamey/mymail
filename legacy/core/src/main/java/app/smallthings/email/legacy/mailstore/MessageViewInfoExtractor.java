@@ -53,13 +53,23 @@ public class MessageViewInfoExtractor {
     private final AttachmentInfoExtractor attachmentInfoExtractor;
     private final HtmlProcessor htmlProcessor;
     private final CoreResourceProvider resourceProvider;
-
+    private final boolean includePlainText;
 
     MessageViewInfoExtractor(AttachmentInfoExtractor attachmentInfoExtractor, HtmlProcessor htmlProcessor,
             CoreResourceProvider resourceProvider) {
+        this(attachmentInfoExtractor, htmlProcessor, resourceProvider, true);
+    }
+
+    private MessageViewInfoExtractor(AttachmentInfoExtractor attachmentInfoExtractor, HtmlProcessor htmlProcessor,
+            CoreResourceProvider resourceProvider, boolean includePlainText) {
+        this.includePlainText = includePlainText;
         this.attachmentInfoExtractor = attachmentInfoExtractor;
         this.htmlProcessor = htmlProcessor;
         this.resourceProvider = resourceProvider;
+    }
+
+    public MessageViewInfoExtractor forHtmlDisplayOnly() {
+        return new MessageViewInfoExtractor(attachmentInfoExtractor, htmlProcessor, resourceProvider, false);
     }
 
     @WorkerThread
@@ -136,7 +146,7 @@ public class MessageViewInfoExtractor {
         }
 
         List<AttachmentViewInfo> extraAttachmentInfos = new ArrayList<>();
-        ViewableExtractedText extraViewable = extractViewableAndAttachments(extraParts, extraAttachmentInfos);
+        ViewableExtractedText extraViewable = extractViewableAndAttachments(extraParts, extraAttachmentInfos, true);
 
         MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, cryptoContentPart);
         return messageViewInfo.withCryptoData(cryptoContentPartAnnotation, extraViewable.text, extraAttachmentInfos);
@@ -145,20 +155,21 @@ public class MessageViewInfoExtractor {
     private MessageViewInfo extractSimpleMessageForView(Message message, Part contentPart) throws MessagingException {
         List<AttachmentViewInfo> attachmentInfos = new ArrayList<>();
         ViewableExtractedText viewable = extractViewableAndAttachments(
-                Collections.singletonList(contentPart), attachmentInfos);
+                Collections.singletonList(contentPart), attachmentInfos, includePlainText);
         AttachmentResolver attachmentResolver = AttachmentResolver.createFromPart(contentPart);
         boolean isMessageIncomplete =
                 !message.isSet(Flag.X_DOWNLOADED_FULL) || MessageExtractor.hasMissingParts(message);
 
         UnsubscribeUri preferredUnsubscribeUri = ListUnsubscribeHelper.INSTANCE.getPreferredListUnsubscribeUri(message);
 
+        String plainFormat = includePlainText ? viewable.getFormattedPlainText() : viewable.formattedPlainText;
         return MessageViewInfo.createWithExtractedContent(
-                message, contentPart, isMessageIncomplete, viewable.html, viewable.getFormattedPlainText(), attachmentInfos, attachmentResolver,
-                preferredUnsubscribeUri);
+                message, contentPart, isMessageIncomplete, viewable.html, plainFormat,
+                attachmentInfos, attachmentResolver, preferredUnsubscribeUri);
     }
 
     private ViewableExtractedText extractViewableAndAttachments(List<Part> parts,
-            List<AttachmentViewInfo> attachmentInfos) throws MessagingException {
+            List<AttachmentViewInfo> attachmentInfos, boolean needPlainText) throws MessagingException {
         ArrayList<Viewable> viewableParts = new ArrayList<>();
         ArrayList<Part> attachments = new ArrayList<>();
 
@@ -167,7 +178,7 @@ public class MessageViewInfoExtractor {
         }
 
         attachmentInfos.addAll(attachmentInfoExtractor.extractAttachmentInfoForView(attachments));
-        return extractTextFromViewables(viewableParts);
+        return extractTextFromViewables(viewableParts, needPlainText);
     }
 
     /**
@@ -181,6 +192,11 @@ public class MessageViewInfoExtractor {
      */
     @VisibleForTesting
     ViewableExtractedText extractTextFromViewables(List<Viewable> viewables)
+            throws MessagingException {
+        return extractTextFromViewables(viewables, includePlainText);
+    }
+
+    private ViewableExtractedText extractTextFromViewables(List<Viewable> viewables, boolean needPlainText)
             throws MessagingException {
         try {
             // Collect all viewable parts
@@ -199,10 +215,12 @@ public class MessageViewInfoExtractor {
             for (Viewable viewable : viewables) {
                 if (viewable instanceof Textual) {
                     Part part = ((Textual) viewable).getPart();
-                    addTextDivider(text, part, !hideDivider);
                     addHtmlDivider(html, part, !hideDivider);
                     String decoded = getTextFromPart(part);
-                    text.append(asPlainText(viewable, decoded));
+                    if (needPlainText) {
+                        addTextDivider(text, part, !hideDivider);
+                        text.append(asPlainText(viewable, decoded));
+                    }
                     String htmlPart = asHtml(viewable, decoded);
                     html.append(htmlPart);
                     if (viewables.size() == 1 && viewable instanceof Text && decoded != null) {
@@ -215,8 +233,10 @@ public class MessageViewInfoExtractor {
                     Part containerPart = header.getContainerPart();
                     Message innerMessage =  header.getMessage();
 
-                    addTextDivider(text, containerPart, !hideDivider);
-                    addMessageHeaderText(text, innerMessage);
+                    if (needPlainText) {
+                        addTextDivider(text, containerPart, !hideDivider);
+                        addMessageHeaderText(text, innerMessage);
+                    }
 
                     addHtmlDivider(html, containerPart, !hideDivider);
                     addMessageHeaderHtml(html, innerMessage);
@@ -238,9 +258,11 @@ public class MessageViewInfoExtractor {
 
                     // Fill the 'text' variable
                     boolean divider = !hideDivider;
-                    for (Viewable textViewable : textAlternative) {
-                        text.append(buildText(textViewable, divider));
-                        divider = true;
+                    if (needPlainText) {
+                        for (Viewable textViewable : textAlternative) {
+                            text.append(buildText(textViewable, divider));
+                            divider = true;
+                        }
                     }
 
                     // Fill the 'html' variable

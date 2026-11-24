@@ -37,7 +37,6 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         header.addView(group, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
-        bind()
     }
 
     fun bind() {

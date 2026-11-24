@@ -84,6 +84,7 @@ public class MessageLoaderHelper {
 
     // transient state
     private boolean onlyLoadMetadata;
+    private boolean includePlainText = true;
     private boolean requireCompleteMessage;
     private boolean completeMessageDownloadRequested;
     private boolean completeMessageDownloadFinished;
@@ -159,6 +160,17 @@ public class MessageLoaderHelper {
         this.account = accountManager.findById(messageReference.getAccountId());
 
         startOrResumeLocalMessageLoader();
+    }
+
+    @UiThread
+    public void setIncludePlainText(boolean includePlainText) {
+        if (this.includePlainText == includePlainText) return;
+        this.includePlainText = includePlainText;
+        // A format change only needs the retained MIME/crypto result. If decoding has not
+        // started yet, its loader will use the latest selection when the result arrives.
+        if (localMessage != null && loaderManager.getLoader(DECODE_MESSAGE_LOADER_ID) != null) {
+            startOrResumeDecodeMessage();
+        }
     }
 
     @UiThread
@@ -413,7 +425,7 @@ public class MessageLoaderHelper {
     private void startOrResumeDecodeMessage() {
         LocalMessageExtractorLoader loader =
             (LocalMessageExtractorLoader) loaderManager.<MessageViewInfo>getLoader(DECODE_MESSAGE_LOADER_ID);
-        boolean isLoaderStale = (loader == null) || !loader.isCreatedFor(localMessage, messageCryptoAnnotations);
+        boolean isLoaderStale = (loader == null) || !loader.isCreatedFor(localMessage, messageCryptoAnnotations, includePlainText);
 
         if (isLoaderStale) {
             Log.d(TAG, "Creating new decode message loader");
@@ -469,7 +481,8 @@ public class MessageLoaderHelper {
                 accountManager,
                 localMessage,
                 messageCryptoAnnotations,
-                messageViewInfoExtractor
+                messageViewInfoExtractor,
+                includePlainText
             );
         }
 

@@ -12,6 +12,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import net.thunderbird.components.core.outcome.fold
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -28,7 +29,6 @@ import app.smallthings.email.feature.account.settings.impl.ui.general.AvatarEdit
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import smallthingz.ui.components.ChoiceArrangement
-import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeChoiceStyle
@@ -56,7 +56,7 @@ internal class AccountAvatarEditorSheet(
     onCancel: () -> Unit,
 ) : AutoCloseable {
     private var ui = anchor.context.reverbUiEnvironment()
-    private val dialog = NativeActionSheet(
+    private val dialog = reverbActionSheet(
         anchor,
         ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         anchor.context.getString(
@@ -79,7 +79,7 @@ internal class AccountAvatarEditorSheet(
     private val actions = EditorColumn(context).apply { gravity = Gravity.END }
     private val cancel = NativeMaterialButtonView(
         context, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-        onClick = { if (!savingImage()) onCancel() },
+        onClick = dialog::requestAnimatedDismiss,
     )
     private val save = NativeMaterialButtonView(
         context, ui.appearance.buttons.filled, ui.textDensity, ui.fontResolver,
@@ -170,7 +170,7 @@ internal class AccountAvatarEditorSheet(
         val grid = NativeSwatchGrid(context, ui.colors.pageControls, swatchSizeDp = 36f, maxColumns = 6)
         grid.activateOnFocusNavigation = false
         grid.onSelectionRequest = { id ->
-            val selection = swatches.find { it.id == id }
+            val selection = swatches.find { dialog.acceptsContentActions && it.id == id }
             if (selection != null) {
                 draft.selected = selection.background
                 bindDraft()
@@ -240,9 +240,11 @@ internal class AccountAvatarEditorSheet(
             activateOnFocusNavigation = false,
         )
         grid.onSelectionRequest = { id ->
-            draft.selection = id
-            bindDraft()
-            true
+            if (dialog.acceptsContentActions) {
+                draft.selection = id
+                bindDraft()
+                true
+            } else false
         }
         addEditor(grid, LinearLayout.LayoutParams.WRAP_CONTENT)
         bindEditor = {

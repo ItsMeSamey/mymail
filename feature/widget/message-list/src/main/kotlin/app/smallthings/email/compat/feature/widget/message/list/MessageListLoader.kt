@@ -51,7 +51,7 @@ internal class MessageListLoader(
         val accountId = account.id
         val conditions = config.search.conditionsFor(account, outboxFolderManager) ?: return emptyList()
         val sortOrder = buildSortOrder(config)
-        val mapper = MessageListItemMapper(messageHelper, account, messageListPreferencesManager, outboxFolderManager)
+        val mapper = MessageListItemMapper(messageHelper, account, messageListPreferencesManager)
         val (selection, selectionArgs) = buildSelection(conditions)
 
         return if (config.showingThreadedList) {

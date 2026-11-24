@@ -13,12 +13,12 @@ import app.smallthings.email.compat.feature.account.server.certificate.ui.Server
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.Event
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.State
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.ViewModel
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeButtonInputPolicy
 import smallthingz.ui.components.NativeButtonRecipe
 import smallthingz.ui.components.NativeButtonTouchTarget
@@ -108,7 +108,7 @@ private class CertificateScreen(
         private var closed = false
         private val leases = mutableListOf<AutoCloseable>()
         private val dismiss = { if (!closed) viewModel.event(Event.OnBackClicked) }
-        val dialog = NativeActionSheet(this@CertificateScreen,
+        val dialog = reverbActionSheet(this@CertificateScreen,
             ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             context.getString(R.string.account_server_certificate_warning_title), dismiss,
             context.nativeSheetCloseIcon())
@@ -116,7 +116,7 @@ private class CertificateScreen(
         private val inheritedClip = window.accessibility.extraClip
         private val body = CertificateContent(context, window)
         private val returnButton = button(ui.appearance.buttons.filled) {
-            if (!closed) viewModel.event(Event.OnBackClicked)
+            if (!closed) dialog.requestAnimatedDismiss()
         }
         private val advancedButton = button(ui.appearance.buttons.neutralText) {
             if (!closed && !viewModel.state.value.isShowServerCertificate && viewModel.state.value.certificateError != null) {

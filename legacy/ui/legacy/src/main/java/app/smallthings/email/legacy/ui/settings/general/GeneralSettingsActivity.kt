@@ -22,6 +22,7 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransaction
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransactionWithBackStack
+import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
@@ -118,6 +119,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         if (supportFragmentManager.isStateSaved) return false
         if (searchFragment() == null) {
             supportFragmentManager.beginTransaction()
+                .withRouteMotion()
                 .replace(R.id.generalSettingsContainer, SettingsSearchFragment(), SEARCH_TAG)
                 .addToBackStack(SEARCH_TAG).commit()
             supportFragmentManager.executePendingTransactions()
@@ -169,8 +171,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             }
         }
         supportFragmentManager.registerFragmentLifecycleCallbacks(callback, false)
-        fragmentTransaction {
-            addToBackStack("Search result")
+        fragmentTransactionWithBackStack("Search result") {
             replace(R.id.generalSettingsContainer, fragment)
         }
     }

@@ -21,6 +21,7 @@ dependencies {
 
     implementation(projects.core.featureflag)
     implementation(projects.core.ui.native.common)
+    implementation(projects.core.ui.navigation)
     implementation(projects.core.ui.theme.api)
     implementation(projects.feature.launcher)
     implementation(projects.feature.account.settings.api)

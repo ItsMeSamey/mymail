@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.view.View
 import android.view.animation.PathInterpolator
+import androidx.core.view.OneShotPreDrawListener
 
 /**
  * Short directional entrance for the new active route. Outgoing content retires immediately:
@@ -14,16 +15,24 @@ import android.view.animation.PathInterpolator
  * that timing/curve with a 32 dp travel, rather than moving the entire mail/form screen.
  * ValueAnimator applies the system duration scale; do not multiply the duration a second time.
  */
-internal class NativeRouteMotion {
+public class NativeRouteMotion {
+    private var firstDraw: OneShotPreDrawListener? = null
     private var animator: ValueAnimator? = null
     private var target: View? = null
     private var originalAlpha = 1f
     private var originalTranslation = 0f
+    private val targetAttachment = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = Unit
+        override fun onViewDetachedFromWindow(view: View) {
+            if (target === view) finish()
+        }
+    }
 
-    fun enter(view: View, forward: Boolean, layoutDirection: Int) {
+    public fun enter(view: View, forward: Boolean, layoutDirection: Int) {
         finish()
         if (!view.isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) return
         target = view
+        view.addOnAttachStateChangeListener(targetAttachment)
         originalAlpha = view.alpha
         originalTranslation = view.translationX
         val direction = (if (forward) 1f else -1f) *
@@ -47,16 +56,25 @@ internal class NativeRouteMotion {
                 if (animator === next) finish()
             }
         })
-        next.start()
+        // A newly attached route can build its pager or inflate its form during this layout.
+        // Start the clock when the incoming content has its first drawable bounds.
+        firstDraw = OneShotPreDrawListener.add(view) {
+            firstDraw = null
+            if (animator === next) next.start()
+        }
+        view.invalidate()
     }
 
-    fun finish() {
+    public fun finish() {
+        firstDraw?.removeListener()
+        firstDraw = null
         val previous = animator
         animator = null
         previous?.removeAllUpdateListeners()
         previous?.removeAllListeners()
         previous?.cancel()
         target?.let {
+            it.removeOnAttachStateChangeListener(targetAttachment)
             it.alpha = originalAlpha
             it.translationX = originalTranslation
         }

@@ -44,6 +44,7 @@ class AccountSelectionSpinner @JvmOverloads constructor(
     var selection: LegacyAccount
         get() = checkNotNull(selectedAccount) { "The account heading has no selection yet" }
         set(account) {
+            if (selectedAccount === account) return
             selectedAccount = account
             bindPresentation()
         }
@@ -90,6 +91,7 @@ class AccountSelectionSpinner @JvmOverloads constructor(
     }
 
     fun setTitle(title: CharSequence) {
+        if (sectionTitle == title.toString()) return
         sectionTitle = title.toString()
         bindPresentation()
     }
@@ -220,11 +222,11 @@ class AccountSelectionSpinner @JvmOverloads constructor(
     }
 
     fun dismissPopup() {
-        val opened = popup
+        val opened = popup ?: return
         popup = null
         expanded = false
         dismissing = false
-        opened?.close()
+        opened.close()
         bindPresentation()
     }
 

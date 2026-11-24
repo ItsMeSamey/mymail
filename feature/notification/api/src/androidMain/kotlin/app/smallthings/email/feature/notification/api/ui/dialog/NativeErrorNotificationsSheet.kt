@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.notification.api.NotificationSeverity
@@ -14,7 +15,6 @@ import app.smallthings.email.feature.notification.api.ui.action.NotificationActi
 import app.smallthings.email.feature.notification.api.ui.host.visual.BannerInlineVisual
 import app.smallthings.email.feature.notification.resources.api.notificationString
 import kotlinx.collections.immutable.ImmutableSet
-import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
@@ -46,7 +46,7 @@ class NativeErrorNotificationsSheet(
         }
         fun tint(color: Int) { glyph.setTint(color); invalidate() }
     }
-    private val sheet = NativeActionSheet(
+    private val sheet = reverbActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         anchor.context.getString(R.string.email_notification_errors_title),

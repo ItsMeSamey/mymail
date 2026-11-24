@@ -10,6 +10,7 @@ import app.smallthings.email.feature.mail.message.reader.api.R
 import app.smallthings.email.feature.mail.message.reader.api.domain.MessageReaderAction
 import app.smallthings.email.feature.mail.message.reader.api.ui.bridge.MessageReaderBottomSheet
 import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.readerControlPalette
+import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.acceptsReaderSheetAction
 import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.showReaderSheet
 import smallthingz.ui.components.NativeSettingsRow
 
@@ -35,8 +36,10 @@ object DefaultMessageReaderBottomSheet : MessageReaderBottomSheet {
                     title = context.getString(label),
                     icon = ContextCompat.getDrawable(context, icon),
                     onClick = {
-                        onClick(action)
-                        dialog?.dismiss()
+                        if (dialog?.acceptsReaderSheetAction() == true) {
+                            onClick(action)
+                            dialog?.dismiss()
+                        }
                     },
                 )
             }

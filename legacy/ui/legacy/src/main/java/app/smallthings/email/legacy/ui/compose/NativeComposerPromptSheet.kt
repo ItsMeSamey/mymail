@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -44,13 +45,14 @@ internal class NativeComposerPromptSheet private constructor(
     private var ui = anchor.context.reverbUiEnvironment()
     private var closed = false
     private var actionRequested = false
+    private var actionInterrupted = false
     private var ownerResumed = false
     private var inputReady = false
     private var ownedSheet: NativeActionSheet? = null
     private val closeIcon = anchor.context.nativeSheetCloseIcon()
     private val closeGlyph = closeIcon.view
 
-    val dialog = NativeActionSheet(
+    val dialog = reverbActionSheet(
         anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         title.orEmpty(), ::requestAdmittedCancellation, closeIcon,
     ).also { ownedSheet = it }
@@ -182,7 +184,7 @@ internal class NativeComposerPromptSheet private constructor(
         refreshCancellation()
     }
 
-    /** Native close is a direct callback, so busy policy must cover it as well as Back/drag/scrim. */
+    /** Keep button availability synchronized with the native Back, drag and backdrop admission policy. */
     fun refreshCancellation() {
         if (closed) return
         dialog.refreshDismissalAdmission()
@@ -211,6 +213,7 @@ internal class NativeComposerPromptSheet private constructor(
 
     private fun cancelPendingNativeInput() {
         if (!inputReady) return
+        if (actionRequested) actionInterrupted = true
         dialog.contentContext.inputRoot.cancelPointerInput()
         buttons.forEach { it.first.cancelInput() }
         (closeGlyph.parent?.parent as? NativeStandardIconButtonView)?.cancelInput()
@@ -218,7 +221,7 @@ internal class NativeComposerPromptSheet private constructor(
 
     private fun requestDirectCancellation() {
         if (!interactiveWindow() || !closeGlyph.isShown || closeGlyph.windowVisibility != View.VISIBLE) return
-        requestAdmittedCancellation()
+        dialog.requestAnimatedDismiss()
     }
 
     /** The native owner invokes this after an admitted hide gesture/Back animation finishes.
@@ -233,7 +236,19 @@ internal class NativeComposerPromptSheet private constructor(
     private fun requestAction(action: () -> Unit) {
         if (!interactiveWindow() || !footer.isShown || footer.windowVisibility != View.VISIBLE) return
         actionRequested = true
-        action()
+        // Some owners require an explicit response even when Back and dismissal gestures are disabled.
+        if (!canCancel()) {
+            action()
+            return
+        }
+        actionInterrupted = false
+        dialog.requestAnimatedDismiss(
+            onHidden = {
+                if (!closed && !actionInterrupted && ownerResumed && dialog.hasCurrentWindowFocus) action()
+                else dialog.dismiss()
+            },
+            onInterrupted = { actionRequested = false },
+        )
     }
 
     override fun close() {
