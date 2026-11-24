@@ -13,6 +13,7 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.mcp.android.AndroidCallerIdentity
 import app.smallthings.email.feature.mcp.android.AndroidCallerIdentityResolver
 import app.smallthings.email.feature.mcp.android.McpEndpoint
+import app.smallthings.email.feature.mcp.api.McpAccountRemoval
 import app.smallthings.email.feature.mcp.backend.MailAccess
 import app.smallthings.email.feature.mcp.backend.MailAccount
 import app.smallthings.email.feature.mcp.backend.MailBackend
@@ -52,6 +53,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -64,7 +66,7 @@ internal class McpRuntime(
     private val backend: MailBackend,
     private val accounts: LegacyAccountManager,
     private val notifyLocalChange: suspend () -> Unit = {},
-) : McpEndpoint, McpLocalServices {
+) : McpEndpoint, McpLocalServices, McpAccountRemoval {
     private val context = context.applicationContext
     private val resolver = AndroidCallerIdentityResolver(this.context)
     override val brokers = BrokerAccessStore(this.context)
@@ -93,10 +95,27 @@ internal class McpRuntime(
 
     override suspend fun engine(): McpPolicyEngine = withContext(Dispatchers.IO) {
         val current = policy ?: initialize.withLock {
-            policy ?: McpPolicyEngine(AtomicPolicyRepository(context), ::principalCurrent).also { policy = it }
+            policy ?: McpPolicyEngine(
+                AtomicPolicyRepository(context),
+                ::principalCurrent,
+                isAccountAvailable = ::isAccountAvailable,
+            ).also { policy = it }
         }
         reconcileReady(current)
         current
+    }
+
+    override fun remove(accountId: String, removeAccount: () -> Unit) {
+        val engine = runBlocking { engine() }
+        try {
+            engine.withAccountRetirement(accountId, removeAccount)
+        } finally {
+            publishUiChange()
+        }
+    }
+
+    private fun isAccountAvailable(accountId: String): Boolean {
+        return accounts.findAll().any { it.id.toString() == accountId && it.isFinishedSetup }
     }
 
     private fun reconcileReady(engine: McpPolicyEngine) {

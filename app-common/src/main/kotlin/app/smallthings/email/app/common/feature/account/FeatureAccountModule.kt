@@ -42,6 +42,7 @@ internal val appCommonFeatureAccountModule = module {
             avatarImageRepository = get(),
             messageStoreManager = get(),
             logger = get(),
+            removalGate = getOrNull(),
         )
     }
     factory { (parameters: WorkerParameters) ->

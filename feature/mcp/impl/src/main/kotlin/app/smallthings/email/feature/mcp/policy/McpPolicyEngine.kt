@@ -13,8 +13,10 @@ class McpPolicyEngine(
     private val clock: () -> Long = System::currentTimeMillis,
     private val newSecret: () -> String = secureSecrets(),
     private val limits: PolicyLimits = PolicyLimits(),
+    private val isAccountAvailable: (String) -> Boolean = { true },
 ) {
     private val lock = Any()
+    private val retiringAccounts = mutableSetOf<String>()
     private val engineInstance = Any()
     private var recoveryEpoch = 0L
     private val recoveryBarriers = mutableListOf<RecoveryBarrier>()
@@ -41,6 +43,44 @@ class McpPolicyEngine(
                 }
             }
             PolicyUpdate(state.copy(operations = recovered), Unit)
+        }
+    }
+
+    /** Persist retirement before the account or its mail is removed. */
+    fun withAccountRetirement(accountId: String, removeAccount: () -> Unit) {
+        synchronized(lock) {
+            if (accountId in retiringAccounts) return
+            transaction { state ->
+                val affectedConnections = state.connections.values
+                    .filter { accountId in it.policy.accountIds }
+                    .mapTo(mutableSetOf()) { it.id }
+                val connections = state.connections.mapValues { (id, connection) ->
+                    if (id in affectedConnections) {
+                        connection.copy(
+                            policy = connection.policy.copy(accountIds = connection.policy.accountIds - accountId),
+                            revision = advance(connection.revision),
+                        )
+                    } else {
+                        connection
+                    }
+                }
+                val requests = state.connectionRequests.mapValues { (_, request) ->
+                    if (request.approvedPolicy?.accountIds?.contains(accountId) == true) {
+                        request.copy(state = ConnectionRequestState.DENIED, approvedPolicy = null)
+                    } else {
+                        request
+                    }
+                }
+                val operations = cancelUncommitted(state.operations) { it.connectionId in affectedConnections }
+                PolicyUpdate(state.copy(connections = connections, connectionRequests = requests, operations = operations), Unit)
+            }
+            retiringAccounts.add(accountId)
+        }
+        try {
+            // Mail operations take the database lock before the policy lock.
+            removeAccount()
+        } finally {
+            synchronized(lock) { retiringAccounts.remove(accountId) }
         }
     }
 
@@ -604,6 +644,7 @@ class McpPolicyEngine(
 
     private fun checkedPolicy(policy: ConnectionPolicy): ConnectionPolicy {
         validateAccounts(policy.accountIds)
+        if (policy.accountIds.any { it in retiringAccounts || !isAccountAvailable(it) }) fail(PolicyError.CONFLICT)
         return ConnectionPolicy(policy.accountIds.toSet(), Capability.entries.associateWith(policy::mode))
     }
 

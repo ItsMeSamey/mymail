@@ -91,6 +91,96 @@ class McpPolicyEngineTest {
     }
 
     @Test
+    fun `account retirement persists scope removal and preserves committed operation history`() {
+        val fixture = Fixture()
+        val retiring = fixture.connect(fixture.policy(accounts = setOf("account-a", "account-b"), send = PermissionMode.ALLOW))
+        val unrelated = fixture.connect(fixture.policy(accounts = setOf("account-b")))
+        val preparing = fixture.grant(retiring, Capability.SEND)
+        val completed = fixture.submit(retiring, "committed")
+        val completedPermit = fixture.engine.startOperation(completed.id, FINGERPRINT)
+        fixture.engine.withCommitPermit(completedPermit, FINGERPRINT) { Unit }
+        val receipt = """{"queued_id":12}"""
+        fixture.engine.completeOperation(completedPermit, receipt)
+        val unknown = fixture.submit(retiring, "unknown")
+        val unknownPermit = fixture.engine.startOperation(unknown.id, FINGERPRINT)
+        fixture.engine.withCommitPermit(unknownPermit, FINGERPRINT) { Unit }
+        fixture.engine.markUnknown(unknownPermit)
+        val ready = fixture.engine.submit(
+            preparing, "ready", OperationSpec("{}", OTHER_FINGERPRINT, "A different draft"),
+        )
+        val readyPermit = fixture.engine.startOperation(ready.id, OTHER_FINGERPRINT)
+        val unclaimed = fixture.engine.requestConnection(fixture.caller, "Pending Agent")
+        val request = fixture.engine.connectionRequestsForLocalUi().single { it.id == unclaimed.requestId }
+        fixture.engine.approveConnectionLocally(request.id, request.createdAt, request.label, fixture.policy())
+        val connection = fixture.engine.connectionsForLocalUi().single { it.id == retiring.connectionId }
+
+        fixture.engine.withAccountRetirement("account-a") {
+            expect(PolicyError.CONFLICT) {
+                fixture.engine.withCommitPermit(readyPermit, OTHER_FINGERPRINT) { error("Cannot admit a retired account") }
+            }
+            expect(PolicyError.DENIED) { fixture.engine.submit(preparing, "old-preparation", fixture.spec()) }
+            val revised = fixture.engine.connectionsForLocalUi().single { it.id == retiring.connectionId }
+            expect(PolicyError.CONFLICT) {
+                fixture.engine.updateConnectionLocally(revised.id, revised.revision, revised.label, connection.policy)
+            }
+            expect(PolicyError.DENIED) {
+                fixture.engine.claimConnection(fixture.caller, request.id, unclaimed.proof)
+            }
+        }
+
+        // Reconstruct the persisted engine with the original account ID available again.
+        fixture.repository.reload()
+        fixture.engine = fixture.newEngine()
+        expect(PolicyError.DENIED) { fixture.grant(retiring, Capability.READ) }
+        expect(PolicyError.CONFLICT) {
+            fixture.engine.updateConnectionLocally(connection.id, connection.revision, connection.label, connection.policy)
+        }
+        assertEquals(OperationState.CANCELLED, fixture.engine.operationForLocalUi(ready.id).state)
+        assertEquals(OperationState.UNKNOWN, fixture.engine.operationForLocalUi(unknown.id).state)
+        assertEquals(receipt, fixture.engine.operationForLocalUi(completed.id).resultJson)
+        for (current in listOf(retiring, unrelated)) {
+            val grant = fixture.engine.authorizePrepare(fixture.caller, current.token, Capability.READ, setOf("account-b"))
+            assertEquals(setOf("account-b"), grant.allowedAccountIds)
+        }
+    }
+
+    @Test
+    fun `scope edits during account removal cannot restore the retired scope`() {
+        val fixture = Fixture()
+        val connection = fixture.connect()
+        lateinit var edit: java.util.concurrent.FutureTask<Unit>
+        fixture.engine.withAccountRetirement("account-a") {
+            val revised = fixture.engine.connectionsForLocalUi().single()
+            edit = java.util.concurrent.FutureTask {
+                expect(PolicyError.CONFLICT) {
+                    fixture.engine.updateConnectionLocally(connection.connectionId, revised.revision, revised.label, fixture.policy())
+                }
+                Unit
+            }
+            Thread(edit).start()
+            edit.get(5, TimeUnit.SECONDS)
+        }
+        assertTrue(edit.isDone)
+    }
+
+    @Test
+    fun `failed retirement persistence leaves account and policy unchanged`() {
+        val fixture = Fixture()
+        val connection = fixture.connect()
+        fixture.repository.failWhen = { "account-a" !in it.connections.getValue(connection.connectionId).policy.accountIds }
+
+        expectException<IOException> {
+            fixture.engine.withAccountRetirement("account-a") { error("Cannot remove an account whose retirement failed") }
+        }
+
+        fixture.repository.failWhen = null
+        assertEquals(setOf("account-a"), fixture.grant(connection, Capability.READ).allowedAccountIds)
+        var removed = false
+        fixture.engine.withAccountRetirement("account-a") { removed = true }
+        assertTrue(removed)
+    }
+
+    @Test
     fun `revocation while worker waits before final gate prevents all writes`() {
         val fixture = Fixture()
         val connection = fixture.connect(fixture.policy(send = PermissionMode.ALLOW))
@@ -769,6 +859,10 @@ class McpPolicyEngineTest {
         var state = PolicyState()
             private set
         var failWhen: ((PolicyState) -> Boolean)? = null
+
+        fun reload() {
+            state = PolicyStateCodec.fromMap(PolicyStateCodec.toMap(state))
+        }
 
         @Synchronized
         override fun <T> transact(change: (PolicyState) -> PolicyUpdate<T>): T {
