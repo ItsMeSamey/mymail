@@ -1,16 +1,12 @@
 package app.smallthings.email.feature.account.settings.impl.ui.fetchingMail
 
-import android.app.Activity
-import androidx.activity.ComponentActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import kotlin.uuid.ExperimentalUuidApi
-import app.smallthings.email.core.common.provider.AppNameProvider
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsContract.Effect
 import android.content.Context
-import app.smallthings.email.feature.account.settings.impl.ui.nativeAccountActivity
 import android.view.View
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStoreOwner
@@ -28,9 +24,7 @@ internal fun FetchingMailSettingsScreen(
     viewModel: FetchingMailSettingsContract.ViewModel = nativeAccountViewModel<FetchingMailSettingsViewModel>(viewModelStoreOwner, "FetchingMailSettingsScreen", accountId),
     provider: SettingViewProvider = KoinPlatform.getKoin().get(),
     builder: FetchingMailSettingsContract.SettingsBuilder = KoinPlatform.getKoin().get(),
-    appNameProvider: AppNameProvider = KoinPlatform.getKoin().get(),
 ): View {
-    val activity = context.nativeAccountActivity()
     return nativeAccountSettingsHost(
         context = context,
         lifecycleOwner = lifecycleOwner,
@@ -67,11 +61,6 @@ internal fun FetchingMailSettingsScreen(
         onEvent = { dispatch(it) },
         provider = provider,
         builder = builder,
-        appNameProvider = appNameProvider,
-        onAccountRemove = {
-            activity.setResult(Activity.RESULT_OK)
-            activity.finish()
-        },
     )
     }
 }

@@ -2,9 +2,9 @@ package app.smallthings.email.feature.account.settings.impl.ui.sendingMail
 
 import assertk.all
 import assertk.assertThat
+import assertk.assertions.doesNotContain
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
-import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isTrue
 import assertk.assertions.prop
@@ -37,7 +37,7 @@ internal class SendingMailSettingsBuilderTest {
     fun `should build settings in correct order`() {
         val settings = builder.buildSettings(createState()) {}
 
-        assertThat(settings).hasSize(12)
+        assertThat(settings).hasSize(11)
 
         assertThat(settings[0]).all {
             isInstanceOf<SettingValue.ActionText>()
@@ -65,36 +65,31 @@ internal class SendingMailSettingsBuilderTest {
         }
 
         assertThat(settings[5]).all {
-            isInstanceOf<SettingValue.Select>()
-            prop(Setting::id).isEqualTo(SendingMailSettingsId.REPLY_QUOTING_STYLE)
-        }
-
-        assertThat(settings[6]).all {
             isInstanceOf<SettingValue.Switch>()
             prop(Setting::id).isEqualTo(SendingMailSettingsId.QUOTE_MESSAGE_WHEN_REPLYING)
         }
 
-        assertThat(settings[7]).all {
-            isInstanceOf<SettingValue.Switch>()
-            prop(Setting::id).isEqualTo(SendingMailSettingsId.REPLY_AFTER_QUOTED_TEXT)
+        assertThat(settings[6]).all {
+            isInstanceOf<SettingValue.Select>()
+            prop(Setting::id).isEqualTo(SendingMailSettingsId.REPLY_QUOTING_STYLE)
         }
 
-        assertThat(settings[8]).all {
+        assertThat(settings[7]).all {
             isInstanceOf<SettingValue.Switch>()
             prop(Setting::id).isEqualTo(SendingMailSettingsId.STRIP_SIGNATURE_ON_REPLY)
         }
 
-        assertThat(settings[9]).all {
+        assertThat(settings[8]).all {
             isInstanceOf<SettingValue.Text>()
             prop(Setting::id).isEqualTo(SendingMailSettingsId.QUOTED_TEXT_PREFIX)
         }
 
-        assertThat(settings[10]).all {
+        assertThat(settings[9]).all {
             isInstanceOf<SettingValue.Switch>()
             prop(Setting::id).isEqualTo(SendingMailSettingsId.UPLOAD_SENT_MESSAGES)
         }
 
-        assertThat(settings[11]).all {
+        assertThat(settings[10]).all {
             isInstanceOf<SettingValue.ActionText>()
             prop(Setting::id).isEqualTo(SendingMailSettingsId.OUTGOING_SERVER)
         }
@@ -135,7 +130,7 @@ internal class SendingMailSettingsBuilderTest {
             createState(replyQuotingStyle = selected),
         ) {}
 
-        val select = settings[5] as SettingValue.Select
+        val select = settings[6] as SettingValue.Select
 
         assertThat(select.value.id).isEqualTo(selected.id)
     }
@@ -143,7 +138,7 @@ internal class SendingMailSettingsBuilderTest {
     @Test
     fun `reply quoting style should contain expected options`() {
         val settings = builder.buildSettings(createState()) {}
-        val select = settings[5] as SettingValue.Select
+        val select = settings[6] as SettingValue.Select
 
         assertThat(select.options.map { it.id }).isEqualTo(
             listOf(
@@ -160,7 +155,6 @@ internal class SendingMailSettingsBuilderTest {
                 alwaysShowCcBcc = true,
                 readReceipt = true,
                 quoteMessageWhenReplying = true,
-                replyAfterQuotedText = true,
                 stripSignatureOnReply = true,
                 uploadSentMessages = true,
             ),
@@ -193,14 +187,6 @@ internal class SendingMailSettingsBuilderTest {
         assertThat(
             (
                 settings.first {
-                    it.id == SendingMailSettingsId.REPLY_AFTER_QUOTED_TEXT
-                } as SettingValue.Switch
-                ).value,
-        ).isTrue()
-
-        assertThat(
-            (
-                settings.first {
                     it.id == SendingMailSettingsId.STRIP_SIGNATURE_ON_REPLY
                 } as SettingValue.Switch
                 ).value,
@@ -221,7 +207,7 @@ internal class SendingMailSettingsBuilderTest {
             createState(quotedTextPrefix = "> "),
         ) {}
 
-        val text = settings[9] as SettingValue.Text
+        val text = settings[8] as SettingValue.Text
 
         assertThat(text.value).isEqualTo("> ")
     }
@@ -266,7 +252,7 @@ internal class SendingMailSettingsBuilderTest {
             event = it
         }
 
-        val setting = settings[11] as SettingValue.ActionText
+        val setting = settings[10] as SettingValue.ActionText
         setting.onClick()
 
         assertThat(event).isEqualTo(
@@ -275,22 +261,26 @@ internal class SendingMailSettingsBuilderTest {
     }
 
     @Test
-    fun `quote settings should be disabled when isQuoteSettingsEnabled is false`() {
-        val settings = builder.buildSettings(
-            createState(isQuoteSettingsEnabled = false),
-            onEvent = {},
+    fun `quote options should be hidden when quoting is off`() {
+        val settings = builder.buildSettings(createState(quoteMessageWhenReplying = false)) {}
+
+        assertThat(settings.map(Setting::id)).doesNotContain(
+            SendingMailSettingsId.REPLY_QUOTING_STYLE,
+            SendingMailSettingsId.STRIP_SIGNATURE_ON_REPLY,
+            SendingMailSettingsId.QUOTED_TEXT_PREFIX,
         )
+    }
 
-        val replyAfterQuotedText = settings
-            .filterIsInstance<SettingValue.Switch>()
-            .first { it.id == SendingMailSettingsId.REPLY_AFTER_QUOTED_TEXT }
+    @Test
+    fun `quote prefix should be hidden when the header style is selected`() {
+        val settings = builder.buildSettings(
+            createState(
+                replyQuotingStyle = SelectOption("HEADER") { "Header" },
+                isQuoteSettingsEnabled = false,
+            ),
+        ) {}
 
-        val quotePrefix = settings
-            .filterIsInstance<SettingValue.Text>()
-            .first { it.id == SendingMailSettingsId.QUOTED_TEXT_PREFIX }
-
-        assertThat(replyAfterQuotedText.enabled).isFalse()
-        assertThat(quotePrefix.enabled).isFalse()
+        assertThat(settings.map(Setting::id)).doesNotContain(SendingMailSettingsId.QUOTED_TEXT_PREFIX)
     }
 
     private fun createState(
@@ -298,8 +288,7 @@ internal class SendingMailSettingsBuilderTest {
         alwaysShowCcBcc: Boolean = false,
         readReceipt: Boolean = false,
         replyQuotingStyle: SelectOption = SelectOption("PREFIX") { "Prefix" },
-        quoteMessageWhenReplying: Boolean = false,
-        replyAfterQuotedText: Boolean = false,
+        quoteMessageWhenReplying: Boolean = true,
         stripSignatureOnReply: Boolean = false,
         quotedTextPrefix: String = "",
         uploadSentMessages: Boolean = false,
@@ -311,7 +300,6 @@ internal class SendingMailSettingsBuilderTest {
         readReceipt = readReceipt,
         replyQuotingStyle = replyQuotingStyle,
         quoteMessageWhenReplying = quoteMessageWhenReplying,
-        replyAfterQuotedText = replyAfterQuotedText,
         stripSignatureOnReply = stripSignatureOnReply,
         quotedTextPrefix = quotedTextPrefix,
         uploadSentMessages = uploadSentMessages,

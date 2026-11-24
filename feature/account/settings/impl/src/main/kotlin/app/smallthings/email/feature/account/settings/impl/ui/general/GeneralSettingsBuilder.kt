@@ -18,7 +18,6 @@ import app.smallthings.email.feature.account.avatar.AvatarIcon
 import app.smallthings.email.feature.account.avatar.AvatarIconCatalog
 import app.smallthings.email.feature.account.avatar.AvatarMonogramCreator
 import app.smallthings.email.feature.account.settings.R
-import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.ValidateAccountNameError
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.ValidateMonogramError
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract.Event
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract.State
@@ -79,10 +78,7 @@ internal class GeneralSettingsBuilder(
             }
         }
 
-        settings += name(name = state.name.value)
         settings += color(color = state.color.value ?: 0)
-
-        settings += manageFolderVisibilityAndSort(onEvent)
 
         return settings.toImmutableList()
     }
@@ -121,32 +117,6 @@ internal class GeneralSettingsBuilder(
             options = options,
         )
     }
-
-    private fun name(
-        name: String,
-    ): Setting = SettingValue.Text(
-        id = GeneralSettingId.NAME,
-        title = { resources.stringResource(R.string.account_settings_general_name_title) },
-        description = { resources.stringResource(R.string.account_settings_general_name_description) },
-        icon = { null },
-        value = name,
-        validate = {
-            validator.validateName(it).fold(
-                onSuccess = { null },
-                onFailure = { failure ->
-                    when (failure) {
-                        is ValidateAccountNameError.EmptyName -> resources.stringResource(
-                            R.string.account_settings_general_name_error_empty,
-                        )
-
-                        is ValidateAccountNameError.TooLongName -> resources.stringResource(
-                            R.string.account_settings_general_name_error_too_long,
-                        )
-                    }
-                },
-            )
-        },
-    )
 
     private fun color(
         color: Int,
@@ -263,20 +233,6 @@ internal class GeneralSettingsBuilder(
         is Avatar.Image -> options.first { it.id == AVATAR_IMAGE_ID }
         is Avatar.Icon -> options.first { it.id == AVATAR_ICON_ID }
     }
-
-    private fun manageFolderVisibilityAndSort(onEvent: (Event) -> Unit): Setting =
-        SettingValue.ActionText(
-            id = GeneralSettingId.FOLDER_VISIBILITY_AND_SORT,
-            title = { resources.stringResource(R.string.account_settings_manage_folders) },
-            description = { null },
-            icon = { null },
-            value = resources.stringResource(
-                R.string.account_settings_folder_visibility_and_sort_description,
-            ),
-            onClick = {
-                onEvent(Event.OnManageFoldersSelected)
-            },
-        )
 
     private companion object {
         const val AVATAR_MONOGRAM_ID = "avatar_monogram"

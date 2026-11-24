@@ -10,7 +10,6 @@ import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.Fetch
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsId
 import android.content.Context
 import android.view.View
-import app.smallthings.email.feature.account.settings.impl.ui.nativeRemoveAccountAction
 
 internal fun AdvancedFetchingMailSettingsContent(
     context: Context,

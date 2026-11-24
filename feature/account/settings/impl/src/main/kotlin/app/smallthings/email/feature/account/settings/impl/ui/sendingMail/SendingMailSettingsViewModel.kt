@@ -34,7 +34,6 @@ internal class SendingMailSettingsViewModel(
         readReceipt = false,
         replyQuotingStyle = optionsMapper.defaultQuoteStyleOption(),
         quoteMessageWhenReplying = false,
-        replyAfterQuotedText = false,
         stripSignatureOnReply = false,
         quotedTextPrefix = ">",
         uploadSentMessages = false,
@@ -156,25 +155,6 @@ internal class SendingMailSettingsViewModel(
                 }
             }
 
-            is Event.OnReplyAfterQuotedTextToggle -> {
-                viewModelScope.launch {
-                    updateSendingMailSettings(
-                        accountId = accountId,
-                        command = AccountSettingsDomainContract
-                            .UpdateSendingMailSettingsCommand.UpdateReplyAfterQuotedText(
-                                event.replyAfterQuotedText,
-                            ),
-                    ).handle(
-                        onSuccess = {
-                            updateState { state -> state.copy(replyAfterQuotedText = event.replyAfterQuotedText) }
-                        },
-                        onFailure = {
-                            handleError(it)
-                        },
-                    )
-                }
-            }
-
             is Event.OnStripSignatureOnReplyToggle -> {
                 viewModelScope.launch {
                     updateSendingMailSettings(
@@ -275,7 +255,6 @@ internal class SendingMailSettingsViewModel(
                     val readReceipt = it.isMessageReadReceipt
                     val replyQuotingStyle = optionsMapper.quoteStyleOption(it.quoteStyle.name)
                     val quoteMessageWhenReplying = it.isDefaultQuotedTextShown
-                    val replyAfterQuotedText = it.isReplyAfterQuote
                     val stripSignatureOnReply = it.isStripSignature
                     val quotedTextPrefix = it.quotePrefix ?: ""
                     val uploadSentMessages = it.isUploadSentMessages
@@ -289,7 +268,6 @@ internal class SendingMailSettingsViewModel(
                             readReceipt = readReceipt,
                             replyQuotingStyle = replyQuotingStyle,
                             quoteMessageWhenReplying = quoteMessageWhenReplying,
-                            replyAfterQuotedText = replyAfterQuotedText,
                             stripSignatureOnReply = stripSignatureOnReply,
                             quotedTextPrefix = quotedTextPrefix,
                             uploadSentMessages = uploadSentMessages,

@@ -83,12 +83,6 @@ internal class UpdateSendingMailSettings(
                 )
             }
 
-            is UpdateSendingMailSettingsCommand.UpdateReplyAfterQuotedText -> {
-                account.copy(
-                    isReplyAfterQuote = command.value,
-                )
-            }
-
             is UpdateSendingMailSettingsCommand.UpdateStripSignatureOnReply -> {
                 account.copy(
                     isStripSignature = command.value,

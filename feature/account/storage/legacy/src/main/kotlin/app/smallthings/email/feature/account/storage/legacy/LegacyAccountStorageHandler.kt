@@ -216,10 +216,7 @@ class LegacyAccountStorageHandler(
                 keyGen.create("defaultQuotedTextShown"),
                 AccountDefaultsProvider.DEFAULT_QUOTED_TEXT_SHOWN,
             ),
-            isReplyAfterQuote = storage.getBoolean(
-                keyGen.create("replyAfterQuote"),
-                AccountDefaultsProvider.DEFAULT_REPLY_AFTER_QUOTE,
-            ),
+            isReplyAfterQuote = AccountDefaultsProvider.DEFAULT_REPLY_AFTER_QUOTE,
             isStripSignature = storage.getBoolean(
                 keyGen.create("stripSignature"),
                 AccountDefaultsProvider.DEFAULT_STRIP_SIGNATURE,
@@ -430,7 +427,7 @@ class LegacyAccountStorageHandler(
             editor.putString(keyGen.create("quoteStyle"), quoteStyle.name)
             editor.putString(keyGen.create("quotePrefix"), quotePrefix)
             editor.putBoolean(keyGen.create("defaultQuotedTextShown"), isDefaultQuotedTextShown)
-            editor.putBoolean(keyGen.create("replyAfterQuote"), isReplyAfterQuote)
+            editor.putBoolean(keyGen.create("replyAfterQuote"), AccountDefaultsProvider.DEFAULT_REPLY_AFTER_QUOTE)
             editor.putBoolean(keyGen.create("stripSignature"), isStripSignature)
             editor.putLong(keyGen.create("cryptoKey"), openPgpKey)
             editor.putBoolean(keyGen.create("openPgpHideSignOnly"), isOpenPgpHideSignOnly)

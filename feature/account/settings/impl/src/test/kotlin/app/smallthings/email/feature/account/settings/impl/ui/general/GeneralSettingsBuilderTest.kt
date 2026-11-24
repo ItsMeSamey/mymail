@@ -5,6 +5,7 @@ import android.graphics.drawable.ColorDrawable
 import assertk.all
 import assertk.assertThat
 import assertk.assertions.any
+import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
@@ -29,7 +30,6 @@ import app.smallthings.email.feature.account.avatar.AvatarIcon
 import app.smallthings.email.feature.account.avatar.AvatarIconCatalog
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIcons
 import app.smallthings.email.feature.account.settings.R
-import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.ValidateAccountNameError
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.ValidateMonogramError
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.FakeMonogramCreator
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
@@ -78,7 +78,7 @@ internal class GeneralSettingsBuilderTest {
     }
 
     @Test
-    fun `should always include profile, name, color, and folder settings`() {
+    fun `should show profile and color when avatar options are unavailable`() {
         // Arrange
         val builder = GeneralSettingsBuilder(
             resources = resources,
@@ -98,21 +98,14 @@ internal class GeneralSettingsBuilderTest {
         val settings = builder.build(accountId, state) {}
 
         // Assert
+        assertThat(settings).hasSize(2)
         assertThat(settings[0]).all {
             isInstanceOf<SettingDecoration.Custom>()
             prop(Setting::id).isEqualTo(GeneralSettingId.PROFILE)
         }
         assertThat(settings[1]).all {
-            isInstanceOf<SettingValue.Text>()
-            prop(Setting::id).isEqualTo(GeneralSettingId.NAME)
-        }
-        assertThat(settings[2]).all {
             isInstanceOf<SettingValue.Color>()
             prop(Setting::id).isEqualTo(GeneralSettingId.COLOR)
-        }
-        assertThat(settings[3]).all {
-            isInstanceOf<SettingValue.ActionText>()
-            prop(Setting::id).isEqualTo(GeneralSettingId.FOLDER_VISIBILITY_AND_SORT)
         }
     }
 
@@ -217,11 +210,9 @@ internal class GeneralSettingsBuilderTest {
     }
 
     @Test
-    fun `should map validation errors to resource provider strings`() {
-        // Arrange: validator that fails for both name and monogram
+    fun `should map monogram validation errors to resource provider strings`() {
         val failingValidator = object : GeneralSettingsContract.Validator {
-            override fun validateName(name: String): Outcome<Unit, ValidateAccountNameError> =
-                Outcome.failure(ValidateAccountNameError.EmptyName)
+            override fun validateName(name: String) = Outcome.success(Unit)
 
             override fun validateMonogram(monogram: String): Outcome<Unit, ValidateMonogramError> =
                 Outcome.failure(ValidateMonogramError.TooLongMonogram)
@@ -242,13 +233,8 @@ internal class GeneralSettingsBuilderTest {
 
         // Act
         val settings = builder.build(accountId, state) {}
-        val nameSetting = settings.first { it.id == GeneralSettingId.NAME } as SettingValue.Text
         val monogramSetting = settings.first { it.id == GeneralSettingId.AVATAR_MONOGRAM } as SettingValue.Text
 
-        // Assert: name empty error and monogram too long error come from resource provider
-        assertThat(nameSetting.validate("")).isEqualTo(
-            resources.stringResource(R.string.account_settings_general_name_error_empty),
-        )
         assertThat(monogramSetting.validate("TOO_LONG")).isEqualTo(
             resources.stringResource(R.string.account_settings_general_avatar_monogram_error_too_long),
         )

@@ -61,7 +61,6 @@ internal class SendingMailSettingsViewModelTest {
         readReceipt = false,
         replyQuotingStyle = SelectOption("PREFIX") { "" },
         quoteMessageWhenReplying = false,
-        replyAfterQuotedText = false,
         stripSignatureOnReply = false,
         quotedTextPrefix = ">",
         uploadSentMessages = false,
@@ -93,7 +92,6 @@ internal class SendingMailSettingsViewModelTest {
             isMessageReadReceipt = true,
             quoteStyle = QuoteStyle.HEADER,
             isDefaultQuotedTextShown = true,
-            isReplyAfterQuote = true,
             isStripSignature = isStripSignature,
             quotePrefix = "> ",
             isUploadSentMessages = true,
@@ -234,7 +232,6 @@ internal class SendingMailSettingsViewModelTest {
             assertThat(readReceipt).isEqualTo(true)
             assertThat(replyQuotingStyle.id).isEqualTo(QuoteStyle.HEADER.name)
             assertThat(quoteMessageWhenReplying).isEqualTo(true)
-            assertThat(replyAfterQuotedText).isEqualTo(true)
             assertThat(stripSignatureOnReply).isEqualTo(true)
             assertThat(quotedTextPrefix).isEqualTo("> ")
             assertThat(uploadSentMessages).isEqualTo(true)
@@ -364,27 +361,6 @@ internal class SendingMailSettingsViewModelTest {
             AccountSettingsDomainContract.UpdateSendingMailSettingsCommand.UpdateQuoteMessageWhenReplying(true),
         )
         assertThat(vm.state.value.quoteMessageWhenReplying).isEqualTo(true)
-    }
-
-    @Test
-    fun `should update reply after quoted text`() = runTest {
-        val accountId = AccountIdFactory.create()
-        var command: AccountSettingsDomainContract.UpdateSendingMailSettingsCommand? = null
-        val vm = createViewModel(
-            accountId = accountId,
-            updateSendingMailSettings = { _, updateCommand ->
-                command = updateCommand
-                Outcome.success(Unit)
-            },
-        )
-
-        vm.event(SendingMailSettingContract.Event.OnReplyAfterQuotedTextToggle(true))
-        advanceUntilIdle()
-
-        assertThat(command).isEqualTo(
-            AccountSettingsDomainContract.UpdateSendingMailSettingsCommand.UpdateReplyAfterQuotedText(true),
-        )
-        assertThat(vm.state.value.replyAfterQuotedText).isEqualTo(true)
     }
 
     @Test

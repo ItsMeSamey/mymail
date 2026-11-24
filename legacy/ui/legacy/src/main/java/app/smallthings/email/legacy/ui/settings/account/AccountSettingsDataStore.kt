@@ -53,7 +53,7 @@ class AccountSettingsDataStore(
             "always_show_cc_bcc" -> account.isAlwaysShowCcBcc
             "message_read_receipt" -> account.isMessageReadReceipt
             "default_quoted_text_shown" -> account.isDefaultQuotedTextShown
-            "reply_after_quote" -> account.isReplyAfterQuote
+            "reply_after_quote" -> false
             "strip_signature" -> account.isStripSignature
             "account_notify" -> account.isNotifyNewMail
             "account_notify_self" -> account.isNotifySelfNewMail
@@ -80,7 +80,6 @@ class AccountSettingsDataStore(
             "always_show_cc_bcc" -> updateValue { it.copy(isAlwaysShowCcBcc = value) }
             "message_read_receipt" -> updateValue { it.copy(isMessageReadReceipt = value) }
             "default_quoted_text_shown" -> updateValue { it.copy(isDefaultQuotedTextShown = value) }
-            "reply_after_quote" -> updateValue { it.copy(isReplyAfterQuote = value) }
             "strip_signature" -> updateValue { it.copy(isStripSignature = value) }
             "account_notify" -> updateValue { it.copy(isNotifyNewMail = value) }
             "account_notify_self" -> updateValue { it.copy(isNotifySelfNewMail = value) }
@@ -144,7 +143,7 @@ class AccountSettingsDataStore(
 
     override fun getString(key: String, defValue: String?): String? {
         return when (key) {
-            "account_description" -> account.name
+            "account_description" -> account.profile.name
             "show_pictures_enum" -> account.showPictures.name
             "account_display_count" -> account.displayCount.toString()
             "account_message_age" -> account.maximumPolledMessageAge.toString()

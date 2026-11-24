@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.smallthings.email.legacy.mailstore.SpecialFolderSelectionStrategy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.outcome.fold
@@ -26,17 +27,18 @@ class AccountSettingsViewModel(
 ) : ViewModel() {
     val accounts = accountManager.observeAll().asLiveData()
     private var accountId: AccountId? = null
+    private var accountObservation: Job? = null
     private val accountLiveData = MutableLiveData<LegacyAccount?>()
     private val foldersLiveData = MutableLiveData<RemoteFolderInfo>()
 
     fun getAccount(accountId: AccountId): LiveData<LegacyAccount?> {
         if (this.accountId != accountId) {
             this.accountId = accountId
-            viewModelScope.launch {
-                val account = withContext(backgroundDispatcher) {
-                    loadAccount(accountId)
+            accountObservation?.cancel()
+            accountObservation = viewModelScope.launch {
+                accountManager.observeById(accountId).collect { account ->
+                    accountLiveData.value = account
                 }
-                accountLiveData.value = account
             }
         }
 
@@ -48,16 +50,9 @@ class AccountSettingsViewModel(
      * `PreferenceFragmentCompat` doesn't support asynchronous preference loading.
      */
     fun getAccountBlocking(accountId: AccountId): LegacyAccount {
-        return accountLiveData.value
-            ?: loadAccount(accountId).also { account ->
-                this.accountId = accountId
-                accountLiveData.value = account
-            }
+        return accountLiveData.value?.takeIf { it.id == accountId }
+            ?: accountManager.findById(accountId)
             ?: error("Account $accountId not found")
-    }
-
-    private fun loadAccount(accountId: AccountId): LegacyAccount? {
-        return accountManager.findById(accountId)
     }
 
     fun getFolders(accountId: AccountId): LiveData<RemoteFolderInfo> {

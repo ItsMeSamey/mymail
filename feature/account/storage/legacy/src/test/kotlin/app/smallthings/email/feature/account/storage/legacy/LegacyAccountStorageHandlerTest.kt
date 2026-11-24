@@ -210,6 +210,19 @@ class LegacyAccountStorageHandlerTest {
     }
 
     @Test
+    fun `legacy reply placement should load and save with reply above the quote`() {
+        val key = "$ACCOUNT_ID.replyAfterQuote"
+        val storage = createStorageWithAccount(ACCOUNT_ID, mapOf(key to "true"))
+        val account = testSubject.load(ACCOUNT_ID, storage)
+        val editor = FakeStorageEditor()
+
+        testSubject.save(account.copy(isReplyAfterQuote = true), storage, editor)
+
+        assertThat(account.isReplyAfterQuote).isEqualTo(false)
+        assertThat(editor.values[key]).isEqualTo("false")
+    }
+
+    @Test
     fun `load should preserve sort directions for all sort types`() {
         // Arrange
         val storage = createStorageWithAccount(
@@ -460,7 +473,6 @@ class LegacyAccountStorageHandlerTest {
             quoteStyle = QuoteStyle.HEADER,
             quotePrefix = "| ",
             isDefaultQuotedTextShown = false,
-            isReplyAfterQuote = true,
             isStripSignature = false,
             isSyncRemoteDeletions = false,
             openPgpProvider = "org.sufficientlysecure.keychain",

@@ -9,7 +9,6 @@ import app.smallthings.email.feature.account.settings.impl.ui.syncAndNotificatio
 import app.smallthings.email.feature.account.settings.impl.ui.syncAndNotifications.SyncAndNotificationSettingsContract.State
 import android.content.Context
 import android.view.View
-import app.smallthings.email.feature.account.settings.impl.ui.nativeRemoveAccountAction
 
 internal fun SyncAndNotificationSettingsContent(
     context: Context,

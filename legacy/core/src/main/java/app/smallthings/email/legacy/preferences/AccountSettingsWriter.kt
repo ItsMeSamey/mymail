@@ -14,6 +14,7 @@ import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REPLY_AFTER_QUOTE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Expunge
@@ -207,7 +208,7 @@ internal class AccountSettingsWriter(
             quoteStyle = settings.enum("quoteStyle", QuoteStyle.PREFIX),
             quotePrefix = string("quotePrefix"),
             isDefaultQuotedTextShown = bool("defaultQuotedTextShown"),
-            isReplyAfterQuote = bool("replyAfterQuote"),
+            isReplyAfterQuote = DEFAULT_REPLY_AFTER_QUOTE,
             isStripSignature = bool("stripSignature"),
             useCompression = bool("useCompression"),
             isSendClientInfoEnabled = bool("sendClientInfo"),

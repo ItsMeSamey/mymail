@@ -177,7 +177,7 @@ public class QuotedMessagePresenter {
                 .setQuotedText(view.getQuotedText())
                 .setQuotedTextMode(quotedTextMode)
                 .setQuotedHtmlContent(quotedHtmlContent)
-                .setReplyAfterQuote(account.isReplyAfterQuote());
+                .setReplyAfterQuote(false);
         return true;
     }
 

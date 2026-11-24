@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_settings_avatar">Customize avatar</string>
+    <string name="account_settings_account_name">Account name</string>
+    <string name="account_settings_account_name_error">Enter an account name using up to %1$d characters.</string>
+    <string name="account_settings_manage_folders">Manage folders</string>
+    <string name="account_settings_special_folders">Special folders</string>
+    <string name="account_settings_account_actions">Account actions</string>
+</resources>
