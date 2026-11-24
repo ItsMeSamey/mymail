@@ -44,8 +44,8 @@ class AuthorizationRepository(
     override suspend fun getAuthorizationResponse(intent: Intent): AuthorizationResponse? {
         return try {
             AuthorizationResponse.fromIntent(intent)
-        } catch (e: IllegalArgumentException) {
-            Log.e(TAG, e, "Error deserializing AuthorizationResponse")
+        } catch (_: IllegalArgumentException) {
+            Log.e(TAG, "Error deserializing AuthorizationResponse")
             null
         }
     }
@@ -53,8 +53,8 @@ class AuthorizationRepository(
     override suspend fun getAuthorizationException(intent: Intent): AuthorizationException? {
         return try {
             AuthorizationException.fromIntent(intent)
-        } catch (e: IllegalArgumentException) {
-            Log.e(TAG, e, "Error deserializing AuthorizationException")
+        } catch (_: IllegalArgumentException) {
+            Log.e(TAG, "Error deserializing AuthorizationException")
             null
         }
     }

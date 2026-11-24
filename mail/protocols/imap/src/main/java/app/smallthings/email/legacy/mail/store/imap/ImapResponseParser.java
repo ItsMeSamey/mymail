@@ -97,11 +97,11 @@ class ImapResponseParser {
             response = readResponse();
 
             if (LegacyMailLib.isDebug() && DEBUG_PROTOCOL_IMAP) {
-                Log.v(TAG, "%s<<<%s", logId, response);
+                Log.v(TAG, "%s<<< %s", logId, diagnosticStatus(response));
             }
 
             if (response.getTag() != null && !response.getTag().equalsIgnoreCase(tag)) {
-                Log.w(TAG, "After sending tag %s, got tag response from previous command %s for %s", tag, response, logId);
+                Log.w(TAG, "Unexpected tagged response while waiting for command %s on %s", tag, logId);
 
                 Iterator<ImapResponse> responseIterator = responses.iterator();
 
@@ -125,11 +125,36 @@ class ImapResponseParser {
         } while (response == null || response.getTag() == null);
 
         if (response.size() < 1 || !equalsIgnoreCase(response.get(0), Responses.OK)) {
-            String message = "Command: " + commandToLog + "; response: " + response.toString();
+            String message = "IMAP command " + diagnosticCommand(commandToLog) + " failed: " + diagnosticStatus(response);
             throw new NegativeImapResponseException(message, responses);
         }
 
         return responses;
+    }
+
+    static String diagnosticStatus(ImapResponse response) {
+        if (response.isContinuationRequested()) return "continuation";
+        if (response.isEmpty()) return "empty response";
+        Object first = response.get(0);
+        if (equalsIgnoreCase(first, Responses.OK)) return "OK";
+        if (equalsIgnoreCase(first, Responses.NO)) return "NO";
+        if (equalsIgnoreCase(first, Responses.BAD)) return "BAD";
+        if (equalsIgnoreCase(first, Responses.BYE)) return "BYE";
+        if (equalsIgnoreCase(first, Responses.PREAUTH)) return "PREAUTH";
+        return "data";
+    }
+
+    static String diagnosticCommand(String command) {
+        if (command == null) return "[command]";
+        int separator = command.indexOf(' ');
+        String verb = separator < 0 ? command : command.substring(0, separator);
+        return switch (verb) {
+            case "CAPABILITY", "NOOP", "LOGOUT", "STARTTLS", "AUTHENTICATE", "LOGIN", "SELECT", "EXAMINE",
+                    "LIST", "LSUB", "STATUS", "APPEND", "SEARCH", "FETCH", "STORE", "COPY", "MOVE", "UID",
+                    "IDLE", "DONE", "CLOSE", "EXPUNGE", "CREATE", "DELETE", "RENAME", "SUBSCRIBE",
+                    "UNSUBSCRIBE", "NAMESPACE", "ENABLE", "COMPRESS", "ID" -> verb;
+            default -> "[command]";
+        };
     }
 
     private void readTokens(ImapResponse response) throws IOException {
@@ -362,7 +387,7 @@ class ImapResponseParser {
         try {
             size = Integer.parseInt(readStringUntil('}'));
         } catch (NumberFormatException e) {
-            throw new ImapResponseParserException("Invalid value for size of literal string", e);
+            throw new ImapResponseParserException("Invalid value for size of literal string");
         }
 
         if (size < 0) {
@@ -472,8 +497,7 @@ class ImapResponseParser {
             }
         }
 
-        throw new IOException("readStringUntil(): end of stream reached. " +
-                "Read: \"" + sb.toString() + "\" while waiting for " + formatChar(end));
+        throw new IOException("readStringUntil(): end of stream reached while waiting for " + formatChar(end));
     }
 
     private String formatChar(char value) {

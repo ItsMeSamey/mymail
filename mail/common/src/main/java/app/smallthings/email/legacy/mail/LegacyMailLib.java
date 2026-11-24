@@ -12,35 +12,25 @@ public class LegacyMailLib {
     public static final String CHAT_HEADER = "Chat-Version";
 
     /**
-     * Should Email log the conversation it has over the wire with
+     * Should Email log diagnostic events for
      * SMTP servers?
      */
     public static boolean DEBUG_PROTOCOL_SMTP = true;
 
     /**
-     * Should Email log the conversation it has over the wire with
+     * Should Email log diagnostic events for
      * IMAP servers?
      */
     public static boolean DEBUG_PROTOCOL_IMAP = true;
 
     /**
-     * Should Email log the conversation it has over the wire with
+     * Should Email log diagnostic events for
      * POP3 servers?
      */
     public static boolean DEBUG_PROTOCOL_POP3 = true;
 
     public static boolean isDebug() {
         return debugStatus.enabled();
-    }
-
-    public static boolean isDebugSensitive() {
-        return debugStatus.debugSensitive();
-    }
-
-    public static void setDebugSensitive(boolean b) {
-        if (debugStatus instanceof WritableDebugStatus) {
-            ((WritableDebugStatus) debugStatus).setSensitive(b);
-        }
     }
 
     public static void setDebug(boolean b) {
@@ -51,8 +41,6 @@ public class LegacyMailLib {
 
     public interface DebugStatus {
         boolean enabled();
-
-        boolean debugSensitive();
     }
 
     public static void setDebugStatus(DebugStatus status) {
@@ -64,13 +52,10 @@ public class LegacyMailLib {
 
     private interface WritableDebugStatus extends DebugStatus {
         void setEnabled(boolean enabled);
-
-        void setSensitive(boolean sensitive);
     }
 
     private static class DefaultDebugStatus implements WritableDebugStatus {
         private boolean enabled;
-        private boolean sensitive;
 
         @Override
         public boolean enabled() {
@@ -78,18 +63,8 @@ public class LegacyMailLib {
         }
 
         @Override
-        public boolean debugSensitive() {
-            return sensitive;
-        }
-
-        @Override
         public void setEnabled(boolean enabled) {
             this.enabled = enabled;
-        }
-
-        @Override
-        public void setSensitive(boolean sensitive) {
-            this.sensitive = sensitive;
         }
     }
 }

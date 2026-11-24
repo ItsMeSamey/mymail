@@ -24,7 +24,7 @@ class SettingsSearchIndexTest {
     @Test fun releaseIndexExcludesDebugEvenWhenRuntimeTestVariantIsDebug() {
         val release = SettingsSearchIndex(context, debugBuild = false, fontsDisabled = false)
         val debug = SettingsSearchIndex(context, debugBuild = true, fontsDisabled = false)
-        assertTrue(debug.entries.any { it.key == "sensitive_logging" })
+        assertFalse(debug.entries.any { it.key == "sensitive_logging" })
         assertFalse(release.entries.any { it.key in GeneralSettingsActivity.DEBUG_PREFERENCE_KEYS })
         assertFalse(release.entries.any { it.screen == GeneralSettingsActivity.DEBUG_ROOT_KEY })
         assertNull(release.find("sensitive_logging", GeneralSettingsActivity.DEBUG_ROOT_KEY))

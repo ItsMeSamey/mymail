@@ -6,168 +6,31 @@ import org.junit.Test
 
 class SmtpResponseTest {
     @Test
-    fun `log reply code only`() {
-        val response = SmtpResponse(
-            replyCode = 200,
-            enhancedStatusCode = null,
-            texts = emptyList(),
-        )
+    fun `log code only for empty reply`() {
+        val response = SmtpResponse(replyCode = 200, enhancedStatusCode = null, texts = emptyList())
 
-        val output = response.toLogString(omitText = false, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 200")
+        assertThat(response.toLogString(linePrefix = "SMTP <<< ")).isEqualTo("SMTP <<< 200")
     }
 
     @Test
-    fun `log reply code only with omitText = true`() {
+    fun `keep diagnostics but omit all reply lines containing sender and auth data`() {
         val response = SmtpResponse(
-            replyCode = 200,
-            enhancedStatusCode = null,
-            texts = emptyList(),
+            replyCode = 535,
+            enhancedStatusCode = EnhancedStatusCode(
+                statusClass = StatusCodeClass.PERMANENT_FAILURE, subject = 7, detail = 8,
+            ),
+            texts = listOf("synthetic-auth-response", "recipient@example.invalid"),
         )
 
-        val output = response.toLogString(omitText = true, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 200")
+        assertThat(response.toLogString(linePrefix = "SMTP <<< ")).isEqualTo("SMTP <<< 535 5.7.8 [omitted]")
+        assertThat(response.joinedText).isEqualTo("synthetic-auth-response recipient@example.invalid")
     }
 
     @Test
-    fun `log reply code and text`() {
-        val response = SmtpResponse(
-            replyCode = 200,
-            enhancedStatusCode = null,
-            texts = listOf("OK"),
-        )
+    fun `failure exception messages stay safe while explicit server details survive`() {
+        val exception = NegativeSmtpReplyException(550, "recipient@example.invalid")
 
-        val output = response.toLogString(omitText = false, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 200 OK")
-    }
-
-    @Test
-    fun `log reply code and text with omitText = true`() {
-        val response = SmtpResponse(
-            replyCode = 250,
-            enhancedStatusCode = null,
-            texts = listOf("Sender <sender@domain.example> OK"),
-        )
-
-        val output = response.toLogString(omitText = true, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 250 [omitted]")
-    }
-
-    @Test
-    fun `log reply code and status code`() {
-        val response = SmtpResponse(
-            replyCode = 200,
-            enhancedStatusCode = EnhancedStatusCode(statusClass = StatusCodeClass.SUCCESS, subject = 0, detail = 0),
-            texts = emptyList(),
-        )
-
-        val output = response.toLogString(omitText = false, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 200 2.0.0")
-    }
-
-    @Test
-    fun `log reply code and status code with omitText = true`() {
-        val response = SmtpResponse(
-            replyCode = 200,
-            enhancedStatusCode = EnhancedStatusCode(statusClass = StatusCodeClass.SUCCESS, subject = 0, detail = 0),
-            texts = emptyList(),
-        )
-
-        val output = response.toLogString(omitText = true, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 200 2.0.0")
-    }
-
-    @Test
-    fun `log reply code, status code, and text`() {
-        val response = SmtpResponse(
-            replyCode = 200,
-            enhancedStatusCode = EnhancedStatusCode(statusClass = StatusCodeClass.SUCCESS, subject = 0, detail = 0),
-            texts = listOf("OK"),
-        )
-
-        val output = response.toLogString(omitText = false, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 200 2.0.0 OK")
-    }
-
-    @Test
-    fun `log reply code, status code, and text with omitText = true`() {
-        val response = SmtpResponse(
-            replyCode = 200,
-            enhancedStatusCode = EnhancedStatusCode(statusClass = StatusCodeClass.SUCCESS, subject = 0, detail = 0),
-            texts = listOf("OK"),
-        )
-
-        val output = response.toLogString(omitText = true, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 200 2.0.0 [omitted]")
-    }
-
-    @Test
-    fun `log reply code and multi-line text`() {
-        val response = SmtpResponse(
-            replyCode = 250,
-            enhancedStatusCode = null,
-            texts = listOf("Sender <sender@domain.example>", "OK"),
-        )
-
-        val output = response.toLogString(omitText = false, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo(
-            """
-            SMTP <<< 250-Sender <sender@domain.example>
-            SMTP <<< 250 OK
-            """.trimIndent(),
-        )
-    }
-
-    @Test
-    fun `log reply code and multi-line text with omitText = true`() {
-        val response = SmtpResponse(
-            replyCode = 250,
-            enhancedStatusCode = null,
-            texts = listOf("Sender <sender@domain.example>", "OK"),
-        )
-
-        val output = response.toLogString(omitText = true, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 250 [omitted]")
-    }
-
-    @Test
-    fun `log reply code, status code, and multi-line text`() {
-        val response = SmtpResponse(
-            replyCode = 250,
-            enhancedStatusCode = EnhancedStatusCode(statusClass = StatusCodeClass.SUCCESS, subject = 1, detail = 0),
-            texts = listOf("Sender <sender@domain.example>", "OK"),
-        )
-
-        val output = response.toLogString(omitText = false, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo(
-            """
-            SMTP <<< 250-2.1.0 Sender <sender@domain.example>
-            SMTP <<< 250 2.1.0 OK
-            """.trimIndent(),
-        )
-    }
-
-    @Test
-    fun `log reply code, status code, and multi-line text with omitText = true`() {
-        val response = SmtpResponse(
-            replyCode = 250,
-            enhancedStatusCode = EnhancedStatusCode(statusClass = StatusCodeClass.SUCCESS, subject = 1, detail = 0),
-            texts = listOf("Sender <sender@domain.example>", "OK"),
-        )
-
-        val output = response.toLogString(omitText = true, linePrefix = "SMTP <<< ")
-
-        assertThat(output).isEqualTo("SMTP <<< 250 2.1.0 [omitted]")
+        assertThat(exception.message).isEqualTo("Negative SMTP reply: 550")
+        assertThat(exception.replyText).isEqualTo("recipient@example.invalid")
     }
 }

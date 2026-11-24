@@ -275,7 +275,7 @@ internal class RealImapFolder(
             val responses = connection.executeSimpleCommand(command)
             responses.any { ImapResponseParser.equalsIgnoreCase(it[0], Responses.OK) }
         } catch (e: NegativeImapResponseException) {
-            Log.e(TAG, e, "Unable to create folder %s for %s", serverId, logId)
+            Log.e(TAG, e, "Unable to create folder for %s", logId)
             false
         } catch (ioe: IOException) {
             throw ioExceptionHandler(this.connection, ioe)
@@ -645,7 +645,7 @@ internal class RealImapFolder(
                         val message = messageMap[uid]
                         if (message == null) {
                             if (LegacyMailLib.isDebug()) {
-                                Log.d(TAG, "Do not have message in messageMap for UID %s for %s", uid, logId)
+                                Log.d(TAG, "Received an unexpected message for %s", logId)
                             }
                             handleUntaggedResponse(response)
                             continue
@@ -718,7 +718,7 @@ internal class RealImapFolder(
                     val uid = fetchList.getKeyedString("UID")
                     if (message.uid != uid) {
                         if (LegacyMailLib.isDebug()) {
-                            Log.d(TAG, "Did not ask for UID %s for %s", uid, logId)
+                            Log.d(TAG, "Received an unexpected message part for %s", logId)
                         }
                         handleUntaggedResponse(response)
                         continue
@@ -851,7 +851,7 @@ internal class RealImapFolder(
             if ("UIDNEXT".equals(key, ignoreCase = true)) {
                 uidNext = bracketed.getLong(1)
                 if (LegacyMailLib.isDebug()) {
-                    Log.d(TAG, "Got UidNext = %s for %s", uidNext, logId)
+                    Log.d(TAG, "Updated UIDNEXT for %s", logId)
                 }
             }
         }
@@ -1088,7 +1088,7 @@ internal class RealImapFolder(
                 val messageId = extractMessageId(message)
                 val newUid = messageId?.let { getUidFromMessageId(it) }
                 if (LegacyMailLib.isDebug()) {
-                    Log.d(TAG, "Got UID %s for message for %s", newUid, logId)
+                    Log.d(TAG, "Message UID lookup succeeded: %s for %s", newUid != null, logId)
                 }
 
                 newUid?.let {
@@ -1112,7 +1112,7 @@ internal class RealImapFolder(
     @Throws(MessagingException::class)
     override fun getUidFromMessageId(messageId: String): String? {
         if (LegacyMailLib.isDebug()) {
-            Log.d(TAG, "Looking for UID for message with message-id %s for %s", messageId, logId)
+            Log.d(TAG, "Looking up UID by Message-ID for %s", logId)
         }
 
         val command = String.format("UID SEARCH HEADER MESSAGE-ID %s", ImapUtility.encodeString(messageId))
@@ -1183,7 +1183,7 @@ internal class RealImapFolder(
             } else if (fullExpungeFallback) {
                 executeSimpleCommand("EXPUNGE")
             } else {
-                Log.v(TAG, "Server doesn't support expunging individual messages: %s", uids)
+                Log.v(TAG, "Server cannot expunge %d selected messages individually", uids.size)
             }
         } catch (ioe: IOException) {
             throw ioExceptionHandler(connection, ioe)
@@ -1229,12 +1229,12 @@ internal class RealImapFolder(
     }
 
     private fun checkOpen() {
-        check(isOpen) { "Folder '$serverId' is not open." }
+        check(isOpen) { "IMAP folder is not open." }
     }
 
     private fun checkOpenWithWriteAccess() {
         checkOpen()
-        check(mode == OpenMode.READ_WRITE) { "Folder '$serverId' needs to be opened for read-write access." }
+        check(mode == OpenMode.READ_WRITE) { "IMAP folder needs to be opened for read-write access." }
     }
 
     private fun ioExceptionHandler(connection: ImapConnection?, ioe: IOException): MessagingException {
@@ -1257,11 +1257,8 @@ internal class RealImapFolder(
 
     private val logId: String
         get() {
-            var id = internalImapStore.logLabel + ":" + serverId + "/" + Thread.currentThread().name
-            if (connection != null) {
-                id += "/" + connection!!.logId
-            }
-            return id
+            val folderId = "folder" + System.identityHashCode(this)
+            return connection?.logId?.let { "$folderId/$it" } ?: folderId
         }
 
     /**

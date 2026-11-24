@@ -196,8 +196,10 @@ class FixedSettingsPolicyTest {
 
         val enabled = DebuggingSettings(true, true, true)
         assertEquals(DebuggingSettings(false, false, false), FixedSettingsPolicy.normalize(enabled, false))
-        assertEquals(enabled, FixedSettingsPolicy.normalize(enabled, true))
-        assertFalse(FixedSettingsPolicy.storageValues(true).containsKey("enableSensitiveLogging"))
+        assertEquals(DebuggingSettings(true, true, false), FixedSettingsPolicy.normalize(enabled, true))
+        assertEquals("false", FixedSettingsPolicy.storageValues(true)["enableSensitiveLogging"])
+        assertFalse(FixedSettingsPolicy.storageValues(true).containsKey("enableDebugLogging"))
+        assertFalse(FixedSettingsPolicy.storageValues(true).containsKey("enableSyncDebugLogging"))
     }
 
     @Test

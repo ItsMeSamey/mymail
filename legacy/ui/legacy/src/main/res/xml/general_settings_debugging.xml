@@ -20,12 +20,6 @@
         android:title="@string/debug_enable_sync_debug_logging_title"
         />
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-        android:key="sensitive_logging"
-        android:summary="@string/debug_enable_sensitive_logging_summary"
-        android:title="@string/debug_enable_sensitive_logging_title"
-        />
-
     <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
         android:key="debug_secret_debug_screen"
         android:title="@string/debug_open_secret_debug_screen" />

@@ -259,10 +259,9 @@ class SmtpTransport(
         }
     }
 
-    private fun logResponse(smtpResponse: SmtpResponse, sensitive: Boolean = false) {
-        if (LegacyMailLib.isDebug()) {
-            val omitText = sensitive && !LegacyMailLib.isDebugSensitive()
-            Log.v(TAG, "%s", smtpResponse.toLogString(omitText, linePrefix = "SMTP <<< "))
+    private fun logResponse(smtpResponse: SmtpResponse) {
+        if (LegacyMailLib.isDebug() && LegacyMailLib.DEBUG_PROTOCOL_SMTP) {
+            Log.v(TAG, "%s", smtpResponse.toLogString(linePrefix = "SMTP <<< "))
         }
     }
 
@@ -274,7 +273,7 @@ class SmtpTransport(
                 largestAcceptableMessage = size
             } else {
                 if (LegacyMailLib.isDebug() && LegacyMailLib.DEBUG_PROTOCOL_SMTP) {
-                    Log.d(TAG, "SIZE parameter is not a valid integer: %s", sizeParameter)
+                    Log.d(TAG, "SIZE parameter is not a valid integer")
                 }
             }
         }
@@ -445,12 +444,7 @@ class SmtpTransport(
 
     private fun writeLine(command: String, sensitive: Boolean = false) {
         if (LegacyMailLib.isDebug() && LegacyMailLib.DEBUG_PROTOCOL_SMTP) {
-            val commandToLog = if (sensitive && !LegacyMailLib.isDebugSensitive()) {
-                "SMTP >>> *sensitive*"
-            } else {
-                "SMTP >>> $command"
-            }
-            Log.d(TAG, commandToLog)
+            Log.d(TAG, "SMTP >>> %s", commandForLog(command, sensitive))
         }
 
         // Important: Send command + CRLF using just one write() call. Using multiple calls might result in multiple
@@ -460,6 +454,15 @@ class SmtpTransport(
         outputStream!!.apply {
             write(data)
             flush()
+        }
+    }
+
+    private fun commandForLog(command: String, sensitive: Boolean): String {
+        if (sensitive) return "[authentication]"
+        val verb = command.substringBefore(' ')
+        return when (verb) {
+            "EHLO", "HELO", "STARTTLS", "MAIL", "RCPT", "DATA", "RSET", "QUIT", "NOOP" -> verb
+            else -> "[command]"
         }
     }
 
@@ -476,7 +479,7 @@ class SmtpTransport(
         writeLine(command, sensitive)
 
         val response = responseParser!!.readResponse(isEnhancedStatusCodesProvided)
-        logResponse(response, sensitive)
+        logResponse(response)
 
         if (response.isNegativeResponse) {
             throw buildNegativeSmtpReplyException(response)
@@ -591,23 +594,18 @@ class SmtpTransport(
         method: OAuthMethod,
     ): MutableMap<String, NegativeSmtpReplyException> {
         val negativeResponses = mutableMapOf<String, NegativeSmtpReplyException>()
-        val sensitiveLog = "*sensitive*"
-        logger.log("users = ${users.takeIf { LegacyMailLib.isDebugSensitive() } ?: "[${users.size} emails found]"}")
+        logger.log("SMTP OAuth username candidates: %d", users.size)
 
         val iterator = users.iterator()
         while (iterator.hasNext()) {
             val user = iterator.next()
             try {
-                logger.log(
-                    "trying to authenticate with user '${
-                        user.takeIf { LegacyMailLib.isDebugSensitive() } ?: sensitiveLog
-                    }'",
-                )
+                logger.log("Trying an SMTP OAuth username candidate")
                 attempOAuth(method, user)
                 negativeResponses.clear()
                 break
             } catch (negativeResponse: NegativeSmtpReplyException) {
-                Log.w(TAG, negativeResponse, "saslOAuth: failed to authenticate.")
+                Log.w(TAG, "SMTP OAuth authentication failed (reply %d)", negativeResponse.replyCode)
                 if (negativeResponse.replyCode != SMTP_AUTHENTICATION_FAILURE_ERROR_CODE) {
                     throw negativeResponse
                 }
@@ -636,7 +634,7 @@ class SmtpTransport(
     ) {
         // Token was invalid. We could avoid this double check if we had a reasonable chance of knowing if a token was
         // invalid before use (e.g. due to expiry). But we don't. This is the intended behaviour per AccountManager.
-        Log.v(TAG, negativeResponseFromOldToken, "Authentication exception, re-trying with new token")
+        Log.v(TAG, "Retrying SMTP OAuth after reply %d", negativeResponseFromOldToken.replyCode)
 
         try {
             attempOAuth(method, username)
@@ -646,7 +644,7 @@ class SmtpTransport(
             }
 
             // Okay, we failed on a new token. Invalidate the token anyway but assume it's permanent.
-            Log.v(TAG, negativeResponseFromNewToken, "Authentication exception for new token, permanent error assumed")
+            Log.v(TAG, "SMTP OAuth rejected the refreshed token (reply %d)", negativeResponseFromNewToken.replyCode)
 
             oauthTokenProvider!!.invalidateToken()
             handlePermanentOAuthFailure(method, negativeResponseFromNewToken)

@@ -1,5 +1,8 @@
 package app.smallthings.email.legacy.mail.store.imap
 
+import net.thunderbird.components.core.logging.Logger
+import org.mockito.Mockito.mockingDetails
+import org.mockito.kotlin.mock
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.contains
@@ -54,7 +57,37 @@ class RealImapConnectionTest {
         Log.logger = TestLogger()
         if (DEBUGGING) {
             LegacyMailLib.setDebug(true)
-            LegacyMailLib.setDebugSensitive(true)
+        }
+    }
+
+    @Test
+    fun namespaceDiagnosticsOmitServerData() {
+        val marker = "namespace-marker@example.invalid"
+        val server = MockImapServer().apply {
+            simplePreAuthAndLoginDialog(postAuthCapabilities = "NAMESPACE")
+            expect("3 NAMESPACE")
+            output("* NAMESPACE ((\"$marker\" \"/\")) NIL NIL")
+            output("3 OK command completed")
+        }
+        val imapConnection = startServerAndCreateImapConnection(server)
+        val logger = mock<Logger>()
+        val previousLogger = Log.logger
+        val previousDebug = LegacyMailLib.isDebug()
+        Log.logger = logger
+        LegacyMailLib.setDebug(true)
+        try {
+            imapConnection.open()
+            server.verifyInteractionCompleted()
+
+            val messages = mockingDetails(logger).invocations.flatMap { invocation ->
+                invocation.arguments.filterIsInstance<Function0<*>>().map { it.invoke().toString() }
+            }
+            assertThat(messages.any { it.contains("Updated NAMESPACE settings") }).isTrue()
+            assertThat(messages.none { it.contains(marker) }).isTrue()
+        } finally {
+            imapConnection.close()
+            LegacyMailLib.setDebug(previousDebug)
+            Log.logger = previousLogger
         }
     }
 
@@ -771,7 +804,7 @@ class RealImapConnectionTest {
         assertFailure {
             imapConnection.open()
         }.isInstanceOf<NegativeImapResponseException>()
-            .hasMessage("Command: STARTTLS; response: #2# [NO]")
+            .hasMessage("IMAP command STARTTLS failed: NO")
 
         server.verifyConnectionClosed()
         server.verifyInteractionCompleted()

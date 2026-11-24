@@ -45,7 +45,7 @@ object FixedSettingsPolicy {
     )
 
     fun normalize(settings: DebuggingSettings, isDebugBuild: Boolean): DebuggingSettings =
-        if (isDebugBuild) settings else DebuggingSettings(
+        if (isDebugBuild) settings.copy(isSensitiveLoggingEnabled = false) else DebuggingSettings(
             isDebugLoggingEnabled = false,
             isSyncLoggingEnabled = false,
             isSensitiveLoggingEnabled = false,
@@ -67,10 +67,10 @@ object FixedSettingsPolicy {
         put("isSummaryDeleteActionEnabled", "true")
         put("showContactPictureInNotification", "true")
         put("lockScreenNotificationVisibility", LockScreenNotificationVisibility.MESSAGE_COUNT.name)
+        put("enableSensitiveLogging", "false")
         if (!isDebugBuild) {
             put("enableDebugLogging", "false")
             put("enableSyncDebugLogging", "false")
-            put("enableSensitiveLogging", "false")
         }
     }
 }

@@ -342,17 +342,16 @@ class Pop3Connection {
     private String executeSimpleCommand(String command, boolean sensitive) throws IOException, Pop3ErrorResponse {
         if (command != null) {
             if (LegacyMailLib.isDebug() && DEBUG_PROTOCOL_POP3) {
-                if (sensitive && !LegacyMailLib.isDebugSensitive()) {
-                    Log.d(TAG, ">>> [Command Hidden, Enable Sensitive Debug Logging To Show]");
-                } else {
-                    Log.d(TAG, ">>> %s", command);
-                }
+                Log.d(TAG, ">>> %s", diagnosticCommand(command, sensitive));
             }
 
             writeLine(command);
         }
 
         String response = readLine();
+        if (LegacyMailLib.isDebug() && DEBUG_PROTOCOL_POP3) {
+            Log.d(TAG, "<<< %s", diagnosticResponse(response));
+        }
         if (response.length() == 0 || response.charAt(0) != '+') {
             throw new Pop3ErrorResponse(response);
         }
@@ -376,11 +375,24 @@ class Pop3Connection {
                 sb.append((char)d);
             }
         } while ((d = in.read()) != -1);
-        String ret = sb.toString();
-        if (LegacyMailLib.isDebug() && DEBUG_PROTOCOL_POP3) {
-            Log.d(TAG, "<<< %s", ret);
-        }
-        return ret;
+        return sb.toString();
+    }
+
+    static String diagnosticCommand(String command, boolean sensitive) {
+        if (sensitive) return "[authentication]";
+        int separator = command.indexOf(' ');
+        String verb = separator < 0 ? command : command.substring(0, separator);
+        return switch (verb) {
+            case "CAPA", "STAT", "LIST", "UIDL", "RETR", "TOP", "DELE", "NOOP", "RSET", "QUIT", "STLS" -> verb;
+            default -> "[command]";
+        };
+    }
+
+    static String diagnosticResponse(String response) {
+        if (response.equals("+OK") || response.startsWith("+OK ")) return "+OK";
+        if (response.equals("-ERR") || response.startsWith("-ERR ")) return "-ERR";
+        if (response.startsWith("+")) return "continuation";
+        return "invalid response";
     }
 
     void close() {

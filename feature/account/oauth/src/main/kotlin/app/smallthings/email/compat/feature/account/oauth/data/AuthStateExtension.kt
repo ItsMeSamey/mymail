@@ -10,8 +10,8 @@ private const val TAG = "AuthStateExtension"
 fun AuthState.toAuthorizationState(): AuthorizationState {
     return try {
         AuthorizationState(value = jsonSerializeString())
-    } catch (e: JSONException) {
-        Log.e(TAG, e, "Error serializing AuthorizationState")
+    } catch (_: JSONException) {
+        Log.e(TAG, "Error serializing AuthorizationState")
         AuthorizationState()
     }
 }
@@ -19,8 +19,8 @@ fun AuthState.toAuthorizationState(): AuthorizationState {
 fun AuthorizationState.toAuthState(): AuthState {
     return try {
         value?.let { AuthState.jsonDeserialize(it) } ?: AuthState()
-    } catch (e: JSONException) {
-        Log.e(TAG, e, "Error deserializing AuthorizationState")
+    } catch (_: JSONException) {
+        Log.e(TAG, "Error deserializing AuthorizationState")
         AuthState()
     }
 }
