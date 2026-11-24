@@ -22,7 +22,8 @@ import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.pathPrefix
 import app.smallthings.email.core.validation.input.NumberInputField
 import app.smallthings.email.core.validation.input.StringInputField
 
-fun AccountState.toIncomingServerSettingsState() = incomingServerSettings?.toIncomingServerSettingsStateOrNull()
+fun AccountState.toIncomingServerSettingsState() = incomingServerSettings
+    ?.toIncomingServerSettingsStateOrNull(isPersisted = id != null)
     ?: State(
         username = StringInputField(value = emailAddress ?: ""),
         server = StringInputField(value = emailAddress?.toInvalidEmailDomain() ?: ""),
@@ -30,7 +31,7 @@ fun AccountState.toIncomingServerSettingsState() = incomingServerSettings?.toInc
 
 // Server settings with an unsupported protocol (e.g. "demo" from the debug/daily DemoAutoDiscovery) are treated
 // like missing settings, so the user ends up with the manual configuration defaults instead of a crash.
-private fun ServerSettings.toIncomingServerSettingsStateOrNull(): State? {
+private fun ServerSettings.toIncomingServerSettingsStateOrNull(isPersisted: Boolean): State? {
     val protocolType = IncomingProtocolType.fromNameOrNull(type) ?: return null
     return State(
         protocolType = protocolType,
@@ -40,6 +41,11 @@ private fun ServerSettings.toIncomingServerSettingsStateOrNull(): State? {
         authenticationType = authenticationType.toAuthenticationType(),
         username = StringInputField(value = username),
         password = StringInputField(value = password ?: ""),
+        originalUsername = username.takeIf { isPersisted && it != it.trim() },
+        originalManualImapPrefix = pathPrefix?.takeIf {
+            isPersisted && protocolType == IncomingProtocolType.IMAP &&
+                !autoDetectNamespace && it != it.trim()
+        },
         clientCertificateAlias = clientCertificateAlias,
         imapAutodetectNamespaceEnabled = autoDetectNamespace,
         imapPrefix = StringInputField(value = pathPrefix ?: ""),
@@ -62,7 +68,7 @@ internal fun State.toServerSettings(): ServerSettings {
         port = checkNotNull(port.value) { "Missing port" }.toInt(),
         connectionSecurity = security.toMailConnectionSecurity(),
         authenticationType = authenticationType.toAuthType(),
-        username = username.value.trim(),
+        username = originalUsername?.takeIf { it == username.value } ?: username.value.trim(),
         password = if (authenticationType.isPasswordRequired) password.value else null,
         clientCertificateAlias = clientCertificateAlias,
         extra = createExtras(),
@@ -72,9 +78,10 @@ internal fun State.toServerSettings(): ServerSettings {
 private fun State.createExtras(): Map<String, String?> {
     val protocolExtras = if (protocolType == IncomingProtocolType.IMAP) {
         val keepNullPrefix = imapAutodetectNamespaceEnabled || (preserveAbsentImapPrefix && imapPrefix.value.isEmpty())
+        val manualPrefix = originalManualImapPrefix?.takeIf { it == imapPrefix.value } ?: imapPrefix.value.trim()
         ImapStoreSettings.createExtra(
             autoDetectNamespace = imapAutodetectNamespaceEnabled,
-            pathPrefix = if (keepNullPrefix) null else imapPrefix.value.trim(),
+            pathPrefix = if (keepNullPrefix) null else manualPrefix,
             useCompression = imapUseCompression,
             sendClientInfo = imapSendClientInfo,
         )

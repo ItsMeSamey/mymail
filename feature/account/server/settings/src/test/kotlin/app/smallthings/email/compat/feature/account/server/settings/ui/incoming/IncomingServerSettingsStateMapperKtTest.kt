@@ -7,6 +7,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Incomin
 import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
+import app.smallthings.email.feature.account.AccountIdFactory
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -209,6 +210,32 @@ class IncomingServerSettingsStateMapperKtTest {
         assertThat(restored.imapClientIdCustomVersion.value).isEqualTo("2.0")
         assertThat(restored.imapClientIdOauthClientId.value).isEqualTo("custom-client-id")
         assertThat(restored.imapClientIdOauthRedirectUri.value).isEqualTo("custom-app:/callback")
+    }
+
+    @Test
+    fun `password-only edit preserves stored padded identity fields`() {
+        val settings = IMAP_SERVER_SETTINGS.copy(
+            username = " padded identity ",
+            extra = IMAP_SERVER_SETTINGS.extra + mapOf(
+                ImapStoreSettings.AUTODETECT_NAMESPACE_KEY to "false",
+                ImapStoreSettings.PATH_PREFIX_KEY to " Archive/ ",
+            ),
+        )
+        val account = AccountState(id = AccountIdFactory.create(), incomingServerSettings = settings)
+        val state = account.toIncomingServerSettingsState()
+        val result = state.copy(password = StringInputField(value = "replacement")).toServerSettings()
+
+        assertThat(result.username).isEqualTo(" padded identity ")
+        assertThat(result.extra[ImapStoreSettings.PATH_PREFIX_KEY]).isEqualTo(" Archive/ ")
+
+        val directlyChanged = state.copy(imapPrefix = StringInputField(value = " Other/ ")).toServerSettings()
+        assertThat(directlyChanged.extra[ImapStoreSettings.PATH_PREFIX_KEY]).isEqualTo("Other/")
+
+        val directlyChangedUser = state.copy(username = StringInputField(value = " Other ")).toServerSettings()
+        assertThat(directlyChangedUser.username).isEqualTo("Other")
+
+        val setupResult = account.copy(id = null).toIncomingServerSettingsState().toServerSettings()
+        assertThat(setupResult.username).isEqualTo("padded identity")
     }
 
     private companion object {

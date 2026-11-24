@@ -21,6 +21,7 @@ interface OutgoingServerSettingsContract {
         val username: StringInputField = StringInputField(),
         val password: StringInputField = StringInputField(),
         val clientCertificateAlias: String? = null,
+        val originalUsername: String? = null,
     )
 
     sealed interface Event {

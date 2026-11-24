@@ -28,6 +28,7 @@ dependencies {
     implementation(projects.mail.protocols.imap)
 
     implementation(projects.feature.account.common)
+    implementation(projects.feature.account.api)
     implementation(libs.androidx.biometric)
 
     testImplementation(projects.core.android.testing)

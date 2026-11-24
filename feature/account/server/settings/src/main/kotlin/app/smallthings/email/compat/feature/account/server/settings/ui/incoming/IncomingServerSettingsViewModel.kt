@@ -39,7 +39,12 @@ open class IncomingServerSettingsViewModel(
 
             is Event.AuthenticationTypeChanged -> updateState { it.copy(authenticationType = event.authenticationType) }
 
-            is Event.UsernameChanged -> updateState { it.copy(username = it.username.updateValue(event.username)) }
+            is Event.UsernameChanged -> updateState {
+                it.copy(
+                    username = it.username.updateValue(event.username),
+                    originalUsername = it.originalUsername?.takeIf { event.username == it.username.value },
+                )
+            }
 
             is Event.PasswordChanged -> updateState { it.copy(password = it.password.updateValue(event.password)) }
 
@@ -55,6 +60,9 @@ open class IncomingServerSettingsViewModel(
                 it.copy(
                     imapPrefix = it.imapPrefix.updateValue(event.imapPrefix),
                     preserveAbsentImapPrefix = it.preserveAbsentImapPrefix && event.imapPrefix == it.imapPrefix.value,
+                    originalManualImapPrefix = it.originalManualImapPrefix?.takeIf {
+                        event.imapPrefix == it.imapPrefix.value
+                    },
                 )
             }
 
@@ -134,7 +142,11 @@ open class IncomingServerSettingsViewModel(
         } else {
             ValidationSuccess
         }
-        val imapPrefixResult = validator.validateImapPrefix(imapPrefix.value)
+        val imapPrefixResult = if (originalManualImapPrefix != null && originalManualImapPrefix == imapPrefix.value) {
+            ValidationSuccess
+        } else {
+            validator.validateImapPrefix(imapPrefix.value)
+        }
 
         val hasError = listOf(serverResult, portResult, usernameResult, passwordResult, imapPrefixResult)
             .any { it is Outcome.Failure }

@@ -15,6 +15,9 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateImapPrefix
+import app.smallthings.email.core.validation.ValidationOutcome
+import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
@@ -47,6 +50,88 @@ class IncomingServerSettingsViewModelTest {
     @AfterTest
     fun tearDown() {
         mainDispatcher.tearDown()
+    }
+
+    @Test
+    fun `binding keeps the stored username until the user edits it`() {
+        val username = " padded identity "
+        val subject = createTestSubject(
+            initialState = State(username = StringInputField(value = username), originalUsername = username),
+        )
+
+        subject.event(Event.UsernameChanged(username))
+        assertThat(subject.state.value.toServerSettings().username).isEqualTo(username)
+
+        subject.event(Event.UsernameChanged("different"))
+        subject.event(Event.UsernameChanged(username))
+        assertThat(subject.state.value.toServerSettings().username).isEqualTo("padded identity")
+    }
+
+    @Test
+    fun `binding keeps the stored manual namespace prefix until the user edits it`() {
+        val prefix = " Archive/ "
+        val subject = createTestSubject(
+            initialState = State(
+                imapAutodetectNamespaceEnabled = false,
+                imapPrefix = StringInputField(value = prefix),
+                originalManualImapPrefix = prefix,
+            ),
+        )
+
+        subject.event(Event.ImapPrefixChanged(prefix))
+        assertThat(subject.state.value.toServerSettings().extra[ImapStoreSettings.PATH_PREFIX_KEY]).isEqualTo(prefix)
+
+        subject.event(Event.ImapPrefixChanged("different"))
+        subject.event(Event.ImapPrefixChanged(prefix))
+        assertThat(subject.state.value.toServerSettings().extra[ImapStoreSettings.PATH_PREFIX_KEY]).isEqualTo("Archive/")
+    }
+
+    @Test
+    fun `submitting with an unchanged persisted whitespace-only manual prefix keeps it`() = runMviTest {
+        val account = accountWithWhitespaceOnlyManualPrefix()
+        val initialState = account.toIncomingServerSettingsState()
+        val repository = InMemoryAccountStateRepository(account)
+        val subject = createTestSubject(initialState, RealPrefixValidator, repository)
+        val turbines = turbinesWithInitialStateCheck(subject, initialState)
+
+        subject.event(Event.OnNextClicked)
+        turbines.awaitStateItem()
+
+        val saved = checkNotNull(repository.getState().incomingServerSettings)
+        assertThat(saved.extra[ImapStoreSettings.PATH_PREFIX_KEY]).isEqualTo(" ")
+        assertThatAndMviTurbinesConsumed(turbines.awaitEffectItem(), turbines) { isEqualTo(Effect.NavigateNext) }
+    }
+
+    @Test
+    fun `submitting an edited whitespace-only manual prefix is rejected`() = runMviTest {
+        val account = accountWithWhitespaceOnlyManualPrefix()
+        val initialState = account.toIncomingServerSettingsState()
+        val repository = InMemoryAccountStateRepository(account)
+        val subject = createTestSubject(initialState, RealPrefixValidator, repository)
+        val turbines = turbinesWithInitialStateCheck(subject, initialState)
+
+        subject.event(Event.ImapPrefixChanged("  "))
+        turbines.awaitStateItem()
+        subject.event(Event.OnNextClicked)
+
+        assertThat(repository.getState()).isEqualTo(account)
+        assertThatAndMviTurbinesConsumed(turbines.awaitStateItem().imapPrefix.error, turbines) {
+            isEqualTo(ValidateImapPrefix.ValidateImapPrefixError.BlankImapPrefix)
+        }
+    }
+
+    private fun accountWithWhitespaceOnlyManualPrefix(): AccountState {
+        val settings = State(imapAutodetectNamespaceEnabled = false).toServerSettings()
+        return AccountState(
+            id = AccountIdFactory.create(),
+            incomingServerSettings = settings.copy(
+                extra = settings.extra + (ImapStoreSettings.PATH_PREFIX_KEY to " "),
+            ),
+        )
+    }
+
+    private object RealPrefixValidator : IncomingServerSettingsContract.Validator by FakeIncomingServerSettingsValidator() {
+        override fun validateImapPrefix(imapPrefix: String): ValidationOutcome = ValidateImapPrefix().execute(imapPrefix)
     }
 
     @Test

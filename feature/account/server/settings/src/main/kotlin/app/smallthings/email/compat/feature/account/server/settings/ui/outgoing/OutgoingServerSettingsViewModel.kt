@@ -31,7 +31,12 @@ open class OutgoingServerSettingsViewModel(
 
             is Event.AuthenticationTypeChanged -> updateState { it.copy(authenticationType = event.authenticationType) }
 
-            is Event.UsernameChanged -> updateState { it.copy(username = it.username.updateValue(event.username)) }
+            is Event.UsernameChanged -> updateState {
+                it.copy(
+                    username = it.username.updateValue(event.username),
+                    originalUsername = it.originalUsername?.takeIf { event.username == it.username.value },
+                )
+            }
 
             is Event.PasswordChanged -> updateState { it.copy(password = it.password.updateValue(event.password)) }
 
