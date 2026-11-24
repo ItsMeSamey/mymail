@@ -1,6 +1,8 @@
 package app.smallthings.email.visual
 
 import android.graphics.Rect
+import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import androidx.appcompat.widget.Toolbar
 import android.view.ViewGroup
@@ -26,6 +28,7 @@ import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import smallthingz.ui.components.NativeTopBarAction
 
 @RunWith(AndroidJUnit4::class)
 class StarCountBehaviorTest {
@@ -165,7 +168,11 @@ class StarCountBehaviorTest {
                 val container = home.supportFragmentManager.fragments.filterIsInstance<MessageViewContainerFragment>().singleOrNull { it.isAdded }
                 val selected = container?.messageReference?.uid?.takeIf { it in allowed }
                 val resumed = container?.childFragmentManager?.fragments?.filterIsInstance<MessageViewFragment>()
-                    ?.filter { it.isResumed }?.mapNotNull { it.messageReference.uid.takeIf { uid -> uid in allowed } }
+                    ?.filter { it.isResumed }?.mapNotNull { child ->
+                        child.messageReference.uid.takeIf { it in allowed }?.let { uid ->
+                            "$uid(menuVisible=${child.isMenuVisible},viewState=${child.viewLifecycleOwner.lifecycle.currentState})"
+                        }
+                    }
                 val toggleId = res("toggle_unread")
                 val toggle = home.findViewById<View>(toggleId)
                 val bounds = Rect().also { toggle?.getGlobalVisibleRect(it) }
@@ -176,11 +183,49 @@ class StarCountBehaviorTest {
                     "itemEnabled=${item?.isEnabled} itemTitle=${item?.title} " +
                     "listVisible=${home.findViewById<RecyclerView>(res("message_list"))?.let(::visible)}"
             }.getOrElse { "snapshot unavailable: " + it.javaClass.simpleName }
+            val inputProbe = mutableListOf<String>()
+            fun snapshotInput(target: View, phase: String, x: Float? = null, y: Float? = null) {
+                // Same installed app and original touch path. Inspect only its retained button and bbab190 controller.
+                inputProbe += runCatching {
+                    val toolbar = home.findViewById<Toolbar>(res("toolbar"))
+                    val button = target as NativeTopBarAction
+                    check(button === toolbar.findViewById<View>(res("toggle_unread")))
+                    val leaf = button.accessibilityAction
+                    check(leaf.javaClass.name == "smallthingz.ui.components.NativeTopBarActionLeaf")
+                    fun field(owner: Any, name: String): Any? =
+                        owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(owner)
+                    fun read(block: () -> Any?): String =
+                        runCatching { block().toString() }.getOrElse { "unknown(" + it.javaClass.simpleName + ")" }
+
+                    val item = toolbar.menu.findItem(button.id)
+                    val captured = read {
+                        val callback = requireNotNull(field(leaf, "click"))
+                        val matches = callback.javaClass.declaredFields.asSequence().filter {
+                            !java.lang.reflect.Modifier.isStatic(it.modifiers) && !it.type.isPrimitive
+                        }.mapNotNull { it.apply { isAccessible = true }.get(callback) as? MenuItem }.toList()
+                        if (matches.size != 1 || item == null) "unknown(captures=" + matches.size + ")"
+                        else "matches=" + (matches.single() === item)
+                    }
+                    val pointerState = read {
+                        val controller = requireNotNull(field(leaf, "controller"))
+                        val pointer = field(controller, "pointer")
+                        val press = pointer?.let { requireNotNull(field(it, "press")) }
+                        "owns=" + field(controller, "ownsTouchStream") + " generation=" + field(controller, "generation") +
+                            " pointer=" + (pointer != null) + " enabledAtDown=" + pointer?.let { field(it, "enabledAtDown") } +
+                            " local=" + press?.let { field(it, "x").toString() + "," + field(it, "y") }
+                    }
+                    val bounds = Rect().also { leaf.getGlobalVisibleRect(it) }
+                    "$phase target=($x,$y) bounds=$bounds leafEnabled=${leaf.isEnabled} " +
+                        "leafWindowFocus=${leaf.hasWindowFocus()} liveItem=${System.identityHashCode(item)} $captured $pointerState"
+                }.getOrElse { "$phase unavailable(" + it.javaClass.simpleName + ")" }
+            }
             var beforeTap = "target not reached"
-            tap(home, decor()) {
+            tap(home, decor(), afterDispatch = { target, action, x, y ->
+                snapshotInput(target, if (action == MotionEvent.ACTION_DOWN) "down" else "up", x, y)
+            }) {
                 val page = home.findViewById<ViewGroup>(res("message_view_container"))
                 if (page != null && label(page, firstTitle) != null) home.findViewById<View>(res("toggle_unread"))
-                    ?.also { beforeTap = actionSnapshot() } else null
+                    ?.also { beforeTap = actionSnapshot(); inputProbe.clear(); snapshotInput(it, "before") } else null
             }
             val afterTap = capture.onMain { actionSnapshot() }
             try {
@@ -210,7 +255,7 @@ class StarCountBehaviorTest {
                         "Synthetic inbox rows=${rows.size}/${allowed.size}, expectedUnread=$firstUid actualUnread=$actualUnread, " +
                             "expectedStarred=${starredThread.sorted()} actualStarred=$actualStarred, " +
                             "primaryStarred=${primary.starred} primaryUnread=${primary.unread} " +
-                            "secondaryStarred=${other.starred} secondaryUnread=${other.unread} navigation=$navigation $state before=[$beforeTap] after=[$afterTap]",
+                            "secondaryStarred=${other.starred} secondaryUnread=${other.unread} navigation=$navigation $state before=[$beforeTap] after=[$afterTap] input=$inputProbe",
                     ))
                 }.onFailure { failure.addSuppressed(it) }
                 throw failure

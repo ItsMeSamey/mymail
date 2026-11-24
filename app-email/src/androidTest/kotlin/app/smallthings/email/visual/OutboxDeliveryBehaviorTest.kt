@@ -204,9 +204,21 @@ class OutboxDeliveryBehaviorTest {
             }
         }
 
+        private fun clickFocused(host: MessageHomeActivity, window: View, action: String) {
+            // The dismissed modal may detach before the retained Activity receives focus again.
+            fixture.until("focused owned delivery window and action: $action") { fixture.capture.onMain {
+                window.isAttachedToWindow && window.isShown && window.hasWindowFocus() &&
+                    window.windowVisibility == View.VISIBLE && fixture.label(window, action) != null
+            } }
+            fixture.tap(host, window) {
+                if (window.isAttachedToWindow && window.isShown && window.hasWindowFocus() &&
+                    window.windowVisibility == View.VISIBLE) fixture.label(window, action) else null
+            }
+        }
+
         fun sheet(host: MessageHomeActivity, message: String, confirm: String?, caption: String? = null): View {
             val decor = host.window.decorView
-            fixture.click(host, decor, host.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description))
+            clickFocused(host, decor, host.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description))
             val overflow = fixture.popup(host)
             val title = fixture.string("outbox_delivery_title")
             fixture.capture.onMain {
@@ -218,7 +230,7 @@ class OutboxDeliveryBehaviorTest {
                     }
                 }
             }
-            fixture.click(host, overflow, title)
+            clickFocused(host, overflow, title)
             var modal: View? = null
             fixture.until("delivery dialog visible") {
                 val focused = fixture.popup(host)
@@ -260,11 +272,11 @@ class OutboxDeliveryBehaviorTest {
         }
 
         fun confirm(host: MessageHomeActivity, window: View, action: String) {
-            fixture.click(host, window, fixture.string(action))
+            clickFocused(host, window, fixture.string(action))
             awaitDecision(window)
         }
         fun cancel(host: MessageHomeActivity, window: View) {
-            fixture.click(host, window, host.getString(android.R.string.cancel))
+            clickFocused(host, window, host.getString(android.R.string.cancel))
             awaitDecision(window)
         }
 
@@ -277,7 +289,7 @@ class OutboxDeliveryBehaviorTest {
             }
             try {
                 check(entered.await(10, TimeUnit.SECONDS))
-                fixture.click(host, window, fixture.string(action))
+                clickFocused(host, window, fixture.string(action))
                 fixture.until("decision dismissed with command queued") { fixture.capture.onMain { !window.isAttachedToWindow } }
                 fixture.until("actual moveToDrafts command is queued before acknowledgment") {
                     val field = controller.javaClass.getDeclaredField("queuedCommands").apply { isAccessible = true }

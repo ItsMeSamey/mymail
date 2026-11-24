@@ -104,7 +104,12 @@ internal class MailBehaviorFixture private constructor(
     fun res(key: String): Int = context.resources.getIdentifier(key, "id", context.packageName).also { check(it != 0) }
     fun string(key: String): String = context.getString(context.resources.getIdentifier(key, "string", context.packageName).also { check(it != 0) })
 
-    fun tap(host: Activity, window: View, locate: () -> View?) {
+    fun tap(
+        host: Activity,
+        window: View,
+        afterDispatch: ((target: View, action: Int, x: Float, y: Float) -> Unit)? = null,
+        locate: () -> View?,
+    ) {
         guard()
         until("visible action target") {
             capture.onMain {
@@ -122,6 +127,7 @@ internal class MailBehaviorFixture private constructor(
                     try {
                         event.source = InputDevice.SOURCE_TOUCHSCREEN
                         check(window.dispatchTouchEvent(event))
+                        afterDispatch?.invoke(v, action, x, y)
                     } finally { event.recycle() }
                 }
                 true
