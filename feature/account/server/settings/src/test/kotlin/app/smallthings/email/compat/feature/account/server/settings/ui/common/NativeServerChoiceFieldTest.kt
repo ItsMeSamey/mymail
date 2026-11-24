@@ -3,6 +3,7 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.common
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -13,13 +14,81 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWindowManagerImpl
+import smallthingz.ui.components.NativeDropdown
+import smallthingz.ui.components.NativePopupMenu
 import smallthingz.ui.components.NativeSegmentedChoice
+import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeServerChoiceFieldTest {
-    private enum class ServerChoice { FIRST, SECOND }
+    private enum class ServerChoice { FIRST, SECOND, THIRD }
+
+    @Test
+    fun `protocol text has gutters on a phone and switches to a single dropdown when narrow`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val activity = controller.get()
+        val choices = listOf("IMAP", "POP3")
+        val field = NativeServerChoiceField(activity, activity, "Protocol", { choices }, { choices.last() }, { it }, {})
+        try {
+            val density = activity.resources.displayMetrics.density
+            field.measure(
+                View.MeasureSpec.makeMeasureSpec((328 * density).toInt(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            field.layout(0, 0, field.measuredWidth, field.measuredHeight)
+            val segments = field.choices()
+            val dropdown = field.descendants().filterIsInstance<NativeDropdown<*>>().single()
+            assertThat(dropdown.visibility).isEqualTo(View.GONE)
+            assertThat(segments.childCount).isEqualTo(choices.size)
+            for (index in choices.indices) {
+                val chip = segments.getChildAt(index) as TextView
+                assertThat(chip.paddingStart >= (8 * density).toInt()).isTrue()
+                assertThat(chip.paddingEnd >= (8 * density).toInt()).isTrue()
+                assertThat(chip.width >= chip.paint.measureText(choices[index]).toInt() +
+                    chip.paddingStart + chip.paddingEnd).isTrue()
+            }
+            field.measure(
+                View.MeasureSpec.makeMeasureSpec((90 * density).toInt(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            assertThat(dropdown.visibility).isEqualTo(View.VISIBLE)
+        } finally {
+            field.close()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun `three security choices expose an owned dropdown and dispatch its typed option`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        controller.windowFocusChanged(true)
+        val activity = controller.get()
+        val requests = mutableListOf<ServerChoice>()
+        val labels = mapOf(ServerChoice.FIRST to "None", ServerChoice.SECOND to "StartTLS", ServerChoice.THIRD to "SSL/TLS")
+        val field = NativeServerChoiceField(activity, activity, "Security", { labels.keys.toList() },
+            { ServerChoice.THIRD }, labels::getValue, { requests += it })
+        try {
+            activity.setContentView(field)
+            layout(field)
+            val dropdown = field.descendants().filterIsInstance<NativeDropdown<*>>().single()
+            assertThat(dropdown.isShown).isTrue()
+            assertThat(field.choices().isShown).isEqualTo(false)
+            assertThat(dropdown.performClick()).isTrue()
+            val windows = Shadow.extract<ShadowWindowManagerImpl>(activity.windowManager)
+            val popup = windows.views.filterIsInstance<NativePopupMenu<*>>().single()
+            val option = popup.descendants().filterIsInstance<ParagraphView>().single { it.getText() == "StartTLS" }
+            assertThat((option.parent as View).performClick()).isTrue()
+            assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
+        } finally {
+            field.close()
+            activity.setContentView(FrameLayout(activity))
+            controller.pause().stop().destroy()
+        }
+    }
 
     @Test
     fun `same display labels and reordered options retain typed callback identity without bind events`() {

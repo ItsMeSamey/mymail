@@ -129,9 +129,12 @@ class SyntheticWindowCaptureTest {
                 }
                 checkNotNull(dialog) { "The actual production Dialog did not attach; Activity fallback is forbidden." }
                 windowForGuard = checkNotNull(checkNotNull(dialog).window)
-                if (id == "notification-content") {
-                    awaitTextFragments(capture, activity, checkNotNull(windowForGuard), setOf("Authentication failed", "Synthetic detailed message."))
+                val expected = if (id == "notification-content") {
+                    setOf("Authentication failed", "Synthetic detailed message.")
+                } else {
+                    setOf(activity.getString(app.smallthings.email.legacy.ui.R.string.reply_action))
                 }
+                awaitTextFragments(capture, activity, checkNotNull(windowForGuard), expected)
                 capture.captureDialog(activity, checkNotNull(dialog), id)
             } else {
                 capture.captureActivity(activity, id)

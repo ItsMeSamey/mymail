@@ -31,6 +31,7 @@ class McpApprovalInputTest {
         org.junit.Assume.assumeTrue(mcpFontScaleOverride() == 2.0f)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         val baseline = Configuration(app.resources.configuration)
+        val systemBefore = Configuration(android.content.res.Resources.getSystem().configuration)
         withSheet { fixture ->
             var x = 0f
             var y = 0f
@@ -55,7 +56,14 @@ class McpApprovalInputTest {
             }
             assertNoAction(fixture)
         }
-        assertEquals(baseline, app.resources.configuration)
+        // The application can follow its last Activity onto the owned display. Its user
+        // typography and appearance must remain unchanged when that display has another size.
+        val after = app.resources.configuration
+        assertEquals(baseline.fontScale, after.fontScale, 0f)
+        assertEquals(baseline.uiMode, after.uiMode)
+        assertEquals(baseline.locales, after.locales)
+        assertEquals(baseline.layoutDirection, after.layoutDirection)
+        assertEquals(systemBefore, android.content.res.Resources.getSystem().configuration)
     }
 
 

@@ -91,9 +91,14 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
     }
 
     fun setRecipients(recipientNames: List<CharSequence>, numberOfRecipients: Int) {
-        if (recipientNames != this.recipientNames && numberOfRecipients != this.numberOfRecipients) {
+        if (recipientNames != this.recipientNames || numberOfRecipients != this.numberOfRecipients) {
             this.recipientNames = recipientNames
             this.numberOfRecipients = numberOfRecipients
+            if (numberOfRecipients == 0) {
+                recipientNameTextView.text = ""
+                recipientCountTextView.text = ""
+                recipientCountTextView.isGone = true
+            }
             requestLayout()
         }
     }

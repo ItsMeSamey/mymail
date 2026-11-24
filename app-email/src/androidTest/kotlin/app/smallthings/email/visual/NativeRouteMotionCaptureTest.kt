@@ -55,7 +55,12 @@ class NativeRouteMotionCaptureTest {
         assertIsolated()
         check(liveActivities().isEmpty()) { "Isolated visual Activity already live." }
         val scales = readScales()
-        check(scales.all { it == 0.5f }) { "Expected existing 0.5 scales; no settings are changed." }
+        val expectedScales = when (args.getString("visualMotionSystemScales")) {
+            null -> listOf(0.5f, 0.5f, 0.5f)
+            "0/0/0.5" -> listOf(0f, 0f, 0.5f)
+            else -> error("Unsupported existing system animation scales")
+        }
+        check(scales == expectedScales) { "Expected existing $expectedScales scales, found $scales." }
         var owner: FragmentActivity? = null
         var navigation: NativeNavigationHost? = null
         var sampler: Sampler? = null

@@ -110,7 +110,16 @@ class ComposeActionsCaptureTest {
                                         IsolatedVisualDisplay.beforeLocalInput(host, decor)
                                         check(editor.requestFocus())
                                         val connection = checkNotNull(editor.onCreateInputConnection(EditorInfo()))
-                                        try { check(connection.commitText(value, 1)) } finally { connection.closeConnection() }
+                                        try {
+                                            if (fieldId == R.id.to) {
+                                                check(connection.commitText("müller@example.invalid", 1))
+                                                editor.performCompletion()
+                                                check(editor.objects.isEmpty())
+                                                check(editor.error?.toString() == host.getString(R.string.recipient_error_non_ascii))
+                                                editor.setText("")
+                                            }
+                                            check(connection.commitText(value, 1))
+                                        } finally { connection.closeConnection() }
                                         editor.performCompletion()
                                         check(editor.objects.size == 1) { "Synthetic recipient failed to tokenize" }
                                     }
