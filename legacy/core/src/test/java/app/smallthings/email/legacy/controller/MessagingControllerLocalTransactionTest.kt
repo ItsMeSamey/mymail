@@ -248,6 +248,76 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun reopenedLegacyDraftGetsOneSourceRevisionAndCleanupAfterHandoff() {
+        controller.stop()
+        val id = saveDraft("Legacy draft")
+        val uid = requireNotNull(store.getMessageServerId(id))
+        val first = controller.loadDraftForEditing(accountId, draftsFolderId, uid)
+        val revision = requireNotNull(first.loadedDraftRevision)
+        assertEquals(revision, controller.loadDraftForEditing(accountId, draftsFolderId, uid).loadedDraftRevision)
+        assertNull(controller.loadMessage(accountId, draftsFolderId, uid).loadedDraftRevision)
+        assertEquals(1L, count("compose_draft_revision"))
+
+        val action = controller.prepareComposerSend(accountId, "reopen", "session", id, revision)
+        assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Outgoing"), null))
+        assertTrue(controller.finishComposerSend(accountId, action.id))
+        assertEquals(0, store.getMessageCount(draftsFolderId))
+        assertEquals(1L, count("outbox_state"))
+        assertNoTransport()
+    }
+
+    @Test
+    fun editAfterReopeningInvalidatesLoadedDraftCleanupAuthority() {
+        controller.stop()
+        val id = saveDraft("Previously downloaded")
+        val uid = requireNotNull(store.getMessageServerId(id))
+        val revision = requireNotNull(controller.loadDraftForEditing(accountId, draftsFolderId, uid).loadedDraftRevision)
+        assertEquals(id, saveDraft("Replacement revision", id))
+        val action = controller.prepareComposerSend(accountId, "previous-editor", "session", id, revision)
+        assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Original edit"), null))
+        assertTrue(controller.finishComposerSend(accountId, action.id))
+        assertEquals("Replacement revision", loadDraft(id).subject)
+        assertNoTransport()
+    }
+
+    @Test
+    fun changingMimeBytesInPlaceAfterReopenPreservesTheUpdatedDraft() {
+        controller.stop()
+        val id = saveDraft("Edited in place")
+        val uid = requireNotNull(store.getMessageServerId(id))
+        val original = controller.loadDraftForEditing(accountId, draftsFolderId, uid)
+        val revision = requireNotNull(original.loadedDraftRevision)
+        val action = controller.prepareComposerSend(accountId, "old-content", "editor", id, revision)
+        assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Outgoing"), null))
+        localStore.database.execute(true) { db ->
+            val replacement = android.content.ContentValues().apply {
+                put("data", "Changed MIME bytes".toByteArray())
+            }
+            assertEquals(1, db.update("message_parts", replacement, "id = ?", arrayOf(original.messagePartId.toString())))
+        }
+        assertTrue(controller.finishComposerSend(accountId, action.id))
+        val updated = controller.loadDraftForEditing(accountId, draftsFolderId, uid)
+        assertEquals(original.messagePartId, updated.messagePartId)
+        assertNotEquals(revision, requireNotNull(updated.loadedDraftRevision))
+        assertEquals("Changed MIME bytes", updated.body.inputStream.bufferedReader().use { it.readText() })
+        assertNoTransport()
+    }
+
+    @Test
+    fun partialOrWrongFolderCannotGrantDraftCleanupAuthority() {
+        controller.stop()
+        val id = saveDraft("Unfinished")
+        val uid = requireNotNull(store.getMessageServerId(id))
+        account = account.copy(draftsFolderId = null)
+        assertNull(controller.loadDraftForEditing(accountId, draftsFolderId, uid).loadedDraftRevision)
+        account = account.copy(draftsFolderId = draftsFolderId)
+        loadDraft(id).setFlag(Flag.X_DOWNLOADED_FULL, false)
+        assertNull(controller.loadDraftForEditing(accountId, draftsFolderId, uid).loadedDraftRevision)
+        assertEquals(0L, count("compose_draft_revision"))
+        assertNoTransport()
+    }
+
+    @Test
     fun acknowledgedSendPreservesRevisionEditedBeforeCleanup() {
         controller.stop()
         val draftId = requireNotNull(controller.saveComposerDraft(accountId, mail("Original"), null, null, "revision"))

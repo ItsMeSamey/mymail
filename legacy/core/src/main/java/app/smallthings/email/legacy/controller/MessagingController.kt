@@ -3,6 +3,7 @@
 package app.smallthings.email.legacy.controller
 
 import android.database.sqlite.SQLiteException
+import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mailstore.ComposeAction
 import app.smallthings.email.legacy.mailstore.ComposeActionStore
 import android.content.Context
@@ -1310,8 +1311,44 @@ class MessagingController internal constructor(
     }
 
     @Throws(MessagingException::class)
-    fun loadMessage(accountId: AccountId, folderId: Long, uid: String?): LocalMessage {
+    fun loadDraftForEditing(accountId: AccountId, folderId: Long, uid: String): LocalMessage {
+        if (accountManager.findById(accountId)?.draftsFolderId != folderId) return loadMessage(accountId, folderId, uid)
+
         val localStore = localStoreProvider.getInstance(accountId)
+        return localStore.database.execute(true) { db ->
+            val message = loadMessage(localStore, folderId, uid)
+            if (!message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
+                MessageExtractor.hasMissingParts(message)
+            ) return@execute message
+
+            val args = arrayOf(message.databaseId.toString(), message.messagePartId.toString(), folderId.toString(), uid)
+            val query = """
+                SELECT r.revision FROM messages m
+                LEFT JOIN compose_draft_revision r ON r.draft_id = m.id AND r.root = m.message_part_id
+                WHERE m.id = ? AND m.message_part_id = ? AND m.folder_id = ? AND m.uid = ?
+                  AND m.deleted = 0 AND m.empty = 0
+            """.trimIndent()
+            val existing = db.rawQuery(query, args).use {
+                if (!it.moveToFirst()) return@execute message
+                it.getString(0)
+            }
+            // Two readers of the same revision share the token. MIME mutations invalidate it in SQLite.
+            message.loadedDraftRevision = existing ?: java.util.UUID.randomUUID().toString().also { revision ->
+                db.execSQL(
+                    "INSERT INTO compose_draft_revision(draft_id, root, revision) VALUES (?, ?, ?)",
+                    arrayOf<Any>(message.databaseId, message.messagePartId, revision),
+                )
+            }
+            message
+        }
+    }
+
+    @Throws(MessagingException::class)
+    fun loadMessage(accountId: AccountId, folderId: Long, uid: String?): LocalMessage {
+        return loadMessage(localStoreProvider.getInstance(accountId), folderId, uid)
+    }
+
+    private fun loadMessage(localStore: LocalStore, folderId: Long, uid: String?): LocalMessage {
         val localFolder = localStore.getFolder(folderId)
         localFolder.open()
 

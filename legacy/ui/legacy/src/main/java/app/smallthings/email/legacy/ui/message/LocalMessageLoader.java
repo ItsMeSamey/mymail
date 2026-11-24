@@ -23,6 +23,7 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     private final AccountId accountId;
     private final MessageReference messageReference;
     private final boolean onlyLoadMetadata;
+    private final boolean loadDraftForEditing;
     private LocalMessage message;
     private InitialRead initialRead;
     private LocalMessage lastRead;
@@ -49,12 +50,18 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
 
     public LocalMessageLoader(Context context, MessagingController controller, AccountId accountId,
             MessageReference messageReference, boolean onlyLoadMetaData, InitialRead initialRead) {
+        this(context, controller, accountId, messageReference, onlyLoadMetaData, initialRead, false);
+    }
+
+    public LocalMessageLoader(Context context, MessagingController controller, AccountId accountId,
+            MessageReference messageReference, boolean onlyLoadMetaData, InitialRead initialRead, boolean loadDraftForEditing) {
         super(context);
+        this.loadDraftForEditing = loadDraftForEditing;
         this.controller = controller;
         this.accountId = accountId;
         this.messageReference = messageReference;
         this.onlyLoadMetadata = onlyLoadMetaData;
-        this.initialRead = initialRead;
+        this.initialRead = loadDraftForEditing ? null : initialRead;
     }
 
     @Override
@@ -98,10 +105,13 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     }
 
     private LocalMessage loadMessageFromDatabase() throws MessagingException {
+        if (loadDraftForEditing) {
+            return controller.loadDraftForEditing(accountId, messageReference.getFolderId(), messageReference.getUid());
+        }
         return controller.loadMessage(accountId, messageReference.getFolderId(), messageReference.getUid());
     }
 
-    public boolean isCreatedFor(MessageReference messageReference) {
-        return this.messageReference.equals(messageReference);
+    public boolean isCreatedFor(MessageReference messageReference, boolean draftForEditing) {
+        return this.messageReference.equals(messageReference) && loadDraftForEditing == draftForEditing;
     }
 }
