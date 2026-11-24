@@ -10,6 +10,7 @@ import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlag
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -40,6 +41,27 @@ class DebugFeatureFlagSectionViewModelTest {
 
     @AfterTest
     fun tearDown() = mainDispatcher.tearDown()
+
+    @Test
+    fun `retired avatar flag is ignored while a known override remains active`() = runTest {
+        val runtimeProvider = mock<RuntimeDebugOverrideFeatureFlagProvider> {
+            on { overrides } doReturn flowOf(
+                mapOf("enable_avatar_customization" to false, ARCHIVE_MARKS_AS_READ.key to false),
+            )
+        }
+        val viewModel = DebugFeatureFlagSectionViewModel(defaults, runtimeProvider)
+        advanceUntilIdle()
+
+        assertEquals(mapOf(ARCHIVE_MARKS_AS_READ to false), viewModel.state.value.overrides)
+
+        viewModel.event(Event.OnToggle(MESSAGE_VIEW_ACTION_EXPORT_EML))
+        viewModel.event(Event.ApplyChanges)
+        advanceUntilIdle()
+
+        verify(runtimeProvider).setOverride(MESSAGE_VIEW_ACTION_EXPORT_EML, true)
+        verify(runtimeProvider, never()).clearOverride(ARCHIVE_MARKS_AS_READ)
+        verify(runtimeProvider, never()).clearAllOverrides()
+    }
 
     @Test
     fun `returning one flag to default preserves an unrelated override`() = runTest {

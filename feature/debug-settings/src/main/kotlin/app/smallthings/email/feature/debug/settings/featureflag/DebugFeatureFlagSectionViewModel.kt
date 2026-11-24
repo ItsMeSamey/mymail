@@ -33,7 +33,7 @@ class DebugFeatureFlagSectionViewModel(
             .onEach { overrides ->
                 updateState { state ->
                     state.copy(
-                        overrides = overrides.mapKeys { (key, _) -> key.toFeatureFlagKey() }.toImmutableMap(),
+                        overrides = overrides.toFeatureFlagKeyMap(),
                     )
                 }
             }
@@ -102,10 +102,9 @@ class DebugFeatureFlagSectionViewModel(
     }
 
     private fun Map<String, Boolean>.toFeatureFlagKeyMap(): ImmutableMap<FeatureFlagKey, Boolean> =
-        this.entries.associate { (key, value) ->
-            val flagKey: FeatureFlagKey = key.toFeatureFlagKey()
-            flagKey to value
+        buildMap<FeatureFlagKey, Boolean> {
+            for (flag in GeneratedFeatureFlagKey.entries) {
+                this@toFeatureFlagKeyMap[flag.key]?.let { enabled -> put(flag, enabled) }
+            }
         }.toImmutableMap()
-
-    private fun String.toFeatureFlagKey(): FeatureFlagKey = GeneratedFeatureFlagKey.valueOf(uppercase())
 }

@@ -33,11 +33,6 @@
       "description": "Adds the 'Export EML' message action."
     },
     {
-      "key": "enable_avatar_customization",
-      "default": true,
-      "description": "Enables avatar customization in account settings."
-    },
-    {
       "key": "use_new_message_reader_css_styles",
       "default": true,
       "description": "Uses new message-reader CSS styles.",
