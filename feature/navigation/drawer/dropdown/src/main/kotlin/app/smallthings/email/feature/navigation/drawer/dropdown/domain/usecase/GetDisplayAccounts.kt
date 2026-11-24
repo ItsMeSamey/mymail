@@ -11,12 +11,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
@@ -109,19 +109,17 @@ internal class GetDisplayAccounts(
     }
 
     private fun getMessageCountsFlow(accountId: AccountId): Flow<MessageCounts> {
-        return callbackFlow {
-            send(messageCountsProvider.getMessageCounts(accountId))
-
-            val listener = MessageListChangedListener {
-                launch {
-                    send(messageCountsProvider.getMessageCounts(accountId))
-                }
-            }
-            messageListRepository.addListener(accountId, listener)
-
-            awaitClose {
+        return callbackFlow<Unit> {
+            val listener = MessageListChangedListener { trySend(Unit) }
+            try {
+                messageListRepository.addListener(accountId, listener)
+                trySend(Unit)
+                awaitClose()
+            } finally {
                 messageListRepository.removeListener(listener)
             }
-        }.flowOn(coroutineContext)
+        }.conflate()
+            .map { messageCountsProvider.getMessageCounts(accountId) }
+            .flowOn(coroutineContext)
     }
 }
