@@ -129,6 +129,13 @@ data class ComposeCryptoStatus(
         else -> null
     }
 
+    fun getBuildErrorStateOrNull(isDraft: Boolean): SendErrorState? {
+        if (isDraft && isEncryptAllDrafts && openPgpKeyId == null && isProviderStateOk()) {
+            return SendErrorState.KEY_CONFIG_ERROR
+        }
+        return sendErrorStateOrNull
+    }
+
     val attachErrorStateOrNull = when {
         openPgpProviderState == OpenPgpProviderState.UNCONFIGURED -> null
         isPgpInlineModeEnabled -> AttachErrorState.IS_INLINE

@@ -905,7 +905,7 @@ public class MessageCompose extends BaseActivity implements
 
         boolean shouldUsePgpMessageBuilder = cryptoStatus.isOpenPgpConfigured();
         if (shouldUsePgpMessageBuilder) {
-            SendErrorState maybeSendErrorState = cryptoStatus.getSendErrorStateOrNull();
+            SendErrorState maybeSendErrorState = cryptoStatus.getBuildErrorStateOrNull(isDraft);
             if (maybeSendErrorState != null) {
                 recipientPresenter.showPgpSendError(maybeSendErrorState);
                 return null;
