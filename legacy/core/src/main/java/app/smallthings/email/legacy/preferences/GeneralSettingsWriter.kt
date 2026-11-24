@@ -36,17 +36,22 @@ internal class GeneralSettingsWriter(
             )
         }
 
-        val committed = storageProvider.withDisplayCoreWrite {
-            editor.commit().also { success ->
-                if (success && importedDisplay.isNotEmpty()) {
-                    generalSettingsManager.reloadImportedDisplay(importedDisplay)
+        // The legacy asynchronous writer snapshots and commits under this same manager monitor.
+        // Reload imported legacy values before a queued sort change can save its font settings.
+        val committed = synchronized(generalSettingsManager) {
+            val success = storageProvider.withDisplayCoreWrite {
+                editor.commit().also { saved ->
+                    if (saved && importedDisplay.isNotEmpty()) {
+                        generalSettingsManager.reloadImportedDisplay(importedDisplay)
+                    }
                 }
             }
+            if (success) generalSettingsManager.loadSettings()
+            success
         }
         return if (committed) {
             Log.v(TAG, "Committed general settings to the preference storage.")
 
-            generalSettingsManager.loadSettings()
             changes.keys.map(::getPreferenceScope).distinct().forEach(changePublisher::publish)
 
             true

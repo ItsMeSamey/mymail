@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.GeneralSettings
@@ -61,7 +59,6 @@ internal class DefaultGeneralSettingsManager(
     private val logger: Logger,
 ) : GeneralSettingsManager {
     private val admissionLock = Any()
-    private val legacyWriteMutex = Mutex()
     private val generalSettings = privacySettingsPreferenceManager.getConfigFlow()
         .map { privacy ->
             GeneralSettings(privacy = privacy, platformConfigProvider = platformConfigProvider)
@@ -154,7 +151,7 @@ internal class DefaultGeneralSettingsManager(
     @Deprecated(message = "This only exists for collaboration with the K9 class")
     fun saveSettingsAsync() {
         coroutineScope.launch(backgroundDispatcher) {
-            legacyWriteMutex.withLock {
+            synchronized(this@DefaultGeneralSettingsManager) {
                 val editor = storageProvider.createStorageEditor()
                 LegacyMail.save(editor)
                 if (!editor.commit()) logger.warn(TAG) { "Legacy settings could not be saved" }
