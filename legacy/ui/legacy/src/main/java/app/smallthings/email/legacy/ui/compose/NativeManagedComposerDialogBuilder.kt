@@ -33,6 +33,7 @@ import java.lang.ref.WeakReference
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.controls.ControlStyle
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.max
@@ -240,6 +241,7 @@ private class ManagedComposerDialog(
             button.bindTypography(ui.textDensity, ui.fontResolver)
             button.bind(actions[index].label, true, ui.colors.buttonPalette)
         }
+        list?.setSelector(ControlStyle(context, ui.colors.pageControls).background())
         styleIdentityRows()
         val available = (activity?.window?.decorView?.width ?: 0).takeIf { it > 0 }
             ?: context.resources.displayMetrics.widthPixels

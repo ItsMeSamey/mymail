@@ -138,7 +138,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
         val manager = parentFragmentManager
         if (manager.isStateSaved || manager.findFragmentByTag(TAG_CLEAR_FOLDER_CONFIRMATION) != null) return
 
-        val dialogFragment = ConfirmationDialogFragment.newInstance(
+        val dialogFragment = ConfirmationDialogFragment.newDestructiveInstance(
             DIALOG_CLEAR_FOLDER,
             getString(R.string.dialog_confirm_clear_local_folder_title),
             getString(R.string.dialog_confirm_clear_local_folder_message),

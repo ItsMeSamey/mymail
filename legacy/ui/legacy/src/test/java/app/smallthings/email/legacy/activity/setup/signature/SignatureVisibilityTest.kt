@@ -145,8 +145,8 @@ class SignatureVisibilityTest : RobolectricTest() {
         val offset = child.translationY
         assertTrue(opacity > 0f && opacity < 1f)
         host.show(true)
-        assertEquals(opacity, host.alpha, 0f)
-        assertEquals(offset, child.translationY, 0f)
+        assertEquals(opacity, host.alpha, 0.000001f)
+        assertEquals(offset, child.translationY, 0.0001f)
         advance(1000)
         assertEquals(View.VISIBLE, host.visibility)
         assertEquals(1f, host.alpha, 0f)

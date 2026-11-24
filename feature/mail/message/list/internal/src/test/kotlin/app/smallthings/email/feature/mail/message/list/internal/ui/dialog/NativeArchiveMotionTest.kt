@@ -3,6 +3,7 @@ package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import smallthingz.ui.MotionDurationScale
+import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.runtime.MonotonicFrameClock
 
@@ -40,6 +42,7 @@ class NativeArchiveMotionTest {
             assertTrue(editor.isFocused)
             editor.setSelection(2)
             h.show(State.CreateArchiveFolder("Archive", errorMessage = "Try again"))
+            assertEquals("Try again", editor.createAccessibilityNodeInfo().error.toString())
             assertTrue(editor.isFocused)
             assertEquals(2, editor.selectionStart)
             h.show(State.CreateArchiveFolder("Archive", syncingMessage = "Creating"))
@@ -57,11 +60,11 @@ class NativeArchiveMotionTest {
     @Test fun `retired native actions and outgoing IME commits cannot dispatch or change draft`() {
         DialogHarness().use { h ->
             h.show(State.EmailCantBeArchived())
-            val oldNext = (h.view.getChildAt(5) as ViewGroup).getChildAt(1)
+            val oldNext = h.action(1)
             h.show(State.CreateArchiveFolder("Archive"))
             oldNext.performClick()
             val editor = h.view.findViewById<NativeTextField>(R.id.native_archive_folder_name)
-            val create = (h.view.getChildAt(5) as ViewGroup).getChildAt(1)
+            val create = h.action(1)
             h.show(State.CreateArchiveFolder("Archive", syncingMessage = "Creating"))
             create.performClick()
             h.show(State.ChooseArchiveFolder(isLoadingFolders = true))
@@ -291,7 +294,15 @@ class NativeArchiveMotionTest {
     private class DialogHarness : Harness(1f) {
         val events = mutableListOf<Event>()
         val view = NativeArchiveFolderDialogView(activity, scope, events::add)
-        init { activity.setContentView(view); view.setStarted(true) }
+        init {
+            activity.setContentView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(view)
+                addView(view.actions)
+            })
+            view.setStarted(true)
+        }
+        fun action(index: Int) = ((view.actions.getChildAt(0) as ViewGroup).getChildAt(index) as NativeButtonTouchTarget).button
         fun show(state: State) { view.render(state); measure(view) }
         fun tick(time: Long) { clock.send(time); measure(view) }
         override fun close() { view.close(); super.close() }

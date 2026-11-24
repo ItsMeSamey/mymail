@@ -1091,7 +1091,7 @@ open class LegacyMessageListFragment :
                 )
                 val confirmText = getString(R.string.dialog_confirm_delete_confirm_button)
                 val cancelText = getString(R.string.dialog_confirm_delete_cancel_button)
-                ConfirmationDialogFragment.newInstance(dialogId, title, message, confirmText, cancelText)
+                ConfirmationDialogFragment.newDestructiveInstance(dialogId, title, message, confirmText, cancelText)
             }
 
             R.id.dialog_confirm_mark_all_as_read -> {
@@ -1107,7 +1107,7 @@ open class LegacyMessageListFragment :
                 val message = getString(R.string.dialog_confirm_empty_spam_message)
                 val confirmText = getString(R.string.dialog_confirm_delete_confirm_button)
                 val cancelText = getString(R.string.dialog_confirm_delete_cancel_button)
-                ConfirmationDialogFragment.newInstance(dialogId, title, message, confirmText, cancelText)
+                ConfirmationDialogFragment.newDestructiveInstance(dialogId, title, message, confirmText, cancelText)
             }
 
             R.id.dialog_confirm_empty_trash -> {
@@ -1115,7 +1115,7 @@ open class LegacyMessageListFragment :
                 val message = getString(R.string.dialog_confirm_empty_trash_message)
                 val confirmText = getString(R.string.dialog_confirm_delete_confirm_button)
                 val cancelText = getString(R.string.dialog_confirm_delete_cancel_button)
-                ConfirmationDialogFragment.newInstance(dialogId, title, message, confirmText, cancelText)
+                ConfirmationDialogFragment.newDestructiveInstance(dialogId, title, message, confirmText, cancelText)
             }
 
             else -> {

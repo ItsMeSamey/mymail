@@ -5,7 +5,7 @@ import android.content.ClipboardManager as AndroidClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Message
-import android.view.ContextMenu
+import android.view.Menu
 import android.view.MenuItem
 import android.webkit.WebView
 import app.smallthings.email.core.android.testing.RobolectricTest
@@ -66,7 +66,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         assertTrue("Regression must use the large upstream payload", imageUrl.length > 100_000)
         val menu = openMenu(imageUrl)
 
-        assertEquals(listOf(R.string.webview_contextmenu_image_title), menu.headers)
+        assertEquals(listOf(activity.getString(R.string.webview_contextmenu_image_title)), menu.headings())
         assertFalse(menu.hasAction(R.string.webview_contextmenu_image_download_action))
         menu.click(R.string.webview_contextmenu_image_copy_action)
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as AndroidClipboardManager
@@ -81,7 +81,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
     fun dataSchemeIsCaseInsensitive() {
         val menu = openMenu("DATA:image/png;base64,aGVsbG8=")
 
-        assertEquals(listOf(R.string.webview_contextmenu_image_title), menu.headers)
+        assertEquals(listOf(activity.getString(R.string.webview_contextmenu_image_title)), menu.headings())
     }
 
     @Test
@@ -89,7 +89,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         val imageUrl = "https://example.org/image.jpg"
         val menu = openMenu(imageUrl)
 
-        assertEquals(listOf(imageUrl), menu.headers)
+        assertEquals(listOf(imageUrl), menu.headings())
         assertTrue(menu.hasAction(R.string.webview_contextmenu_image_download_action))
     }
 
@@ -99,7 +99,8 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         val linkUrl = "https://example.org/article"
         val menu = openMenu(imageUrl, linkUrl)
 
-        assertEquals(listOf(R.string.webview_contextmenu_image_title, linkUrl), menu.headers)
+        assertEquals(listOf(linkUrl), menu.headings())
+        assertTrue(menu.hasAction(R.string.webview_contextmenu_image_copy_action))
         menu.click(R.string.webview_contextmenu_link_copy_action)
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as AndroidClipboardManager
         assertEquals(linkUrl, clipboard.primaryClip!!.getItemAt(0).text.toString())
@@ -107,7 +108,17 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         assertEquals(imageUrl, clipboard.primaryClip!!.getItemAt(0).text.toString())
     }
 
-    private fun openMenu(imageUrl: String, linkUrl: String? = null): RecordedMenu {
+    @Test
+    fun plainDocumentContentLeavesNativeWebViewSelectionAvailable() {
+        val hitResult = mock<WebView.HitTestResult>()
+        whenever(hitResult.type).thenReturn(WebView.HitTestResult.UNKNOWN_TYPE)
+        val webView = mock<WebView>()
+        whenever(webView.hitTestResult).thenReturn(hitResult)
+
+        assertEquals(null, container.contentActionsFor(webView))
+    }
+
+    private fun openMenu(imageUrl: String, linkUrl: String? = null): Menu {
         val hitResult = mock<WebView.HitTestResult>()
         whenever(hitResult.type).thenReturn(
             if (linkUrl == null) WebView.HitTestResult.IMAGE_TYPE else WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
@@ -119,9 +130,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
             it.getArgument<Message>(0).data.putString("url", linkUrl)
             null
         }.whenever(webView).requestFocusNodeHref(any())
-        val menu = RecordedMenu()
-        container.onCreateContextMenu(menu.value, webView, null)
-        return menu
+        return checkNotNull(container.contentActionsFor(webView))
     }
 
     private fun reportedImageUrl(): String {
@@ -130,40 +139,17 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         return checkNotNull(Regex("<img\\s+[^>]*src=\"([^\"]+)\"").find(message)).groupValues[1]
     }
 
-    private inner class RecordedMenu {
-        val value: ContextMenu = mock()
-        val headers = mutableListOf<Any>()
-        private val items = mutableMapOf<String, MenuItem>()
-        private val listeners = mutableMapOf<String, MenuItem.OnMenuItemClickListener>()
+    private fun Menu.headings(): List<String> =
+        (0 until size()).map(::getItem).filterNot(MenuItem::isEnabled).map { it.title.toString() }
 
-        init {
-            doAnswer {
-                headers.add(it.getArgument<Int>(0))
-                value
-            }.whenever(value).setHeaderTitle(any<Int>())
-            doAnswer {
-                headers.add(it.getArgument<CharSequence>(0).toString())
-                value
-            }.whenever(value).setHeaderTitle(any<CharSequence>())
-            doAnswer { call ->
-                val item: MenuItem = mock()
-                val itemId = call.getArgument<Int>(1)
-                val title = call.getArgument<CharSequence>(3).toString()
-                whenever(item.itemId).thenReturn(itemId)
-                doAnswer {
-                    listeners[title] = it.getArgument(0)
-                    item
-                }.whenever(item).setOnMenuItemClickListener(any())
-                items[title] = item
-                item
-            }.whenever(value).add(any(), any(), any(), any<CharSequence>())
-        }
+    private fun Menu.hasAction(title: Int): Boolean = action(title) != null
 
-        fun hasAction(title: Int): Boolean = items.containsKey(activity.getString(title))
+    private fun Menu.click(title: Int) {
+        assertTrue(performIdentifierAction(checkNotNull(action(title)).itemId, Menu.FLAG_PERFORM_NO_CLOSE))
+    }
 
-        fun click(title: Int) {
-            val label = activity.getString(title)
-            assertTrue(listeners.getValue(label).onMenuItemClick(items.getValue(label)))
-        }
+    private fun Menu.action(title: Int): MenuItem? {
+        val label = activity.getString(title)
+        return (0 until size()).map(::getItem).find { it.isEnabled && it.title == label }
     }
 }

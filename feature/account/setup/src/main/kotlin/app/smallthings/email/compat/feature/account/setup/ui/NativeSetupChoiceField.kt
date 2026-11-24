@@ -11,13 +11,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.compat.feature.account.setup.R
-import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeDropdownColors
 import smallthingz.ui.components.NativeDropdownContent
@@ -51,9 +49,6 @@ internal class NativeSetupChoiceField<T>(
     private var requestedEnabled = true
     private var requestedVisible = true
     private var currentOptions = emptyList<T>()
-    // The native segmented API uses strings. These IDs belong to values, never translated labels/positions.
-    private val identities = mutableListOf<Pair<T, String>>()
-    private var nextIdentity = 0L
     private var observing = false
     private val scroll = NativeVerticalScrollState()
     private var popup: Session? = null
@@ -61,10 +56,6 @@ internal class NativeSetupChoiceField<T>(
     private var popupMetrics = metrics()
 
     private val row = NativeSettingsRow(context, ui.colors.settingsControls)
-    private val segments = ui.appearance.settingsSelectors.createSegmentedControl(
-        context, ui.colors.settingsControls, ui.textDensity.density, inputAllowed = ::canInteract,
-    )
-    private val segmentTarget = ReverbSegmentedTouchTarget(context, segments, ::canInteract)
     private val arrow = ImageView(context).apply {
         setImageResource(R.drawable.account_setup_ic_choice_expand)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -88,14 +79,6 @@ internal class NativeSetupChoiceField<T>(
     }
 
     init {
-        row.setAccessory(segmentTarget)
-        segments.onSelectionRequest = selection@{ id ->
-            if (!canInteract()) return@selection false
-            val entry = identities.firstOrNull { it.second == id } ?: return@selection false
-            if (entry.first !in currentOptions) return@selection false
-            onChanged(entry.first)
-            true
-        }
         addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(dropdown, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         bind()
@@ -113,21 +96,14 @@ internal class NativeSetupChoiceField<T>(
         currentOptions = options().distinct()
         isEnabled = enabled
         visibility = if (visible && currentOptions.isNotEmpty()) VISIBLE else GONE
-        val short = currentOptions.size <= 3
-        if (!enabled || visibility != VISIBLE || short) retirePopup()
-        row.visibility = if (short) VISIBLE else GONE
-        dropdown.visibility = if (short) GONE else VISIBLE
+        val hasChoices = currentOptions.size > 1
+        if (!enabled || visibility != VISIBLE || !hasChoices) retirePopup()
+        row.visibility = if (hasChoices) GONE else VISIBLE
+        dropdown.visibility = if (hasChoices) VISIBLE else GONE
         row.applyPalette(ui.colors.settingsControls)
         row.isEnabled = enabled
-        if (short) {
+        if (!hasChoices) {
             row.bind(title = label, value = if (currentOptions.size == 1) display(selected()) else null)
-            segmentTarget.visibility = if (currentOptions.size > 1) VISIBLE else GONE
-            segmentTarget.isEnabled = enabled
-            segments.isEnabled = enabled
-            segments.bind(
-                currentOptions.map { NativeChoice(identity(it), display(it), enabled = enabled) },
-                identity(selected()), ui.colors.settingsControls, ui.textDensity.density,
-            )
         } else {
             dropdown.bindTypography(
                 ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
@@ -139,14 +115,10 @@ internal class NativeSetupChoiceField<T>(
         }
     }
 
-    private fun identity(value: T): String =
-        identities.firstOrNull { it.first == value }?.second
-            ?: ("choice-" + nextIdentity++).also { identities += value to it }
-
     private fun content() = NativeDropdownContent(label, selected(), currentOptions, display)
 
     private fun bindDropdown() {
-        if (closed || currentOptions.size <= 3) return
+        if (closed || currentOptions.size <= 1) return
         dropdown.bind(content(), expanded, dropdownColors())
         // NativeDropdown.bind owns its action binding; owner-disabled state is applied afterwards.
         dropdown.isEnabled = requestedEnabled
@@ -157,7 +129,7 @@ internal class NativeSetupChoiceField<T>(
         isAttachedToWindow && isShown && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     private fun openPopup() {
-        if (!canInteract() || currentOptions.size <= 3) return
+        if (!canInteract() || currentOptions.size <= 1) return
         popup?.let {
             expanded = true
             bindDropdown()
@@ -171,6 +143,7 @@ internal class NativeSetupChoiceField<T>(
             dropdown, ui.textDensity,
             ui.appearance.typography.defaultTextStyle.merge(ui.appearance.typography[NativeTypographyRole.LABEL_LARGE]),
             ui.fontResolver, menuColors(), scroll, frames, scope, MenuIcons,
+            ui.appearance.modals.anchoredPanel,
             onDismissRequest = { if (popup === session) dismissPopup() },
             onTerminal = { if (popup === session) retirePopup() },
         )
@@ -256,9 +229,7 @@ internal class NativeSetupChoiceField<T>(
         closed = true
         removeObserver()
         try { retirePopup() } finally {
-            segmentTarget.close()
             dropdown.close()
-            identities.clear()
         }
     }
 

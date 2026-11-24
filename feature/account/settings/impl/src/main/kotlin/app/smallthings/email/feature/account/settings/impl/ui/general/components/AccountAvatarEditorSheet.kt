@@ -1,7 +1,6 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general.components
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -11,10 +10,10 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import net.thunderbird.components.core.outcome.fold
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.AvatarIcon
@@ -30,7 +29,6 @@ import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSet
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import smallthingz.ui.components.ChoiceArrangement
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeChoiceStyle
@@ -43,10 +41,8 @@ import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
-import app.smallthings.email.compat.core.ui.legacy.designsystem.R as DesignR
 import app.smallthings.email.legacy.ui.R as LegacyR
 
 internal class AccountAvatarEditorSheet(
@@ -68,7 +64,7 @@ internal class AccountAvatarEditorSheet(
             else LegacyR.string.account_settings_avatar,
         ),
         { if (!savingImage()) onCancel() },
-        closeIcon(anchor.context),
+        anchor.context.nativeSheetCloseIcon(anchor.context.getString(R.string.account_settings_cancel_action)),
     )
     private val context get() = dialog.context
     private val body = EditorColumn(context, ::bindAppearance).apply {
@@ -103,13 +99,9 @@ internal class AccountAvatarEditorSheet(
             is AvatarEditorDraft.Icon -> createIconEditor(draft, iconCatalog)
             is AvatarEditorDraft.Image -> createImageEditor(draft) { onChooseImage(draft) }
         }
-        listOf(cancel, save).forEach {
-            it.filterTouchesWhenObscured = true
-            actions.addView(
-                NativeButtonTouchTarget(it),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-            )
-        }
+        val footerButtons = listOf(cancel, save)
+        footerButtons.forEach { it.filterTouchesWhenObscured = true }
+        actions.addView(ReverbSheetActionRow(context, footerButtons), LinearLayout.LayoutParams(-1, -2))
         val content = dialog.contentContext
         dialog.setDismissalAdmission { !savingImage() }
         dialog.setContent(
@@ -332,22 +324,6 @@ internal class AccountAvatarEditorSheet(
         override fun onConfigurationChanged(newConfig: Configuration) {
             super.onConfigurationChanged(newConfig)
             onAppearanceChanged()
-        }
-    }
-
-    private companion object {
-        fun closeIcon(context: Context): NativeActionSheetIcon {
-            val icon = ImageView(context).apply { setImageResource(DesignR.drawable.ic_close) }
-            val description = NativeActionDescriptionView(context, context.getString(R.string.account_settings_cancel_action))
-            val glyph = FrameLayout(context).apply {
-                addView(icon, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                addView(description, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            }
-            return NativeActionSheetIcon(
-                glyph,
-                { cursor, node -> description.bindAccessibility(cursor) { node(glyph) } },
-                { color -> icon.imageTintList = ColorStateList.valueOf(color) },
-            )
         }
     }
 }

@@ -5,25 +5,24 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="?android:listPreferredItemHeight"
+    android:minHeight="48dp"
     android:orientation="vertical"
     >
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="?android:listPreferredItemHeight"
+        android:minHeight="48dp"
         android:gravity="center"
         android:orientation="horizontal"
-        android:background="?android:selectableItemBackground"
         android:id="@+id/alternate_container_header"
         >
 
         <app.smallthings.email.legacy.ui.ContactBadge
             android:layout_width="42dp"
             android:layout_height="42dp"
-            android:layout_marginLeft="12dp"
-            android:layout_marginRight="12dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
             android:id="@+id/alternate_contact_photo"
             tools:src="@drawable/ic_account_circle"
             />
@@ -33,6 +32,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
+            android:paddingVertical="6dp"
             >
 
             <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -42,8 +42,6 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:singleLine="true"
-                android:ellipsize="end"
                 tools:text="Mr. Firstname Lastname"
                 />
 
@@ -54,20 +52,17 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:singleLine="true"
-                android:ellipsize="end"
                 tools:text="Other"
                 />
 
         </LinearLayout>
 
         <ImageView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_margin="6dp"
-            android:padding="8dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:scaleType="center"
+            android:contentDescription="@string/manage_identities_remove_action"
             android:id="@+id/alternate_remove"
-            android:background="?android:selectableItemBackground"
             app:srcCompat="@drawable/ic_close"
             />
 
@@ -76,38 +71,38 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="?android:listPreferredItemHeight"
+        android:minHeight="48dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:background="?android:selectableItemBackground"
         android:id="@+id/alternate_container_item"
         >
 
-        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-            android:id="@+id/alternate_address_label"
-            android:textColor="?attr/textColorSecondaryRecipientDropdown"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:layout_width="60dp"
-            android:layout_height="wrap_content"
-            android:singleLine="true"
-            android:gravity="center_horizontal"
-            android:ellipsize="end"
-            tools:text="Home"
-            />
-
-        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-            android:id="@+id/alternate_address"
-            android:textColor="?attr/textColorSecondaryRecipientDropdown"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:paddingLeft="6dip"
-            android:paddingRight="6dip"
-            android:singleLine="true"
-            android:ellipsize="end"
-            tools:text="address@example.com"
-            />
+            android:orientation="vertical"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="6dp"
+            >
+
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+                android:id="@+id/alternate_address"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                tools:text="address@example.com"
+                />
+
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+                android:id="@+id/alternate_address_label"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                tools:text="Home"
+                />
+
+        </LinearLayout>
 
         <ImageView
             android:layout_width="16dp"
@@ -126,7 +121,6 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:scaleType="center"
-            android:background="?attr/controlBackground"
             android:contentDescription="@string/copy_action"
             app:srcCompat="@drawable/ic_content_copy"
             />

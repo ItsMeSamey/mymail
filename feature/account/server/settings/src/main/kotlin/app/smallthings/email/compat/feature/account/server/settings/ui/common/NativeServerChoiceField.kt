@@ -193,6 +193,7 @@ internal class NativeServerChoiceField<T>(
             dropdown, ui.textDensity,
             ui.appearance.typography.defaultTextStyle.merge(ui.appearance.typography[NativeTypographyRole.LABEL_LARGE]),
             ui.fontResolver, menuColors(), scroll, frames, scope, MenuIcons,
+            ui.appearance.modals.anchoredPanel,
             onDismissRequest = { if (popup === session) dismissPopup() },
             onTerminal = { if (popup === session) retirePopup() },
         )

@@ -10,13 +10,15 @@ import java.util.List;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
 import android.provider.ContactsContract.Contacts;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -44,6 +46,7 @@ import app.smallthings.email.legacy.activity.compose.RecipientLoader;
 import app.smallthings.email.legacy.helper.ClipboardManager;
 import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.ui.R;
+import app.smallthings.email.legacy.ui.compose.NativeRecipientPopupChrome;
 import app.smallthings.email.legacy.ui.compose.RecipientCircleImageView;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
 import android.widget.TextView;
@@ -82,6 +85,7 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
     private LoaderManager loaderManager;
 
     private ListPopupWindow alternatesPopup;
+    private NativeRecipientPopupChrome popupChrome;
     private AlternateRecipientAdapter alternatesAdapter;
     private Recipient alternatesPopupRecipient;
     private TokenListener<Recipient> listener;
@@ -121,8 +125,11 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
         // TODO: validator?
 
         alternatesPopup = new ListPopupWindow(context);
+        alternatesPopup.setListSelector(new ColorDrawable(Color.TRANSPARENT));
         alternatesAdapter = new AlternateRecipientAdapter(context, this);
         alternatesPopup.setAdapter(alternatesAdapter);
+        popupChrome = new NativeRecipientPopupChrome(context);
+        bindPopupChrome();
 
         // if a token is completed, pick an entry based on best guess.
         // Note that we override performCompletion, so this doesn't actually do anything
@@ -231,12 +238,26 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
 
     @Override
     protected void onDetachedFromWindow() {
+        alternatesPopup.dismiss();
+        alternatesPopupRecipient = null;
         super.onDetachedFromWindow();
         if (loaderManager != null) {
             loaderManager.destroyLoader(LOADER_ID_ALTERNATES);
             loaderManager.destroyLoader(LOADER_ID_FILTERING);
             loaderManager = null;
         }
+    }
+
+    @Override
+    protected void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        bindPopupChrome();
+    }
+
+    private void bindPopupChrome() {
+        if (popupChrome == null) return;
+        setDropDownBackgroundDrawable(popupChrome.background());
+        alternatesPopup.setBackgroundDrawable(popupChrome.background());
     }
 
     @Override
@@ -368,32 +389,33 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
         loaderManager.restartLoader(LOADER_ID_ALTERNATES, null, RecipientSelectView.this);
     }
 
-    public void postShowAlternatesPopup(final List<Recipient> data) {
-        // We delay this call so the soft keyboard is gone by the time the popup is layouted
-        new Handler().post(new Runnable() {
-            @Override
-            public void run() {
-                showAlternatesPopup(data);
-            }
+    private void postShowAlternatesPopup(List<Recipient> data) {
+        Recipient initiatingRecipient = alternatesPopupRecipient;
+        // Wait for the requested keyboard dismissal before measuring the popup.
+        post(() -> {
+            if (initiatingRecipient == alternatesPopupRecipient) showAlternatesPopup(data);
         });
     }
 
-    public void showAlternatesPopup(List<Recipient> data) {
-        if (loaderManager == null) {
+    private void showAlternatesPopup(List<Recipient> data) {
+        if (loaderManager == null || !isAttachedToWindow() || !isShown() ||
+            alternatesPopupRecipient == null || !getObjects().contains(alternatesPopupRecipient)
+        ) {
             return;
         }
 
         // Copy anchor settings from the autocomplete dropdown
         View anchorView = getRootView().findViewById(getDropDownAnchor());
-        alternatesPopup.setAnchorView(anchorView);
+        alternatesPopup.setAnchorView(anchorView != null ? anchorView : this);
         alternatesPopup.setWidth(getDropDownWidth());
 
         alternatesAdapter.setCurrentRecipient(alternatesPopupRecipient);
-        alternatesAdapter.setAlternateRecipientInfo(data);
+        alternatesAdapter.setAlternateRecipientInfo(data != null ? new ArrayList<>(data) : new ArrayList<>());
 
         // Clear the checked item.
         alternatesPopup.show();
         ListView listView = alternatesPopup.getListView();
+        listView.setDivider(null);
         listView.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
     }
 

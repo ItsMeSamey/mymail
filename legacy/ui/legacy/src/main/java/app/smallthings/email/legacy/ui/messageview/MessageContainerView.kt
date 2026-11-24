@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -10,18 +11,16 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
-import android.view.ContextMenu
-import android.view.ContextMenu.ContextMenuInfo
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.view.View.OnCreateContextMenuListener
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebView.HitTestResult
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.appcompat.view.menu.MenuBuilder
 import androidx.core.app.ShareCompat.IntentBuilder
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -42,7 +41,9 @@ import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.html.DisplayHtml
+import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -54,9 +55,9 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
 
+@SuppressLint("RestrictedApi") // AppCompat supplies only the menu model. NativeMailMenu owns the window.
 class MessageContainerView(context: Context, attrs: AttributeSet?) :
     LinearLayout(context, attrs),
-    OnCreateContextMenuListener,
     KoinComponent {
 
     private val displayHtml: DisplayHtml by inject(named("MessageView"))
@@ -80,6 +81,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private val readerAttachments = mutableListOf<AttachmentViewInfo>()
     private var attachmentCallback: AttachmentViewCallback? = null
     private var currentAttachmentResolver: AttachmentResolver? = null
+    private var contextActions: NativeMailMenu? = null
 
     @get:JvmName("hasHiddenExternalImages")
     var hasHiddenExternalImages = false
@@ -95,7 +97,10 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 configure(webViewConfigProvider.createForMessageView())
             }
 
-            setOnCreateContextMenuListener(this@MessageContainerView)
+            setOnLongClickListener { showContextActions(this) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                setOnContextClickListener { showContextActions(this) }
+            }
             visibility = VISIBLE
         }
 
@@ -105,11 +110,17 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         unsignedText = findViewById(R.id.message_unsigned_text)
     }
 
-    override fun onCreateContextMenu(menu: ContextMenu, view: View, menuInfo: ContextMenuInfo?) {
-        super.onCreateContextMenu(menu)
+    private fun showContextActions(webView: WebView): Boolean {
+        if (released || !webView.isShown || !webView.hasWindowFocus()) return false
+        val menu = contentActionsFor(webView) ?: return false
+        contextActions?.close()
+        contextActions = NativeMailMenu(webView, menu).also { it.show() }
+        return contextActions?.isShowing == true
+    }
 
-        val webView = view as WebView
-        val hitTestResult = webView.hitTestResult
+    internal fun contentActionsFor(webView: WebView): Menu? {
+        val hitTestResult = webView.hitTestResult ?: return null
+        val menu = ContentActionMenu(context)
 
         when (hitTestResult.type) {
             HitTestResult.SRC_ANCHOR_TYPE -> {
@@ -132,10 +143,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 createEmailMenu(menu, email = hitTestResult.extra)
             }
         }
+        return menu.takeIf { it.size() > 0 }
     }
 
     private fun createLinkMenu(
-        menu: ContextMenu,
+        menu: ContentActionMenu,
         webView: WebView,
         linkUrl: String?,
         showCopyLinkTextItem: Boolean = true,
@@ -170,7 +182,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             true
         }
 
-        menu.setHeaderTitle(linkUrl)
+        menu.setHeading(linkUrl)
 
         if (!linkUrl.startsWith("file:")) {
             menu.add(
@@ -178,7 +190,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 MENU_ITEM_LINK_VIEW,
                 MENU_ITEM_LINK_VIEW,
                 context.getString(R.string.webview_contextmenu_link_view_action),
-            ).setOnMenuItemClickListener(listener)
+            ).setIcon(Icons.Outlined.Link).setOnMenuItemClickListener(listener)
         }
 
         menu.add(
@@ -186,14 +198,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             MENU_ITEM_LINK_SHARE,
             MENU_ITEM_LINK_SHARE,
             context.getString(R.string.webview_contextmenu_link_share_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(R.drawable.ic_share).setOnMenuItemClickListener(listener)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_LINK_COPY,
             MENU_ITEM_LINK_COPY,
             context.getString(R.string.webview_contextmenu_link_copy_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
 
         if (showCopyLinkTextItem) {
             menu.add(
@@ -201,11 +213,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 MENU_ITEM_LINK_TEXT_COPY,
                 MENU_ITEM_LINK_TEXT_COPY,
                 context.getString(R.string.webview_contextmenu_link_text_copy_action),
-            ).setOnMenuItemClickListener(listener)
+            ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
         }
     }
 
-    private fun createImageMenu(menu: ContextMenu, imageUrl: String?) {
+    private fun createImageMenu(menu: ContentActionMenu, imageUrl: String?) {
         if (imageUrl == null) return
 
         val imageUri = Uri.parse(imageUrl)
@@ -243,9 +255,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         }
 
         if (inlineImage || imageUri.scheme.equals("data", ignoreCase = true)) {
-            menu.setHeaderTitle(R.string.webview_contextmenu_image_title)
+            menu.setHeading(context.getString(R.string.webview_contextmenu_image_title))
         } else {
-            menu.setHeaderTitle(imageUrl)
+            menu.setHeading(imageUrl)
         }
 
         menu.add(
@@ -253,7 +265,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             MENU_ITEM_IMAGE_VIEW,
             MENU_ITEM_IMAGE_VIEW,
             context.getString(R.string.webview_contextmenu_image_view_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(Icons.Outlined.Image).setOnMenuItemClickListener(listener)
 
         if (inlineImage || imageUri.scheme?.lowercase() in supportedDownloadUriSchemes) {
             menu.add(
@@ -265,7 +277,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 } else {
                     context.getString(R.string.webview_contextmenu_image_download_action)
                 },
-            ).setOnMenuItemClickListener(listener)
+            ).setIcon(Icons.Outlined.Download).setOnMenuItemClickListener(listener)
         }
 
         if (!inlineImage) {
@@ -274,18 +286,18 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 MENU_ITEM_IMAGE_COPY,
                 MENU_ITEM_IMAGE_COPY,
                 context.getString(R.string.webview_contextmenu_image_copy_action),
-            ).setOnMenuItemClickListener(listener)
+            ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
         }
     }
 
-    private fun createImageLinkMenu(menu: ContextMenu, webView: WebView, imageUrl: String?) {
+    private fun createImageLinkMenu(menu: ContentActionMenu, webView: WebView, imageUrl: String?) {
         val linkUrl = webView.getLinkUrl()
 
         createImageMenu(menu, imageUrl)
         createLinkMenu(menu, webView, linkUrl, showCopyLinkTextItem = false)
     }
 
-    private fun createPhoneNumberMenu(menu: ContextMenu, phoneNumber: String?) {
+    private fun createPhoneNumberMenu(menu: ContentActionMenu, phoneNumber: String?) {
         if (phoneNumber == null) return
 
         val listener = MenuItem.OnMenuItemClickListener { item ->
@@ -309,31 +321,31 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             true
         }
 
-        menu.setHeaderTitle(phoneNumber)
+        menu.setHeading(phoneNumber)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_PHONE_CALL,
-            0,
+            1,
             context.getString(R.string.webview_contextmenu_phone_call_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(android.R.drawable.ic_menu_call).setOnMenuItemClickListener(listener)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_PHONE_SAVE,
-            1,
+            2,
             context.getString(R.string.webview_contextmenu_phone_save_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(Icons.Outlined.PersonAdd).setOnMenuItemClickListener(listener)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_PHONE_COPY,
-            2,
+            3,
             context.getString(R.string.webview_contextmenu_phone_copy_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
     }
 
-    private fun createEmailMenu(menu: ContextMenu, email: String?) {
+    private fun createEmailMenu(menu: ContentActionMenu, email: String?) {
         if (email == null) return
 
         val listener = MenuItem.OnMenuItemClickListener { item ->
@@ -359,28 +371,28 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             true
         }
 
-        menu.setHeaderTitle(email)
+        menu.setHeading(email)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_EMAIL_SEND,
-            0,
+            1,
             context.getString(R.string.webview_contextmenu_email_send_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(Icons.Outlined.Mail).setOnMenuItemClickListener(listener)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_EMAIL_SAVE,
-            1,
+            2,
             context.getString(R.string.webview_contextmenu_email_save_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(Icons.Outlined.PersonAdd).setOnMenuItemClickListener(listener)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_EMAIL_COPY,
-            2,
+            3,
             context.getString(R.string.webview_contextmenu_email_copy_action),
-        ).setOnMenuItemClickListener(listener)
+        ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
     }
 
     private fun downloadImage(uri: Uri) {
@@ -584,13 +596,16 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         released = true
         clearMessageBindings()
         attachmentCallback = null
-        messageContentView.setOnCreateContextMenuListener(null)
+        messageContentView.setOnLongClickListener(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) messageContentView.setOnContextClickListener(null)
         removeView(messageContentView)
         messageContentView.stopLoading()
         messageContentView.destroy()
     }
 
     private fun clearMessageBindings() {
+        contextActions?.close()
+        contextActions = null
         attachmentReaderViewModel = null
         attachmentOwnerLifecycle = null
         attachments.clear()
@@ -619,7 +634,15 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         return message.data.getString("url")
     }
 
+    private class ContentActionMenu(context: Context) : MenuBuilder(context) {
+        fun setHeading(label: String) {
+            removeItem(HEADING_ITEM)
+            add(Menu.NONE, HEADING_ITEM, 0, label).isEnabled = false
+        }
+    }
+
     companion object {
+        private const val HEADING_ITEM = Int.MAX_VALUE
         private const val MENU_ITEM_LINK_VIEW = Menu.FIRST
         private const val MENU_ITEM_LINK_SHARE = Menu.FIRST + 1
         private const val MENU_ITEM_LINK_COPY = Menu.FIRST + 2

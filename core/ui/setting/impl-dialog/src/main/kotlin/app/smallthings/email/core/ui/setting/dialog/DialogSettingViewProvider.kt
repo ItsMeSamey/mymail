@@ -21,6 +21,8 @@ import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.core.ui.setting.Settings
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.nativeExpandMoreIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -45,10 +47,7 @@ import smallthingz.ui.text.view.ParagraphView
 import smallthingz.ui.text.NativeTypographyRole
 import app.smallthings.email.core.ui.setting.component.settingDp
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
@@ -847,14 +846,6 @@ private class NativeSettingScreen(
         activeDialog?.dismiss()
         activeDialog = null
         val closeDescription = context.getString(R.string.core_ui_setting_dialog_button_cancel)
-        val glyphImage = ImageView(context).apply {
-            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-        }
-        val glyphDescription = NativeActionDescriptionView(context, closeDescription)
-        val glyph = FrameLayout(context).apply {
-            addView(glyphImage, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            addView(glyphDescription, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        }
         lateinit var dialog: NativeActionSheet
         fun dismiss() {
             if (activeDialog !== dialog) return
@@ -870,9 +861,7 @@ private class NativeSettingScreen(
         dialog = NativeActionSheet(this,
             ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             title, ::dismiss,
-            NativeActionSheetIcon(glyph,
-                { cursor, node -> glyphDescription.bindAccessibility(cursor) { node(glyph) } },
-                { color -> glyphImage.imageTintList = ColorStateList.valueOf(color) }),
+            context.nativeSheetCloseIcon(closeDescription),
         )
         val descriptionView = description?.let { label(it, 14f, muted = true) }
         val body = EditorInteropFrame(context).apply {
@@ -890,11 +879,8 @@ private class NativeSettingScreen(
         val cancel = NativeMaterialButtonView(context, ui.appearance.buttons.neutralText,
             ui.textDensity, ui.fontResolver, onClick = ::dismiss)
         val actions = EditorInteropFrame(context).apply {
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.END
-                addView(NativeButtonTouchTarget(cancel))
-                addView(NativeButtonTouchTarget(accept))
-            }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(ReverbSheetActionRow(context, listOf(cancel, accept)),
+                FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         fun bindPaint() {
             descriptionView?.applyPalette(palette)

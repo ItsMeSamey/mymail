@@ -1028,7 +1028,7 @@ class MessageViewFragment :
                 val message = getString(R.string.dialog_confirm_delete_message)
                 val confirmText = getString(R.string.dialog_confirm_delete_confirm_button)
                 val cancelText = getString(R.string.dialog_confirm_delete_cancel_button)
-                ConfirmationDialogFragment.newInstance(
+                ConfirmationDialogFragment.newDestructiveInstance(
                     dialogId,
                     title,
                     message,

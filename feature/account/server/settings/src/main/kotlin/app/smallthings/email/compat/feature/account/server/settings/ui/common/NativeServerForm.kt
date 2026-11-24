@@ -258,7 +258,8 @@ internal class NativeServerForm(
         }
         val activity = context.activity()
         val wasSecure = (activity?.window?.attributes?.flags ?: 0) and WindowManager.LayoutParams.FLAG_SECURE != 0
-        lateinit var revealButton: android.widget.ImageButton
+        val eye = android.widget.ImageView(context)
+        lateinit var revealButton: NativeMaterialButtonView
         fun reveal(value: Boolean) {
             visible = value
             val shown = value && field.editor.isEnabled
@@ -269,24 +270,16 @@ internal class NativeServerForm(
                 selectionEnd.coerceIn(0, field.editor.length()))
             if (shown) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else if (!wasSecure) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            revealButton.setImageResource(if (shown) R.drawable.account_server_settings_ic_visibility
+            eye.setImageResource(if (shown) R.drawable.account_server_settings_ic_visibility
                 else R.drawable.account_server_settings_ic_visibility_off)
+            revealButton.bindTypography(ui.textDensity, ui.fontResolver)
+            revealButton.bind("", field.editor.isEnabled, ui.colors.buttonPalette)
             revealButton.contentDescription = context.getString(if (shown)
                 R.string.account_server_settings_password_hide_action else R.string.account_server_settings_password_show_action)
-            revealButton.imageTintList = android.content.res.ColorStateList.valueOf(
-                if (field.hasError) ui.colors.error else ui.colors.muted)
-            revealButton.alpha = if (field.editor.isEnabled) 1f else 0.38f
+            revealButton.setLeadingImageTint(if (field.hasError) ui.colors.error else ui.colors.muted)
+            revealButton.isSelected = shown
         }
-        revealButton = android.widget.ImageButton(context).apply {
-            setImageResource(R.drawable.account_server_settings_ic_visibility_off)
-            contentDescription = context.getString(R.string.account_server_settings_password_show_action)
-            layoutParams = android.widget.FrameLayout.LayoutParams(dp(48), dp(48))
-            val selectable = android.util.TypedValue()
-            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, selectable, true)) {
-                setBackgroundResource(selectable.resourceId)
-            }
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setOnClickListener {
+        fun togglePasswordVisibility() {
             if (visible || authenticated || mode == InteractionMode.Create) {
                 warning.show(null)
                 reveal(!visible)
@@ -310,9 +303,11 @@ internal class NativeServerForm(
                     }
                 }
             }
-            }
         }
-        field.decoration.setTrailingContent(revealButton)
+        revealButton = NativeMaterialButtonView(context, ui.appearance.buttons.raisedIcon,
+            ui.textDensity, ui.fontResolver, onClick = ::togglePasswordVisibility).apply { setLeadingView(eye) }
+        field.decoration.setTrailingContent(NativeButtonTouchTarget(revealButton))
+        retirement += revealButton::close
         field.onBound = { reveal(visible) }
         reveal(false)
         paletteBindings += { reveal(visible) }

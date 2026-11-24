@@ -5,8 +5,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="?android:listPreferredItemHeight"
-    android:gravity="center"
+    android:minHeight="48dp"
+    android:gravity="center_vertical"
     android:orientation="horizontal"
     >
 
@@ -23,6 +23,9 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingVertical="6dp"
         >
 
         <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -31,10 +34,6 @@
             android:textAppearance="?attr/textAppearanceTitleMedium"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingStart="6dp"
-            android:paddingEnd="0dp"
-            android:singleLine="true"
-            android:ellipsize="end"
             tools:text="Mr. Firstname Lastname"
             />
 
@@ -44,10 +43,6 @@
             android:textAppearance="?attr/textAppearanceBodyMedium"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingStart="12dp"
-            android:paddingEnd="0dp"
-            android:singleLine="true"
-            android:ellipsize="end"
             tools:text="address@example.com"
             />
 

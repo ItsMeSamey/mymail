@@ -3,7 +3,6 @@ package app.smallthings.email.compat.feature.settings.import.ui
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
-import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.InputType
 import android.text.method.HideReturnsTransformationMethod
@@ -20,8 +19,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import app.smallthings.email.compat.feature.settings.importing.R
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeMaterialButtonView
@@ -32,7 +32,6 @@ import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.text.view.ParagraphView
 import app.smallthings.email.legacy.ui.base.R as BaseR
 
@@ -68,14 +67,6 @@ class PasswordPromptDialogFragment : DialogFragment() {
         var ui = requireContext().reverbUiEnvironment()
         val appearance = ui.appearance
         val anchor = requireActivity().window.decorView
-        val glyphImage = ImageView(requireContext()).apply {
-            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-        }
-        val glyphDescription = NativeActionDescriptionView(requireContext(), getString(BaseR.string.cancel_action))
-        val glyph = FrameLayout(requireContext()).apply {
-            addView(glyphImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(glyphDescription, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
         // User Back/scrim/close and Cancel intentionally produce no result, matching the old prompt.
         val owner = Any()
         logicalSheetOwner = owner
@@ -88,9 +79,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
         dialog = NativeActionSheet(anchor,
             appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             accountName, onDismiss = ::dismissOwnedSheet,
-            closeIcon = NativeActionSheetIcon(glyph,
-                { cursor, node -> glyphDescription.bindAccessibility(cursor) { node(glyph) } },
-                { color -> glyphImage.imageTintList = ColorStateList.valueOf(color) }),
+            closeIcon = requireContext().nativeSheetCloseIcon(getString(BaseR.string.cancel_action)),
         )
         sheet = dialog
         val context = dialog.context
@@ -208,8 +197,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
         val cancel = NativeMaterialButtonView(context, appearance.buttons.neutralText,
             ui.textDensity, ui.fontResolver, onClick = ::dismissOwnedSheet)
         val actions = PasswordInteropFrame(context).apply {
-            addView(PasswordActionsLayout(context, cancel, accept,
-                appearance.modals.sheet.bodyGapDp),
+            addView(ReverbSheetActionRow(context, listOf(cancel, accept)),
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
@@ -353,55 +341,5 @@ private class PasswordInteropFrame(context: Context) : FrameLayout(context), Nat
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         nativeInteropRequests.request(disallowIntercept)
         super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
-}
-
-/** Reflows the same native actions using their uncompressed label widths. */
-private class PasswordActionsLayout(
-    context: Context,
-    private val cancel: NativeMaterialButtonView,
-    private val accept: NativeMaterialButtonView,
-    private val gapDp: Float,
-) : ViewGroup(context) {
-    private val cancelTarget = NativeButtonTouchTarget(cancel)
-    private val acceptTarget = NativeButtonTouchTarget(accept)
-    private var stacked = false
-    private val gap get() = (gapDp * resources.displayMetrics.density + 0.5f).toInt()
-
-    init {
-        addView(cancelTarget)
-        addView(acceptTarget)
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val cancelWidth = maxOf(cancel.preferredWidth(false),
-            (cancel.minimumTouchTargetDp * resources.displayMetrics.density + 0.5f).toInt())
-        val acceptWidth = maxOf(accept.preferredWidth(false),
-            (accept.minimumTouchTargetDp * resources.displayMetrics.density + 0.5f).toInt())
-        val preferred = cancelWidth + gap + acceptWidth
-        val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) preferred
-            else MeasureSpec.getSize(widthMeasureSpec)
-        stacked = preferred > width
-        val unspecifiedHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        cancelTarget.measure(MeasureSpec.makeMeasureSpec(minOf(width, cancelWidth), MeasureSpec.EXACTLY), unspecifiedHeight)
-        acceptTarget.measure(MeasureSpec.makeMeasureSpec(minOf(width, acceptWidth), MeasureSpec.EXACTLY), unspecifiedHeight)
-        val height = if (stacked) cancelTarget.measuredHeight + gap + acceptTarget.measuredHeight
-            else maxOf(cancelTarget.measuredHeight, acceptTarget.measuredHeight)
-        setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
-    }
-
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        fun place(child: View, start: Int, y: Int) {
-            val x = if (layoutDirection == LAYOUT_DIRECTION_RTL) width - start - child.measuredWidth else start
-            child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
-        }
-        if (stacked) {
-            place(cancelTarget, width - cancelTarget.measuredWidth, 0)
-            place(acceptTarget, width - acceptTarget.measuredWidth, cancelTarget.measuredHeight + gap)
-        } else {
-            val start = width - cancelTarget.measuredWidth - gap - acceptTarget.measuredWidth
-            place(cancelTarget, start, (height - cancelTarget.measuredHeight) / 2)
-            place(acceptTarget, start + cancelTarget.measuredWidth + gap, (height - acceptTarget.measuredHeight) / 2)
-        }
     }
 }

@@ -1,8 +1,6 @@
 package app.smallthings.email.feature.mcp.ui
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.os.Build
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -13,19 +11,18 @@ import android.widget.LinearLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mcp.impl.R
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.components.NativeButtonInputPolicy
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.input.phase.NativeClickPhaseHost
 import smallthingz.ui.input.phase.NativeClickPhaseNode
 import smallthingz.ui.input.phase.NativePointerLayerShape
 import smallthingz.ui.input.phase.NativeViewPointerHitLayout
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.text.view.NativeMergedRowAccessibilityHost
 import smallthingz.ui.text.view.ParagraphView
 
@@ -46,13 +43,13 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
     private val leases = mutableListOf<AutoCloseable>()
     private val paragraphs = mutableListOf<Pair<ParagraphView, NativeTypographyRole>>()
     private val buttons = mutableListOf<Button>()
-    private val icon = CloseIcon(anchor.context)
+    private val actionRows = linkedMapOf<LinearLayout, MutableList<NativeMaterialButtonView>>()
     val dialog = NativeActionSheet(
         anchor,
         environment.appearance.modals.actionSheetStyle(environment.textDensity, environment.fontResolver, environment.colors),
         title,
         { if (!closed) onDismiss() },
-        NativeActionSheetIcon(icon, { cursor, node -> icon.bindAccessibility(cursor) { node(icon) } }, icon::setColor),
+        anchor.context.nativeSheetCloseIcon(anchor.context.getString(R.string.mcp_close)),
     )
     val context: Context get() = dialog.context
     val body = column()
@@ -86,7 +83,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         check(!shown)
         val value = Button(label, filled, action)
         buttons += value
-        parent.addView(NativeButtonTouchTarget(value.view), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actionRows.getOrPut(parent) { mutableListOf() }.add(value.view)
         return value
     }
     inner class Button internal constructor(private var label: String, filled: Boolean, private val action: () -> Unit) {
@@ -191,6 +188,11 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
                 clip = { point -> (view as? NativePointerLayerShape)?.containsPointerLayer(point.x, point.y) ?: true })
         }
         try {
+            actionRows.forEach { (parent, controls) ->
+                parent.addView(ReverbSheetActionRow(context, controls),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            actionRows.clear()
             bindText(body)
             bindText(actions)
             dialog.setContent(body, actions, listOf(hit(body), hit(actions)), scrollable = true)
@@ -227,20 +229,8 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         leases.clear()
         buttons.asReversed().forEach { release(it.view::close) }
         buttons.clear()
+        actionRows.clear()
         paragraphs.clear()
         failure?.let { throw it }
-    }
-}
-
-private class CloseIcon(context: Context) : NativeActionDescriptionView(context, context.getString(R.string.mcp_close)) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f * resources.displayMetrics.density; strokeCap = Paint.Cap.ROUND }
-    fun setColor(color: Int) { paint.color = color; invalidate() }
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val radius = minOf(width, height) * .24f
-        val x = width * .5f
-        val y = height * .5f
-        canvas.drawLine(x - radius, y - radius, x + radius, y + radius, paint)
-        canvas.drawLine(x - radius, y + radius, x + radius, y - radius, paint)
     }
 }

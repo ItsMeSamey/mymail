@@ -194,7 +194,9 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         addView(divider())
         contentHost.addView(contentPane, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(contentHost, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        contentHost.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        // Header content may grow or shrink as the selector changes. Only a new drawer viewport
+        // invalidates the scene transition; an internal reflow must not settle its chevron.
+        addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) finishMotions()
         }
         ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->

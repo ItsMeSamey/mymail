@@ -366,7 +366,6 @@ private class NarrowComposerTopBarLayout(
         wrapsHeading = hasHeading() && (0 until heading.childCount).any { index ->
             val label = heading.getChildAt(index) as ParagraphView
             label.visibility != GONE &&
-                (inlineWidth == 0 || label.currentParagraph?.didExceedMaxLines != false) &&
                 label.maxIntrinsicTextWidth().coerceAtMost(fullHeadingWidth) > inlineWidth
         }
         if (!wrapsHeading) return

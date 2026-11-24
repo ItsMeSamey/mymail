@@ -5,16 +5,15 @@ import android.content.res.Configuration
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import app.smallthings.email.legacy.ui.R
 import androidx.preference.DialogPreference
 import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
@@ -25,7 +24,6 @@ import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.view.NativeActionDescriptionView
 
 /** A retained native choice sheet; only multi-choice edits wait for explicit confirmation. */
 internal class ReverbPreferenceSheet(
@@ -59,31 +57,16 @@ internal class ReverbPreferenceSheet(
     private var closed = false
     private var multiChanged = restoredMultiChanged
     private var timePicker: NativeSettingsTimeEditor? = null
-    private val closeGlyph = object : NativeActionDescriptionView(
-        anchor.context, anchor.context.getString(android.R.string.cancel),
-    ) {
-        private val glyph = context.getDrawable(android.R.drawable.ic_menu_close_clear_cancel)!!.mutate()
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            glyph.setBounds(0, 0, width, height)
-            glyph.draw(canvas)
-        }
-        fun tint(color: Int) { glyph.setTint(color); invalidate() }
-    }
     private val sheet = NativeActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         preference.dialogTitleText(),
         onDismiss = { close() },
-        closeIcon = NativeActionSheetIcon(
-            closeGlyph,
-            { cursor, node -> closeGlyph.bindAccessibility(cursor) { node(closeGlyph) } },
-            closeGlyph::tint,
-        ),
+        closeIcon = anchor.context.nativeSheetCloseIcon(),
     )
     private val body = InteropFrame(sheet.context) { bindAppearance() }
     private val actions = InteropFrame(sheet.context) { bindAppearance() }
     private val group = initial.appearance.groupSurfaces.settingsGroup.create(sheet.context)
-    private val actionColumn = LinearLayout(sheet.context).apply { orientation = LinearLayout.HORIZONTAL }
     private val singleRows = mutableListOf<Pair<String, NativeSettingsRow>>()
     private val toggleRows = mutableListOf<Pair<String, NativeToggleRow>>()
     private val buttons = mutableListOf<NativeMaterialButtonView>()
@@ -95,7 +78,6 @@ internal class ReverbPreferenceSheet(
     init {
         require(labels.size == values.size)
         body.addView(group, FrameLayout.LayoutParams(-1, -2))
-        actions.addView(actionColumn, FrameLayout.LayoutParams(-1, -2))
         if (preference is ReverbTimePreference) {
             createTimePicker(preference)
         }
@@ -159,6 +141,7 @@ internal class ReverbPreferenceSheet(
                 }
             }
         }
+        actions.addView(ReverbSheetActionRow(sheet.context, buttons), FrameLayout.LayoutParams(-1, -2))
         sheet.setOnDismissListener { dispose() }
         sheet.setContent(
             body, actions,
@@ -202,7 +185,6 @@ internal class ReverbPreferenceSheet(
         ).apply { filterTouchesWhenObscured = true; bind(label, true, initial.colors.buttonPalette) }
         buttons += button
         if (primary) primaryButtons += button
-        actionColumn.addView(NativeButtonTouchTarget(button), LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     private fun bindAppearance() {
