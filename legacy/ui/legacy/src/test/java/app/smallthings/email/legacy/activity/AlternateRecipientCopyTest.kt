@@ -4,6 +4,7 @@ import android.app.Activity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.R
@@ -16,8 +17,10 @@ import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoMoreInteractions
 import org.robolectric.Robolectric
+import org.robolectric.annotation.Config
 import app.smallthings.email.legacy.ui.test.R as TestR
 
+@Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 class AlternateRecipientCopyTest : LegacyMailRobolectricTest() {
     @Test fun copyUsesTheAddressShownOnTheReboundRow() {
         Robolectric.buildActivity(Activity::class.java).use { controller ->
