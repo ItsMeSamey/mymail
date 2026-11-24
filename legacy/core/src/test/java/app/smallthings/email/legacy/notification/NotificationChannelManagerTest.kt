@@ -20,7 +20,10 @@ import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
 import app.smallthings.email.feature.notification.NotificationSettings
+import app.smallthings.email.legacy.logging.Log
+import net.thunderbird.components.core.logging.testing.TestLogger
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.doReturn
@@ -68,6 +71,11 @@ class NotificationChannelManagerTest {
         NotificationChannelManager.ChannelType.MESSAGES,
         channelVersion = 0,
     )
+
+    @Before
+    fun setUp() {
+        Log.logger = TestLogger()
+    }
 
     @After
     fun tearDown() {
