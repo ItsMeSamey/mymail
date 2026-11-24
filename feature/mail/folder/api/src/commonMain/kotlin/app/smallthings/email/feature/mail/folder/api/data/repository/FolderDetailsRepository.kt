@@ -40,4 +40,5 @@ public data class PartialUpdatableFolderDetails(
     val visible: Boolean? = null,
     val notificationsEnabled: Boolean? = null,
     val isPushEnabled: Boolean? = null,
+    val inTopGroup: Boolean? = null,
 )

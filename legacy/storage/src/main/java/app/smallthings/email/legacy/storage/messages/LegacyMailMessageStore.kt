@@ -222,6 +222,10 @@ class LegacyMailMessageStore(
         updateFolderOperations.setVisible(folderId, visible)
     }
 
+    override fun setInTopGroup(folderId: Long, inTopGroup: Boolean) {
+        updateFolderOperations.setInTopGroup(folderId, inTopGroup)
+    }
+
     override fun setSyncEnabled(folderId: Long, enable: Boolean) {
         updateFolderOperations.setSyncEnabled(folderId, enable)
     }

@@ -1,0 +1,259 @@
+package app.smallthings.email.legacy.ui.managefolders
+
+import android.app.Application
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.preference.CheckBoxPreference
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceManager
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.Folder
+import app.smallthings.email.feature.mail.folder.api.FolderDetails
+import app.smallthings.email.feature.mail.folder.api.data.FolderError
+import app.smallthings.email.feature.mail.folder.api.data.repository.FolderDetailsRepository
+import app.smallthings.email.feature.mail.folder.api.data.repository.PartialUpdatableFolderDetails
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import net.thunderbird.components.core.outcome.Outcome
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class FolderSettingsDataStoreTest {
+    private val accountId = AccountIdFactory.of("00000000-0000-4000-8000-000000000001")
+    private val folderId = 42L
+    private val initial = FolderDetails(
+        folder = Folder(folderId, "Test Folder", FolderType.REGULAR, isLocalOnly = false),
+        isInTopGroup = false,
+        isSyncEnabled = false,
+        isVisible = true,
+        isNotificationsEnabled = false,
+        isPushEnabled = false,
+    )
+
+    @Test
+    fun `rapid changes persist in admission order without rewriting other fields`() = runTest {
+        val repo = Repository(initial)
+        val firstWriteStarted = CompletableDeferred<Unit>()
+        val finishFirstWrite = CompletableDeferred<Unit>()
+        repo.beforeWrite = {
+            if (repo.writes.size == 1) {
+                firstWriteStarted.complete(Unit)
+                finishFirstWrite.await()
+            }
+        }
+        val writer = writer(repo)
+        val store = FolderSettingsDataStore(writer, accountId, initial)
+
+        store.putBoolean(KEY_SYNC, true)
+        firstWriteStarted.await()
+        store.putBoolean(KEY_VISIBLE, false)
+        store.putBoolean(KEY_SYNC, false)
+        assertThat(store.getBoolean(KEY_SYNC, true)).isEqualTo(false)
+        assertThat(store.getBoolean(KEY_VISIBLE, true)).isEqualTo(false)
+        assertThat(repo.writes.size).isEqualTo(1)
+
+        finishFirstWrite.complete(Unit)
+        advanceUntilIdle()
+
+        assertThat(repo.writes).isEqualTo(
+            listOf(
+                PartialUpdatableFolderDetails(folderId, syncEnabled = true),
+                PartialUpdatableFolderDetails(folderId, visible = false),
+                PartialUpdatableFolderDetails(folderId, syncEnabled = false),
+            ),
+        )
+        assertThat(repo.stored).isEqualTo(initial.copy(isVisible = false))
+    }
+
+    @Test
+    fun `a failed write reverts the field and later writes can succeed`() = runTest {
+        val repo = Repository(initial)
+        val writer = writer(repo)
+        val store = FolderSettingsDataStore(writer, accountId, initial)
+        repo.beforeWrite = { if (repo.writes.size == 1) error("Test storage failure") }
+
+        store.putBoolean(KEY_SYNC, true)
+        advanceUntilIdle()
+
+        assertThat(store.getBoolean(KEY_SYNC, true)).isEqualTo(false)
+        assertThat(store.saveFailures.value).isEqualTo(Unit)
+        store.putBoolean(KEY_SYNC, true)
+        advanceUntilIdle()
+        assertThat(repo.stored?.isSyncEnabled).isEqualTo(true)
+        assertThat(store.getBoolean(KEY_SYNC, false)).isEqualTo(true)
+    }
+
+    @Test
+    fun `an earlier failed write cannot undo a newer selection for the same field`() = runTest {
+        val repo = Repository(initial)
+        val writer = writer(repo)
+        val store = FolderSettingsDataStore(writer, accountId, initial)
+        repo.beforeWrite = { if (repo.writes.size == 1) error("Test storage failure") }
+
+        store.putBoolean(KEY_SYNC, true)
+        store.putBoolean(KEY_SYNC, false)
+        store.putBoolean(KEY_SYNC, true)
+        advanceUntilIdle()
+
+        assertThat(store.updates.value).isEqualTo(null)
+        assertThat(repo.stored?.isSyncEnabled).isEqualTo(true)
+        assertThat(store.getBoolean(KEY_SYNC, false)).isEqualTo(true)
+    }
+
+    @Test
+    fun `reopening settings waits for a write accepted on the previous screen`() = runTest {
+        val repo = Repository(initial)
+        val firstWriteStarted = CompletableDeferred<Unit>()
+        val finishFirstWrite = CompletableDeferred<Unit>()
+        repo.beforeWrite = {
+            firstWriteStarted.complete(Unit)
+            finishFirstWrite.await()
+        }
+        val writer = writer(repo)
+        FolderSettingsDataStore(writer, accountId, initial).putBoolean(KEY_VISIBLE, false)
+
+        val reopened = async { writer.load(accountId, folderId) }
+        firstWriteStarted.await()
+        assertThat(reopened.isCompleted).isEqualTo(false)
+        finishFirstWrite.complete(Unit)
+
+        assertThat(reopened.await()?.isVisible).isEqualTo(false)
+    }
+
+    @Test
+    fun `deleted folders and removed accounts do not report a successful save`() = runTest {
+        val repo = Repository(initial)
+        val writer = writer(repo)
+        val store = FolderSettingsDataStore(writer, accountId, initial)
+
+        repo.stored = null
+        store.putBoolean(KEY_VISIBLE, false)
+        advanceUntilIdle()
+        assertThat(store.saveFailures.value).isEqualTo(Unit)
+        assertThat(writer.load(accountId, folderId)).isEqualTo(null)
+
+        repo.removedAccount = true
+        store.putBoolean(KEY_SYNC, true)
+        advanceUntilIdle()
+        assertThat(store.saveFailures.value).isEqualTo(Unit)
+        assertThat(writer.load(accountId, folderId)).isEqualTo(null)
+    }
+
+    @Test
+    fun `resume rebinds both distinct failed toggles after their completion events coalesce`() = runTest {
+        val repo = Repository(initial).apply { beforeWrite = { error("Test storage failure") } }
+        val store = FolderSettingsDataStore(writer(repo), accountId, initial)
+        val context = RuntimeEnvironment.getApplication()
+        val screen = PreferenceManager(context).createPreferenceScreen(context)
+        val category = PreferenceCategory(context)
+        screen.addPreference(category)
+        val sync = CheckBoxPreference(context).apply {
+            key = KEY_SYNC
+            isPersistent = false
+        }
+        val visible = CheckBoxPreference(context).apply {
+            key = KEY_VISIBLE
+            isPersistent = false
+            isChecked = true
+        }
+        category.addPreference(sync)
+        category.addPreference(visible)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        owner.lifecycle.currentState = Lifecycle.State.STARTED
+        var rebinds = 0
+        var notices = 0
+        store.updates.observe(owner) {
+            rebinds++
+            rebindFolderSettingValues(category, store)
+        }
+        store.saveFailures.observe(owner) { notices++ }
+        owner.lifecycle.currentState = Lifecycle.State.CREATED
+
+        sync.isChecked = true
+        visible.isChecked = false
+        store.putBoolean(KEY_SYNC, true)
+        store.putBoolean(KEY_VISIBLE, false)
+        advanceUntilIdle()
+
+        assertThat(rebinds).isEqualTo(0)
+        assertThat(notices).isEqualTo(0)
+        assertThat(sync.isChecked).isEqualTo(true)
+        assertThat(visible.isChecked).isEqualTo(false)
+        owner.lifecycle.currentState = Lifecycle.State.STARTED
+
+        assertThat(rebinds).isEqualTo(1)
+        assertThat(notices).isEqualTo(1)
+        assertThat(sync.isChecked).isEqualTo(false)
+        assertThat(visible.isChecked).isEqualTo(true)
+        assertThat(repo.writes.size).isEqualTo(2)
+        owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+    }
+
+    private fun TestScope.writer(repository: FolderDetailsRepository): FolderSettingsWriter {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        return FolderSettingsWriter(repository, this, ioDispatcher = dispatcher, mainDispatcher = dispatcher)
+    }
+
+    private class Repository(var stored: FolderDetails?) : FolderDetailsRepository {
+        val writes = mutableListOf<PartialUpdatableFolderDetails>()
+        var beforeWrite: suspend () -> Unit = {}
+        var removedAccount = false
+
+        override suspend fun findById(
+            accountId: AccountId,
+            folderId: Long,
+        ): Outcome<FolderDetails?, FolderError> = if (removedAccount) {
+            Outcome.failure(FolderError.AccountNotFound(IllegalStateException()))
+        } else {
+            Outcome.success(stored)
+        }
+
+        override suspend fun update(
+            accountId: AccountId,
+            folderDetails: FolderDetails,
+        ): Outcome<Unit, FolderError> = error("Must not overwrite the full folder")
+
+        override suspend fun update(
+            accountId: AccountId,
+            partialUpdate: PartialUpdatableFolderDetails,
+        ): Outcome<Unit, FolderError> {
+            writes += partialUpdate
+            beforeWrite()
+            if (removedAccount) return Outcome.failure(FolderError.AccountNotFound(IllegalStateException()))
+
+            stored = stored?.let { current ->
+                current.copy(
+                    isInTopGroup = partialUpdate.inTopGroup ?: current.isInTopGroup,
+                    isSyncEnabled = partialUpdate.syncEnabled ?: current.isSyncEnabled,
+                    isVisible = partialUpdate.visible ?: current.isVisible,
+                    isNotificationsEnabled = partialUpdate.notificationsEnabled ?: current.isNotificationsEnabled,
+                    isPushEnabled = partialUpdate.isPushEnabled ?: current.isPushEnabled,
+                )
+            }
+            return Outcome.success(Unit)
+        }
+    }
+
+    private companion object {
+        const val KEY_SYNC = "folder_settings_sync"
+        const val KEY_VISIBLE = "folder_settings_visible"
+    }
+}

@@ -14,12 +14,15 @@ import androidx.navigation.fragment.findNavController
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceGroupAdapter
 import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
+import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
+import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
@@ -117,6 +120,13 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
         setCategoryTitle(folderSettings)
         updateMenu()
         setPreferenceVisibility(folderSettings)
+        folderSettings.dataStore.updates.observeNotNull(viewLifecycleOwner) {
+            val category = requirePreference<PreferenceCategory>(PREFERENCE_TOP_CATEGORY)
+            rebindFolderSettingValues(category, folderSettings.dataStore)
+        }
+        folderSettings.dataStore.saveFailures.observeNotNull(viewLifecycleOwner) {
+            NativeNotice.make(requireView(), R.string.folder_settings_save_failed, NativeNotice.LENGTH_LONG).show()
+        }
     }
 
     private fun updateMenu() {
@@ -185,5 +195,19 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
         private const val PREFERENCE_SYNC = "folder_settings_sync"
         private const val PREFERENCE_PUSH = "folder_settings_push"
         private const val PREFERENCE_NOTIFICATIONS = "folder_settings_notifications"
+    }
+}
+
+internal fun rebindFolderSettingValues(group: PreferenceGroup, dataStore: FolderSettingsDataStore) {
+    // An inactive observer can receive just the last completion; reread every toggle, including pending edits.
+    for (index in 0 until group.preferenceCount) {
+        val preference = group.getPreference(index) as? TwoStatePreference ?: continue
+        val checked = dataStore.getBoolean(preference.key, preference.isChecked)
+        if (preference.isChecked != checked) {
+            val wasPersistent = preference.isPersistent
+            preference.isPersistent = false
+            preference.isChecked = checked
+            preference.isPersistent = wasPersistent
+        }
     }
 }

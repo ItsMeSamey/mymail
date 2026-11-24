@@ -46,6 +46,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 
 private const val OUTBOX_FOLDER_ID = 100L
@@ -210,6 +211,17 @@ class DefaultFolderDetailsRepositoryTest {
         verify(messageStore, never()).setNotificationsEnabled(any(), any())
         verify(messageStore, never()).setPushEnabled(any(), any())
         assertThat(result).isEqualTo(Outcome.success(Unit))
+    }
+
+    @Test
+    fun `partial top group update leaves other folder settings alone`() = runTest {
+        val partialUpdate = PartialUpdatableFolderDetails(folderId = REGULAR_FOLDER_ID, inTopGroup = true)
+
+        val result = testSubject.update(accountId, partialUpdate)
+
+        assertThat(result).isEqualTo(Outcome.success(Unit))
+        verify(messageStore).setInTopGroup(REGULAR_FOLDER_ID, true)
+        verifyNoMoreInteractions(messageStore)
     }
 
     @Test
