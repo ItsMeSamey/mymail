@@ -118,7 +118,15 @@ open class NativeXmlTextView private constructor(
         isLongClickable = source.isLongClickable
         isHorizontalScrollBarEnabled = source.isHorizontalScrollBarEnabled
         isVerticalScrollBarEnabled = source.isVerticalScrollBarEnabled
-        isScrollbarFadingEnabled = source.isScrollbarFadingEnabled
+        if (isHorizontalScrollBarEnabled || isVerticalScrollBarEnabled) {
+            isScrollbarFadingEnabled = true
+            if (!source.isScrollbarFadingEnabled) {
+                // This View is constructed without XML. Let Android create its scrollbar drawable
+                // before switching to the always-visible state used by foreground drawing.
+                awakenScrollBars()
+                isScrollbarFadingEnabled = false
+            }
+        }
         ready = true
         xml.releaseSource()
         bindNativePalette(context.nativePalette())

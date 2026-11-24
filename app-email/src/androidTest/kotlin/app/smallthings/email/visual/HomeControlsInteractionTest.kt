@@ -98,7 +98,20 @@ class HomeControlsInteractionTest {
                         manager.findById(session.accountId)?.takeIf { it.sortType == next }
                     }
                     reportTime("sortClickToAccountObservedMs", started)
-                    capture.captureActivity(owner, id)
+                    awaitValue("sorted rows and item animations to finish") {
+                        capture.onMain {
+                            owner.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.message_list)
+                                ?.takeIf { it.childCount > 0 && !it.isComputingLayout && !it.isAnimating &&
+                                    !it.hasPendingAdapterUpdates() && decor.hasWindowFocus() }
+                        }
+                    }
+                    try {
+                        capture.captureActivity(owner, id)
+                    } catch (failure: IllegalStateException) {
+                        if (failure.message != "Fixture pixels have not settled; no screenshot was saved.") throw failure
+                        // Sorting starts a list reload and transient feedback. Retry the full unchanged pixel proof once.
+                        capture.captureActivity(owner, id)
+                    }
                 } else {
                     val host = owner as GeneralSettingsActivity
                     val fragment = awaitValue("attached preferences") {
@@ -238,7 +251,7 @@ class HomeControlsInteractionTest {
                         else -> null
                     }
                     val node = view.createAccessibilityNodeInfo()
-                    val labels = listOf(text, view.contentDescription, view.tooltipText, node.text, node.contentDescription)
+                    val labels = listOf(text, view.contentDescription, view.tooltipText, node?.text, node?.contentDescription)
                     return view.takeIf {
                         labels.any { value -> value?.toString()?.lineSequence()?.any { it.trim() == label } == true }
                     }

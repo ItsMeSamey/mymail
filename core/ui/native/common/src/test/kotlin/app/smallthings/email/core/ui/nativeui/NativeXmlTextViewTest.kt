@@ -10,6 +10,8 @@ import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
 import android.content.Context
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Typeface
 import android.content.res.Configuration
 import android.text.SpannableString
@@ -36,6 +38,29 @@ class NativeXmlTextViewTest {
     private fun context(): Context = ContextThemeWrapper(
         ApplicationProvider.getApplicationContext(), android.R.style.Theme_Material_Light_NoActionBar,
     )
+
+    @Test
+    fun drawsReaderTextWithAbsentAndExplicitlyNonfadingScrollbars() {
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.scrollbars, "vertical")
+            .addAttribute(android.R.attr.fadeScrollbars, "false")
+            .build()
+        val ordinary = NativeXmlTextView(context())
+        val persistent = NativeXmlTextView(context(), attrs)
+        assertFalse(ordinary.isHorizontalScrollBarEnabled || ordinary.isVerticalScrollBarEnabled)
+        assertTrue(persistent.isVerticalScrollBarEnabled)
+        assertFalse(persistent.isScrollbarFadingEnabled)
+        for (view in listOf(ordinary, persistent)) {
+            view.text = "Reader subject"
+            measure(view)
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            try {
+                view.draw(Canvas(bitmap))
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
 
     @Test
     fun xmlTextSpansSelectionAndBaselineStayOnTheRealTextView() {

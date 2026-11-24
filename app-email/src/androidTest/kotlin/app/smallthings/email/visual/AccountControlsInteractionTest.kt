@@ -57,6 +57,14 @@ class AccountControlsInteractionTest {
                     else -> Intent(context, AccountSettingsActivity::class.java).putExtra("accountUuid", session.accountId.toString())
                 }
                 val host = IsolatedVisualDisplay.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                fun captureSettled(name: String) {
+                    try {
+                        capture.captureActivity(host, name)
+                    } catch (failure: IllegalStateException) {
+                        if (failure.message != "Fixture pixels have not settled; no screenshot was saved.") throw failure
+                        capture.captureActivity(host, name)
+                    }
+                }
                 val manager = GlobalContext.get().get<LegacyAccountManager>()
                 fun account() = checkNotNull(manager.findById(session.accountId))
                 if (id == "account-root-notifications") {
@@ -68,14 +76,14 @@ class AccountControlsInteractionTest {
                     }
                     val main = section("main")
                     reveal(main, "general", capture)
-                    capture.captureActivity(host, "account-root")
+                    captureSettled("account-root")
                     val last = reveal(main, "remove_account", capture)
                     capture.onMain {
                         val adapter = checkNotNull(main.listView.adapter)
                         check((adapter as PreferencePositionCallback).getPreferenceAdapterPosition("remove_account") == adapter.itemCount - 1)
                         check(last.isShown && last.getLocalVisibleRect(Rect()))
                     }
-                    capture.captureActivity(host, "account-actions-bottom")
+                    captureSettled("account-actions-bottom")
                     val link = reveal(main, "notifications", capture)
                     capture.onMain {
                         IsolatedVisualDisplay.beforeLocalInput(host, host.window.decorView)
@@ -142,7 +150,7 @@ class AccountControlsInteractionTest {
                         if (account().isDefaultQuotedTextShown != original) toggle(original)
                     }
                 }
-                capture.captureActivity(host, id)
+                captureSettled(id)
             }
         } finally {
             assertNoActivity()
