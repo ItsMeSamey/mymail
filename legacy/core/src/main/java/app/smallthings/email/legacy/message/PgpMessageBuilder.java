@@ -103,6 +103,11 @@ public class PgpMessageBuilder extends MessageBuilder {
         }
 
         Long openPgpKeyId = cryptoStatus.getOpenPgpKeyId();
+        if (isDraft() && (cryptoStatus.isEncryptAllDrafts() || cryptoStatus.isEncryptionEnabled()) &&
+                openPgpKeyId == null) {
+            queueMessageBuildException(new MessagingException("OpenPGP draft encryption requires a configured key"));
+            return;
+        }
         try {
             currentProcessedMimeMessage = build();
         } catch (MessagingException me) {

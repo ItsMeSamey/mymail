@@ -19,6 +19,7 @@ import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.activity.compose.ComposeCryptoStatus
 import app.smallthings.email.legacy.activity.compose.RecipientPresenter.CryptoMode
+import app.smallthings.email.legacy.activity.compose.ComposeCryptoStatus.SendErrorState
 import app.smallthings.email.legacy.activity.misc.Attachment
 import app.smallthings.email.legacy.autocrypt.AutocryptOpenPgpApiInteractor
 import app.smallthings.email.legacy.autocrypt.AutocryptOperations
@@ -168,6 +169,64 @@ class PgpMessageBuilderTest : LegacyMailRobolectricTest() {
 
         val message = captor.value
         assertThat(message.mimeType).isEqualTo("text/plain")
+    }
+
+    @Test
+    fun encryptedDraftWithoutKeyReportsMissingKeyAndNeverBuildsPlaintext() {
+        val cryptoStatus = defaultCryptoStatus.copy(openPgpKeyId = null)
+        assertThat(cryptoStatus.getBuildErrorStateOrNull(isDraft = true))
+            .isEqualTo(SendErrorState.KEY_CONFIG_ERROR)
+        assertThat(cryptoStatus.getBuildErrorStateOrNull(isDraft = false)).isNull()
+        pgpMessageBuilder.setCryptoStatus(cryptoStatus)
+        pgpMessageBuilder.setDraft(true)
+
+        val callback = mock(Callback::class.java)
+        pgpMessageBuilder.buildAsync(callback)
+        pendingWork.runAllTasks()
+
+        verify(callback).onMessageBuildException(any<MessagingException>())
+        verifyNoMoreInteractions(callback, openPgpApi)
+    }
+
+    @Test
+    fun draftWithoutEncryptionPolicyCanBeBuiltWithoutKey() {
+        val cryptoStatus = defaultCryptoStatus.copy(openPgpKeyId = null, isEncryptAllDrafts = false)
+        assertThat(cryptoStatus.getBuildErrorStateOrNull(isDraft = true)).isNull()
+        pgpMessageBuilder.setCryptoStatus(cryptoStatus)
+        pgpMessageBuilder.setDraft(true)
+
+        val callback = mock(Callback::class.java)
+        pgpMessageBuilder.buildAsync(callback)
+        pendingWork.runAllTasks()
+
+        val message = ArgumentCaptor.forClass(MimeMessage::class.java)
+        verify(callback).onMessageBuildSuccess(message.capture(), eq(true))
+        verifyNoMoreInteractions(callback, openPgpApi)
+        assertThat(message.value.mimeType).isEqualTo("text/plain")
+    }
+
+    @Test
+    fun cancellingEncryptedDraftProviderPromptDoesNotBuildPlaintext() {
+        val providerPrompt = mock(PendingIntent::class.java)
+        val providerResult = Intent()
+            .putExtra(OpenPgpApi.RESULT_CODE, OpenPgpApi.RESULT_CODE_USER_INTERACTION_REQUIRED)
+            .putExtra(OpenPgpApi.RESULT_INTENT, providerPrompt)
+        `when`(openPgpApi.executeApi(any<Intent>(), any<OpenPgpDataSource>(), any<OutputStream>()))
+            .thenReturn(providerResult)
+        pgpMessageBuilder.setCryptoStatus(defaultCryptoStatus)
+        pgpMessageBuilder.setDraft(true)
+
+        val callback = mock(Callback::class.java)
+        pgpMessageBuilder.buildAsync(callback)
+        pendingWork.runAllTasks()
+        val requestCode = ArgumentCaptor.forClass(Int::class.java)
+        verify(callback).onMessageBuildReturnPendingIntent(same(providerPrompt), requestCode.capture())
+
+        pgpMessageBuilder.onActivityResult(requestCode.value, Activity.RESULT_CANCELED, Intent(), callback)
+        pendingWork.runAllTasks()
+
+        verify(callback).onMessageBuildCancel()
+        verifyNoMoreInteractions(callback)
     }
 
     @Test
