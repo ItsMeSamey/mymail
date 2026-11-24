@@ -1,6 +1,8 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.common
 
+import android.view.KeyEvent
 import android.view.View
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -14,12 +16,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import org.robolectric.shadow.api.Shadow
-import org.robolectric.shadows.ShadowWindowManagerImpl
+import org.robolectric.Shadows.shadowOf
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import smallthingz.ui.components.NativeDropdown
-import smallthingz.ui.components.NativePopupMenu
 import smallthingz.ui.components.NativeSegmentedChoice
-import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -31,13 +31,15 @@ class NativeServerChoiceFieldTest {
     fun `protocol text has gutters on a phone and switches to a single dropdown when narrow`() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         val activity = controller.get()
+        val hostContent = activity.findViewById<FrameLayout>(android.R.id.content)
+        val dropdowns = ReverbDropdownOwner(hostContent)
         val choices = listOf("IMAP", "POP3")
         val info = activity.applicationInfo
         val previousFlags = info.flags
         val previousTargetSdk = info.targetSdkVersion
         info.flags = previousFlags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
         info.targetSdkVersion = 28
-        val field = NativeServerChoiceField(activity, activity, "Protocol", { choices }, { choices.last() }, { it }, {})
+        val field = NativeServerChoiceField(activity, dropdowns, activity, "Protocol", { choices }, { choices.last() }, { it }, {})
         try {
             val density = activity.resources.displayMetrics.density
             activity.setContentView(field)
@@ -75,6 +77,7 @@ class NativeServerChoiceFieldTest {
             info.flags = previousFlags
             info.targetSdkVersion = previousTargetSdk
             field.close()
+            dropdowns.close()
             activity.setContentView(FrameLayout(activity))
             controller.pause().stop().destroy()
         }
@@ -85,24 +88,44 @@ class NativeServerChoiceFieldTest {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         controller.windowFocusChanged(true)
         val activity = controller.get()
+        val hostContent = activity.findViewById<FrameLayout>(android.R.id.content)
+        val dropdowns = ReverbDropdownOwner(hostContent)
         val requests = mutableListOf<ServerChoice>()
         val labels = mapOf(ServerChoice.FIRST to "None", ServerChoice.SECOND to "StartTLS", ServerChoice.THIRD to "SSL/TLS")
-        val field = NativeServerChoiceField(activity, activity, "Security", { labels.keys.toList() },
+        val field = NativeServerChoiceField(activity, dropdowns, activity, "Security", { labels.keys.toList() },
             { ServerChoice.THIRD }, labels::getValue, { requests += it })
         try {
             activity.setContentView(field)
-            layout(field)
+            hostContent.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            )
+            hostContent.layout(0, 0, 1080, 1920)
             val dropdown = field.descendants().filterIsInstance<NativeDropdown<*>>().single()
             assertThat(dropdown.isShown).isTrue()
             assertThat(field.choices().isShown).isEqualTo(false)
             assertThat(dropdown.performClick()).isTrue()
-            val windows = Shadow.extract<ShadowWindowManagerImpl>(activity.windowManager)
-            val popup = windows.views.filterIsInstance<NativePopupMenu<*>>().single()
-            val option = popup.descendants().filterIsInstance<ParagraphView>().single { it.getText() == "StartTLS" }
-            assertThat((option.parent as View).performClick()).isTrue()
+            assertThat(dropdowns.isExpanded).isTrue()
+            fun overlay() = hostContent.getChildAt(hostContent.childCount - 1) as ViewGroup
+            fun key(code: Int) {
+                overlay().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                overlay().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+                repeat(24) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16)) }
+            }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            assertThat(requests).isEqualTo(emptyList<ServerChoice>())
+            key(KeyEvent.KEYCODE_BACK)
+            assertThat(dropdowns.isExpanded).isEqualTo(false)
+            assertThat(requests).isEqualTo(emptyList<ServerChoice>())
+            assertThat(dropdown.performClick()).isTrue()
+            val option = overlay().descendants().filterIsInstance<NativeDropdown<*>>().first {
+                it.createAccessibilityNodeInfo().contentDescription == "StartTLS"
+            }
+            assertThat(option.performClick()).isTrue()
             assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
         } finally {
             field.close()
+            dropdowns.close()
             activity.setContentView(FrameLayout(activity))
             controller.pause().stop().destroy()
         }
@@ -112,6 +135,8 @@ class NativeServerChoiceFieldTest {
     fun `same display labels and reordered options retain typed callback identity without bind events`() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = controller.get()
+        val hostContent = activity.findViewById<FrameLayout>(android.R.id.content)
+        val dropdowns = ReverbDropdownOwner(hostContent)
         // ActivityController drains the paused looper. Focus the empty window before
         // native animation owners attach, while retaining the real window input gate.
         controller.windowFocusChanged(true)
@@ -121,7 +146,7 @@ class NativeServerChoiceFieldTest {
         var translatedLabel = "Same label"
         lateinit var field: NativeServerChoiceField<ServerChoice>
         field = NativeServerChoiceField(
-            activity, activity, "Protocol", { options }, { selected }, { translatedLabel },
+            activity, dropdowns, activity, "Protocol", { options }, { selected }, { translatedLabel },
         ) {
             requests += it
             selected = it
@@ -147,6 +172,7 @@ class NativeServerChoiceFieldTest {
             assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND, ServerChoice.FIRST))
         } finally {
             field.close()
+            dropdowns.close()
             activity.setContentView(FrameLayout(activity))
             controller.pause().stop().destroy()
         }
@@ -156,13 +182,15 @@ class NativeServerChoiceFieldTest {
     fun `detached choices reject callbacks and retained field works after reattach until closed`() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = controller.get()
+        val hostContent = activity.findViewById<FrameLayout>(android.R.id.content)
+        val dropdowns = ReverbDropdownOwner(hostContent)
         // ActivityController drains the paused looper. Focus the empty window before
         // native animation owners attach, while retaining the real window input gate.
         controller.windowFocusChanged(true)
         val requests = mutableListOf<ServerChoice>()
         val host = FrameLayout(activity)
         val field = NativeServerChoiceField(
-            activity, activity, "Protocol",
+            activity, dropdowns, activity, "Protocol",
             { listOf(ServerChoice.FIRST, ServerChoice.SECOND) },
             { ServerChoice.FIRST }, { "Same label" }, { requests += it },
         )
@@ -188,6 +216,7 @@ class NativeServerChoiceFieldTest {
             assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
         } finally {
             field.close()
+            dropdowns.close()
             activity.setContentView(FrameLayout(activity))
             controller.pause().stop().destroy()
         }

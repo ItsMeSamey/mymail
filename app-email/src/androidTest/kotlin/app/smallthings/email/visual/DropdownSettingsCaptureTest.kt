@@ -1,0 +1,73 @@
+package app.smallthings.email.visual
+
+import android.content.Intent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
+import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+
+@RunWith(AndroidJUnit4::class)
+class DropdownSettingsCaptureTest {
+    @Test
+    fun exerciseChoice() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualCapture") == "true")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(args.getString("visualFixtureScope") == "isolated-demo-dropdowns")
+        check(!args.getString("visualSourceRevision").isNullOrBlank())
+        val id = checkNotNull(args.getString("visualFixture"))
+        val context = instrumentation.targetContext
+        VisualFixtureAdapter.assertIsolatedPackage(context)
+        val session = HomeOverviewVisualFixtures.seed(context)
+        val settings = GlobalContext.get().get<GeneralSettingsManager>()
+        val prior = settings.getConfig().interaction.messageViewPostRemoveNavigation
+        try {
+            IsolatedVisualDisplay.runIfRequested {
+                val account = session.accountId
+                fun launch(target: FeatureLauncherTarget) = FeatureLauncherActivity.getIntent(context, target)
+                val (intent, titleKey) = when (id) {
+                    "dropdown-general" -> GeneralSettingsActivity.getIntent(context, "interaction_preferences") to "general_settings_post_remove_action_title"
+                    "dropdown-account" -> Intent(context, AccountSettingsActivity::class.java)
+                        .putExtra("accountUuid", account.toString()) to "account_settings_remote_search_num_label"
+                    "dropdown-reading" -> launch(FeatureLauncherTarget.AccountReadingMailSettings(account)) to "account_settings_show_pictures_label"
+                    "dropdown-debug" -> launch(FeatureLauncherTarget.SecretDebugSettingsNotification) to "debug_settings_notifications_system_notification"
+                    "dropdown-server" -> launch(FeatureLauncherTarget.AccountEditIncomingSettings(account)) to "account_server_settings_security_label"
+                    else -> error("Unsupported dropdown fixture")
+                }
+                val host = IsolatedVisualDisplay.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val title = host.getString(host.resources.getIdentifier(titleKey, "string", host.packageName).also { check(it != 0) })
+                val capture = WindowCapture(instrumentation, { listOf(account.toString()) }, session::assertOwnedAccountsOnly)
+                val manager = GlobalContext.get().get<LegacyAccountManager>()
+                fun persistedAccount() = checkNotNull(manager.findById(account))
+                val read: (() -> String)? = when (id) {
+                    "dropdown-general" -> ({ settings.getConfig().interaction.messageViewPostRemoveNavigation })
+                    "dropdown-account" -> ({ persistedAccount().remoteSearchNumResults.toString() })
+                    "dropdown-reading" -> ({ persistedAccount().showPictures.name })
+                    else -> null
+                }
+                AnchoredChoiceFixture(host, capture).exercise(title, id, read)
+            }
+        } finally {
+            try {
+                if (id == "dropdown-general") {
+                    val current = settings.getConfig()
+                    if (current.interaction.messageViewPostRemoveNavigation != prior) {
+                        session.assertOwnedAccountsOnly()
+                        settings.save(current.copy(interaction = current.interaction.copy(messageViewPostRemoveNavigation = prior)))
+                    }
+                }
+            } finally {
+                session.close()
+            }
+        }
+    }
+}

@@ -13,6 +13,7 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
@@ -27,6 +28,7 @@ import androidx.work.WorkInfo
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.ui.nativeui.NativeNotice
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.job.LegacyMailJobManager
 import app.smallthings.email.legacy.ui.BuildConfig
@@ -50,6 +52,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     private var rootKey: String? = null
     private var currentUiState: GeneralSettingsUiState? = null
     private var snackbar: NativeNotice? = null
+    private var dropdowns: ReverbDropdownOwner? = null
     private var choiceSheet: ReverbPreferenceSheet? = null
     private var choiceKey: String? = null
     private var choiceDraft: Set<String>? = null
@@ -182,6 +185,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             }
 
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+                bindReverbDropdownOwner(holder, dropdowns)
                 super.onBindViewHolder(holder, position)
                 val current = getItem(position) ?: return
                 if (current is PreferenceScreen) bindNative(holder, current)
@@ -211,7 +215,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     override fun onDisplayPreferenceDialog(preference: Preference) {
         if (preference.supportsReverbChoiceSheet()) {
             showChoiceSheet(preference)
-        } else {
+        } else if (preference !is ListPreference) {
             super.onDisplayPreferenceDialog(preference)
         }
     }
@@ -225,7 +229,6 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         if (!restoringSamePreference) choiceMultiChanged = false
         choiceKey = preference.key
         choiceDraft = draft
-        (preference as? ReverbListPreference)?.isChoiceSheetOpen = true
         choiceSheet = ReverbPreferenceSheet(
             anchor = requireView(),
             preference = preference,
@@ -235,7 +238,6 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             restoredPickerState = pickerState,
             onDraftChanged = { choiceDraft = it },
             onClosed = {
-                (preference as? ReverbListPreference)?.isChoiceSheetOpen = false
                 choiceSheet = null
                 choiceKey = null
                 choiceDraft = null
@@ -254,7 +256,14 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onPause() {
+        dropdowns?.dismiss()
+        super.onPause()
+    }
+
     override fun onDestroyView() {
+        dropdowns?.close()
+        dropdowns = null
         choiceSheet?.close()
         choiceSheet = null
         super.onDestroyView()
@@ -264,6 +273,8 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val ui = requireContext().reverbUiEnvironment()
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        val owner = viewLifecycleOwner
+        dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
 
         super.onViewCreated(view, savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {

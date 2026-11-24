@@ -12,6 +12,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import app.smallthings.email.core.ui.nativeui.NativeNotice
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import androidx.core.net.toUri
 import androidx.core.view.MenuProvider
@@ -30,11 +31,10 @@ import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
-import app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
 import app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
-import app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceSheet
 import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
+import app.smallthings.email.legacy.ui.settings.general.bindReverbDropdownOwner
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.legacy.controller.MessagingController
@@ -93,8 +93,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     private var notificationSoundPreference: NotificationSoundPreference? = null
     private var notificationLightPreference: ListPreference? = null
     private var notificationVibrationPreference: VibrationPreference? = null
-    private var choiceSheet: ReverbPreferenceSheet? = null
-    private var choiceKey: String? = null
+    private var dropdowns: ReverbDropdownOwner? = null
     private var pendingMissingProviderNotice = false
 
     private val accountId: AccountId by lazy {
@@ -106,7 +105,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     private var title: CharSequence? = null
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        choiceKey = savedInstanceState?.getString(STATE_CHOICE_KEY)
         val account = getAccount()
         dataStore = dataStoreFactory.create(account)
 
@@ -134,39 +132,30 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             private val edgePayload = Any()
             private val mainHandler = Handler(Looper.getMainLooper())
             private var refreshPending = false
-            private var edgesDirty = false
 
             init {
                 registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-                    override fun onChanged() = scheduleRefresh(edgesChanged = true)
+                    override fun onChanged() = scheduleRefresh()
                     override fun onItemRangeInserted(positionStart: Int, itemCount: Int) =
-                        scheduleRefresh(edgesChanged = true)
+                        scheduleRefresh()
                     override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) =
-                        scheduleRefresh(edgesChanged = true)
+                        scheduleRefresh()
                     override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) =
-                        scheduleRefresh(edgesChanged = true)
-
-                    override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
-                        if (payload !== edgePayload && choiceSheet != null) scheduleRefresh(edgesChanged = false)
-                    }
+                        scheduleRefresh()
                 })
             }
 
-            private fun scheduleRefresh(edgesChanged: Boolean) {
-                edgesDirty = edgesDirty || edgesChanged
+            private fun scheduleRefresh() {
                 if (refreshPending) return
                 refreshPending = true
                 mainHandler.post {
                     refreshPending = false
-                    choiceSheet?.refresh()
-                    if (edgesDirty) {
-                        edgesDirty = false
-                        if (itemCount > 0) notifyItemRangeChanged(0, itemCount, edgePayload)
-                    }
+                    if (itemCount > 0) notifyItemRangeChanged(0, itemCount, edgePayload)
                 }
             }
 
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+                bindReverbDropdownOwner(holder, dropdowns)
                 super.onBindViewHolder(holder, position)
                 val current = getItem(position) ?: return
                 if (current is PreferenceScreen) bindNative(holder, current)
@@ -196,7 +185,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
                 mainHandler.removeCallbacksAndMessages(null)
                 refreshPending = false
-                edgesDirty = false
                 super.onDetachedFromRecyclerView(recyclerView)
             }
         }
@@ -221,42 +209,20 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             fragment.arguments = Bundle().apply { putString("key", preference.key) }
             fragment.setTargetFragment(this, 0)
             fragment.show(parentFragmentManager, PREFERENCE_DIALOG_TAG)
-        } else if (preference is ListPreference) {
-            showChoiceSheet(preference)
-        } else {
+        } else if (preference !is ListPreference) {
             super.onDisplayPreferenceDialog(preference)
         }
     }
 
-    private fun showChoiceSheet(preference: ListPreference) {
-        if (!preference.isEnabled || choiceSheet != null) return
-        choiceKey = preference.key
-        (preference as? ReverbListPreference)?.isChoiceSheetOpen = true
-        choiceSheet = ReverbPreferenceSheet(
-            anchor = requireView(),
-            preference = preference,
-            restoredDraft = null,
-            restoredMultiChanged = false,
-            onMultiChanged = {},
-            restoredPickerState = null,
-            onDraftChanged = {},
-            onClosed = {
-                (preference as? ReverbListPreference)?.isChoiceSheetOpen = false
-                choiceSheet = null
-                choiceKey = null
-            },
-        ).also { it.show() }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString(STATE_CHOICE_KEY, choiceKey)
-        super.onSaveInstanceState(outState)
+    override fun onPause() {
+        dropdowns?.dismiss()
+        super.onPause()
     }
 
     override fun onDestroyView() {
         findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = null
-        choiceSheet?.close()
-        choiceSheet = null
+        dropdowns?.close()
+        dropdowns = null
         super.onDestroyView()
     }
 
@@ -267,12 +233,13 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        val owner = viewLifecycleOwner
+        dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
         super.onViewCreated(view, savedInstanceState)
         val ui = requireContext().reverbUiEnvironment()
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
         setDivider(null)
         showMissingProviderNotice(view)
-        restoreChoiceSheet(view)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
             listView.itemAnimator = null
@@ -291,17 +258,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 if (account != null) bindAccountAvatar(account)
             }
         }
-        if (preferenceScreen.key == PREFERENCE_FOLDERS) observeFolders(view)
-    }
-
-    private fun restoreChoiceSheet(view: View) {
-        choiceKey?.let { key ->
-            view.post {
-                if (view.isAttachedToWindow && choiceSheet == null) {
-                    findPreference<ListPreference>(key)?.let(::showChoiceSheet)
-                }
-            }
-        }
+        if (preferenceScreen.key == PREFERENCE_FOLDERS) observeFolders()
     }
 
     private fun addAccountMenu() {
@@ -585,7 +542,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         })
     }
 
-    private fun observeFolders(view: View) {
+    private fun observeFolders() {
         val state = viewModel.getFolders(accountId)
         val owner = viewLifecycleOwner
         owner.lifecycleScope.launch {
@@ -603,7 +560,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                     }
                     if (loadState is RemoteFolderLoadState.Loaded) {
                         setFolders(PREFERENCE_AUTO_SELECT_FOLDER, loadState.info.folders)
-                        restoreChoiceSheet(view)
                     }
                 }
             }
@@ -722,7 +678,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         private const val REQUEST_DELETE_ACCOUNT = 1
         private const val TAG_DELETE_ACCOUNT_CONFIRMATION = "delete_account_confirmation"
         private const val PREFERENCE_DIALOG_TAG = "account_preference_dialog"
-        private const val STATE_CHOICE_KEY = "account_choice_key"
 
         // Public destinations retained for native notification and folder settings routes.
         const val PREFERENCE_NOTIFICATION_STYLE = "notifications"

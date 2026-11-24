@@ -19,6 +19,7 @@
         >
 
         <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+            android:id="@+id/identity_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
@@ -31,19 +32,27 @@
             style="@style/ComposeTextLabel"
             />
 
-        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+        <FrameLayout
+            android:id="@+id/identity_dropdown"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_gravity="center_vertical"
-            android:id="@+id/identity"
-            android:singleLine="true"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp"
-            android:ellipsize="end"
-            tools:text="Address"
-            style="@style/ComposeEditText"
-            />
+            >
+
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+                android:id="@+id/identity"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:ellipsize="end"
+                tools:text="Address"
+                style="@style/ComposeEditText"
+                />
+
+        </FrameLayout>
 
         <app.smallthings.email.legacy.view.ToolableViewAnimator
             android:layout_width="wrap_content"

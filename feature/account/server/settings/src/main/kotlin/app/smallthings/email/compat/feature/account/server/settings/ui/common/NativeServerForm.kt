@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.R
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.server.settings.ui.common.AuthenticationError
 import app.smallthings.email.feature.account.server.settings.ui.common.Authenticator
@@ -58,6 +59,7 @@ internal class NativeServerForm(
     private val back: () -> Unit, next: () -> Unit,
 ) : LinearLayout(context) {
     private var ui = context.reverbUiEnvironment()
+    private val dropdowns = ReverbDropdownOwner(this) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
     private val paletteBindings = mutableListOf<() -> Unit>()
     private val cleanups = mutableListOf<() -> Unit>()
     private val retirement = mutableListOf<() -> Unit>()
@@ -95,7 +97,9 @@ internal class NativeServerForm(
         bindAppearance()
         owner.lifecycle.addObserver(object : LifecycleEventObserver {
             override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+                if (event == Lifecycle.Event.ON_STOP) dropdowns.dismiss()
                 if (event == Lifecycle.Event.ON_DESTROY) {
+                    dropdowns.close()
                     cleanups.forEach { it() }
                     retirement.forEach { it() }
                     cleanups.clear()
@@ -155,6 +159,7 @@ internal class NativeServerForm(
 
     private fun bindAppearance() {
         ui = context.reverbUiEnvironment()
+        dropdowns.bindTheme(ui)
         ui.appearance.backdrops.bindPage(pageBackdrop, ui.colors)
         toolbarBackdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
         topBar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
@@ -204,7 +209,7 @@ internal class NativeServerForm(
     fun <T> selector(
         label: Int, options: () -> List<T>, display: (T) -> String,
         selected: () -> T, changed: (T) -> Unit,
-    ) = NativeServerChoiceField(context, owner, context.getString(label), options, selected, display, changed).also {
+    ) = NativeServerChoiceField(context, dropdowns, owner, context.getString(label), options, selected, display, changed).also {
         body.addView(it, itemLayout())
         retirement += it::close
         paletteBindings += { it.bind(enabled = it.isEnabled, visible = it.visibility != View.GONE) }

@@ -71,7 +71,9 @@ import app.smallthings.email.feature.account.AccountIdFactory;
 import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer;
 import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory;
 import app.smallthings.email.legacy.ui.compose.NativeComposerMenu;
+import app.smallthings.email.legacy.ui.compose.NativeComposerIdentityDropdown;
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar;
+import app.smallthings.email.legacy.ui.identity.IdentityFormatter;
 import app.smallthings.email.legacy.view.MessageWebView;
 import app.smallthings.email.legacy.view.WebViewConfigProvider;
 import kotlin.Unit;
@@ -87,8 +89,6 @@ import app.smallthings.email.legacy.activity.compose.AttachmentPresenter.Waiting
 import app.smallthings.email.compat.core.android.common.camera.CameraCaptureHandler;
 import app.smallthings.email.legacy.activity.compose.ComposeCryptoStatus;
 import app.smallthings.email.legacy.activity.compose.ComposeCryptoStatus.SendErrorState;
-import app.smallthings.email.legacy.activity.compose.IdentityAdapter;
-import app.smallthings.email.legacy.activity.compose.IdentityAdapter.IdentityContainer;
 import app.smallthings.email.legacy.activity.compose.PgpEnabledErrorDialog.OnOpenPgpDisableListener;
 import app.smallthings.email.legacy.activity.compose.PgpInlineDialog.OnOpenPgpInlineChangeListener;
 import app.smallthings.email.legacy.activity.compose.PgpSignOnlyDialog.OnOpenPgpSignOnlyChangeListener;
@@ -173,7 +173,7 @@ import static app.smallthings.email.feature.notification.api.content.SentFolderN
 
 
 @SuppressWarnings("deprecation") // TODO get rid of activity dialogs and indeterminate progress bars
-public class MessageCompose extends BaseActivity implements OnClickListener,
+public class MessageCompose extends BaseActivity implements
     CancelListener, AttachmentDownloadCancelListener, OnFocusChangeListener,
     OnOpenPgpInlineChangeListener, OnOpenPgpSignOnlyChangeListener, MessageBuilder.Callback,
     AttachmentPresenter.AttachmentsChangedListener, OnOpenPgpDisableListener {
@@ -182,7 +182,6 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
     private static final int DIALOG_SAVE_OR_DISCARD_DRAFT_MESSAGE = 1;
     private static final int DIALOG_CONFIRM_DISCARD_ON_BACK = 2;
 
-    private static final int DIALOG_CHOOSE_IDENTITY = 3;
     private static final int DIALOG_CONFIRM_DISCARD = 4;
 
     public static final String ACTION_COMPOSE = "app.smallthings.email.legacy.intent.action.COMPOSE";
@@ -302,7 +301,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
 
     private boolean requestReadReceipt = false;
 
-    private TextView chooseIdentityView;
+    private NativeComposerIdentityDropdown identityDropdown;
     private EditText subjectView;
     private EditText signatureView;
     private MessageWebView signatureHtmlPreview;
@@ -371,8 +370,9 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
 
         initializeInAppNotificationFragment();
 
-        chooseIdentityView = findViewById(R.id.identity);
-        chooseIdentityView.setOnClickListener(this);
+        identityDropdown = new NativeComposerIdentityDropdown(
+                findViewById(R.id.identity_dropdown), findViewById(R.id.identity_label), findViewById(R.id.identity),
+                accountManager, DI.get(IdentityFormatter.class), this::canChooseIdentity, this::onAccountChosen);
 
         ReplyToView replyToView = new ReplyToView(this);
         replyToPresenter = new ReplyToPresenter(replyToView);
@@ -612,6 +612,9 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (identityDropdown != null && identityDropdown.dismiss()) {
+                    return;
+                }
                 this.setEnabled(false);
                 prepareToFinish(false);
                 if (!isFinishing()) {
@@ -722,6 +725,9 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         if (account == null) {
             fetchAccount(getIntent());
         }
+        if (account != null && identity != null && identityDropdown != null) {
+            updateFrom();
+        }
 
         dismissActiveInAppNotifications();
         triggerIfNeededSentFolderNotFoundInAppNotification();
@@ -783,6 +789,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
             }
         }
         cancelComposerUiInput();
+        if (identityDropdown != null) identityDropdown.close();
         NativeComposerToolbar toolbar = findViewById(app.smallthings.email.legacy.ui.base.R.id.toolbar);
         if (toolbar != null) toolbar.close();
         super.onDestroy();
@@ -1181,11 +1188,15 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
     }
 
 
+    private boolean canChooseIdentity() {
+        return !isFinishing() && !isDestroyed() && hasWindowFocus() && !isDraftInitializationPending();
+    }
+
     private void onAccountChosen(LegacyAccount account, Identity identity) {
         if (isDraftInitializationPending()) {
             return;
         }
-        if (!this.account.equals(account)) {
+        if (!this.account.getId().equals(account.getId())) {
             Log.v(TAG, "Switching account from %s to %s", this.account.getId(), account.getId());
 
             // on draft edit, make sure we don't keep previous message UID
@@ -1283,7 +1294,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
     }
 
     private void updateFrom() {
-        chooseIdentityView.setText(identity.getEmail());
+        identityDropdown.bind(account, identity);
     }
 
     private void updateSignature() {
@@ -1349,16 +1360,6 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
     @Override
     public void onAttachmentRemoved() {
         changesMadeSinceLastSave = true;
-    }
-
-    @Override
-    public void onClick(View view) {
-        if (isDraftInitializationPending()) {
-            return;
-        }
-        if (view.getId() == R.id.identity) {
-            showDialog(DIALOG_CHOOSE_IDENTITY);
-        }
     }
 
     private void askBeforeDiscard() {
@@ -1461,6 +1462,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
     }
 
     private void cancelComposerUiInput() {
+        if (identityDropdown != null) identityDropdown.dismiss();
         if (nativeAttachmentMenu != null) {
             nativeAttachmentMenu.close();
             nativeAttachmentMenu = null;
@@ -1586,21 +1588,6 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
                             }
                         })
                         .create();
-            case DIALOG_CHOOSE_IDENTITY:
-                int dialogThemeResourceId = getThemeManager().getDialogThemeResourceId();
-                Context context = new ContextThemeWrapper(this, dialogThemeResourceId);
-                builder = new NativeManagedComposerDialogBuilder(context);
-                builder.setTitle(R.string.send_as);
-                final IdentityAdapter adapter = new IdentityAdapter(context);
-                builder.setAdapter(adapter, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        IdentityContainer container = (IdentityContainer) adapter.getItem(which);
-                        onAccountChosen(container.account, container.identity);
-                    }
-                });
-
-                return builder.create();
             case DIALOG_CONFIRM_DISCARD: {
                 return new NativeManagedComposerDialogBuilder(this)
                         .setTitle(R.string.dialog_confirm_delete_title)

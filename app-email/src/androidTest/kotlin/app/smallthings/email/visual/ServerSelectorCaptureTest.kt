@@ -10,6 +10,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import androidx.core.view.descendants
+import smallthingz.ui.components.NativeDropdown
+import smallthingz.ui.text.view.ParagraphView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
@@ -86,12 +89,26 @@ class ServerSelectorCaptureTest {
                     ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
             }
             instrumentation.waitForIdleSync()
-            val opened = ServerSelectorVisualFixtures.open(activity, id, capture)
-            session = opened
-            opened.assertReady()
-            when (opened.captureKind) {
-                ServerSelectorVisualFixtures.CaptureKind.ACTIVITY -> capture.captureActivity(activity, id)
-                ServerSelectorVisualFixtures.CaptureKind.OWNED_WINDOW -> capture.captureViewWindow(activity, opened.decor, id)
+            val key = when {
+                "-protocol-" in id -> "account_server_settings_protocol_type_label"
+                "-security-" in id -> "account_server_settings_security_label"
+                else -> "account_server_settings_authentication_label"
+            }
+            val title = activity.getString(activity.resources.getIdentifier(key, "string", activity.packageName))
+            val forkDropdown = VisualFixtureAdapter.sourceKind == "fork" && ("-protocol-" !in id || capture.onMain {
+                root.getDropdownByTitle(title) != null
+            })
+            if (forkDropdown) {
+                // The immutable server renderer records presentation and cancellation only.
+                AnchoredChoiceFixture(activity, capture).exercise(title, id, commit = false)
+            } else {
+                val opened = ServerSelectorVisualFixtures.open(activity, id, capture)
+                session = opened
+                opened.assertReady()
+                when (opened.captureKind) {
+                    ServerSelectorVisualFixtures.CaptureKind.ACTIVITY -> capture.captureActivity(activity, id)
+                    ServerSelectorVisualFixtures.CaptureKind.OWNED_WINDOW -> capture.captureViewWindow(activity, opened.decor, id)
+                }
             }
         } finally {
             try {
@@ -113,6 +130,10 @@ class ServerSelectorCaptureTest {
                 instrumentation.waitForIdleSync()
             }
         }
+    }
+
+    private fun ViewGroup.getDropdownByTitle(title: String) = descendants.filterIsInstance<NativeDropdown<*>>().firstOrNull { field ->
+        field.descendants.any { it.contentDescription?.toString() == title || it is ParagraphView && it.getText().toString() == title }
     }
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {

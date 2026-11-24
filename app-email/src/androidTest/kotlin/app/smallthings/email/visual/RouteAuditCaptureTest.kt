@@ -140,7 +140,7 @@ class RouteAuditCaptureTest {
                         instrumentation.sendStatus(0, Bundle().apply { putInt("routeVisibleTitleWidthPx", width) })
                     }
                     capture.onMain { decor.descendants.filterIsInstance<EditText>().forEach { it.isCursorVisible = false } }
-                    if (id == "route-debug-choice") exerciseDebugAccountChoice(host, decor, capture)
+                    if (id == "route-debug-choice") exerciseDebugAccountChoice(host, capture)
                     if (id == "route-quote-editor") ModernEditorVisualFixture.exercise(host, capture)
                     if (id == "route-folder-filter") exerciseFolderFilter(host, decor, capture)
                     if (id == "route-notification-reorder") exerciseNotificationReorder(host, decor, capture)
@@ -165,28 +165,11 @@ class RouteAuditCaptureTest {
         } finally { session.close() }
     }
 
-    private fun exerciseDebugAccountChoice(host: Activity, decor: ViewGroup, capture: WindowCapture) {
-        val selector = awaitView("offline account selector", capture) {
-            labels(decor).firstOrNull { it.first.endsWith(" - Visual Mail") }?.second
-        }
-        capture.onMain { click(host, decor, selector) }
-        val window = awaitView("checked offline account in owned chooser", capture) {
-            android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>().singleOrNull { popup ->
-                popup !== decor && popup.context.packageName == host.packageName && popup.display?.displayId == decor.display?.displayId &&
-                    popup.hasWindowFocus() && visible(popup) && popup.descendants.any { view ->
-                        val node = view.createAccessibilityNodeInfo()
-                        view.isShown && node?.isChecked == true &&
-                            listOf(node.text, node.contentDescription).any { it?.toString()?.contains("Visual Mail") == true }
-                    }
-            }
-        }
-        capture.captureViewWindow(host, window, "debug-account-choice")
-        capture.onMain {
-            IsolatedVisualDisplay.beforeLocalInput(host, window)
-            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
-            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
-        }
-        await("debug account chooser cancelled") { capture.onMain { !window.isAttachedToWindow && decor.hasWindowFocus() } }
+    private fun exerciseDebugAccountChoice(host: Activity, capture: WindowCapture) {
+        // Only one synthetic account exists. The multi-option type picker exercises the same
+        // notification selector without triggering a notification or adding a second account.
+        val resource = host.resources.getIdentifier("debug_settings_notifications_system_notification", "string", host.packageName)
+        AnchoredChoiceFixture(host, capture).exercise(host.getString(resource), "debug-notification-choice")
     }
 
     private fun exerciseFolderFilter(host: Activity, decor: ViewGroup, capture: WindowCapture) {

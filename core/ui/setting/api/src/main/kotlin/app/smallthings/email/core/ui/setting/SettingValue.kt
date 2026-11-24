@@ -153,7 +153,7 @@ sealed interface SettingValue<T> : Setting {
     /**
      * A setting that allows the user to select a single option from a list of options.
      *
-     * Requires an edit view to select the option from the provided list of options.
+     * The dropdown applies an explicitly selected option directly from the setting row.
      *
      * @param id The unique identifier for the setting.
      * @param title A lambda that returns the title of the setting.
@@ -173,7 +173,7 @@ sealed interface SettingValue<T> : Setting {
         override val value: SelectOption,
         val options: ImmutableList<SelectOption>,
     ) : SettingValue<SelectOption> {
-        override val requiresEditView: Boolean = true
+        override val requiresEditView: Boolean = false
 
         data class SelectOption(
             val id: String,

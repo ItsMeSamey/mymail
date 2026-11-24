@@ -3,6 +3,7 @@ package app.smallthings.email.compat.feature.account.setup.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.view.Choreographer
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +67,9 @@ internal class NativeSetupScreen(
     private var stateContent: NativeSetupStateContent? = null
     internal var routeOwner: LifecycleOwner? = null
         private set
+    internal val dropdowns = ReverbDropdownOwner(this) {
+        !closed && routeOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+    }
     val content = LinearLayout(context).apply {
         orientation = VERTICAL
         val section = appearance.settingsSelectors.recordingSection
@@ -141,6 +145,7 @@ internal class NativeSetupScreen(
     private fun refreshEnvironment() {
         if (closed) return
         environment = context.reverbUiEnvironment()
+        dropdowns.bindTheme(environment)
         paletteBindings.forEach { it(environment) }
     }
 
@@ -257,6 +262,7 @@ internal class NativeSetupScreen(
         routeOwner = owner
         stateContent?.bindOwner(owner)
         owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) = dropdowns.dismiss()
             override fun onDestroy(owner: LifecycleOwner) {
                 fun close(view: View) {
                     if (view is ViewGroup) for (i in 0 until view.childCount) close(view.getChildAt(i))
@@ -270,6 +276,7 @@ internal class NativeSetupScreen(
     override fun close() {
         if (closed) return
         closed = true
+        dropdowns.close()
         paletteBindings.clear()
         stateContent?.close()
         scopeJob.cancel()
@@ -317,7 +324,7 @@ internal class SetupChoice<T>(
 ) {
     private var selected = selected
     private var options = options
-    val view = NativeSetupChoiceField(screen.context, { checkNotNull(screen.routeOwner) }, label,
+    val view = NativeSetupChoiceField(screen.context, screen.dropdowns, label,
         options = { this.options }, selected = { this.selected }, display = optionLabel, onChanged = changed)
     init { screen.onEnvironmentChanged { view.bind() } }
     fun bind(selected: T, options: List<T> = this.options) {

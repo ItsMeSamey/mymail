@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import app.smallthings.email.core.featureflag.FeatureFlagKey
 import app.smallthings.email.core.ui.navigation.NativeRouteScope
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
@@ -38,7 +39,11 @@ import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlag
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsRoute
 import app.smallthings.email.feature.debug.settings.notification.DebugNotificationSectionContract
 import app.smallthings.email.feature.debug.settings.notification.DebugNotificationSectionViewModel
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.notification.api.content.Notification
 import app.smallthings.email.feature.notification.api.content.MailNotification
+import kotlin.reflect.KClass
+import smallthingz.ui.common.DropdownContent
 import org.koin.core.context.GlobalContext
 import smallthingz.ui.components.NativeFloatingDialog
 import smallthingz.ui.components.NativeFloatingDialogContent
@@ -46,9 +51,6 @@ import smallthingz.ui.components.NativeFloatingPanelSurface
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeChoice
-import smallthingz.ui.components.NativeChip
-import smallthingz.ui.components.NativeChoiceSemantics
-import smallthingz.ui.components.NativeChoiceStyle
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.components.NativeMaterialButtonView
@@ -115,9 +117,24 @@ private class NativeDebugSettingsScreen(
         addView(NativeButtonTouchTarget(apply), LinearLayout.LayoutParams(-2, -2))
     }
     private val retainedFlags = linkedMapOf<FeatureFlagKey, FlagRow>()
-    private val accountSelector = NativeSettingsRow(context, palette)
-    private val systemSelector = NativeSettingsRow(context, palette)
-    private val inAppSelector = NativeSettingsRow(context, palette)
+    private val dropdowns = ReverbDropdownOwner(view) {
+        acceptsTabInput(SecretDebugSettingsRoute.Tab.Notification) && dialog == null
+    }
+    private val accountSelector = DebugChoice<AccountId>(R.string.debug_settings_notifications_common_notification_information) { id ->
+        notificationViewModel.state.value.accounts.find { it.id == id }?.let {
+            notificationViewModel.event(NotificationEvent.SelectAccount(it))
+        }
+    }
+    private val systemSelector = DebugChoice<KClass<out Notification>>(R.string.debug_settings_notifications_system_notification) { type ->
+        if (type in notificationViewModel.state.value.systemNotificationTypes) {
+            notificationViewModel.event(NotificationEvent.SelectNotificationType(type))
+        }
+    }
+    private val inAppSelector = DebugChoice<KClass<out Notification>>(R.string.debug_settings_notifications_in_app_notification) { type ->
+        if (type in notificationViewModel.state.value.inAppNotificationTypes) {
+            notificationViewModel.event(NotificationEvent.SelectNotificationType(type))
+        }
+    }
     private val systemTrigger = button(R.string.debug_settings_notifications_trigger_notification, true) {
         notificationViewModel.event(NotificationEvent.TriggerSystemNotification)
     }
@@ -183,10 +200,17 @@ private class NativeDebugSettingsScreen(
         )
         scope.lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = syncExpansionRuntime()
-            override fun onStop(owner: LifecycleOwner) = expansionRuntime.setStarted(false)
+            override fun onStop(owner: LifecycleOwner) {
+                dropdowns.dismiss()
+                expansionRuntime.setStarted(false)
+            }
             override fun onDestroy(owner: LifecycleOwner) {
                 expansionsClosed = true
                 view.removeOnAttachStateChangeListener(expansionAttachment)
+                accountSelector.close()
+                systemSelector.close()
+                inAppSelector.close()
+                dropdowns.close()
                 tabTarget.close()
                 singleMailExpansion.close()
                 statusExpansion.close()
@@ -231,6 +255,7 @@ private class NativeDebugSettingsScreen(
         tabs.onSelectionRequest = { id ->
             val tab = SecretDebugSettingsRoute.Tab.entries.firstOrNull { it.name == id }
             if (tab != null) {
+                if (tab != selectedTab) dropdowns.dismiss()
                 selectedTab = tab
                 bindTab()
             }
@@ -349,14 +374,11 @@ private class NativeDebugSettingsScreen(
     }
 
     private fun createNotificationPanel() {
-        notifications.addView(heading(R.string.debug_settings_notifications_common_notification_information))
         notifications.addView(accountSelector)
-        notifications.addView(heading(R.string.debug_settings_notifications_system_notification))
         notifications.addView(systemSelector)
         notifications.addView(NativeButtonTouchTarget(systemTrigger))
         singleMailFields.addView(ui.appearance.joinedFields.createGroup(context, ui.colors, sender, subject, summary, preview).view)
         notifications.addView(singleMailExpansion)
-        notifications.addView(heading(R.string.debug_settings_notifications_in_app_notification))
         notifications.addView(inAppSelector)
         notifications.addView(NativeButtonTouchTarget(inAppTrigger))
         statusContent.addView(heading(R.string.debug_settings_notification_status_log))
@@ -366,27 +388,14 @@ private class NativeDebugSettingsScreen(
     }
 
     private fun bindNotifications(state: DebugNotificationSectionContract.State) {
-        val loading = context.getString(R.string.debug_settings_notifications_loading)
-        accountSelector.bind(title = state.selectedAccount?.let { it.id.toString().take(4) + ".." +
-            it.id.toString().takeLast(4) + " - " + it.name } ?: loading, onClick = {
-            val accounts = notificationViewModel.state.value.accounts
-            choose(context.getString(R.string.debug_settings_notifications_common_notification_information),
-                accounts.map { it.name }, accounts.indexOfFirst { it.id == state.selectedAccount?.id }) { index -> notificationViewModel.event(NotificationEvent.SelectAccount(accounts[index])) }
-        })
-        systemSelector.bind(title = state.selectedSystemNotificationType?.simpleName ?: loading, onClick = {
-            val types = notificationViewModel.state.value.systemNotificationTypes
-            choose(context.getString(R.string.debug_settings_notifications_system_notification),
-                types.map { it.simpleName.orEmpty() }, types.indexOfFirst { it == state.selectedSystemNotificationType }) { index ->
-                notificationViewModel.event(NotificationEvent.SelectNotificationType(types[index]))
-            }
-        })
-        inAppSelector.bind(title = state.selectedInAppNotificationType?.simpleName ?: loading, onClick = {
-            val types = notificationViewModel.state.value.inAppNotificationTypes
-            choose(context.getString(R.string.debug_settings_notifications_in_app_notification),
-                types.map { it.simpleName.orEmpty() }, types.indexOfFirst { it == state.selectedInAppNotificationType }) { index ->
-                notificationViewModel.event(NotificationEvent.SelectNotificationType(types[index]))
-            }
-        })
+        dropdowns.bindTheme()
+        val accounts = state.accounts.associateBy { it.id }
+        accountSelector.bind(state.selectedAccount?.id, accounts.keys.toList()) { id ->
+            val value = id.toString()
+            value.take(4) + ".." + value.takeLast(4) + " - " + accounts[id]?.name.orEmpty()
+        }
+        systemSelector.bind(state.selectedSystemNotificationType, state.systemNotificationTypes) { it.simpleName.orEmpty() }
+        inAppSelector.bind(state.selectedInAppNotificationType, state.inAppNotificationTypes) { it.simpleName.orEmpty() }
         systemTrigger.bind(context.getString(R.string.debug_settings_notifications_trigger_notification),
             state.selectedAccount != null && state.selectedSystemNotificationType != null, context.nativeButtonPalette())
         inAppTrigger.bind(context.getString(R.string.debug_settings_notifications_trigger_notification),
@@ -429,6 +438,10 @@ private class NativeDebugSettingsScreen(
     }
 
     private fun requestBack() {
+        if (dropdowns.isExpanded) {
+            dropdowns.dismiss()
+            return
+        }
         if (flagViewModel.state.value.pendingOverrides.isEmpty()) {
             onNavigateBack()
             return
@@ -448,32 +461,35 @@ private class NativeDebugSettingsScreen(
             content.addView(ReverbSheetActionRow(content.context, listOf(leave, stay)), LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = dp(ui.appearance.modals.sheet.actionsGapDp)
             })
-            emptyList()
         }
     }
 
-    private fun choose(title: String, items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-        if (items.isEmpty()) return
-        showDialog(title) { content, dismiss ->
-            items.mapIndexed { index, label ->
-                NativeChip(content.context, palette, NativeChoiceStyle(minHeightDp = 48f, outlined = false),
-                    NativeChoiceSemantics.RADIO).apply {
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    bind(label, index == selected)
-                    onActivationRequest = {
-                        if (dialog?.isShowing != true) false else {
-                            dismiss()
-                            onSelect(index)
-                            true
-                        }
-                    }
-                    content.addView(this, LinearLayout.LayoutParams(-1, -2))
-                }
-            }
+    private inner class DebugChoice<T : Any>(titleRes: Int, onSelected: (T) -> Unit) :
+        FrameLayout(this@NativeDebugSettingsScreen.context), AutoCloseable {
+        private val label = context.getString(titleRes)
+        private val loading = context.getString(R.string.debug_settings_notifications_loading)
+        private val readOnly = NativeSettingsRow(context, palette)
+        private val field = dropdowns.field(context, DropdownContent<T?>(label, null, emptyList()) { loading }) { value ->
+            if (value != null) onSelected(value)
         }
+
+        init {
+            addView(readOnly)
+            addView(field.view)
+        }
+
+        fun bind(selected: T?, options: List<T>, name: (T) -> String) {
+            val content = DropdownContent<T?>(label, selected, options) { it?.let(name) ?: loading }
+            field.bind(content)
+            val fixed = options.none { it != selected }
+            readOnly.visibility = if (fixed) View.VISIBLE else View.GONE
+            readOnly.bind(title = label, detail = content.optionLabel(selected))
+        }
+
+        override fun close() = field.close()
     }
 
-    private fun showDialog(title: String, build: (LinearLayout, () -> Unit) -> List<AutoCloseable>) {
+    private fun showDialog(title: String, build: (LinearLayout, () -> Unit) -> Unit) {
         if (dialog != null) return
         lateinit var window: NativeFloatingDialog
         window = NativeFloatingDialog(view, context.resources.displayMetrics.density, onDismiss = {
@@ -489,7 +505,7 @@ private class NativeDebugSettingsScreen(
                 contentDescription = title
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(recipe.headingGapDp) })
             val firstDialogButton = buttons.size
-            val ownedInputs = build(content) { dismiss(); dialog = null }
+            build(content) { dismiss(); dialog = null }
             val ownedButtons = buttons.drop(firstDialogButton)
             val viewport = ScrollView(dialogContext).apply {
                 setPadding(dp(recipe.horizontalPaddingDp.toFloat()), dp(recipe.topPaddingDp.toFloat()),
@@ -503,7 +519,6 @@ private class NativeDebugSettingsScreen(
                 panel,
                 bindWindowAccessibility = { it.contentDescription = title },
                 dispose = {
-                    ownedInputs.forEach { it.close() }
                     ownedButtons.forEach { it.close(); buttons.remove(it) }
                 },
             )

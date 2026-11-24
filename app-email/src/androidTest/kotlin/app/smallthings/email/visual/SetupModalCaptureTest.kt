@@ -33,7 +33,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeToggleRow
 import smallthingz.ui.text.view.ParagraphView
 
@@ -154,23 +153,10 @@ class SetupModalCaptureTest {
         val brand = object : BrandNameProvider { override val brandName = "Email" }
         capture.onMain { owner.setContentView(SpecialFoldersScreen(owner, owner, {}, {}, model, brand)) }
         try {
-            val root = owner.window.decorView as ViewGroup
-            fun dropdown() = root.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull { visible(it) }
-            await { capture.onMain { root.hasWindowFocus() && dropdown() != null } }
-            val before = capture.onMain { WindowInspector.getGlobalWindowViews().toList() }
-            capture.onMain {
-                IsolatedVisualDisplay.beforeLocalInput(owner, root)
-                check(checkNotNull(dropdown()).performClick())
-            }
-            val popup = newWindow(owner, capture, before)
-            capture.captureViewWindow(owner, popup, "setup-folder-choices")
-            capture.onMain {
-                val label = owner.getString(SetupR.string.account_setup_special_folders_folder_none)
-                val option = popup.descendants.filterIsInstance<ParagraphView>().single { it.getText() == label }
-                IsolatedVisualDisplay.beforeLocalInput(owner, popup)
-                check((option.parent as View).performClick())
-            }
-            await { capture.onMain { !popup.isAttachedToWindow && model.state.value.formState.selectedArchiveSpecialFolderOption == none } }
+            val title = owner.getString(SetupR.string.account_setup_special_folders_archive_folder_label)
+            AnchoredChoiceFixture(owner, capture).exercise(title, "setup-folder-choices",
+                readValue = { model.state.value.formState.selectedArchiveSpecialFolderOption.toString() }, restore = false)
+            check(model.state.value.formState.selectedArchiveSpecialFolderOption == none)
         } finally {
             capture.onMain { owner.setContentView(FrameLayout(owner)) }
         }

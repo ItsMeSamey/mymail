@@ -26,6 +26,15 @@ User instructions take precedence over inherited upstream conventions.
   site and theme its complete content: padding, typography, surfaces, state
   colors, actions and scrolling. Record Android- and provider-owned surfaces
   separately in the verification ledger.
+- Use the library's retained Email dropdown for single-value choices. Open it
+  directly from its field instead of wrapping a dropdown in a dialog. Browsing
+  options must not persist changes; commit an explicit selection through the
+  existing owner and rebind authoritative state. Keep editors, multi-choice
+  drafts, confirmations and progress in their appropriate sheets.
+- Reusable mail presentation belongs in `smallthingz.ui.email` in the shared
+  Kotlin UI library, alongside Common and Reverb. Email owns content, stable
+  identities, validation, persistence and account/message operations. Consume
+  shared components rather than copying their paint, layout or motion.
 - Main settings expose former General submenus directly. Backup, import/export
   and account-specific settings remain. Get Help, Support and About are absent.
 - Do not add telemetry, analytics, donation prompts or upstream promotional links.
@@ -91,7 +100,9 @@ User instructions take precedence over inherited upstream conventions.
   Build only on RD in /mnt/downloads/dev/ai/email; keep each running build on its exact
   checked-out revision. Run Android tests on the physical ADB device attached to RD/DC.
   Transfer the final APK to CM for signing and installation for user review.
-  Keep signing keys on CM. Do not modify Injector, Control or shared library checkouts.
+  Keep signing keys on CM. Do not modify Injector or Control. For explicitly
+  requested shared UI work, use an isolated library checkout and separately
+  reviewed commits, preserve other consumers, and update Email's exact source pin.
 - Keep changes focused and reviewable. Delete obsolete modules only after removing
   callers, dependency edges and build includes.
 - Do not run `scripts/rename-fork.py --apply` while other authors or builds are active.
