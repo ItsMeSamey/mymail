@@ -67,12 +67,14 @@ interface MessageListFragmentBridgeContract {
         /**
          * @param search The search query that defines which messages to display.
          * @param isThreadDisplay Whether this list displays a single thread.
-         * @param threadedList Whether messages are grouped into conversations.
+         * @param threadedList Initial conversation grouping preference.
+         * @param allowThreading Whether this route can group conversations when the setting changes.
          */
         fun newInstance(
             search: LocalMessageSearch,
             isThreadDisplay: Boolean,
             threadedList: Boolean,
+            allowThreading: Boolean = !isThreadDisplay,
         ): MessageListFragmentBridgeContract
     }
 
