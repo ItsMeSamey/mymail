@@ -21,6 +21,8 @@ class MessageListCache private constructor(private val accountId: AccountId) {
     private val threadCache = mutableMapOf<ThreadId, MutableMap<Flag, FlagValue>>()
     private val hiddenMessageCache = mutableMapOf<MessageId, FolderId>()
 
+    private val pendingMoves = mutableMapOf<Pair<MessageId, FolderId>, Int>()
+
     fun getFlagForMessage(messageId: Long, flag: Flag): Boolean? {
         synchronized(messageCache) {
             val columnMap = messageCache[messageId]
@@ -100,10 +102,32 @@ class MessageListCache private constructor(private val accountId: AccountId) {
         notifyChange()
     }
 
+    fun hideForMove(messages: List<LocalMessage>): () -> Unit {
+        val keys = messages.map { it.databaseId to it.folder.databaseId }.toSet()
+        synchronized(hiddenMessageCache) {
+            for (key in keys) {
+                pendingMoves[key] = pendingMoves.getOrDefault(key, 0) + 1
+            }
+        }
+        notifyChange()
+        var released = false
+        return release@{
+            synchronized(hiddenMessageCache) {
+                if (released) return@release
+                released = true
+                for (key in keys) {
+                    val count = pendingMoves.getValue(key)
+                    if (count == 1) pendingMoves.remove(key) else pendingMoves[key] = count - 1
+                }
+            }
+            notifyChange()
+        }
+    }
+
     fun isMessageHidden(messageId: Long, folderId: Long): Boolean {
         synchronized(hiddenMessageCache) {
             val hiddenInFolder = hiddenMessageCache[messageId]
-            return hiddenInFolder == folderId
+            return hiddenInFolder == folderId || pendingMoves.containsKey(messageId to folderId)
         }
     }
 
@@ -133,7 +157,7 @@ class MessageListCache private constructor(private val accountId: AccountId) {
     }
 
     private fun isHiddenMessageCacheEmpty(): Boolean {
-        return synchronized(hiddenMessageCache) { hiddenMessageCache.isEmpty() }
+        return synchronized(hiddenMessageCache) { hiddenMessageCache.isEmpty() && pendingMoves.isEmpty() }
     }
 
     private fun notifyChange() {

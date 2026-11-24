@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.controller;
 
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -10,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 import android.content.Context;
 
+import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore;
 import app.smallthings.email.legacy.FakeLegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
@@ -298,6 +301,84 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
         assertTrue(drained.await(3, TimeUnit.SECONDS));
         verify(localStore).setFlag(ids, Flag.SEEN, true);
         verify(localStore, org.mockito.Mockito.times(2)).isMessageUnread(id);
+    }
+
+    @Test
+    public void moveWithUnsupportedBackend_restoresSelectedRowAfterQueueDrains() throws Exception {
+        MessageReference reference = new MessageReference(accountId, FOLDER_ID, "41");
+        List<MessageReference> selected = Collections.singletonList(reference);
+        when(localFolder.getMessagesByReference(selected)).thenReturn(Collections.singletonList(localNewMessage1));
+        when(localNewMessage1.getDatabaseId()).thenReturn(41L);
+        when(localNewMessage1.getFolder()).thenReturn(localFolder);
+        when(backend.getSupportsMove()).thenReturn(false);
+
+        MessageListCache cache = MessageListCache.getCache(accountId);
+        CountDownLatch unblock = new CountDownLatch(1);
+        CountDownLatch drained = new CountDownLatch(1);
+        controller.putBackground("pause before move", null, () -> {
+            try {
+                unblock.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            controller.moveMessages(accountId, FOLDER_ID, selected, SENT_FOLDER_ID);
+            assertTrue(cache.isMessageHidden(41L, FOLDER_ID));
+        } finally {
+            unblock.countDown();
+        }
+        controller.putBackground("drain", null, drained::countDown);
+        assertTrue(drained.await(10, TimeUnit.SECONDS));
+        assertFalse(cache.isMessageHidden(41L, FOLDER_ID));
+    }
+
+    @Test
+    public void moveOfMixedSelection_releasesLocalOnlyRowAfterMovingServerRow() throws Exception {
+        List<MessageReference> selected = Arrays.asList(
+            new MessageReference(accountId, FOLDER_ID, "41"), new MessageReference(accountId, FOLDER_ID, "FAKE42")
+        );
+        when(localFolder.getMessagesByReference(selected)).thenReturn(Arrays.asList(localNewMessage1, localNewMessage2));
+        when(localNewMessage1.getUid()).thenReturn("41");
+        when(localNewMessage1.getDatabaseId()).thenReturn(41L);
+        when(localNewMessage1.getFolder()).thenReturn(localFolder);
+        when(localNewMessage2.getUid()).thenReturn("FAKE42");
+        when(localNewMessage2.getDatabaseId()).thenReturn(42L);
+        when(localNewMessage2.getFolder()).thenReturn(localFolder);
+        when(backend.getSupportsMove()).thenReturn(true);
+        when(localStore.getFolder(SENT_FOLDER_ID)).thenReturn(sentFolder);
+        when(localFolder.getMessagesByUids(Collections.singletonList("41"))).thenReturn(Collections.singletonList(localNewMessage1));
+        ListenableMessageStore store = mock(ListenableMessageStore.class);
+        when(messageStoreManager.getMessageStore(accountId)).thenReturn(store);
+        when(store.moveMessages(Collections.singletonList(41L), SENT_FOLDER_ID)).thenReturn(Collections.singletonMap(41L, 51L));
+        when(store.getMessageServerIds(ArgumentMatchers.<Collection<Long>>any())).thenReturn(Collections.singletonMap(51L, "FAKE51"));
+
+        controller.moveMessages(accountId, FOLDER_ID, selected, SENT_FOLDER_ID);
+        CountDownLatch drained = new CountDownLatch(1);
+        controller.putBackground("drain", null, drained::countDown);
+        assertTrue(drained.await(10, TimeUnit.SECONDS));
+        verify(store).moveMessages(Collections.singletonList(41L), SENT_FOLDER_ID);
+        MessageListCache cache = MessageListCache.getCache(accountId);
+        assertFalse(cache.isMessageHidden(41L, FOLDER_ID));
+        assertFalse(cache.isMessageHidden(42L, FOLDER_ID));
+    }
+
+    @Test
+    public void moveDestinationOpenFailure_restoresSelectedRow() throws Exception {
+        List<MessageReference> selected = Collections.singletonList(new MessageReference(accountId, FOLDER_ID, "41"));
+        when(localFolder.getMessagesByReference(selected)).thenReturn(Collections.singletonList(localNewMessage1));
+        when(localNewMessage1.getDatabaseId()).thenReturn(41L);
+        when(localNewMessage1.getFolder()).thenReturn(localFolder);
+        when(backend.getSupportsMove()).thenReturn(true);
+        when(localStore.getFolder(SENT_FOLDER_ID)).thenReturn(sentFolder);
+        doThrow(new MessagingException("destination unavailable")).when(sentFolder).open();
+
+        controller.moveMessages(accountId, FOLDER_ID, selected, SENT_FOLDER_ID);
+        CountDownLatch drained = new CountDownLatch(1);
+        controller.putBackground("drain", null, drained::countDown);
+        assertTrue(drained.await(10, TimeUnit.SECONDS));
+        verify(sentFolder).open();
+        assertFalse(MessageListCache.getCache(accountId).isMessageHidden(41L, FOLDER_ID));
     }
 
     @Test

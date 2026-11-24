@@ -138,6 +138,21 @@ class MessageListCacheTest {
     }
 
     @Test
+    fun `finishing a move preserves concurrent move and delete suppression`() {
+        val first = cache.hideForMove(listOf(localMessage, localMessage))
+        val second = cache.hideForMove(listOf(localMessage))
+        first()
+        first()
+        assertThat(cache.isMessageHidden(MESSAGE_ID, FOLDER_ID)).isTrue()
+        cache.hideMessages(listOf(localMessage))
+        second()
+        second()
+        assertThat(cache.isMessageHidden(MESSAGE_ID, FOLDER_ID)).isTrue()
+        cache.unhideMessages(listOf(localMessage))
+        assertThat(cache.isEmpty()).isTrue()
+    }
+
+    @Test
     fun `isMessageHidden() returns true for hidden message`() {
         cache.hideMessages(listOf(localMessage))
 
