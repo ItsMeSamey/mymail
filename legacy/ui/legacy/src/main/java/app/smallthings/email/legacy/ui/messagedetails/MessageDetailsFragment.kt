@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import app.smallthings.email.legacy.ui.messageview.NativeReaderMenu
 import androidx.fragment.app.setFragmentResult
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.legacy.activity.MessageCompose
@@ -305,11 +306,16 @@ class MessageDetailsFragment : DialogFragment() {
     private fun showOverflowMenu(view: View, participant: Participant) {
         participantMenu?.close()
         val entries = buildList {
-            add(NativeReaderMenu.Entry(R.id.compose_to, getString(R.string.action_compose_message_to)))
-            add(NativeReaderMenu.Entry(R.id.copy_email_address, getString(R.string.action_copy_email_address)))
+            add(NativeReaderMenu.Entry(
+                R.id.compose_to, getString(R.string.action_compose_message_to), Icons.Outlined.Edit,
+            ))
+            add(NativeReaderMenu.Entry(
+                R.id.copy_email_address, getString(R.string.action_copy_email_address), Icons.Outlined.ContentCopy,
+            ))
             if (participant.address.personal != null) {
                 add(NativeReaderMenu.Entry(
                     R.id.copy_name_and_email_address, getString(R.string.action_copy_name_and_email_address),
+                    Icons.Outlined.ContentCopy,
                 ))
             }
         }

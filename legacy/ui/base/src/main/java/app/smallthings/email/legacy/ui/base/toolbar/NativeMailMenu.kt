@@ -171,7 +171,11 @@ class NativeMailMenu @JvmOverloads constructor(
                     })
                 }
                 rows.forEach { row ->
-                    val ink = if (row.enabled) colors.ink else colors.muted
+                    val ink = when {
+                        !row.enabled -> colors.muted
+                        row.item.groupId == R.id.native_menu_destructive -> colors.error
+                        else -> colors.ink
+                    }
                     val icon = if (row.checkable && row.checked)
                         ContextCompat.getDrawable(anchor.context, R.drawable.native_menu_check) else row.icon
                     add(NativeMenuAction<MenuIcon?>(

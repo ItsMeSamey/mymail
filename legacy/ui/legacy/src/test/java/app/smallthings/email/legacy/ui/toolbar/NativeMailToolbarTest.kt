@@ -9,10 +9,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.MenuProvider
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
@@ -37,6 +40,7 @@ import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.ConscryptMode
+import smallthingz.ui.animation.view.ViewColorTransition
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.text.view.ParagraphView
 
@@ -154,6 +158,54 @@ class NativeMailToolbarTest {
             menu.rebind()
             assertFalse((labels.first().parent as View).createAccessibilityNodeInfo().isChecked)
             assertTrue((labels.last().parent as View).createAccessibilityNodeInfo().isChecked)
+        }
+    }
+
+    @Test
+    fun listOverflowAlignsActionIconsAndUsesErrorInkOnlyForDeletion() {
+        activity.menuInflater.inflate(R.menu.message_list_option_menu, toolbar.menu)
+        val overflowIds = setOf(R.id.select_all, R.id.mark_all_as_read, R.id.empty_trash)
+        for (index in 0 until toolbar.menu.size()) {
+            val item = toolbar.menu.getItem(index)
+            item.isVisible = item.itemId in overflowIds
+        }
+
+        NativeMailMenu(toolbar, toolbar.menu).use { menu ->
+            menu.show()
+            assertTrue(menu.isShowing)
+            val root = ReflectionHelpers.getField<View>(menu, "popup")
+            val labels = descendants(root).filterIsInstance<ParagraphView>().toList()
+            val strings = listOf(R.string.batch_select_all, R.string.mark_all_as_read, R.string.empty_trash_action)
+            assertEquals(strings.map(activity::getString), labels.map(ParagraphView::getText))
+
+            val palette = activity.reverbUiEnvironment().colors
+            val ink = labels.map { label ->
+                ReflectionHelpers.getField<ViewColorTransition>(label, "colorTransition").color(0)
+            }
+            assertEquals(listOf(palette.ink, palette.ink, palette.error), ink)
+
+            val leadingIconBounds = labels.map { label ->
+                val row = label.parent as ViewGroup
+                row.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY), 0)
+                row.layout(0, 0, row.measuredWidth, row.measuredHeight)
+                val icon = descendants(row).filterIsInstance<ImageView>().single()
+                assertTrue("Action icon must be present for ${label.getText()}", icon.drawable != null)
+                assertTrue("Action icon must have a gap before its label", label.left > icon.right)
+                listOf(icon.left, icon.right, label.left)
+            }
+            assertEquals(1, leadingIconBounds.distinct().size)
+        }
+    }
+
+    @Test
+    fun readerOverflowAndRefileActionsHaveIcons() {
+        activity.menuInflater.inflate(R.menu.message_view_option_menu, toolbar.menu)
+        val readerItems = (0 until toolbar.menu.size()).map(toolbar.menu::getItem)
+        val refile = checkNotNull(toolbar.menu.findItem(R.id.refile).subMenu)
+        val refileItems = (0 until refile.size()).map(refile::getItem)
+
+        (readerItems + refileItems).forEach { item ->
+            assertTrue("Action icon must be present for ${item.title}", item.icon != null)
         }
     }
 

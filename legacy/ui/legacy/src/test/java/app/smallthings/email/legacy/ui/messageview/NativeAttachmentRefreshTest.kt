@@ -9,7 +9,6 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.android.account.LegacyAccount
-import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
@@ -32,9 +31,12 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito
-import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.same
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -94,7 +96,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     }
 
     @Test
-    fun `released reader frame ignores delayed page completion and destroys WebView once`() {
+    fun `reader loads only the selected document and releases the WebView once`() {
         val top = MessageTopView(activity, null)
         val frame = LinearLayout(activity)
         val animator = ToolableViewAnimator(activity).apply { repeat(3) { addView(View(activity)) } }
@@ -110,24 +112,22 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         top.setMessageReaderViewModel(model)
         top.setAttachmentCallback(callback)
         val account = mock<LegacyAccount>()
-        whenever(account.showPictures).thenReturn(ShowPictures.NEVER)
         val resolver = mock<AttachmentResolver>()
         val info = MessageViewInfo(mock(), false, null, null, false, "body", null, emptyList(),
             null, resolver, null, emptyList(), null)
         val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
-        val completion = argumentCaptor<MessageWebView.OnPageFinishedListener>()
 
         top.showMessage(account, info)
-        verify(web).displayHtmlContentWithInlineAttachments(eq("body"), same(resolver), completion.capture())
+        verify(web).displayHtmlContentWithInlineAttachments(any(), anyOrNull(), anyOrNull())
+        verify(web).displayHtmlContentWithInlineAttachments(eq("body"), same(resolver), isNull())
+        verify(account, never()).showPictures
         assertSame(frame, container.parent)
-        completion.firstValue.onPageFinished()
         assertEquals(2, animator.displayedChild)
 
         animator.displayedChild = 0
         top.releaseMessageContent()
         top.releaseMessageContent()
         container.release()
-        completion.firstValue.onPageFinished()
         assertNull(container.parent)
         assertEquals(0, frame.childCount)
         assertEquals(0, host.childCount)
@@ -356,7 +356,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     private fun cards() = host.getChildAt(0) as ViewGroup
     private fun cardAt(index: Int) = cards().getChildAt(index)
-    private fun reset() = ReflectionHelpers.callInstanceMethod<Unit>(container, "resetView")
+    private fun reset() = ReflectionHelpers.callInstanceMethod<Unit>(container, "clearMessageBindings")
     private fun descendants(view: View): Sequence<View> = sequence {
         yield(view)
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))

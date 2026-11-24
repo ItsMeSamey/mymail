@@ -44,7 +44,6 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView
-import app.smallthings.email.legacy.view.MessageWebView.OnPageFinishedListener
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.android.contact.ContactIntentHelper
@@ -73,7 +72,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private lateinit var unsignedTextDivider: View
     private lateinit var unsignedText: NativeXmlTextView
 
-    private var isShowingPictures = false
     private var released = false
     private var currentHtmlText: String? = null
     private var attachmentReaderViewModel: MessageReaderViewContract.ViewModel<Part>? = null
@@ -420,7 +418,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     private fun setLoadPictures(enable: Boolean) {
         messageContentView.blockNetworkData(!enable)
-        isShowingPictures = enable
     }
 
     fun showPictures() {
@@ -428,18 +425,17 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         refreshDisplayedContent()
     }
 
-    fun displayMessageViewContainer(
+    internal fun displayMessageViewContainer(
         messageViewInfo: MessageViewInfo,
         renderPlainFormat: Boolean,
-        onRenderingFinishedListener: OnRenderingFinishedListener,
-        loadPictures: Boolean,
+        allowRemotePictures: () -> Boolean,
         hideUnsignedTextDivider: Boolean,
         attachmentCallback: AttachmentViewCallback?,
         messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>,
     ) {
+        // Each document owns its WebView, resolver and decision about remote images.
+        check(!released && currentHtmlText == null)
         this.attachmentCallback = attachmentCallback
-
-        resetView()
 
         val messageText = if (!renderPlainFormat) {
             messageViewInfo.text
@@ -456,42 +452,28 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             attachments[it.internalUri] = it
             readerAttachments += it
         }
-        renderAttachments(messageReaderViewModel, messageViewInfo)
 
-        if (messageText != null && !isShowingPictures && !renderPlainFormat) {
-            if (Utility.hasExternalImages(messageText)) {
-                if (loadPictures) {
-                    setLoadPictures(true)
-                } else {
-                    hasHiddenExternalImages = true
-                }
+        if (!renderPlainFormat && messageText != null && Utility.hasExternalImages(messageText)) {
+            if (allowRemotePictures()) {
+                setLoadPictures(true)
+            } else {
+                hasHiddenExternalImages = true
             }
         }
 
         val textToDisplay = messageText
             ?: displayHtml.wrapStatusMessage(context.getString(R.string.webview_empty_message))
 
-        displayHtmlContentWithInlineAttachments(
-            htmlText = textToDisplay,
-            attachmentResolver = messageViewInfo.attachmentResolver,
-            onPageFinishedListener = onRenderingFinishedListener::onLoadFinished,
-        )
+        currentHtmlText = textToDisplay
+        currentAttachmentResolver = messageViewInfo.attachmentResolver
+        refreshDisplayedContent()
+        renderAttachments(messageReaderViewModel, messageViewInfo)
 
         if (!messageViewInfo.extraText.isNullOrEmpty()) {
             unsignedTextContainer.isVisible = true
             unsignedTextDivider.isGone = hideUnsignedTextDivider
             unsignedText.text = messageViewInfo.extraText
         }
-    }
-
-    private fun displayHtmlContentWithInlineAttachments(
-        htmlText: String,
-        attachmentResolver: AttachmentResolver,
-        onPageFinishedListener: OnPageFinishedListener,
-    ) {
-        currentHtmlText = htmlText
-        currentAttachmentResolver = attachmentResolver
-        messageContentView.displayHtmlContentWithInlineAttachments(htmlText, attachmentResolver, onPageFinishedListener)
     }
 
     private fun refreshDisplayedContent() {
@@ -597,17 +579,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         else if (child is ViewGroup) retireAttachmentChildren(child)
     }
 
-    private fun clearDisplayedContent() {
-        messageContentView.displayHtmlContentWithInlineAttachments(
-            htmlText = "",
-            attachmentResolver = null,
-            onPageFinishedListener = null,
-        )
-
-        unsignedTextContainer.isVisible = false
-        unsignedText.text = ""
-    }
-
     internal fun release() {
         if (released) return
         released = true
@@ -631,19 +602,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         currentAttachmentResolver = null
     }
 
-    private fun resetView() {
-        clearMessageBindings()
-        setLoadPictures(false)
-        /*
-         * Clear the WebView content
-         *
-         * For some reason WebView.clearView() doesn't clear the contents when the WebView changes
-         * its size because the button to download the complete message was previously shown and
-         * is now hidden.
-         */
-        clearDisplayedContent()
-    }
-
     fun refreshAttachmentThumbnail(attachment: AttachmentViewInfo) {
         // A late download must not update a later render, even if its URI or nullable Part matches.
         if (readerAttachments.none { it === attachment } || !attachment.isContentAvailable) return
@@ -659,10 +617,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         requestFocusNodeHref(message)
 
         return message.data.getString("url")
-    }
-
-    interface OnRenderingFinishedListener {
-        fun onLoadFinished()
     }
 
     companion object {

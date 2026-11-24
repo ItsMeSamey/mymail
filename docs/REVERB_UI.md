@@ -47,6 +47,12 @@ grouped settings, `colors.switchPalette` for toggles, and
 recipes where the surface is being reskinned. Do not change home/list geometry
 merely to make it match Reverb's unrelated home screen.
 
+Toolbar search retains the original flat inline query layout, readable text,
+and integrated search and clear controls. Expansion must notify the owning
+screen so search results, keyboard focus and Back follow the same state.
+Action menus use consistent semantic icons and ordinary ink for non-destructive
+commands; destructive ink is reserved for deletion, emptying and expunging.
+
 Retain views for the logical owner's lifetime. Rebind current values, callbacks,
 enabled state and palette on the same controls. Palette-only changes must not
 replace a sheet, clear text, restart a gesture or reset selection. Refresh
