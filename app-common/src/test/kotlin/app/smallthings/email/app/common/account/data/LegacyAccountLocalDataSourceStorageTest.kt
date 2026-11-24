@@ -1,5 +1,24 @@
 package app.smallthings.email.app.common.account.data
 
+import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
+import app.smallthings.email.compat.feature.account.edit.domain.usecase.GetAccountState
+import app.smallthings.email.compat.feature.account.edit.domain.usecase.LoadAccountState
+import app.smallthings.email.compat.feature.account.edit.domain.usecase.SaveServerSettings
+import app.smallthings.email.compat.feature.account.edit.ui.server.settings.modify.ModifyIncomingServerSettingsViewModel
+import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveIncomingServerSettingsViewModel
+import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract
+import app.smallthings.email.compat.feature.account.server.settings.featureAccountServerSettingsModule
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
+import app.smallthings.email.compat.feature.account.server.validation.domain.usecase.ValidateServerSettings
+import app.smallthings.email.legacy.account.AccountServerSettingsUpdater
+import app.smallthings.email.legacy.account.AccountStateLoader
+import app.smallthings.email.legacy.mail.server.ServerSettingsValidationResult
+import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdCustomName
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdCustomVersion
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.pathPrefix
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.containsExactly
@@ -29,7 +48,18 @@ import app.smallthings.email.feature.account.storage.legacy.serializer.ServerSet
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Test
+import org.koin.dsl.koinApplication
+import org.mockito.kotlin.mock
 import org.robolectric.RuntimeEnvironment
 
 /**
@@ -173,6 +203,123 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
         assertThat(actualInherited.isHideTimeZone).isEqualTo(false)
         testSubject.save(actualCustom.copy(isHideTimeZone = false))
         assertThat(testSubject.getById(inherited.id)).isEqualTo(actualInherited)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `custom client identity saves and reopens without changing the endpoint`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val koinApp = koinApplication { modules(featureAccountServerSettingsModule) }
+        Dispatchers.setMain(dispatcher)
+        try {
+            val base = createAccount()
+            val original = base.copy(
+                isFinishedSetup = true,
+                incomingServerSettings = base.incomingServerSettings.copy(
+                    host = "imap.example.invalid",
+                    extra = ImapStoreSettings.createExtra(
+                        autoDetectNamespace = false,
+                        pathPrefix = "Mailbox",
+                        useCompression = false,
+                        sendClientInfo = false,
+                    ),
+                ),
+            )
+            testSubject.save(original)
+            val accountManager = DefaultLegacyAccountManager(
+                accountStorage = testSubject,
+                accountCache = LegacyInMemoryAccountCache(),
+                accountDisplayOrderManager = mock(),
+                accountFolderUpdater = mock(),
+                backgroundDispatcher = dispatcher,
+            )
+            val staged = InMemoryAccountStateRepository()
+            val validator = koinApp.koin.get<IncomingServerSettingsContract.Validator>()
+            val edit = ModifyIncomingServerSettingsViewModel(
+                accountId = original.id,
+                accountStateLoader = LoadAccountState(AccountStateLoader(accountManager, dispatcher), staged),
+                validator = validator,
+                accountStateRepository = staged,
+            )
+            val editEffects = mutableListOf<IncomingServerSettingsContract.Effect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { edit.collectEffects { editEffects += it } }
+            edit.event(IncomingServerSettingsContract.Event.LoadAccountState)
+            advanceUntilIdle()
+            edit.event(IncomingServerSettingsContract.Event.ImapClientIdPresetChanged(ClientIdPresets.CUSTOM_KEY))
+            edit.event(IncomingServerSettingsContract.Event.ImapClientIdCustomNameChanged("  Synthetic Client  "))
+            edit.event(IncomingServerSettingsContract.Event.ImapClientIdCustomVersionChanged("  4.2  "))
+            edit.event(IncomingServerSettingsContract.Event.ImapSendClientInfoChanged(true))
+            edit.event(IncomingServerSettingsContract.Event.OnNextClicked)
+            advanceUntilIdle()
+            assertThat(editEffects).containsExactly(IncomingServerSettingsContract.Effect.NavigateNext)
+            val pending = requireNotNull(staged.getState().incomingServerSettings)
+            val updater = AccountServerSettingsUpdater(accountManager, dispatcher)
+            assertThat(updater.checkIncomingMailboxScope(original.id, pending)).isNull()
+
+            // The production validation use case dispatches to this fake IMAP transport. No socket is opened.
+            val checked = mutableListOf<ServerSettings>()
+            val validation = ValidateServerSettings(
+                authStateStorage = staged,
+                imapValidator = { settings, _ ->
+                    checked += settings
+                    ServerSettingsValidationResult.Success
+                },
+                pop3Validator = { _, _ -> error("Unexpected POP3 validation") },
+                smtpValidator = { _, _ -> error("Unexpected SMTP validation") },
+                coroutineDispatcher = dispatcher,
+            )
+            assertThat(validation.execute(pending)).isEqualTo(ServerSettingsValidationResult.Success)
+            assertThat(checked).containsExactly(pending)
+            val validated = checked.single()
+            assertThat(validated.copy(extra = emptyMap())).isEqualTo(original.incomingServerSettings.copy(extra = emptyMap()))
+            assertThat(validated.pathPrefix).isEqualTo(original.incomingServerSettings.pathPrefix)
+            assertThat(validated.clientIdPresetKey).isEqualTo(ClientIdPresets.CUSTOM_KEY)
+            assertThat(validated.clientIdCustomName).isEqualTo("Synthetic Client")
+            assertThat(validated.clientIdCustomVersion).isEqualTo("4.2")
+            assertThat(requireNotNull(testSubject.getById(original.id)).incomingServerSettings.clientIdCustomName).isNull()
+
+            val save = SaveIncomingServerSettingsViewModel(original.id, SaveServerSettings(GetAccountState(staged), updater))
+            val saveEffects = mutableListOf<SaveServerSettingsContract.Effect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { save.collectEffects { saveEffects += it } }
+            save.event(SaveServerSettingsContract.Event.SaveServerSettings)
+            advanceUntilIdle()
+            assertThat(save.state.value.error).isNull()
+            assertThat(saveEffects).containsExactly(SaveServerSettingsContract.Effect.NavigateNext)
+
+            val reopenedStorage = createTestSubject(createStorageProvider())
+            val persisted = requireNotNull(reopenedStorage.getById(original.id))
+            assertThat(persisted.incomingServerSettings.copy(extra = emptyMap()))
+                .isEqualTo(original.incomingServerSettings.copy(extra = emptyMap()))
+            assertThat(persisted.incomingServerSettings.pathPrefix).isEqualTo(original.incomingServerSettings.pathPrefix)
+            assertThat(persisted.outgoingServerSettings).isEqualTo(original.outgoingServerSettings)
+            assertThat(persisted.isSendClientInfoEnabled).isEqualTo(true)
+            val reopenedManager = DefaultLegacyAccountManager(
+                accountStorage = reopenedStorage,
+                accountCache = LegacyInMemoryAccountCache(),
+                accountDisplayOrderManager = mock(),
+                accountFolderUpdater = mock(),
+                backgroundDispatcher = dispatcher,
+            )
+            val reopenedState = InMemoryAccountStateRepository()
+            val reopened = ModifyIncomingServerSettingsViewModel(
+                accountId = original.id,
+                accountStateLoader = LoadAccountState(AccountStateLoader(reopenedManager, dispatcher), reopenedState),
+                validator = validator,
+                accountStateRepository = reopenedState,
+            )
+            reopened.event(IncomingServerSettingsContract.Event.LoadAccountState)
+            advanceUntilIdle()
+            assertThat(persisted.incomingServerSettings.clientIdPresetKey).isEqualTo(ClientIdPresets.CUSTOM_KEY)
+            assertThat(persisted.incomingServerSettings.clientIdCustomName).isEqualTo("Synthetic Client")
+            assertThat(persisted.incomingServerSettings.clientIdCustomVersion).isEqualTo("4.2")
+            assertThat(reopened.state.value.imapClientIdPresetKey).isEqualTo(ClientIdPresets.CUSTOM_KEY)
+            assertThat(reopened.state.value.imapClientIdCustomName.value).isEqualTo("Synthetic Client")
+            assertThat(reopened.state.value.imapClientIdCustomVersion.value).isEqualTo("4.2")
+            assertThat(reopened.state.value.imapSendClientInfo).isEqualTo(true)
+        } finally {
+            Dispatchers.resetMain()
+            koinApp.close()
+        }
     }
 
     @Test
