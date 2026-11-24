@@ -85,21 +85,33 @@ public class MessageCryptoHelper {
     private Intent userInteractionResultIntent;
     private State state;
     private CancelableBackgroundOperation cancelableBackgroundOperation;
-    private boolean isCancelled;
+    private volatile boolean isCancelled;
+    private OpenPgpError localFailure;
     private boolean processSignedOnly;
 
     private OpenPgpApi openPgpApi;
     private OpenPgpServiceConnection openPgpServiceConnection;
-    private OpenPgpApiFactory openPgpApiFactory;
+    private final OpenPgpApiFactory openPgpApiFactory;
+    private final ConnectionFactory connectionFactory;
 
 
     public MessageCryptoHelper(Context context, OpenPgpApiFactory openPgpApiFactory,
             AutocryptOperations autocryptOperations, @NonNull String openPgpProvider) {
+        this(context, openPgpApiFactory, autocryptOperations, openPgpProvider, OpenPgpServiceConnection::new);
+    }
+
+    MessageCryptoHelper(Context context, OpenPgpApiFactory openPgpApiFactory,
+            AutocryptOperations autocryptOperations, String openPgpProvider, ConnectionFactory connectionFactory) {
         this.context = context.getApplicationContext();
 
         this.autocryptOperations = autocryptOperations;
         this.openPgpApiFactory = openPgpApiFactory;
         this.openPgpProvider = openPgpProvider;
+        this.connectionFactory = connectionFactory;
+    }
+
+    interface ConnectionFactory {
+        OpenPgpServiceConnection create(Context context, String provider, OnBound listener);
     }
 
     public boolean isConfiguredForOpenPgpProvider(String openPgpProvider) {
@@ -108,6 +120,9 @@ public class MessageCryptoHelper {
 
     public void asyncStartOrResumeProcessingMessage(Message message, MessageCryptoCallback callback,
             OpenPgpDecryptionResult cachedDecryptionResult, boolean processSignedOnly) {
+        if (isCancelled) {
+            return;
+        }
         if (this.currentMessage != null) {
             reattachCallback(message, callback);
             return;
@@ -214,26 +229,34 @@ public class MessageCryptoHelper {
             return;
         }
 
-        while (state != State.FINISHED && partsToProcess.isEmpty()) {
-            findPartsForNextPass();
-        }
+        while (state != State.FINISHED) {
+            if (partsToProcess.isEmpty()) {
+                findPartsForNextPass();
+                continue;
+            }
 
-        if (state == State.FINISHED) {
-            callbackReturnResult();
+            currentCryptoPart = partsToProcess.peekFirst();
+            if (localFailure != null) {
+                if (currentCryptoPart.type != CryptoPartType.PLAIN_AUTOCRYPT) {
+                    annotateCryptoOperationFailure(localFailure);
+                }
+                partsToProcess.removeFirst();
+                currentCryptoPart = null;
+                continue;
+            }
+
+            if (!isBoundToCryptoProviderService()) {
+                if (openPgpServiceConnection == null) {
+                    connectToCryptoProviderService();
+                }
+            } else if (currentCryptoPart.type == CryptoPartType.PLAIN_AUTOCRYPT) {
+                processAutocryptHeaderForCurrentPart();
+            } else {
+                decryptOrVerifyCurrentPart();
+            }
             return;
         }
-
-        if (!isBoundToCryptoProviderService()) {
-            connectToCryptoProviderService();
-            return;
-        }
-
-        currentCryptoPart = partsToProcess.peekFirst();
-        if (currentCryptoPart.type == CryptoPartType.PLAIN_AUTOCRYPT) {
-            processAutocryptHeaderForCurrentPart();
-        } else {
-            decryptOrVerifyCurrentPart();
-        }
+        callbackReturnResult();
     }
 
     private boolean isBoundToCryptoProviderService() {
@@ -241,11 +264,14 @@ public class MessageCryptoHelper {
     }
 
     private void connectToCryptoProviderService() {
-        openPgpServiceConnection = new OpenPgpServiceConnection(context, openPgpProvider,
+        openPgpServiceConnection = connectionFactory.create(context, openPgpProvider,
                 new OnBound() {
 
                     @Override
                     public void onBound(IOpenPgpService2 service) {
+                        if (isCancelled || openPgpServiceConnection == null) {
+                            return;
+                        }
                         openPgpApi = openPgpApiFactory.createOpenPgpApi(context, service);
 
                         nextStep();
@@ -253,8 +279,9 @@ public class MessageCryptoHelper {
 
                     @Override
                     public void onError(Exception e) {
-                        // TODO actually handle (hand to ui, offer retry?)
-                        Log.e(TAG, "Couldn't connect to OpenPgpService");
+                        if (!isCancelled && openPgpServiceConnection != null) {
+                            failLocalProcessing("OpenPGP service unavailable");
+                        }
                     }
                 });
         openPgpServiceConnection.bindToService();
@@ -308,11 +335,16 @@ public class MessageCryptoHelper {
             }
 
             throw new IllegalStateException("Unknown crypto part type: " + cryptoPartType);
-        } catch (IOException e) {
-            Log.e(TAG, "I/O error while processing encrypted message");
-        } catch (MessagingException e) {
-            Log.e(TAG, "Message processing error");
+        } catch (IOException | MessagingException e) {
+            failLocalProcessing("OpenPGP message could not be processed");
         }
+    }
+
+    private void failLocalProcessing(String message) {
+        Log.w(TAG, message);
+        localFailure = new OpenPgpError(OpenPgpError.CLIENT_SIDE_ERROR, message);
+        releaseProviderConnection();
+        nextStep();
     }
 
     private void processAutocryptHeaderForCurrentPart() {
@@ -333,6 +365,7 @@ public class MessageCryptoHelper {
     }
 
     private void callAsyncInlineOperation(Intent intent) throws IOException {
+        CryptoPart operationPart = currentCryptoPart;
         OpenPgpDataSource dataSource = getDataSourceForEncryptedOrInlineData();
         OpenPgpDataSink<MimeBodyPart> dataSink = getDataSinkForDecryptedInlineData();
 
@@ -346,6 +379,9 @@ public class MessageCryptoHelper {
 
             @Override
             public void onReturn(Intent result, MimeBodyPart bodyPart) {
+                if (isCancelled || currentCryptoPart != operationPart) {
+                    return;
+                }
                 cancelableBackgroundOperation = null;
                 currentCryptoResult = result;
                 onCryptoOperationReturned(bodyPart);
@@ -354,10 +390,26 @@ public class MessageCryptoHelper {
     }
 
     public void cancelIfRunning() {
-        detachCallback();
+        if (isCancelled) {
+            return;
+        }
         isCancelled = true;
-        if (cancelableBackgroundOperation != null) {
-            cancelableBackgroundOperation.cancelOperation();
+        detachCallback();
+        queuedPendingIntent = null;
+        queuedResult = null;
+        userInteractionResultIntent = null;
+
+        CancelableBackgroundOperation operation = cancelableBackgroundOperation;
+        cancelableBackgroundOperation = null;
+        try {
+            if (operation != null) {
+                operation.cancelOperation();
+            }
+        } catch (RuntimeException e) {
+            // The provider library can attempt to close a pipe before its worker has created it.
+            Log.d(TAG, "OpenPGP operation could not be cancelled");
+        } finally {
+            cleanupAfterProcessingFinished();
         }
     }
 
@@ -380,6 +432,7 @@ public class MessageCryptoHelper {
     }
 
     private void callAsyncDecrypt(Intent intent) throws IOException {
+        CryptoPart operationPart = currentCryptoPart;
         OpenPgpDataSource dataSource = getDataSourceForEncryptedOrInlineData();
         OpenPgpDataSink<MimeBodyPart> openPgpDataSink = getDataSinkForDecryptedData();
 
@@ -387,6 +440,9 @@ public class MessageCryptoHelper {
                 new IOpenPgpSinkResultCallback<MimeBodyPart>() {
             @Override
             public void onReturn(Intent result, MimeBodyPart decryptedPart) {
+                if (isCancelled || currentCryptoPart != operationPart) {
+                    return;
+                }
                 cancelableBackgroundOperation = null;
                 currentCryptoResult = result;
                 onCryptoOperationReturned(decryptedPart);
@@ -401,14 +457,18 @@ public class MessageCryptoHelper {
     }
 
     private void callAsyncDetachedVerify(Intent intent) throws IOException, MessagingException {
+        CryptoPart operationPart = currentCryptoPart;
         OpenPgpDataSource dataSource = getDataSourceForSignedData(currentCryptoPart.part);
 
         byte[] signatureData = MessageCryptoStructureDetector.getSignatureData(currentCryptoPart.part);
         intent.putExtra(OpenPgpApi.EXTRA_DETACHED_SIGNATURE, signatureData);
 
-        openPgpApi.executeApiAsync(intent, dataSource, new IOpenPgpSinkResultCallback<Void>() {
+        Object task = openPgpApi.executeApiAsync(intent, dataSource, new IOpenPgpSinkResultCallback<Void>() {
             @Override
             public void onReturn(Intent result, Void dummy) {
+                if (isCancelled || currentCryptoPart != operationPart) {
+                    return;
+                }
                 cancelableBackgroundOperation = null;
                 currentCryptoResult = result;
                 onCryptoOperationReturned(null);
@@ -420,6 +480,9 @@ public class MessageCryptoHelper {
                 callbackProgress(current, max);
             }
         });
+        if (task instanceof CancelableBackgroundOperation) {
+            cancelableBackgroundOperation = (CancelableBackgroundOperation) task;
+        }
     }
 
     private OpenPgpDataSource getDataSourceForSignedData(final Part signedPart) {
@@ -439,11 +502,12 @@ public class MessageCryptoHelper {
     }
 
     private OpenPgpDataSource getDataSourceForEncryptedOrInlineData() {
+        CryptoPart operationPart = currentCryptoPart;
         return new OpenPgpApi.OpenPgpDataSource() {
             @Override
             public Long getSizeForProgress() {
-                Part part = currentCryptoPart.part;
-                CryptoPartType cryptoPartType = currentCryptoPart.type;
+                Part part = operationPart.part;
+                CryptoPartType cryptoPartType = operationPart.type;
                 Body body;
                 if (cryptoPartType == CryptoPartType.PGP_ENCRYPTED) {
                     Multipart multipartEncryptedMultipart = (Multipart) part.getBody();
@@ -464,8 +528,8 @@ public class MessageCryptoHelper {
             @WorkerThread
             public void writeTo(OutputStream os) throws IOException {
                 try {
-                    Part part = currentCryptoPart.part;
-                    CryptoPartType cryptoPartType = currentCryptoPart.type;
+                    Part part = operationPart.part;
+                    CryptoPartType cryptoPartType = operationPart.type;
                     if (cryptoPartType == CryptoPartType.PGP_ENCRYPTED) {
                         Multipart multipartEncryptedMultipart = (Multipart) part.getBody();
                         BodyPart encryptionPayloadPart = multipartEncryptedMultipart.getBodyPart(1);
@@ -489,6 +553,9 @@ public class MessageCryptoHelper {
             @Override
             @WorkerThread
             public MimeBodyPart processData(InputStream is) throws IOException {
+                if (isCancelled) {
+                    return null;
+                }
                 try {
                     FileFactory fileFactory =
                             DecryptedFileProvider.getFileFactory(context);
@@ -504,7 +571,7 @@ public class MessageCryptoHelper {
 
     private void onCryptoOperationReturned(MimeBodyPart decryptedPart) {
         if (currentCryptoResult == null) {
-            Log.e(TAG, "Internal error: we should have a result here!");
+            failLocalProcessing("OpenPGP did not return a result");
             return;
         }
 
@@ -520,10 +587,6 @@ public class MessageCryptoHelper {
         Log.d(TAG, "OpenPGP API decryptVerify result code: %d", resultCode);
 
         switch (resultCode) {
-            case INVALID_OPENPGP_RESULT_CODE: {
-                Log.e(TAG, "Internal error: no result code!");
-                break;
-            }
             case OpenPgpApi.RESULT_CODE_USER_INTERACTION_REQUIRED: {
                 handleUserInteractionRequest();
                 break;
@@ -536,6 +599,10 @@ public class MessageCryptoHelper {
                 handleCryptoOperationSuccess(outputPart);
                 break;
             }
+            default: {
+                failLocalProcessing("OpenPGP did not return a recognized result");
+                break;
+            }
         }
     }
 
@@ -546,7 +613,8 @@ public class MessageCryptoHelper {
             PendingIntent.class
         );
         if (pendingIntent == null) {
-            throw new AssertionError("Expecting PendingIntent on USER_INTERACTION_REQUIRED!");
+            failLocalProcessing("OpenPGP did not return a user interaction");
+            return;
         }
 
         callbackPendingIntent(pendingIntent);
@@ -574,7 +642,15 @@ public class MessageCryptoHelper {
             OpenPgpApi.RESULT_SIGNATURE,
             OpenPgpSignatureResult.class
         );
+        if (decryptionResult == null) {
+            failLocalProcessing("OpenPGP did not return a decryption status");
+            return;
+        }
         if (decryptionResult.getResult() == OpenPgpDecryptionResult.RESULT_ENCRYPTED) {
+            if (outputPart == null) {
+                failLocalProcessing("OpenPGP message could not be processed");
+                return;
+            }
             parseAutocryptGossipHeadersFromDecryptedPart(outputPart);
         }
         PendingIntent pendingIntent = IntentCompat.getParcelableExtra(
@@ -659,6 +735,11 @@ public class MessageCryptoHelper {
     }
 
     private void onCryptoOperationFailed(OpenPgpError error) {
+        annotateCryptoOperationFailure(error);
+        onCryptoFinished();
+    }
+
+    private void annotateCryptoOperationFailure(OpenPgpError error) {
         CryptoResultAnnotation annotation;
         if (currentCryptoPart.type == CryptoPartType.PGP_SIGNED) {
             MimeBodyPart replacementPart = getMultipartSignedContentPartIfAvailable(currentCryptoPart.part);
@@ -667,7 +748,6 @@ public class MessageCryptoHelper {
             annotation = CryptoResultAnnotation.createOpenPgpEncryptionErrorAnnotation(error);
         }
         addCryptoResultAnnotationToMessage(annotation);
-        onCryptoFinished();
     }
 
     private void addCryptoResultAnnotationToMessage(CryptoResultAnnotation resultAnnotation) {
@@ -729,11 +809,22 @@ public class MessageCryptoHelper {
 
     private void cleanupAfterProcessingFinished() {
         partsToProcess.clear();
-        openPgpApi = null;
-        if (openPgpServiceConnection != null) {
-            openPgpServiceConnection.unbindFromService();
-        }
+        currentCryptoPart = null;
+        releaseProviderConnection();
+    }
+
+    private void releaseProviderConnection() {
+        OpenPgpServiceConnection connection = openPgpServiceConnection;
         openPgpServiceConnection = null;
+        openPgpApi = null;
+        if (connection != null) {
+            try {
+                connection.unbindFromService();
+            } catch (IllegalArgumentException e) {
+                // A failed bind may have left no registration to release.
+                Log.d(TAG, "OpenPGP service connection was not registered");
+            }
+        }
     }
 
     public void detachCallback() {

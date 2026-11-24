@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.crypto;
 
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
@@ -30,10 +31,13 @@ import org.openintents.openpgp.IOpenPgpService2;
 import org.openintents.openpgp.OpenPgpDecryptionResult;
 import org.openintents.openpgp.OpenPgpSignatureResult;
 import org.openintents.openpgp.util.OpenPgpApi;
+import org.openintents.openpgp.util.OpenPgpApi.CancelableBackgroundOperation;
 import org.openintents.openpgp.util.OpenPgpApi.IOpenPgpCallback;
 import org.openintents.openpgp.util.OpenPgpApi.IOpenPgpSinkResultCallback;
 import org.openintents.openpgp.util.OpenPgpApi.OpenPgpDataSink;
 import org.openintents.openpgp.util.OpenPgpApi.OpenPgpDataSource;
+import org.openintents.openpgp.util.OpenPgpServiceConnection;
+import org.openintents.openpgp.util.OpenPgpServiceConnection.OnBound;
 import org.robolectric.RuntimeEnvironment;
 
 import static app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.bodypart;
@@ -45,9 +49,11 @@ import static junit.framework.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -59,6 +65,7 @@ public class MessageCryptoHelperTest extends RobolectricTest {
 
     private MessageCryptoHelper messageCryptoHelper;
     private OpenPgpApi openPgpApi;
+    private OpenPgpApiFactory openPgpApiFactory;
     private Intent capturedApiIntent;
     private IOpenPgpSinkResultCallback capturedCallback;
     private MessageCryptoCallback messageCryptoCallback;
@@ -71,7 +78,7 @@ public class MessageCryptoHelperTest extends RobolectricTest {
         openPgpApi = mock(OpenPgpApi.class);
         autocryptOperations = mock(AutocryptOperations.class);
 
-        OpenPgpApiFactory openPgpApiFactory = mock(OpenPgpApiFactory.class);
+        openPgpApiFactory = mock(OpenPgpApiFactory.class);
         when(openPgpApiFactory.createOpenPgpApi(any(Context.class), nullable(IOpenPgpService2.class)))
                 .thenReturn(openPgpApi);
 
@@ -286,6 +293,145 @@ public class MessageCryptoHelperTest extends RobolectricTest {
                 decryptionResult, signatureResult, pendingIntent);
         verify(autocryptOperations).addAutocryptPeerUpdateToIntentIfPresent(message, capturedApiIntent);
         verifyNoMoreInteractions(autocryptOperations);
+    }
+
+    @Test
+    public void providerBindFailureCompletesReaderWithAnError() throws Exception {
+        TestProviderConnection provider = useTestProviderConnection();
+        Message message = encryptedMessage(new TextBody("synthetic encrypted data"));
+
+        messageCryptoHelper.asyncStartOrResumeProcessingMessage(message, messageCryptoCallback, null, false);
+        verify(provider.connection).bindToService();
+        doThrow(new IllegalArgumentException("service not registered")).when(provider.connection).unbindFromService();
+        provider.listener.onError(new IOException("synthetic bind failure"));
+        provider.listener.onBound(mock(IOpenPgpService2.class));
+
+        assertPartAnnotationHasState(message, messageCryptoCallback,
+                CryptoError.OPENPGP_ENCRYPTED_API_ERROR, null, null, null, null);
+        verify(provider.connection).unbindFromService();
+        verifyNoInteractions(openPgpApi);
+    }
+
+    @Test
+    public void failedSignatureSetupCompletesWithOriginalSignedContent() throws Exception {
+        TestProviderConnection provider = useTestProviderConnection();
+        Body signatureBody = spy(new TextBody("synthetic signature"));
+        doThrow(new IOException("synthetic signature read failure")).when(signatureBody).writeTo(any(OutputStream.class));
+        MimeBodyPart fallback = bodypart("text/plain", "retained plain text");
+        Message message = messageFromBody(
+                multipart("signed", "protocol=\"application/pgp-signature\"",
+                        fallback, bodypart("application/pgp-signature", signatureBody))
+        );
+
+        messageCryptoHelper.asyncStartOrResumeProcessingMessage(message, messageCryptoCallback, null, true);
+        provider.listener.onBound(mock(IOpenPgpService2.class));
+
+        assertPartAnnotationHasState(message, messageCryptoCallback,
+                CryptoError.OPENPGP_SIGNED_API_ERROR, fallback, null, null, null);
+        verify(provider.connection).unbindFromService();
+        verifyNoInteractions(openPgpApi);
+    }
+
+    @Test
+    public void cancelledBindIgnoresLateProviderCallbacks() throws Exception {
+        TestProviderConnection provider = useTestProviderConnection();
+        Message message = encryptedMessage(new TextBody("synthetic encrypted data"));
+        messageCryptoHelper.asyncStartOrResumeProcessingMessage(message, messageCryptoCallback, null, false);
+
+        messageCryptoHelper.cancelIfRunning();
+        messageCryptoHelper.cancelIfRunning();
+        provider.listener.onBound(mock(IOpenPgpService2.class));
+        provider.listener.onError(new IOException("late provider event"));
+
+        verify(provider.connection).unbindFromService();
+        verifyNoInteractions(openPgpApi, messageCryptoCallback);
+    }
+
+    @Test
+    public void cancelledDecryptIgnoresLateResultAndReleasesConnectionEvenIfCancelFails() throws Exception {
+        TestProviderConnection provider = useTestProviderConnection();
+        CancelableBackgroundOperation operation = mock(CancelableBackgroundOperation.class);
+        when(openPgpApi.executeApiAsync(any(Intent.class), any(OpenPgpDataSource.class),
+                any(OpenPgpDataSink.class), any(IOpenPgpSinkResultCallback.class))).thenReturn(operation);
+        doThrow(new IllegalStateException("worker unavailable")).when(operation).cancelOperation();
+        Message message = encryptedMessage(new TextBody("synthetic encrypted data"));
+        messageCryptoHelper.asyncStartOrResumeProcessingMessage(message, messageCryptoCallback, null, false);
+        provider.listener.onBound(mock(IOpenPgpService2.class));
+        ArgumentCaptor<IOpenPgpSinkResultCallback> callback = ArgumentCaptor.forClass(IOpenPgpSinkResultCallback.class);
+        verify(openPgpApi).executeApiAsync(any(Intent.class), any(OpenPgpDataSource.class),
+                any(OpenPgpDataSink.class), callback.capture());
+
+        messageCryptoHelper.cancelIfRunning();
+        Intent lateSuccess = new Intent().putExtra(OpenPgpApi.RESULT_CODE, OpenPgpApi.RESULT_CODE_SUCCESS);
+        callback.getValue().onReturn(lateSuccess, new MimeBodyPart(new TextBody("late synthetic result")));
+        callback.getValue().onProgress(1, 1);
+        messageCryptoHelper.cancelIfRunning();
+
+        verify(operation).cancelOperation();
+        verify(provider.connection).unbindFromService();
+        verifyNoInteractions(messageCryptoCallback);
+    }
+
+    @Test
+    public void missingDecryptedOutputCompletesWithErrorInsteadOfSuccessfulAnnotation() throws Exception {
+        OpenPgpDecryptionResult decryptionResult = mock(OpenPgpDecryptionResult.class);
+        when(decryptionResult.getResult()).thenReturn(OpenPgpDecryptionResult.RESULT_ENCRYPTED);
+        Intent result = new Intent().putExtra(OpenPgpApi.RESULT_CODE, OpenPgpApi.RESULT_CODE_SUCCESS)
+                .putExtra(OpenPgpApi.RESULT_DECRYPTION, decryptionResult);
+
+        assertMalformedProviderResult(result);
+    }
+
+    @Test
+    public void unknownProviderResultCompletesWithError() throws Exception {
+        assertMalformedProviderResult(new Intent().putExtra(OpenPgpApi.RESULT_CODE, Integer.MAX_VALUE));
+    }
+
+    @Test
+    public void requiredUserInteractionWithoutIntentCompletesWithError() throws Exception {
+        assertMalformedProviderResult(new Intent().putExtra(
+                OpenPgpApi.RESULT_CODE, OpenPgpApi.RESULT_CODE_USER_INTERACTION_REQUIRED));
+    }
+
+    private void assertMalformedProviderResult(Intent result) throws Exception {
+        TestProviderConnection provider = useTestProviderConnection();
+        Message message = encryptedMessage(new TextBody("synthetic encrypted data"));
+        messageCryptoHelper.asyncStartOrResumeProcessingMessage(message, messageCryptoCallback, null, false);
+        provider.listener.onBound(mock(IOpenPgpService2.class));
+        ArgumentCaptor<IOpenPgpSinkResultCallback> callback = ArgumentCaptor.forClass(IOpenPgpSinkResultCallback.class);
+        verify(openPgpApi).executeApiAsync(any(Intent.class), any(OpenPgpDataSource.class),
+                any(OpenPgpDataSink.class), callback.capture());
+        callback.getValue().onReturn(result, null);
+
+        assertPartAnnotationHasState(message, messageCryptoCallback,
+                CryptoError.OPENPGP_ENCRYPTED_API_ERROR, null, null, null, null);
+        verify(provider.connection).unbindFromService();
+    }
+
+    private Message encryptedMessage(Body encryptedBody) throws Exception {
+        return messageFromBody(
+                multipart("encrypted", "protocol=\"application/pgp-encrypted\"",
+                        bodypart("application/pgp-encrypted", "content"),
+                        bodypart("application/octet-stream", encryptedBody))
+        );
+    }
+
+    private TestProviderConnection useTestProviderConnection() {
+        TestProviderConnection provider = new TestProviderConnection();
+        messageCryptoHelper = new MessageCryptoHelper(RuntimeEnvironment.getApplication(), openPgpApiFactory,
+                autocryptOperations, "org.example.dummy", provider);
+        return provider;
+    }
+
+    private static class TestProviderConnection implements MessageCryptoHelper.ConnectionFactory {
+        final OpenPgpServiceConnection connection = mock(OpenPgpServiceConnection.class);
+        OnBound listener;
+
+        @Override
+        public OpenPgpServiceConnection create(Context context, String provider, OnBound listener) {
+            this.listener = listener;
+            return connection;
+        }
     }
 
     private void processEncryptedMessageAndCaptureMocks(Message message, Body encryptedBody, OutputStream outputStream)
