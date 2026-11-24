@@ -27,6 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.components.NativeToggleRow
@@ -133,6 +134,37 @@ class NativeSettingsPreferencesTest {
         assertTrue(toggle.performClick())
         assertEquals(1, clicks)
         assertFalse(preference.isChecked)
+    }
+
+    @Test
+    fun `dropdown preferences use a full row even with two choices`() {
+        val preference = ReverbDropdownPreference(context()).apply {
+            title = "Show split screen"
+            entries = arrayOf("Only in landscape", "Always")
+            entryValues = arrayOf("LANDSCAPE", "ALWAYS")
+            value = "LANDSCAPE"
+        }
+
+        val content = descendants(bind(preference).itemView).toList()
+
+        assertEquals(1, content.filterIsInstance<NativeDropdown<*>>().size)
+        assertTrue(content.none { it is NativeSettingsRow })
+        assertEquals("LANDSCAPE", preference.value)
+    }
+
+    @Test
+    fun `collapsing a dependent control preserves its checked value`() {
+        val parent = ReverbCheckBoxPreference(context())
+        val dependent = ReverbDependentCheckBoxPreference(context()).apply { isChecked = true }
+
+        dependent.onDependencyChanged(parent, true)
+        assertFalse(dependent.isVisible)
+        assertFalse(dependent.isEnabled)
+
+        dependent.onDependencyChanged(parent, false)
+        assertTrue(dependent.isVisible)
+        assertTrue(dependent.isEnabled)
+        assertTrue(dependent.isChecked)
     }
 
     @Test

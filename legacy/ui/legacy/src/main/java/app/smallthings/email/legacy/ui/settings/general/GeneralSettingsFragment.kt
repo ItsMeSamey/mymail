@@ -1,10 +1,11 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import android.animation.ValueAnimator
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
@@ -14,11 +15,19 @@ import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
-import androidx.preference.PreferenceScreen
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartScreenCallback
 import androidx.preference.PreferenceGroupAdapter
+import androidx.preference.PreferenceManager
+import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.work.WorkInfo
+import app.smallthings.email.core.featureflag.FeatureFlagProvider
+import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
+import app.smallthings.email.core.ui.nativeui.NativeNotice
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.job.LegacyMailJobManager
 import app.smallthings.email.legacy.ui.BuildConfig
 import app.smallthings.email.legacy.ui.R
@@ -26,13 +35,9 @@ import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.observe
 import app.smallthings.email.legacy.ui.settings.notificationactions.NotificationActionsSettingsActivity
 import app.smallthings.email.legacy.ui.settings.remove
-import app.smallthings.email.core.ui.nativeui.NativeNotice
-import androidx.preference.PreferenceFragmentCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
-import app.smallthings.email.core.featureflag.FeatureFlagProvider
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -96,10 +101,12 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
             return
         }
-        setPreferencesFromResource(R.xml.general_settings, resolvedRootKey)
-        if (!BuildConfig.DEBUG) {
+        val section = GeneralSettingsSection.fromKey(resolvedRootKey)
+        setPreferencesFromResource(section?.preferences ?: R.xml.general_settings, null)
+        if (!BuildConfig.DEBUG && section == null) {
             findPreference<Preference>(PREFERENCE_SCREEN_DEBUGGING)?.remove()
         }
+        bindSectionLinks(section)
 
         findPreference<Preference>("notification_actions_settings")?.onPreferenceClickListener =
             Preference.OnPreferenceClickListener {
@@ -107,7 +114,24 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
 
+        if (section == GeneralSettingsSection.Display) {
+            featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).onEnabled {
+                findPreference<Preference>(GeneralSettingsSection.Fonts.key).remove()
+            }
+        }
+        if (BuildConfig.DEBUG && section == GeneralSettingsSection.Debugging) setupDebugPreferences()
+    }
 
+    private fun bindSectionLinks(currentSection: GeneralSettingsSection?) {
+        val host = activity as? OnPreferenceStartScreenCallback ?: return
+        for (section in GeneralSettingsSection.entries) {
+            if (section == currentSection) continue
+            val link = findPreference<PreferenceScreen>(section.key) ?: continue
+            link.setOnPreferenceClickListener { host.onPreferenceStartScreen(this, link) }
+        }
+    }
+
+    private fun setupDebugPreferences() {
         val listener = Preference.OnPreferenceChangeListener { _, newValue ->
             if (!BuildConfig.DEBUG) return@OnPreferenceChangeListener false
             if (!(newValue as Boolean)) {
@@ -119,38 +143,17 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             true
         }
         findPreference<Preference>("sync_debug_logging")?.onPreferenceChangeListener = listener
-        featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG)
-            .onEnabled {
-                val parentPreference = findPreference<PreferenceCategory>("global_preferences")
-                val fontSizePreferenceScreen = findPreference<PreferenceScreen>("font_size")
-
-                if (parentPreference != null && fontSizePreferenceScreen != null) {
-                    parentPreference.removePreference(fontSizePreferenceScreen)
-                }
+        findPreference<Preference>("debug_secret_debug_screen")?.onPreferenceClickListener =
+            Preference.OnPreferenceClickListener {
+                viewModel.onOpenSecretDebugScreen(requireContext())
+                true
             }
-
-        findPreference<Preference>("debug_secret_debug_screen")?.apply {
-            if (!BuildConfig.DEBUG) {
-                remove()
-                onPreferenceClickListener = null
-            } else {
-                onPreferenceClickListener = Preference.OnPreferenceClickListener {
-                    viewModel.onOpenSecretDebugScreen(requireContext())
-
-                    true
-                }
-            }
-        }
-
-
-        viewModel.uiState.observe(this) { uiState ->
-            updateUiState(uiState)
-        }
     }
 
     @Suppress("RestrictedApi")
-    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
-        object : PreferenceGroupAdapter(preferenceScreen) {
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> {
+        preferenceManager.preferenceComparisonCallback = PreferenceManager.SimplePreferenceComparisonCallback()
+        return object : PreferenceGroupAdapter(preferenceScreen) {
             private val edgePayload = Any()
             private val mainHandler = Handler(Looper.getMainLooper())
             private var edgeRefreshPending = false
@@ -162,7 +165,9 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                     override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) = refreshPanelEdges()
                     override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) = refreshPanelEdges()
                     override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
-                        if (payload !== edgePayload) refreshPanelEdges()
+                        if (payload !== edgePayload && choiceSheet != null) {
+                            mainHandler.post { choiceSheet?.refresh() }
+                        }
                     }
                 })
             }
@@ -172,7 +177,6 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 edgeRefreshPending = true
                 mainHandler.post {
                     edgeRefreshPending = false
-                    choiceSheet?.refresh()
                     if (itemCount > 0) notifyItemRangeChanged(0, itemCount, edgePayload)
                 }
             }
@@ -181,6 +185,19 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 super.onBindViewHolder(holder, position)
                 val current = getItem(position) ?: return
                 if (current is PreferenceScreen) bindNative(holder, current)
+                bindPanelEdges(holder, position)
+            }
+
+            override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int, payloads: MutableList<Any>) {
+                if (payloads.isNotEmpty() && payloads.all { it === edgePayload }) {
+                    bindPanelEdges(holder, position)
+                } else {
+                    super.onBindViewHolder(holder, position, payloads)
+                }
+            }
+
+            private fun bindPanelEdges(holder: PreferenceViewHolder, position: Int) {
+                val current = getItem(position) ?: return
                 fun samePanel(other: Preference?): Boolean =
                     other != null && other.parent === current.parent &&
                         other.layoutResource == R.layout.preference_reverb && other !is PreferenceCategory
@@ -189,6 +206,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
             }
         }
+    }
 
     override fun onDisplayPreferenceDialog(preference: Preference) {
         if (preference.supportsReverbChoiceSheet()) {
@@ -248,6 +266,11 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
 
         super.onViewCreated(view, savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
+            listView.itemAnimator = null
+        } else {
+            (listView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        }
         activity?.title = preferenceScreen.title
         choiceKey?.let { key ->
             view.post {
@@ -256,22 +279,20 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 }
             }
         }
+        if (BuildConfig.DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) setupDebugMenu()
+    }
 
-
-        val menuHost = requireActivity()
-        menuHost.addMenuProvider(
+    private fun setupDebugMenu() {
+        viewModel.uiState.observe(viewLifecycleOwner) { uiState -> updateUiState(uiState) }
+        requireActivity().addMenuProvider(
             object : MenuProvider {
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
-                    if (BuildConfig.DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) {
-                        menuInflater.inflate(R.menu.debug_settings_option, menu)
-                    }
+                    menuInflater.inflate(R.menu.debug_settings_option, menu)
                 }
 
                 override fun onPrepareMenu(menu: Menu) {
-                    if (BuildConfig.DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) {
-                        currentUiState?.let { uiState ->
-                            menu.findItem(R.id.exportLogs).isEnabled = uiState.isExportLogsMenuEnabled
-                        }
+                    currentUiState?.let { uiState ->
+                        menu.findItem(R.id.exportLogs)?.isEnabled = uiState.isExportLogsMenuEnabled
                     }
                 }
 

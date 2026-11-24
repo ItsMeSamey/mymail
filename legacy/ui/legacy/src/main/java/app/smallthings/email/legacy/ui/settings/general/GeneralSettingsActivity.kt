@@ -176,7 +176,14 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
     }
 
     private fun revealSearchResult(fragment: PreferenceFragmentCompat, key: String) {
-        val preference = fragment.findPreference<Preference>(key) ?: return
+        val result = fragment.findPreference<Preference>(key) ?: return
+        val preference = if (result.isVisible) {
+            result
+        } else {
+            // Keep hidden dependent settings searchable and focus the toggle that reveals them.
+            val dependency = result.dependency ?: return
+            fragment.findPreference<Preference>(dependency) ?: return
+        }
         val list = fragment.listView
         val adapter = list.adapter as? PreferencePositionCallback ?: return
         val position = adapter.getPreferenceAdapterPosition(preference)
