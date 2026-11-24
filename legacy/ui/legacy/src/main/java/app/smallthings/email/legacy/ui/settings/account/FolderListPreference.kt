@@ -8,7 +8,7 @@ import android.text.style.StyleSpan
 import android.util.AttributeSet
 import androidx.core.content.res.TypedArrayUtils
 import androidx.preference.ListPreference
-import app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+import app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
@@ -31,10 +31,10 @@ constructor(
         android.R.attr.dialogPreferenceStyle,
     ),
     defStyleRes: Int = 0,
-) : ReverbListPreference(context, attrs, defStyleAttr, defStyleRes), KoinComponent {
+) : ReverbDropdownPreference(context, attrs, defStyleAttr, defStyleRes), KoinComponent {
     private val folderNameFormatter: FolderNameFormatter by inject { parametersOf(context) }
     private val noFolderSelectedName = context.getString(R.string.account_settings_no_folder_selected).italicize()
-    private lateinit var automaticFolderOption: CharSequence
+    private var automaticFolderOption: CharSequence? = null
     private var loadFailed = false
 
     init {
@@ -47,6 +47,7 @@ constructor(
         entries = (listOf(noFolderSelectedName) + getFolderDisplayNames(folders)).toTypedArray()
         entryValues = (listOf(NO_FOLDER_SELECTED_VALUE) + getFolderValues(folders)).toTypedArray()
         isEnabled = true
+        notifyChanged()
     }
 
     fun setFolders(folders: List<RemoteFolder>, automaticFolder: RemoteFolder?) {
@@ -57,32 +58,34 @@ constructor(
         }
         val automaticFolderValue = AUTOMATIC_PREFIX + (automaticFolder?.id?.toString() ?: NO_FOLDER_VALUE)
 
-        automaticFolderOption = context.getString(
+        val automaticOption = context.getString(
             R.string.account_settings_automatic_special_folder,
             automaticFolderName,
         ).italicize()
 
-        entries = (listOf(automaticFolderOption) + noFolderSelectedName + getFolderDisplayNames(folders)).toTypedArray()
+        automaticFolderOption = automaticOption
+        entries = (listOf(automaticOption) + noFolderSelectedName + getFolderDisplayNames(folders)).toTypedArray()
         entryValues =
             (listOf(automaticFolderValue) + NO_FOLDER_SELECTED_VALUE + getFolderValues(folders)).toTypedArray()
 
         isEnabled = true
+        notifyChanged()
     }
 
     fun setFolderLoadFailed(failed: Boolean) {
         if (loadFailed != failed) {
             loadFailed = failed
+            if (failed) isEnabled = false
             notifyChanged()
         }
     }
 
     override fun getSummary(): CharSequence? {
         return when {
-            entries.isEmpty() -> context.getString(
-                if (loadFailed) R.string.special_folders_unavailable else R.string.special_folders_loading,
-            )
+            loadFailed -> context.getString(R.string.special_folders_unavailable)
+            !isEnabled || entries.isEmpty() -> context.getString(R.string.special_folders_loading)
             value == NO_FOLDER_SELECTED_VALUE -> noFolderSelectedName
-            value.startsWith(AUTOMATIC_PREFIX) -> automaticFolderOption
+            value?.startsWith(AUTOMATIC_PREFIX) == true -> automaticFolderOption ?: super.getSummary()
             else -> super.getSummary()
         }
     }

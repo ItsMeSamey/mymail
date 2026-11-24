@@ -13,7 +13,9 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceViewHolder
 import androidx.appcompat.app.AppCompatActivity
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.settings.account.FolderListPreference
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.After
@@ -39,6 +41,7 @@ import smallthingz.ui.components.NativeToggleRow
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeSettingsPreferencesTest {
     private lateinit var controller: ActivityController<AppCompatActivity>
+    private var dropdownOwner: ReverbDropdownOwner? = null
 
     @Before
     fun setUp() {
@@ -50,6 +53,7 @@ class NativeSettingsPreferencesTest {
 
     @After
     fun tearDown() {
+        dropdownOwner?.close()
         controller.pause().stop().destroy()
     }
 
@@ -150,6 +154,72 @@ class NativeSettingsPreferencesTest {
         assertEquals(1, content.filterIsInstance<NativeDropdown<*>>().size)
         assertTrue(content.none { it is NativeSettingsRow })
         assertEquals("LANDSCAPE", preference.value)
+    }
+
+    @Test
+    fun `a legacy contextual list uses the native dropdown directly`() {
+        val preference = ReverbListPreference(context()).apply {
+            key = "post_remove_navigation"
+            title = "After removing a message"
+            entries = arrayOf("Message list", "Previous", "Next")
+            entryValues = arrayOf("LIST", "PREVIOUS", "NEXT")
+            value = "PREVIOUS"
+        }
+
+        val content = descendants(bind(preference).itemView).toList()
+
+        assertEquals(1, content.filterIsInstance<NativeDropdown<*>>().size)
+        assertFalse(preference.supportsReverbChoiceSheet())
+        assertEquals("PREVIOUS", preference.value)
+    }
+
+    @Test
+    fun `a missing stored choice keeps the remaining option reachable without writing on bind`() {
+        var changes = 0
+        val preference = ReverbDropdownPreference(context()).apply {
+            title = "Folder"
+            entries = arrayOf("None")
+            entryValues = arrayOf("NONE")
+            value = "MISSING"
+            onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ -> changes++; true }
+        }
+
+        val dropdown = descendants(bind(preference).itemView).filterIsInstance<NativeDropdown<*>>().single()
+
+        assertTrue(dropdown.isShown)
+        assertEquals("MISSING", preference.value)
+        assertEquals(0, changes)
+    }
+
+    @Test
+    fun `special folder load error and retry hide cached choices until the new result arrives`() {
+        val preference = FolderListPreference(context()).apply {
+            title = "Archive folder"
+            entries = arrayOf("None", "Cached Archive")
+            entryValues = arrayOf("MANUAL|", "MANUAL|42")
+            value = "MANUAL|42"
+            isEnabled = true
+        }
+        val holder = bind(preference)
+        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().count())
+
+        preference.setFolderLoadFailed(true)
+        preference.onBindViewHolder(holder)
+        val error = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
+        assertEquals(context().getString(R.string.special_folders_unavailable), error.detailView.text.toString())
+        assertFalse(error.isEnabled)
+        assertTrue(descendants(holder.itemView).none { it is NativeDropdown<*> })
+
+        preference.setFolderLoadFailed(false)
+        preference.onBindViewHolder(holder)
+        val loading = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
+        assertEquals(context().getString(R.string.special_folders_loading), loading.detailView.text.toString())
+        assertFalse(loading.isEnabled)
+
+        preference.setFolders(emptyList())
+        preference.onBindViewHolder(holder)
+        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().count())
+        assertEquals("MANUAL|42", preference.value)
     }
 
     @Test
@@ -293,7 +363,12 @@ class NativeSettingsPreferencesTest {
         val root = LayoutInflater.from(preference.context).inflate(
             preference.layoutResource, FrameLayout(preference.context), false,
         )
-        val holder = PreferenceViewHolder.createInstanceForTests(root).also(preference::onBindViewHolder)
+        dropdownOwner?.close()
+        dropdownOwner = ReverbDropdownOwner(root)
+        val holder = PreferenceViewHolder.createInstanceForTests(root).apply {
+            bindReverbDropdownOwner(this, dropdownOwner)
+            preference.onBindViewHolder(this)
+        }
         controller.get().setContentView(root)
         assertTrue(root.isAttachedToWindow && root.isShown)
         return holder

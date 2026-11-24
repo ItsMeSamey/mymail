@@ -3,11 +3,9 @@ package app.smallthings.email.legacy.ui.settings.general
 import android.content.Context
 import android.content.res.Configuration
 import android.view.View
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import app.smallthings.email.legacy.ui.R
 import androidx.preference.DialogPreference
-import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
@@ -17,7 +15,6 @@ import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
-import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeToggleRow
 import smallthingz.ui.geometry.Size
@@ -25,7 +22,7 @@ import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 
-/** A retained native choice sheet; only multi-choice edits wait for explicit confirmation. */
+/** A retained editor for compound choices and time values with explicit confirmation. */
 internal class ReverbPreferenceSheet(
     anchor: View,
     private val preference: Preference,
@@ -38,18 +35,15 @@ internal class ReverbPreferenceSheet(
 ) : AutoCloseable {
     private val initial = anchor.context.reverbUiEnvironment()
     private val values: List<String> = when (preference) {
-        is ListPreference -> preference.entryValues.map(CharSequence::toString)
         is MultiSelectListPreference -> preference.entryValues.map(CharSequence::toString)
         is ReverbTimePreference -> emptyList()
         else -> error("Unsupported preference sheet")
     }
     private val labels: List<String> = when (preference) {
-        is ListPreference -> preference.entries.map(CharSequence::toString)
         is MultiSelectListPreference -> preference.entries.map(CharSequence::toString)
         else -> emptyList()
     }
     private val pending = when (preference) {
-        is ListPreference -> setOfNotNull(preference.value)
         is MultiSelectListPreference -> restoredDraft ?: preference.values
         is ReverbTimePreference -> restoredDraft ?: preference.initialReverbChoiceValues()
         else -> emptySet()
@@ -67,7 +61,6 @@ internal class ReverbPreferenceSheet(
     private val body = InteropFrame(sheet.context) { bindAppearance() }
     private val actions = InteropFrame(sheet.context) { bindAppearance() }
     private val group = initial.appearance.groupSurfaces.settingsGroup.create(sheet.context)
-    private val singleRows = mutableListOf<Pair<String, NativeSettingsRow>>()
     private val toggleRows = mutableListOf<Pair<String, NativeToggleRow>>()
     private val buttons = mutableListOf<NativeMaterialButtonView>()
     private val primaryButtons = mutableSetOf<NativeMaterialButtonView>()
@@ -82,42 +75,26 @@ internal class ReverbPreferenceSheet(
             createTimePicker(preference)
         }
         values.forEachIndexed { index, id ->
-            val row: View = if (preference is MultiSelectListPreference) {
-                NativeToggleRow(
-                    sheet.context,
-                    NativeText(sheet.context, initial.colors.settingsControls).apply { text = labels[index] }.also { toggleLabels += it },
-                    null,
-                    NativeMaterialSwitchView(sheet.context, initial.colors.switchPalette),
-                    onChanged = { checked ->
-                        if (!closed && preference.isEnabled) {
-                            val changed = if (checked) pending.add(id) else pending.remove(id)
-                            if (changed) {
-                                multiChanged = true
-                                onMultiChanged()
-                            }
-                            onDraftChanged(pending.toSet())
-                            bindAppearance()
+            val label = NativeText(sheet.context, initial.colors.settingsControls).apply {
+                text = labels[index]
+            }.also { toggleLabels += it }
+            val row = NativeToggleRow(
+                sheet.context,
+                label,
+                null,
+                NativeMaterialSwitchView(sheet.context, initial.colors.switchPalette),
+                onChanged = { checked ->
+                    if (!closed && preference.isEnabled) {
+                        val changed = if (checked) pending.add(id) else pending.remove(id)
+                        if (changed) {
+                            multiChanged = true
+                            onMultiChanged()
                         }
-                    },
-                ).also { toggleRows += id to it }
-            } else {
-                NativeSettingsRow(sheet.context, initial.colors.settingsControls).apply {
-                    bind(labels[index]) {
-                        if (!closed && preference.isEnabled) {
-                            if (preference.callChangeListener(id)) (preference as ListPreference).value = id
-                            close()
-                        }
+                        onDraftChanged(pending.toSet())
+                        bindAppearance()
                     }
-                    accessibilityDelegate = object : View.AccessibilityDelegate() {
-                        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                            super.onInitializeAccessibilityNodeInfo(host, info)
-                            info.className = android.widget.RadioButton::class.java.name
-                            info.isCheckable = true
-                            info.isChecked = id in pending
-                        }
-                    }
-                }.also { singleRows += id to it }
-            }
+                },
+            ).also { toggleRows += id to it }
             row.filterTouchesWhenObscured = true
             group.addRow(row, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = index > 0 })
         }
@@ -189,18 +166,9 @@ internal class ReverbPreferenceSheet(
 
     private fun bindAppearance() {
         if (closed) return
-        if (preference is ListPreference) {
-            pending.clear()
-            preference.value?.takeIf { it in values }?.let(pending::add)
-        }
         val ui = sheet.context.reverbUiEnvironment()
         sheet.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
-        singleRows.forEach { (id, row) ->
-            row.applyPalette(ui.colors.settingsControls)
-            row.isSelected = id in pending
-            row.isEnabled = preference.isEnabled
-        }
         timePicker?.apply { bindEnabled(preference.isEnabled); bindAppearance() }
         toggleLabels.forEach { it.setTextColor(ui.colors.ink) }
         toggleRows.forEach { (id, row) ->
@@ -248,10 +216,9 @@ private fun Preference.dialogTitleText(): String =
     (this as? DialogPreference)?.dialogTitle?.toString() ?: title.toString()
 
 internal fun Preference.supportsReverbChoiceSheet(): Boolean =
-    this is ListPreference || this is MultiSelectListPreference || this is ReverbTimePreference
+    this is MultiSelectListPreference || this is ReverbTimePreference
 
 internal fun Preference.initialReverbChoiceValues(): Set<String> = when (this) {
-    is ListPreference -> setOfNotNull(value)
     is MultiSelectListPreference -> values.toSet()
     is ReverbTimePreference -> setOf(initialTime().encode())
     else -> emptySet()

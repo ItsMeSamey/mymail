@@ -5,10 +5,11 @@ import android.text.TextPaint
 import android.text.style.CharacterStyle
 import android.text.style.UpdateAppearance
 import android.util.TypedValue
-import androidx.core.graphics.ColorUtils
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.R as NativeThemeR
+import smallthingz.ui.common.ControlTheme
+import smallthingz.ui.email.emailRecipientMatchColor
 
 /** Shared paint cache for retained rows and off-hierarchy token snapshots; never owns editor state. */
 internal class RecipientChromePalette(private val context: Context) {
@@ -17,7 +18,9 @@ internal class RecipientChromePalette(private val context: Context) {
     private val surfaceValue = TypedValue()
     private var configuration = Int.MIN_VALUE
     private var themeSurface = 0
-    var accent: Int = ui.colors.primary
+    var theme = ControlTheme.resolve(context, ui.darkTheme)
+        private set
+    var accent: Int = emailRecipientMatchColor(theme)
         private set
 
     init {
@@ -36,13 +39,8 @@ internal class RecipientChromePalette(private val context: Context) {
         configuration = currentConfiguration
         themeSurface = currentSurface
         ui = context.reverbUiEnvironment()
-        val colors = ui.colors
-        val recipe = ui.appearance.modals.anchoredPanel
-        // The same match span is drawn in selected and unselected rows. Keep it legible in both.
-        accent = colors.primary.takeIf {
-            ColorUtils.calculateContrast(it, recipe.surfaceColor(colors)) >= 4.5 &&
-                ColorUtils.calculateContrast(it, colors.surfaceContainerHighest) >= 4.5
-        } ?: colors.onSurface
+        theme = ControlTheme.resolve(context, ui.darkTheme)
+        accent = emailRecipientMatchColor(theme)
         return true
     }
 }

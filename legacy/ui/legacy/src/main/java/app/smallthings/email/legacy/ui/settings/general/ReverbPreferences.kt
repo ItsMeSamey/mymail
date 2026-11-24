@@ -5,15 +5,15 @@ import android.content.res.Configuration
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import androidx.preference.*
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
-import app.smallthings.email.core.ui.theme.api.nativeExpandMoreIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
+import smallthingz.ui.common.DropdownContent
+import smallthingz.ui.common.DropdownField
 import smallthingz.ui.components.*
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.style.TextOverflow
 import smallthingz.ui.text.view.ParagraphView
 
 /** Preference continues to own persisted values, dependencies, validation and search identity. */
@@ -21,18 +21,11 @@ open class ReverbListPreference @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.preference.R.attr.dialogPreferenceStyle, defStyleRes: Int = 0,
 ) : ListPreference(context, attrs, defStyleAttr, defStyleRes) {
-    internal var isChoiceSheetOpen: Boolean = false
-        set(value) {
-            if (field != value) {
-                field = value
-                notifyChanged()
-            }
-        }
     init { layoutResource = R.layout.preference_reverb }
     override fun onBindViewHolder(holder: PreferenceViewHolder) { super.onBindViewHolder(holder); bindNative(holder, this) }
 }
 
-class ReverbDropdownPreference @JvmOverloads constructor(
+open class ReverbDropdownPreference @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.preference.R.attr.dialogPreferenceStyle,
@@ -94,7 +87,12 @@ internal fun bindNative(holder: PreferenceViewHolder, preference: Preference, fo
         container.removeAllViews()
         container.addView(it, FrameLayout.LayoutParams(-1, -2))
     }
-    content.bind(preference, forceAction)
+    val dropdownOwner = holder.itemView.getTag(R.id.reverb_preference_dropdown_owner) as? ReverbDropdownOwner
+    content.bind(preference, forceAction, dropdownOwner)
+}
+
+internal fun bindReverbDropdownOwner(holder: PreferenceViewHolder, owner: ReverbDropdownOwner?) {
+    holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, owner)
 }
 
 internal fun bindNativePreferenceEdges(holder: PreferenceViewHolder, first: Boolean, last: Boolean) {
@@ -118,25 +116,28 @@ private class ReverbPreferenceContent(
     private var detail: ParagraphView? = null
     private var segments: NativeSegmentedControl? = null
     private var target: ReverbSegmentedTouchTarget? = null
-    private var dropdown: NativeDropdown<String>? = null
-    private var dropdownPopup: ReverbPreferenceDropdown? = null
+    private var dropdownOwner: ReverbDropdownOwner? = null
+    private var dropdown: DropdownField<PreferenceChoice>? = null
+    private var dropdownContent: DropdownContent<PreferenceChoice>? = null
 
     init { filterTouchesWhenObscured = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-    fun bind(next: Preference, forceAction: Boolean = false) {
-        if (preference !== next || !next.isEnabled) closeDropdown()
+    fun bind(next: Preference, forceAction: Boolean, nextOwner: ReverbDropdownOwner?) {
+        if (preference !== next || dropdownOwner !== nextOwner) retire()
         preference = next
         actionOnly = forceAction
+        dropdownOwner = nextOwner
+        val choice = (next as? ListPreference)?.takeUnless { forceAction }
+        val useDropdown = choice?.useDropdown() == true
+        dropdownContent = choice?.takeIf {
+            useDropdown && nextOwner != null && it.isEnabled && it.isSelectable
+        }?.dropdownContent()
         val kind = when {
             forceAction -> "action"
             next is TwoStatePreference -> if (next.summary.isNullOrEmpty()) "toggle" else "toggle_detail"
-            next is ReverbDropdownPreference -> "dropdown"
-            // These contextual navigation choices need a full row rather than a compact accessory.
-            next is ListPreference && (
-                next.key == "post_remove_navigation" || next.key == "post_mark_as_unread_navigation"
-            ) -> "dropdown"
-            next is ListPreference && next.entryValues.size in 2..4 -> "segments"
-            next is ListPreference && next.entryValues.size > 4 -> "dropdown"
+            dropdownContent != null -> "dropdown"
+            choice != null && !useDropdown -> "segments"
+            choice != null -> "read_only"
             else -> "action"
         }
         if (currentKind != kind || group == null) { retire(); currentKind = kind; create(kind) }
@@ -177,24 +178,8 @@ private class ReverbPreferenceContent(
                     }).also { toggle = it }
             }
             "dropdown" -> {
-                val label = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-                    ui.textDensity, ui.fontResolver, ui.colors.muted).apply {
-                    setTextLayout(softWrap = true, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                val value = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-                    ui.textDensity, ui.fontResolver, ui.colors.ink).apply {
-                    setTextLayout(softWrap = true, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                val arrow = ImageView(context).apply { setImageDrawable(context.nativeExpandMoreIcon()) }
-                NativeDropdown<String>(context, label, value,
-                    NativeDropdownIcon(arrow) { arrow.setColorFilter(it) }, dropdownColors(), inputRoot = { rootView },
-                    onBinding = { _, _ -> },
-                    open = { anchor, _ ->
-                        val selected = preference
-                        if (selected is ReverbDropdownPreference) showDropdown(anchor, selected)
-                        else dispatchPreferenceClick()
-                    },
-                ).also { dropdown = it }
+                checkNotNull(dropdownOwner).field(context, checkNotNull(dropdownContent), onSelected = ::selectChoice)
+                    .also { dropdown = it }.view
             }
             else -> NativeSettingsRow(context, ui.colors.settingsControls).also { row ->
                 action = row
@@ -251,79 +236,81 @@ private class ReverbPreferenceContent(
             ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
         action?.apply {
             applyPalette(ui.colors.settingsControls)
+            when (currentKind) {
+                "segments" -> bind(selected.title ?: "", icon = selected.icon)
+                "read_only" -> {
+                    bind(selected.title ?: "", detail = selected.summary ?: (selected as ListPreference).entry,
+                        icon = selected.icon)
+                }
+                else -> bind(selected.title ?: "", detail = selected.summary, icon = selected.icon) {
+                    dispatchPreferenceClick()
+                }
+            }
             isEnabled = selected.isEnabled
-            if (segments == null) bind(selected.title ?: "", detail = selected.summary, icon = selected.icon) {
-                dispatchPreferenceClick()
-            } else bind(selected.title ?: "", icon = selected.icon)
         }
         if (selected is ListPreference && !actionOnly) {
-            val ids = selected.entryValues.map(CharSequence::toString)
-            val labels = selected.entries.map(CharSequence::toString)
-            val current = selected.value?.takeIf { it in ids } ?: ids.firstOrNull()
-            if (current != null) {
-                segments?.apply {
-                    isEnabled = selected.isEnabled
-                    bind(ids.mapIndexed { index, id -> NativeChoice(id, labels[index]) },
-                        current, ui.colors.settingsControls, ui.textDensity.density)
+            segments?.apply {
+                val choices = selected.entryValues.zip(selected.entries) { id, label ->
+                    NativeChoice(id.toString(), label.toString())
                 }
-                dropdown?.apply {
-                    bindTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-                        ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-                    bindDescription(selected.title)
-                    val expanded = dropdownPopup != null ||
-                        (selected as? ReverbListPreference)?.isChoiceSheetOpen == true
-                    bind(NativeDropdownContent(selected.title?.toString().orEmpty(), current, ids) { labels[ids.indexOf(it)] },
-                        expanded = expanded, palette = dropdownColors())
-                    // NativeDropdown.bind publishes its activation state; dependency state wins last.
-                    isEnabled = selected.isEnabled
-                }
+                isEnabled = selected.isEnabled
+                bind(choices, selected.value, ui.colors.settingsControls, ui.textDensity.density)
+            }
+            dropdown?.apply {
+                bind(checkNotNull(dropdownContent))
+                view.isEnabled = selected.isEnabled && selected.isSelectable
             }
         }
     }
 
-    private fun showDropdown(anchor: View, selected: ReverbDropdownPreference) {
-        if (!selected.isEnabled || !selected.isSelectable || !anchor.isAttachedToWindow ||
-            !anchor.isShown || dropdownPopup != null
+    private fun selectChoice(choice: PreferenceChoice) {
+        val selected = preference as? ListPreference ?: return
+        val id = choice.id ?: return
+        if (!isAttachedToWindow || !isShown || !selected.isEnabled || !selected.isSelectable ||
+            id == selected.value || selected.entryValues.none { it.toString() == id }
         ) return
-        val opened = ReverbPreferenceDropdown(anchor, selected, ui) { closed ->
-            if (dropdownPopup === closed) {
-                dropdownPopup = null
-                paint()
-            }
-        }
-        dropdownPopup = opened
-        paint()
-        opened.show()
+        if (selected.callChangeListener(id)) selected.value = id
+        if (isAttachedToWindow && preference === selected) bind(selected, actionOnly, dropdownOwner)
     }
 
-    private fun closeDropdown() {
-        val opened = dropdownPopup
-        dropdownPopup = null
-        opened?.close()
-    }
+    private fun ListPreference.useDropdown(): Boolean =
+        this is ReverbDropdownPreference || entryValues.size !in 2..4 ||
+            entryValues.none { it.toString() == value } ||
+            key == "post_remove_navigation" || key == "post_mark_as_unread_navigation"
 
-    private fun dropdownColors(): NativeDropdownColors = ui.colors.let {
-        NativeDropdownColors(it.field, it.raised, it.muted, it.ink, it.border)
+    private data class PreferenceChoice(val id: String?, val label: String)
+
+    private fun ListPreference.dropdownContent(): DropdownContent<PreferenceChoice>? {
+        val options = entryValues.zip(entries) { id, label -> PreferenceChoice(id.toString(), label.toString()) }
+            .distinctBy(PreferenceChoice::id)
+        if (options.isEmpty()) return null
+        val current = options.find { it.id == value }
+        if (options.size == 1 && current != null) return null
+        // Represent an unknown stored value without substituting or persisting another typed option.
+        val selected = current ?: PreferenceChoice(
+            value,
+            summary?.toString()?.takeIf(String::isNotBlank) ?: context.getString(androidx.preference.R.string.not_set),
+        )
+        return DropdownContent(title?.toString().orEmpty(), selected, options, PreferenceChoice::label)
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (group == null) {
             ui = context.reverbUiEnvironment()
-            preference?.let { bind(it, actionOnly) }
+            preference?.let { bind(it, actionOnly, dropdownOwner) }
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        closeDropdown()
         ui = context.reverbUiEnvironment()
-        paint()
+        dropdownOwner?.bindTheme(ui)
+        preference?.let { bind(it, actionOnly, dropdownOwner) }
     }
 
     override fun onDetachedFromWindow() { retire(); super.onDetachedFromWindow() }
     private fun retire() {
-        closeDropdown()
         target?.close()
         dropdown?.close()
         toggle?.close()

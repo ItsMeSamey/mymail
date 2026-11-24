@@ -8,8 +8,8 @@ MCP controls using the actual SmallThingz native library. No Jetpack Compose.
 ## Source of truth
 
 The library is pinned by `third_party/native-ui/source.json` to
-`b813794d77524592e9db9089dd5513c0d656093f`. This upstream revision includes
-the shared permission dialog and accessible paired range slider. Builds fetch
+`445d50aa02731d0cf884a1a5b336d7e15da10059`. This revision builds on the updated
+Common dropdown and adds the retained Email component namespace. Builds fetch
 the pinned source under `$GRADLE_USER_HOME/caches/rc-kotlin-ui/<commit>/` on RD.
 
 Read these library files before adding a local control replica:
@@ -19,6 +19,8 @@ Read these library files before adding a local control replica:
 - `SOURCE-appearance-controls.md`: Reverb source provenance at
   `88446459ac2ce5e43ad224eb27af18fa80208e98`.
 - `src/main/kotlin/smallthingz/ui/components/NativeUiAppearance.kt`: actual appearance APIs.
+- `src/main/kotlin/smallthingz/ui/email`: Email dropdown groups, composer fields,
+  recipient rows and popup appearance. The app supplies content and actions.
 
 Local reference sources inspected read-only:
 
@@ -77,8 +79,15 @@ wrapping and accessibility must remain consistent across settings screens.
 
 For a short set of peer choices use
 `appearance.settingsSelectors.createSegmentedControl`, stable typed IDs and
-authoritative selection rebinding. For longer choices use the native dropdown
-and owned popup with typed options. Localized labels are never persistence keys.
+authoritative selection rebinding. Dropdowns use the library's retained
+`EmailDropdownGroup` and its same-window anchored overlay directly from the
+field. Do not place a dropdown inside a separate choice dialog. Scrolling,
+keyboard browsing, Back and outside dismissal preserve the original value;
+only explicit activation requests a new typed selection. Revalidate that
+selection in its current owner and rebind the authoritative value. Retained
+values that are no longer among the choices remain visible until the user
+explicitly chooses a valid replacement. Localized labels are never persistence
+keys. Keep multi-choice drafts and compound editors in their staged sheets.
 Use the actual theme selector already integrated into Display.
 
 Use `NativeLabeledTextField` for a retained Android editor with its supplied
@@ -87,6 +96,11 @@ floating label, supporting text and error semantics. Prefer
 fields. The owner keeps editor input type, text, selection, IME actions,
 validation and drafts. `setError(null)` clears validation; palette changes do
 not reconstruct the editor. `appearance.pairedFields` supports paired fields.
+
+Compose consumes `EmailComposerFields` and the Email recipient presentation
+components. Its retained Subject editor, Android recipient popup carrier and
+typed sender choices remain bound to the existing mail owners. Shared UI code
+does not read contacts, switch accounts, save drafts or send messages.
 
 The separate `appearance.outlinedField` recipe is a no-label outline for a
 custom editor. This does not mean that all Reverb fields lack floating labels.

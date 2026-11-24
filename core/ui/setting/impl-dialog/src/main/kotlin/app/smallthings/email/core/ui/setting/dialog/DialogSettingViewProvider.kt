@@ -1,7 +1,6 @@
 package app.smallthings.email.core.ui.setting.dialog
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.Parcelable
 import android.graphics.drawable.Drawable
@@ -24,7 +23,7 @@ import app.smallthings.email.core.ui.setting.Settings
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
-import app.smallthings.email.core.ui.theme.api.nativeExpandMoreIcon
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeToolbarBackground
@@ -34,15 +33,7 @@ import smallthingz.ui.components.NativeChoiceSemantics
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeToggleRow
-import smallthingz.ui.components.NativeDropdown
-import smallthingz.ui.components.NativeDropdownColors
-import smallthingz.ui.components.NativeDropdownContent
-import smallthingz.ui.components.NativeDropdownIcon
-import smallthingz.ui.components.NativePopupMenu
-import smallthingz.ui.components.NativeMenuChoices
-import smallthingz.ui.components.NativeMenuColors
-import smallthingz.ui.components.NativeMenuIcons
-import smallthingz.ui.scroll.NativeVerticalScrollState
+import smallthingz.ui.common.DropdownContent
 import smallthingz.ui.text.view.ParagraphView
 import smallthingz.ui.text.NativeTypographyRole
 import app.smallthings.email.core.ui.setting.component.settingDp
@@ -54,7 +45,6 @@ import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.components.NativeMaterialSwitchView
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeText
 import smallthingz.ui.controls.ControlPalette
 
 /** Renders the shared setting models with retained Android Views. */
@@ -103,6 +93,7 @@ private class NativeSettingScreen(
     private val backdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
     private val backButton = NativeToolbarBackAction(context, ui, context.getString(R.string.core_ui_setting_dialog_navigate_back))
     private var activeDialog: NativeActionSheet? = null
+    private val dropdowns = ReverbDropdownOwner(this) { !retired && activeDialog == null }
     private var disposeEditor: (() -> Unit)? = null
     private var bindEditorPalette: (() -> Unit)? = null
     var retired = false
@@ -178,6 +169,7 @@ private class NativeSettingScreen(
         this.onChange = onChange
         this.onBack = onBack
         ui = context.reverbUiEnvironment()
+        dropdowns.bindTheme(ui)
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbarBackground.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
         toolbar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
@@ -298,6 +290,11 @@ private class NativeSettingScreen(
         super.onRestoreInstanceState(state.getParcelable("parent"))
         activeSettingId = state.getString("setting")
         draftValue = state.getString("draft")
+        // Old versions saved a pending Select sheet. Its draft was never committed.
+        if (settings.find { it.id == activeSettingId } is SettingValue.Select) {
+            activeSettingId = null
+            draftValue = null
+        }
         val expectedId = activeSettingId
         val expectedType = settings.find { it.id == expectedId }?.javaClass
         if (expectedId != null && expectedType != null) post {
@@ -305,7 +302,6 @@ private class NativeSettingScreen(
             val current = settings.find { it.id == expectedId && it.javaClass == expectedType } ?: return@post
             when (current) {
                 is SettingValue.Text -> showText(current)
-                is SettingValue.Select -> showSelect(current)
                 is SettingValue.Color -> showColor(current)
                 else -> Unit
             }
@@ -330,6 +326,7 @@ private class NativeSettingScreen(
     override fun onDetachedFromWindow() {
         retired = true
         backButton.cancelInput()
+        dropdowns.close()
         rows.values.forEach { retireContent(it.content.view) }
         disposeEditor?.invoke()
         disposeEditor = null
@@ -431,26 +428,7 @@ private class NativeSettingScreen(
                     icon = current.icon(), onClick = { current.onClick() })
             }
         }
-        is SettingValue.Select -> {
-            var current = setting
-            val view = row("")
-            val arrow = ImageView(context).apply {
-                setImageDrawable(context.nativeExpandMoreIcon())
-                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            val iconSize = context.settingDp(24)
-            view.setAccessory(arrow, FrameLayout.LayoutParams(iconSize, iconSize))
-            binding(setting, view) {
-                current = it
-                view.applyPalette(palette)
-                arrow.imageTintList = ColorStateList.valueOf(palette.muted)
-                view.bind(
-                    title = if (current.displayValueAsSecondaryText) current.title() else current.value.title(),
-                    detail = if (current.displayValueAsSecondaryText) current.value.title() else current.description(),
-                    icon = current.icon(), onClick = { showSelect(current) },
-                )
-            }
-        }
+        is SettingValue.Select -> selectContent(setting)
         is SettingValue.Color -> {
             val initial = setting
             var current: SettingValue.Color = initial
@@ -685,96 +663,51 @@ private class NativeSettingScreen(
         }
     }
 
-    private fun showSelect(setting: SettingValue.Select) {
-        fun current() = settings.find { it.id == setting.id } as? SettingValue.Select ?: setting
-        var selection = setting.options.find { activeSettingId == setting.id && it.id == draftValue }?.id ?: setting.value.id
-        activeSettingId = setting.id
-        draftValue = selection
-        var popup: NativePopupMenu<Unit>? = null
-        var expanded = false
-        var acceptState: ((Boolean) -> Unit)? = null
-        fun colors() = NativeMenuColors(ui.colors.raised, ui.colors.surfaceContainerHigh,
-            ui.colors.ink, ui.colors.muted, ui.colors.primary)
-        val title = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-            ui.textDensity, ui.fontResolver, palette.muted)
-        val selected = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-            ui.textDensity, ui.fontResolver, palette.content)
-        val arrow = ImageView(context).apply {
-            setImageDrawable(context.nativeExpandMoreIcon())
-            contentDescription = setting.title()
-        }
-        val icons = object : NativeMenuIcons<Unit> {
-            override val check = Unit
-            override fun create(context: Context, icon: Unit, color: Int): View =
-                NativeText(context, palette).apply { text = "\u2713"; gravity = Gravity.CENTER; setTextColor(color) }
-            override fun bind(view: View, icon: Unit, color: Int) { (view as NativeText).setTextColor(color) }
-        }
-        lateinit var dropdown: NativeDropdown<String>
-        lateinit var bind: () -> Unit
-        fun closePopup() {
-            expanded = false
-            popup?.expanded(false)
-            bind()
-        }
-        dropdown = NativeDropdown(context, title, selected,
-            NativeDropdownIcon(arrow) { arrow.imageTintList = ColorStateList.valueOf(it) },
-            NativeDropdownColors(ui.colors.field, ui.colors.raised, palette.muted, palette.content, ui.colors.border),
-            inputRoot = { null }, onBinding = { _, _ -> },
-            open = { anchor, _ ->
-                if (popup == null) {
-                    val runtime = activeDialog?.contentContext?.runtime
-                    if (runtime != null) {
-                        lateinit var opened: NativePopupMenu<Unit>
-                        opened = NativePopupMenu(anchor, ui.textDensity,
-                            ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.fontResolver,
-                            colors(), NativeVerticalScrollState(), runtime.frames, runtime.scope, icons,
-                            ui.appearance.modals.anchoredPanel,
-                            onDismissRequest = ::closePopup,
-                            onTerminal = {
-                                if (popup === opened) {
-                                    popup = null
-                                    expanded = false
-                                }
-                                opened.close()
-                                bind()
-                            })
-                        popup = opened
-                        expanded = true
-                        bind()
-                        opened.show()
-                    }
-                }
-            })
-        bind = {
-            val latest = current()
-            val options = latest.options.map { it.id }
-            acceptState?.invoke(selection in options)
-            val label: (String) -> String = { id -> latest.options.find { it.id == id }?.title().orEmpty() }
-            dropdown.bindTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-                ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            dropdown.bind(NativeDropdownContent(latest.title(), selection, options, label), expanded,
-                NativeDropdownColors(ui.colors.field, ui.colors.raised, palette.muted, palette.content, ui.colors.border))
-            popup?.bindChoices(NativeMenuChoices(selection, options, label), colors()) { id ->
-                selection = id
-                draftValue = id
-                closePopup()
+    private fun selectContent(initial: SettingValue.Select): BoundContent {
+        fun content(setting: SettingValue.Select): DropdownContent<String> {
+            val ids = setting.options.map { it.id }.distinct()
+            return DropdownContent(setting.title(), setting.value.id, ids) { id ->
+                setting.options.firstOrNull { it.id == id }?.title() ?: setting.value.title()
             }
         }
-        bind()
-        acceptState = showEditor(setting.title(), setting.description(), dropdown, {
-            val latest = current()
-            val value = latest.options.find { it.id == selection }
-            if (value == null) false else {
-                commit(latest.copy(value = value))
-                true
-            }
-        }, onDispose = {
-            val opened = popup
-            popup = null
-            opened?.close()
-            dropdown.close()
-        }, onPalette = bind)
-        bind()
+        val field = dropdowns.field(context, content(initial)) { id ->
+            val current = settings.find { it.id == initial.id } as? SettingValue.Select
+            val option = current?.options?.find { it.id == id }
+            if (current != null && option != null && current.value.id != id) commit(current.copy(value = option))
+        }
+        val column = object : LinearLayout(context), AutoCloseable {
+            override fun close() = field.close()
+        }.apply { orientation = VERTICAL }
+        val face = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val icon = ImageView(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+        face.addView(icon, LayoutParams(context.settingDp(24), context.settingDp(24)).apply {
+            marginStart = context.settingDp(16)
+        })
+        face.addView(field.view, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        column.addView(face)
+        val readOnly = row("")
+        column.addView(readOnly)
+        val detail = label("", 14f, muted = true).apply {
+            setPaddingRelative(context.settingDp(16), 0, context.settingDp(16), context.settingDp(8))
+        }
+        column.addView(detail)
+        return binding(initial, column) { current ->
+            val next = content(current)
+            field.bind(next)
+            val editable = next.options.any { it != next.selected }
+            face.visibility = if (editable) VISIBLE else GONE
+            readOnly.visibility = if (editable) GONE else VISIBLE
+            val drawable = current.icon()
+            icon.setImageDrawable(drawable)
+            icon.setColorFilter(palette.muted)
+            icon.visibility = if (drawable == null) GONE else VISIBLE
+            readOnly.applyPalette(palette)
+            readOnly.bind(title = current.title(), detail = current.value.title(), icon = drawable)
+            val description = current.description()
+            detail.applyPalette(palette)
+            detail.text = description.orEmpty()
+            detail.visibility = if (description.isNullOrEmpty()) GONE else VISIBLE
+        }
     }
 
     private fun showColor(setting: SettingValue.Color) {

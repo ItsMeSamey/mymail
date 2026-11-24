@@ -3,42 +3,20 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.common
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
-import android.view.Choreographer
-import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import app.smallthings.email.compat.feature.account.server.settings.R
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import smallthingz.ui.common.DropdownContent
 import smallthingz.ui.components.NativeChoice
-import smallthingz.ui.components.NativeDropdown
-import smallthingz.ui.components.NativeDropdownColors
-import smallthingz.ui.components.NativeDropdownContent
-import smallthingz.ui.components.NativeDropdownIcon
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMenuChoices
-import smallthingz.ui.components.NativeMenuColors
-import smallthingz.ui.components.NativeMenuIcons
-import smallthingz.ui.components.NativePopupMenu
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.platform.AndroidUiFrameClock
-import smallthingz.ui.scroll.NativeVerticalScrollState
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 
-/**
- * Retains native controls while the owner publishes authoritative typed choices.
- * Detach/STOP retires only the popup; [close] retires this logical field.
- */
 internal class NativeServerChoiceField<T>(
     context: Context,
+    dropdowns: ReverbDropdownOwner,
     private val lifecycleOwner: LifecycleOwner,
     private val label: String,
     private val options: () -> List<T>,
@@ -56,11 +34,7 @@ internal class NativeServerChoiceField<T>(
     // The native segmented API uses strings. These IDs belong to values, never translated labels/positions.
     private val identities = mutableListOf<Pair<T, String>>()
     private var nextIdentity = 0L
-    private var observing = false
-    private val scroll = NativeVerticalScrollState()
-    private var popup: Session? = null
-    private var expanded = false
-    private var popupMetrics = metrics()
+    private var layoutMetrics = metrics()
 
     private val rowGroup = ui.appearance.groupSurfaces.settingsGroup.create(context)
     private val row = NativeSettingsRow(context, ui.colors.settingsControls)
@@ -75,26 +49,8 @@ internal class NativeServerChoiceField<T>(
         context, ui.colors.settingsControls, ui.textDensity.density, inputAllowed = ::canInteract,
     )
     private val segmentTarget = ReverbSegmentedTouchTarget(context, segments, ::canInteract)
-    private val arrow = ImageView(context).apply {
-        setImageResource(R.drawable.account_server_settings_ic_choice_expand)
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
-    }
-    private val dropdown = NativeDropdown<T>(
-        context,
-        paragraph(NativeTypographyRole.BODY_SMALL),
-        paragraph(NativeTypographyRole.BODY_LARGE),
-        NativeDropdownIcon(arrow) { arrow.setColorFilter(it) },
-        dropdownColors(),
-        inputRoot = { rootView },
-        onBinding = { _, content -> popup?.let { bindPopup(it, content) } },
-        open = { _, _ -> if (canInteract()) openPopup() },
-    )
-    private val lifecycleObserver = LifecycleEventObserver { _, event ->
-        when (event) {
-            Lifecycle.Event.ON_STOP -> retirePopup()
-            Lifecycle.Event.ON_DESTROY -> close()
-            else -> Unit
-        }
+    private val dropdown = dropdowns.field(context, DropdownContent(label, selected(), emptyList(), display), { rootView }) { value ->
+        if (!showInline && canInteract() && value in options() && value != selected()) onChanged(value)
     }
 
     init {
@@ -108,7 +64,7 @@ internal class NativeServerChoiceField<T>(
         }
         rowGroup.addRow(row, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(rowGroup, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(dropdown, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(dropdown.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         bind()
     }
 
@@ -116,16 +72,14 @@ internal class NativeServerChoiceField<T>(
         if (closed) return
         requestedEnabled = enabled
         requestedVisible = visible
-        val nextMetrics = metrics()
-        val reopen = popup != null && expanded && nextMetrics != popupMetrics
-        if (nextMetrics != popupMetrics) retirePopup()
-        popupMetrics = nextMetrics
+        layoutMetrics = metrics()
         ui = context.reverbUiEnvironment()
         currentOptions = options().distinct()
         isEnabled = enabled
         visibility = if (visible && currentOptions.isNotEmpty()) VISIBLE else GONE
         showInline = when (currentOptions.size) {
-            0, 1 -> true
+            0 -> true
+            1 -> currentOptions.single() == selected()
             2 -> {
                 segments.bind(
                     currentOptions.map { NativeChoice(identity(it), display(it), enabled = enabled) },
@@ -139,25 +93,19 @@ internal class NativeServerChoiceField<T>(
             }
             else -> false
         }
-        if (!enabled || visibility != VISIBLE || showInline) retirePopup()
+        if (!enabled) showInline = true
+        val inlinePair = enabled && showInline && currentOptions.size == 2
+        val popupOptions = if (visible && !showInline) currentOptions else emptyList()
+        dropdown.bind(DropdownContent(label, selected(), popupOptions, display))
         rowGroup.visibility = if (showInline) VISIBLE else GONE
         ui.appearance.groupSurfaces.settingsGroup.bind(rowGroup, ui.colors)
-        dropdown.visibility = if (showInline) GONE else VISIBLE
         row.applyPalette(ui.colors.settingsControls)
         row.isEnabled = enabled
         if (showInline) {
-            row.bind(title = label, value = if (currentOptions.size == 1) display(selected()) else null)
-            segmentTarget.visibility = if (currentOptions.size > 1) VISIBLE else GONE
+            row.bind(title = label, value = if (!inlinePair && currentOptions.isNotEmpty()) display(selected()) else null)
+            segmentTarget.visibility = if (inlinePair) VISIBLE else GONE
             segmentTarget.isEnabled = enabled
             segments.isEnabled = enabled
-        } else {
-            dropdown.bindTypography(
-                ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-                ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-                ui.textDensity, ui.fontResolver,
-            )
-            bindDropdown()
-            if (reopen && canInteract()) openPopup()
         }
     }
 
@@ -165,78 +113,8 @@ internal class NativeServerChoiceField<T>(
         identities.firstOrNull { it.first == value }?.second
             ?: ("choice-" + nextIdentity++).also { identities += value to it }
 
-    private fun content() = NativeDropdownContent(label, selected(), currentOptions, display)
-
-    private fun bindDropdown() {
-        if (closed || showInline) return
-        dropdown.bind(content(), expanded, dropdownColors())
-        // NativeDropdown.bind owns its action binding; owner-disabled state is applied afterwards.
-        dropdown.isEnabled = requestedEnabled
-        dropdown.bindDescription(label)
-    }
-
     private fun canInteract() = !closed && requestedEnabled && requestedVisible &&
-        isAttachedToWindow && isShown && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-
-    private fun openPopup() {
-        if (!canInteract() || showInline) return
-        popup?.let {
-            expanded = true
-            bindDropdown()
-            it.window.expanded(true)
-            return
-        }
-        val frames = AndroidUiFrameClock(Choreographer.getInstance())
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + frames)
-        lateinit var session: Session
-        val window = NativePopupMenu(
-            dropdown, ui.textDensity,
-            ui.appearance.typography.defaultTextStyle.merge(ui.appearance.typography[NativeTypographyRole.LABEL_LARGE]),
-            ui.fontResolver, menuColors(), scroll, frames, scope, MenuIcons,
-            ui.appearance.modals.anchoredPanel,
-            onDismissRequest = { if (popup === session) dismissPopup() },
-            onTerminal = { if (popup === session) retirePopup() },
-        )
-        session = Session(window, scope)
-        // Publish ownership before binding/show: native callbacks and detach can be synchronous.
-        popup = session
-        expanded = true
-        try {
-            bindDropdown()
-            window.show()
-        } catch (failure: Throwable) {
-            if (popup === session) {
-                try { retirePopup() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
-            }
-            throw failure
-        }
-    }
-
-    private fun bindPopup(session: Session, content: NativeDropdownContent<T>) {
-        session.window.bindChoices(
-            NativeMenuChoices(content.selected, content.options, content.optionLabel), menuColors(),
-        ) { value ->
-            if (popup === session && canInteract() && value in currentOptions) {
-                onChanged(value)
-                if (popup === session) dismissPopup()
-            }
-        }
-    }
-
-    private fun dismissPopup() {
-        val session = popup ?: return
-        expanded = false
-        bindDropdown()
-        session.window.expanded(false)
-    }
-
-    private fun retirePopup() {
-        val session = popup
-        popup = null
-        expanded = false
-        try { session?.window?.close() } finally { session?.scope?.cancel() }
-        bindDropdown()
-    }
+        isAttachedToWindow && isShown && hasWindowFocus() && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED)
@@ -244,8 +122,8 @@ internal class NativeServerChoiceField<T>(
         val pairResized = currentOptions.size == 2 && width != availableFieldWidth
         availableFieldWidth = width
         // RTL resolution can invoke callbacks while getPaddingLeft() is still resolving this
-        // view's relative padding. Refresh popup metrics and fit only after that resolution.
-        if (pairResized || metrics() != popupMetrics) bind(requestedEnabled, requestedVisible)
+        // view's relative padding. Check the selected layout only after that resolution.
+        if (pairResized || metrics() != layoutMetrics) bind(requestedEnabled, requestedVisible)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -256,22 +134,7 @@ internal class NativeServerChoiceField<T>(
             close()
             return
         }
-        observing = true
-        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         bind(requestedEnabled, requestedVisible)
-    }
-
-    override fun onDetachedFromWindow() {
-        removeObserver()
-        retirePopup()
-        super.onDetachedFromWindow()
-    }
-
-    private fun removeObserver() {
-        if (observing) {
-            observing = false
-            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
-        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -282,25 +145,10 @@ internal class NativeServerChoiceField<T>(
     override fun close() {
         if (closed) return
         closed = true
-        removeObserver()
-        try { retirePopup() } finally {
-            segmentTarget.close()
-            dropdown.close()
-            identities.clear()
-        }
+        dropdown.close()
+        segmentTarget.close()
+        identities.clear()
     }
-
-    private fun paragraph(role: NativeTypographyRole) = ParagraphView(
-        context, ui.appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.ink,
-    )
-
-    private fun dropdownColors() = NativeDropdownColors(
-        ui.colors.field, ui.colors.raised, ui.colors.muted, ui.colors.ink, ui.colors.border,
-    )
-
-    private fun menuColors() = NativeMenuColors(
-        ui.colors.raised, ui.colors.surfaceContainerHigh, ui.colors.ink, ui.colors.muted, ui.colors.primary,
-    )
 
     private fun metrics(): List<Any> {
         val config = resources.configuration
@@ -308,20 +156,5 @@ internal class NativeServerChoiceField<T>(
             resources.displayMetrics.density, config.fontScale, config.locales.toLanguageTags(),
             layoutDirection, if (Build.VERSION.SDK_INT >= 31) config.fontWeightAdjustment else 0,
         )
-    }
-
-    private class Session(val window: NativePopupMenu<Unit>, val scope: CoroutineScope)
-
-    private object MenuIcons : NativeMenuIcons<Unit> {
-        override val check = Unit
-        override fun create(context: Context, icon: Unit, color: Int): View = ImageView(context).apply {
-            setImageResource(R.drawable.account_server_settings_ic_choice_check)
-            setColorFilter(color)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        override fun bind(view: View, icon: Unit, color: Int) {
-            (view as ImageView).setColorFilter(color)
-        }
     }
 }
