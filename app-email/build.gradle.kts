@@ -402,6 +402,7 @@ dependencies {
     androidTestImplementation(project(":feature:mail:message:reader:impl"))
     androidTestImplementation(project(":feature:notification:api"))
     androidTestImplementation(project(":legacy:ui:legacy"))
+    androidTestImplementation(project(":library:token-auto-complete"))
     androidTestImplementation(project(":legacy:core"))
     androidTestImplementation(project(":mail:common"))
     androidTestImplementation(project(":core:android:common"))

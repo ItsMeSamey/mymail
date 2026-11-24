@@ -31,7 +31,12 @@ class McpApprovalInputTest {
         org.junit.Assume.assumeTrue(mcpFontScaleOverride() == 2.0f)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         val baseline = Configuration(app.resources.configuration)
-        val systemBefore = Configuration(android.content.res.Resources.getSystem().configuration)
+        val displays = app.getSystemService(android.hardware.display.DisplayManager::class.java)
+        fun primaryMetrics() = android.util.DisplayMetrics().also { metrics ->
+            @Suppress("DEPRECATION")
+            checkNotNull(displays.getDisplay(android.view.Display.DEFAULT_DISPLAY)).getRealMetrics(metrics)
+        }
+        val primaryBefore = primaryMetrics()
         withSheet { fixture ->
             var x = 0f
             var y = 0f
@@ -63,7 +68,7 @@ class McpApprovalInputTest {
         assertEquals(baseline.uiMode, after.uiMode)
         assertEquals(baseline.locales, after.locales)
         assertEquals(baseline.layoutDirection, after.layoutDirection)
-        assertEquals(systemBefore, android.content.res.Resources.getSystem().configuration)
+        assertEquals(primaryBefore, primaryMetrics())
     }
 
 
