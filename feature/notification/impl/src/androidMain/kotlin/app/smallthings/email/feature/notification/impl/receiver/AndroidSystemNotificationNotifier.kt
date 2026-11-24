@@ -18,6 +18,7 @@ import app.smallthings.email.feature.notification.api.ui.style.SystemNotificatio
 import app.smallthings.email.feature.notification.impl.ui.action.NotificationActionCreator
 
 private const val TAG = "AndroidSystemNotificationNotifier"
+private const val SYSTEM_NOTIFICATION_TAG = "email.notification.system"
 
 @OptIn(ExperimentalTime::class)
 internal class AndroidSystemNotificationNotifier(
@@ -34,13 +35,13 @@ internal class AndroidSystemNotificationNotifier(
         logger.debug(TAG) { "Showing system notification" }
         val id = notificationRegistry.register(notification)
         val androidNotification = notification.toAndroidNotification()
-        notificationManager.notify(id.value, androidNotification)
+        notificationManager.notify(SYSTEM_NOTIFICATION_TAG, id.value, androidNotification)
         return id
     }
 
     override suspend fun dismiss(id: NotificationId) {
         logger.debug(TAG) { "dismiss() called with: id = $id" }
-        notificationManager.cancel(id.value)
+        notificationManager.cancel(SYSTEM_NOTIFICATION_TAG, id.value)
         notificationRegistry.unregister(id)
     }
 
