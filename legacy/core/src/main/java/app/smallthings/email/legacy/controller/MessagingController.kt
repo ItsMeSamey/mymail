@@ -3,6 +3,8 @@
 package app.smallthings.email.legacy.controller
 
 import android.database.sqlite.SQLiteException
+import app.smallthings.email.legacy.mailstore.ComposeAction
+import app.smallthings.email.legacy.mailstore.ComposeActionStore
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
@@ -1448,6 +1450,98 @@ class MessagingController internal constructor(
             logger.warn(TAG, e) { "Message queued but delivery scheduling failed" }
         }
         return true
+    }
+
+    fun saveComposerDraft(accountId: AccountId, message: Message, draftId: Long?, subject: String?, revision: String): Long? =
+        runLocalMessageTransaction(accountId) {
+            val savedId = checkNotNull(saveDraft(accountId, message, draftId, subject)) { "Draft was not saved" }
+            localStoreProvider.getInstance(accountId).database.execute(true) { db ->
+                db.execSQL("INSERT OR REPLACE INTO compose_draft_revision(draft_id,root,revision) SELECT id,message_part_id,? FROM messages WHERE id = ?",
+                    arrayOf(revision, savedId))
+            }
+            savedId
+        }
+
+    /** Account database work. Callers run these methods off the UI thread. */
+    fun composerRecovery(accountId: AccountId, actionId: String?, draftId: Long? = null, sessionId: String? = null): List<ComposeAction> =
+        localStoreProvider.getInstance(accountId).database.execute(false) { db ->
+            val store = ComposeActionStore(db)
+            val previous = actionId?.let(store::find)
+            when {
+                previous?.queued == true -> listOf(previous)
+                else -> (store.unresolved() + listOfNotNull(store.acknowledged(draftId, sessionId))).distinctBy { it.id }
+            }
+        }
+
+    fun prepareComposerSend(accountId: AccountId, actionId: String, sessionId: String, draftId: Long?, draftRevision: String? = null): ComposeAction {
+        val account = checkNotNull(accountManager.findById(accountId)) { "Composer account is unavailable" }
+        return localStoreProvider.getInstance(accountId).database.execute(true) { db ->
+            ComposeActionStore(db).prepare(actionId, sessionId, draftId, draftRevision, account.draftsFolderId)
+        }
+    }
+
+    fun retireComposerSend(accountId: AccountId, actionId: String, sessionId: String): Boolean =
+        localStoreProvider.getInstance(accountId).database.execute(true) { db -> ComposeActionStore(db).retire(actionId, sessionId) }
+
+    fun releaseComposerReceipt(accountId: AccountId, actionId: String): Boolean =
+        localStoreProvider.getInstance(accountId).database.execute(true) { db -> ComposeActionStore(db).release(actionId) }
+
+    /** A separate post-commit transaction. Never unlink draft attachment files inside a rollbackable writer. */
+    fun finishComposerSend(accountId: AccountId, actionId: String): Boolean = runLocalMessageTransaction(accountId) {
+        val localStore = localStoreProvider.getInstance(accountId)
+        val account = accountManager.findById(accountId) ?: return@runLocalMessageTransaction false
+        localStore.database.execute(true) { db ->
+            val store = ComposeActionStore(db)
+            val action = store.find(actionId) ?: return@execute false
+            if (action.state == "done" || action.state == "released") return@execute true
+            if (!action.queued) return@execute false
+            store.unchangedDraft(actionId)?.let { (folderId, uid) ->
+                if (folderId == account.draftsFolderId) {
+                    if (localStore.pendingCommands.any { command ->
+                        when (command) {
+                            is PendingAppend -> command.folderId == folderId && command.uid == uid
+                            is MessagingControllerCommands.PendingReplace ->
+                                command.folderId == folderId && command.uploadMessageId == action.draftId
+                            else -> false
+                        }
+                    }) return@execute false // Keep the draft until its append and any predecessor replacement debt is settled.
+                    val folder = localStore.getFolder(folderId)
+                    folder.open()
+                    // Keep the MIME tree until ordinary store maintenance removes the tombstone.
+                    db.execSQL("UPDATE messages SET deleted = 1, empty = 1 WHERE id = ?", arrayOf(action.draftId))
+                    if (!uid.startsWith(localMessageUidPrefixProvider.get()) && !folder.isLocalOnly) {
+                        queueRemoteDelete(accountId, account, getBackend(accountId), folder, account.trashFolderId,
+                            listOf(uid), null, doNotMoveToTrashFolder = true)
+                    }
+                    notifyFolderStatusChanged(accountId, folderId)
+                }
+            }
+            store.finish(actionId)
+        }
+    }
+
+    /** Existing app/MCP sendMessage overloads intentionally retain their own enqueue contracts. */
+    fun queueComposerSend(accountId: AccountId, actionId: String, sessionId: String, message: Message, plaintextSubject: String?): Boolean {
+        val localStore = localStoreProvider.getInstance(accountId)
+        return runLocalMessageTransaction(accountId) {
+            localStore.database.execute(true) { db ->
+                val store = ComposeActionStore(db)
+                val action = store.find(actionId) ?: return@execute false
+                if (action.session != sessionId) return@execute false
+                if (action.queued) return@execute true
+                if (action.state != "prepared") return@execute false
+                val messageId = queueMessageForSending(accountId, message, plaintextSubject)
+                store.acknowledge(actionId, messageId)
+                LocalMessageTransactionCallbacks.runOrDefer(accountId) {
+                    try {
+                        sendPendingMessages(accountId, null)
+                    } catch (e: Exception) {
+                        logger.warn(TAG, e) { "Message queued but delivery scheduling failed" }
+                    }
+                }
+                true
+            }
+        }
     }
 
     /** Saves to the normal Outbox. The caller schedules delivery after its transaction commits. */

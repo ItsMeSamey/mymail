@@ -190,6 +190,108 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun composerReceiptFailureRollsBackQueueAndSeparateEditorsCannotClaimPreparedDraft() {
+        val draft = saveDraft("Source")
+        val own = controller.prepareComposerSend(accountId, "action", "session", draft)
+        assertThrows(app.smallthings.email.legacy.mailstore.ComposeSourceBusy::class.java) {
+            controller.prepareComposerSend(accountId, "other", "other session", draft)
+        }
+        assertFalse(controller.queueComposerSend(accountId, own.id, "other session", mail("Wrong editor"), null))
+        val before = count("messages")
+        localStore.database.execute(true) {
+            it.execSQL("CREATE TRIGGER fail_receipt BEFORE UPDATE OF state ON compose_actions " +
+                "WHEN NEW.state = 'queued' BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        }
+        try {
+            assertThrows(android.database.sqlite.SQLiteException::class.java) {
+                controller.queueComposerSend(accountId, own.id, "session", mail("Outgoing"), null)
+            }
+            assertEquals(before, count("messages"))
+            assertEquals(0L, count("outbox_state"))
+            assertEquals(listOf(own), controller.composerRecovery(accountId, null))
+            assertEquals("Source", loadDraft(draft).subject)
+        } finally {
+            localStore.database.execute(true) { it.execSQL("DROP TRIGGER fail_receipt") }
+        }
+        assertTrue(controller.retireComposerSend(accountId, own.id, "session"))
+        assertFalse(controller.queueComposerSend(accountId, own.id, "session", mail("Late callback"), null))
+        assertFalse(controller.queueComposerSend(accountId, "unknown", "session", mail("No preparation"), null))
+        assertEquals(before, count("messages"))
+        assertNoTransport()
+    }
+
+    @Test
+    fun composerReceiptSurvivesNewControllerAndPhysicalOutboxDeletion() {
+        // Stop the command consumer. These tests exercise local custody only.
+        controller.stop()
+        val action = controller.prepareComposerSend(accountId, "first action", "first editor", null)
+        assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Identical content"), null))
+        assertEquals(1L, count("outbox_state"))
+        localStore.database.execute(true) { db ->
+            db.execSQL("DELETE FROM messages WHERE id IN (SELECT queued_message_id FROM compose_actions)")
+        }
+        val restored = createController(notifications)
+        restored.stop()
+        assertEquals(action.id, restored.composerRecovery(accountId, null).single().id)
+        assertTrue(restored.queueComposerSend(accountId, action.id, action.session, mail("Identical content"), null))
+        assertEquals(0L, count("outbox_state"))
+        assertTrue(restored.finishComposerSend(accountId, action.id))
+        assertTrue(restored.releaseComposerReceipt(accountId, action.id))
+        assertTrue(restored.composerRecovery(accountId, action.id).single().queued)
+        assertTrue(restored.queueComposerSend(accountId, action.id, action.session, mail("Stale restored send"), null))
+        assertEquals(0L, count("outbox_state"))
+        val next = restored.prepareComposerSend(accountId, "second action", "first editor", null)
+        assertTrue(restored.queueComposerSend(accountId, next.id, next.session, mail("Identical content"), null))
+        assertEquals(1L, count("outbox_state"))
+        assertEquals(2L, count("compose_actions"))
+        assertNoTransport()
+    }
+
+    @Test
+    fun acknowledgedSendPreservesRevisionEditedBeforeCleanup() {
+        controller.stop()
+        val draftId = requireNotNull(controller.saveComposerDraft(accountId, mail("Original"), null, null, "revision"))
+        val prepared = controller.prepareComposerSend(accountId, "action", "session", draftId, "revision")
+        assertTrue(controller.queueComposerSend(accountId, prepared.id, prepared.session, mail("Original"), null))
+        assertEquals(draftId, controller.saveComposerDraft(accountId, mail("New revision"), draftId, null, "replacement"))
+        assertTrue(controller.finishComposerSend(accountId, prepared.id))
+        assertEquals("New revision", loadDraft(draftId).subject)
+        assertNoTransport()
+    }
+
+    @Test
+    fun pendingReplacementWithBoundServerUidPreservesDraftAndCleanupDebt() {
+        controller.stop()
+        val draft = requireNotNull(controller.saveComposerDraft(accountId, mail("Source"), null, null, "source generation"))
+        val action = controller.prepareComposerSend(accountId, "send", "editor", draft, "source generation")
+        assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Outgoing"), null))
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE messages SET uid = ? WHERE id = ?", arrayOf("acknowledged-server-uid", draft))
+        }
+        localStore.addPendingCommand(MessagingControllerCommands.PendingReplace.create(draftsFolderId, draft, draft + 100))
+        assertFalse(controller.finishComposerSend(accountId, action.id))
+        assertEquals("Source", loadDraft(draft).subject)
+        assertEquals("queued", controller.composerRecovery(accountId, action.id).single().state)
+        assertFalse(controller.releaseComposerReceipt(accountId, action.id))
+        assertNoTransport()
+    }
+
+    @Test
+    fun rollbackOfOuterTransactionAlsoRollsBackReceiptAndQueue() {
+        controller.stop()
+        val action = controller.prepareComposerSend(accountId, "action", "editor", null)
+        assertThrows(IllegalStateException::class.java) {
+            controller.runLocalMessageTransaction(accountId) {
+                check(controller.queueComposerSend(accountId, action.id, action.session, mail("Rollback"), null))
+                error("Injected crash before outer commit")
+            }
+        }
+        assertEquals(0L, count("outbox_state"))
+        assertEquals(listOf(action), controller.composerRecovery(accountId, null))
+        assertNoTransport()
+    }
+
+    @Test
     fun failedOutboxStateInsertRollsBackMessageAndPreservesDraft() {
         val draftId = saveDraft("Source")
         val beforeMessages = count("messages")

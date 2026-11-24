@@ -47,6 +47,43 @@ class StoreSchemaDefinition implements SchemaDefinition {
 
     @Override
     public void ensureCurrentExtensions(SQLiteDatabase db) {
+        ensureComposeActions(db);
+        ensureOutboxSubmission(db);
+    }
+
+    // Account-local receipts intentionally survive deletion of the queued message.
+    private static void ensureComposeActions(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS compose_actions (" +
+                "action_id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, draft_id INTEGER," +
+                "draft_part INTEGER, draft_folder INTEGER, draft_revision TEXT, state TEXT NOT NULL " +
+                "CHECK (state IN ('prepared','queued','done','released','retired')), queued_message_id INTEGER)");
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS compose_active_draft ON compose_actions(draft_id) " +
+                "WHERE state IN ('prepared','queued') AND draft_id IS NOT NULL");
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS compose_active_session ON compose_actions(session_id) " +
+                "WHERE state IN ('prepared','queued')");
+        db.execSQL("CREATE TABLE IF NOT EXISTS compose_draft_revision (draft_id INTEGER PRIMARY KEY, root INTEGER NOT NULL, revision TEXT NOT NULL)");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS compose_draft_removed AFTER DELETE ON messages BEGIN " +
+                "DELETE FROM compose_draft_revision WHERE draft_id = OLD.id; END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS compose_draft_changed AFTER UPDATE OF message_part_id,folder_id,deleted,empty " +
+                "ON messages BEGIN DELETE FROM compose_draft_revision WHERE draft_id = OLD.id; END");
+        db.execSQL("CREATE INDEX IF NOT EXISTS compose_draft_root ON compose_draft_revision(root)");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS compose_mime_changed AFTER UPDATE ON message_parts BEGIN " +
+                "DELETE FROM compose_draft_revision WHERE root IN (OLD.root,NEW.root); END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS compose_mime_removed AFTER DELETE ON message_parts BEGIN " +
+                "DELETE FROM compose_draft_revision WHERE root = OLD.root; END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS compose_mime_added AFTER INSERT ON message_parts BEGIN " +
+                "DELETE FROM compose_draft_revision WHERE root = NEW.root; END");
+        // Invalidate source authority before SQLite can reuse row or MIME-part identifiers.
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS compose_source_removed AFTER DELETE ON messages BEGIN " +
+                "UPDATE compose_actions SET draft_part = NULL WHERE draft_id = OLD.id AND draft_part IS NOT NULL " +
+                "AND state IN ('prepared','queued'); END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS compose_source_revised AFTER UPDATE OF message_part_id,folder_id,deleted,empty " +
+                "ON messages WHEN NEW.message_part_id IS NOT OLD.message_part_id OR NEW.folder_id IS NOT OLD.folder_id " +
+                "OR NEW.deleted != 0 OR NEW.empty != 0 BEGIN UPDATE compose_actions SET draft_part = NULL " +
+                "WHERE draft_id = OLD.id AND draft_part IS NOT NULL AND state IN ('prepared','queued'); END");
+    }
+
+    private static void ensureOutboxSubmission(SQLiteDatabase db) {
         try (Cursor cursor = db.rawQuery(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outbox_submission'", null)) {
             if (cursor.moveToFirst()) {
