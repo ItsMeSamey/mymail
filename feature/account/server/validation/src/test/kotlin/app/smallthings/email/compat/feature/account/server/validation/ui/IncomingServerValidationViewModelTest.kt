@@ -16,7 +16,6 @@ import app.smallthings.email.compat.feature.account.server.validation.ui.ServerV
 import assertk.assertThat
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
-import assertk.assertions.isInstanceOf
 import assertk.assertions.isTrue
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.mail.AuthType
@@ -71,7 +70,7 @@ class IncomingServerValidationViewModelTest : BaseServerValidationViewModelTest<
         assertThat(probes).isEmpty()
         assertThat(oauthStarts).isEmpty()
         assertThat(viewModel.state.value.serverSettings).isEqualTo(checked.incomingServerSettings)
-        assertThat(viewModel.state.value.error).isInstanceOf<Error.UnknownError>()
+        assertThat(viewModel.state.value.error is Error.UnknownError).isTrue()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -112,7 +111,7 @@ class IncomingServerValidationViewModelTest : BaseServerValidationViewModelTest<
         runCurrent()
 
         assertThat(probes).isEmpty()
-        assertThat(viewModel.state.value.error).isInstanceOf<Error.UnknownError>()
+        assertThat(viewModel.state.value.error is Error.UnknownError).isTrue()
     }
 
     @Test
