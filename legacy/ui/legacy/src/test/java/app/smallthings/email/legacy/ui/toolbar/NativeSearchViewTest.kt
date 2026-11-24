@@ -134,10 +134,13 @@ class NativeSearchViewTest {
         editor.append("Theme")
         assertEquals(listOf("Theme"), changes)
 
+        // The newly shown action needs laid-out bounds before it has an accessibility node.
+        refresh()
         click(clearLabel())
         assertEquals("", search.query.toString())
         assertTrue(item.isActionViewExpanded)
         assertTrue(editor.hasFocus())
+        assertNull(action(clearLabel()))
 
         editor.append("Display")
         val back = toolbar.collapseContentDescription?.toString() ?: activity.getString(
