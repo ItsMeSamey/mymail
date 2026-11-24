@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.debug.settings.featureflag
 
+import app.smallthings.email.core.featureflag.FeatureFlagKey
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey.ARCHIVE_MARKS_AS_READ
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey.MESSAGE_VIEW_ACTION_EXPORT_EML
@@ -52,7 +53,8 @@ class DebugFeatureFlagSectionViewModelTest {
         val viewModel = DebugFeatureFlagSectionViewModel(defaults, runtimeProvider)
         advanceUntilIdle()
 
-        assertEquals(mapOf(ARCHIVE_MARKS_AS_READ to false), viewModel.state.value.overrides)
+        val expectedOverrides = mapOf<FeatureFlagKey, Boolean>(ARCHIVE_MARKS_AS_READ to false)
+        assertEquals(expectedOverrides, viewModel.state.value.overrides)
 
         viewModel.event(Event.OnToggle(MESSAGE_VIEW_ACTION_EXPORT_EML))
         viewModel.event(Event.ApplyChanges)
