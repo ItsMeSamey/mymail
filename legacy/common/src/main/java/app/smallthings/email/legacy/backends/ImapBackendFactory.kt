@@ -58,7 +58,7 @@ class DefaultImapBackendFactory(
         val serverSettings = account.toImapServerSettings()
 
         val oAuth2TokenProvider = if (serverSettings.authenticationType == AuthType.XOAUTH2) {
-            createOAuth2TokenProvider(account.id)
+            createOAuth2TokenProvider(account)
         } else {
             null
         }
@@ -79,7 +79,7 @@ class DefaultImapBackendFactory(
     private fun createSmtpTransport(account: LegacyAccount): SmtpTransport {
         val serverSettings = account.outgoingServerSettings
         val oauth2TokenProvider = if (serverSettings.authenticationType == AuthType.XOAUTH2) {
-            createOAuth2TokenProvider(account.id)
+            createOAuth2TokenProvider(account)
         } else {
             null
         }
@@ -87,8 +87,8 @@ class DefaultImapBackendFactory(
         return SmtpTransport(serverSettings, trustedSocketFactory, oauth2TokenProvider)
     }
 
-    private fun createOAuth2TokenProvider(accountId: AccountId): RealOAuth2TokenProvider {
-        val authStateStorage = AccountAuthStateStorage(accountManager, accountId)
+    private fun createOAuth2TokenProvider(account: LegacyAccount): RealOAuth2TokenProvider {
+        val authStateStorage = AccountAuthStateStorage(accountManager, account)
         return RealOAuth2TokenProvider(context, authStateStorage)
     }
 
