@@ -113,6 +113,9 @@ internal class PreferenceRowBindings {
 private fun PreferenceViewHolder.rowBindings(): PreferenceRowBindings? =
     itemView.getTag(R.id.reverb_preference_dropdown_owner) as? PreferenceRowBindings
 
+internal fun PreferenceViewHolder.reverbDropdownOwner(): ReverbDropdownOwner? =
+    rowBindings()?.dropdowns
+
 internal fun PreferenceViewHolder.initialRowAppearance(context: Context): ReverbUiEnvironment? =
     rowBindings()?.current(context)
 

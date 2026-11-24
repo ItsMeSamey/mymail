@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.os.AsyncTask
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
@@ -15,15 +16,21 @@ import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.activity.MessageCompose
+import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.compose.ComposerDraftDialog
 import app.smallthings.email.legacy.view.RecipientSelectView
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 import smallthingz.ui.text.view.ParagraphView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class ComposeActionsCaptureTest {
@@ -174,8 +181,40 @@ class ComposeActionsCaptureTest {
                 }
             }
         } finally {
-            try { session.close() } finally { pm.setComponentEnabledSetting(component, initial, PackageManager.DONT_KILL_APP) }
+            try {
+                awaitComposerStorageIdle()
+                session.close()
+            } finally {
+                pm.setComponentEnabledSetting(component, initial, PackageManager.DONT_KILL_APP)
+            }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun awaitComposerStorageIdle() {
+        ins.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            check(Stage.values().filter { it != Stage.DESTROYED }.all { stage ->
+                monitor.getActivitiesInStage(stage).none { it.packageName == context.packageName }
+            }) { "Cannot remove the fixture store while a target Activity is live" }
+        }
+        // MessageBuilder.buildAsync posts its completed message to the main thread, which
+        // enqueues SaveMessageTask on the same serial executor. Drain both stages in order.
+        ins.waitForIdleSync()
+        repeat(2) {
+            val reached = CountDownLatch(1)
+            AsyncTask.SERIAL_EXECUTOR.execute { reached.countDown() }
+            check(reached.await(10, TimeUnit.SECONDS)) { "A fixture draft write is still running" }
+            ins.waitForIdleSync()
+        }
+        // The offline DemoBackend also enqueues an upload command. Its controller runs
+        // background commands in sequence; this marker follows every completed draft save.
+        val pendingDraftCommands = CountDownLatch(1)
+        GlobalContext.get().get<MessagingController>().putBackground("fixture draft cleanup", null) {
+            pendingDraftCommands.countDown()
+        }
+        check(pendingDraftCommands.await(10, TimeUnit.SECONDS)) { "The fixture draft command is still running" }
+        ins.waitForIdleSync()
     }
 
     private fun secondary(host: MessageCompose, capture: WindowCapture) = awaitValue("owned secondary window") {

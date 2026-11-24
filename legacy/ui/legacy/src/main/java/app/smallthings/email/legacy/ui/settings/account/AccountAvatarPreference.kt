@@ -14,6 +14,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.feature.account.avatar.Avatar
@@ -25,6 +26,9 @@ import app.smallthings.email.feature.account.settings.api.AvatarEditorTarget
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import app.smallthings.email.legacy.ui.settings.general.initialRowAppearance
+import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
+import smallthingz.ui.common.DropdownContent
+import smallthingz.ui.common.DropdownField
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.text.view.NativeActionDescriptionView
@@ -62,7 +66,7 @@ class AccountAvatarPreference @JvmOverloads constructor(
         holder.isDividerAllowedBelow = false
 
         val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
-        val binding = (container.tag as? AccountAvatarHeader) ?: AccountAvatarHeader(
+        val binding = (container.getChildAt(0) as? AccountAvatarHeader) ?: AccountAvatarHeader(
             container.context, holder.initialRowAppearance(container.context),
         ).also {
             container.removeAllViews()
@@ -70,9 +74,8 @@ class AccountAvatarPreference @JvmOverloads constructor(
                 it,
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT),
             )
-            container.tag = it
         }
-        binding.bind(avatar, color) { target ->
+        binding.bind(avatar, color, holder.reverbDropdownOwner()) { target ->
             val edit = onEditAvatar ?: return@bind false
             edit(target)
             true
@@ -106,10 +109,20 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         ui.colors.settingsControls,
     )
     private val selectorTarget = ReverbSegmentedTouchTarget(context, selector)
+    private var selectorWidth: Int? = null
+    private var dropdownOwner: ReverbDropdownOwner? = null
+    private var dropdown: DropdownField<AvatarEditorTarget>? = null
     private var owner: LifecycleOwner? = null
     private var avatar: Avatar? = null
     private var color = 0
     private var onEdit: (AvatarEditorTarget) -> Boolean = { false }
+
+    private val selectedMode: AvatarEditorTarget
+        get() = when (avatar) {
+            is Avatar.Image -> AvatarEditorTarget.IMAGE
+            is Avatar.Icon -> AvatarEditorTarget.ICON
+            else -> AvatarEditorTarget.MONOGRAM
+        }
 
     init {
         orientation = VERTICAL
@@ -130,7 +143,15 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         }
     }
 
-    fun bind(avatar: Avatar?, color: Int, onEdit: (AvatarEditorTarget) -> Boolean) {
+    fun bind(
+        avatar: Avatar?,
+        color: Int,
+        dropdownOwner: ReverbDropdownOwner?,
+        onEdit: (AvatarEditorTarget) -> Boolean,
+    ) {
+        selectorTarget.cancelInput()
+        retireDropdown()
+        this.dropdownOwner = dropdownOwner
         this.onEdit = onEdit
         val appearanceChanged = hasBound && appearance.refresh(checkColors = true)
         if (hasBound && !appearanceChanged && this.avatar == avatar && this.color == color) return
@@ -141,10 +162,11 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
     }
 
     private fun bindAppearance() {
-        val selected = when (avatar) {
-            is Avatar.Image -> AvatarEditorTarget.IMAGE
-            is Avatar.Icon -> AvatarEditorTarget.ICON
-            else -> AvatarEditorTarget.MONOGRAM
+        selectorWidth = null
+        dropdownOwner?.bindTheme(ui)
+        dropdown?.let {
+            it.bind(dropdownContent())
+            it.view.isEnabled = avatar != null
         }
         colorSwatch.setColor(color)
         colorSwatch.setStroke(dp(1), ui.colors.border)
@@ -168,20 +190,76 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
             options = types.map { (target, label) ->
                 NativeChoice(target.name, context.getString(label), enabled = avatar != null)
             },
-            selectedId = selected.name,
+            selectedId = selectedMode.name,
             palette = ui.colors.settingsControls,
             density = ui.textDensity.density,
         )
+        requestLayout()
+    }
+
+    private fun dropdownContent() = DropdownContent(
+        context.getString(R.string.account_settings_avatar_type),
+        selectedMode,
+        types.keys.toList(),
+    ) { context.getString(types.getValue(it)) }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+        val rowWidth = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+        val dropdownOwner = dropdownOwner
+        val useDropdown = dropdownOwner != null && widthMode != MeasureSpec.UNSPECIFIED && rowWidth < preferredWidth()
+        if (useDropdown) {
+            if (selectorTarget.visibility != GONE) {
+                selectorTarget.cancelInput()
+                selectorTarget.visibility = GONE
+            }
+            if (dropdown == null) {
+                val field = checkNotNull(dropdownOwner).field(context, dropdownContent()) { target ->
+                    if (isAttachedToWindow && isShown && avatar != null && target != selectedMode) onEdit(target)
+                }
+                dropdown = field
+                field.view.isEnabled = avatar != null
+                field.view.filterTouchesWhenObscured = true
+                addViewInLayout(field.view, -1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(12)
+                }, true)
+            }
+        } else {
+            retireDropdown(inLayout = true)
+            selectorTarget.visibility = VISIBLE
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun preferredWidth(): Int {
+        selectorWidth?.let { return it }
+        // Measure the actual equal-width cells with their localized labels and native typography.
+        val unlimited = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        selector.measure(unlimited, unlimited)
+        return selector.measuredWidth.also { selectorWidth = it }
+    }
+
+    private fun retireDropdown(inLayout: Boolean = false) {
+        val field = dropdown ?: return
+        dropdown = null
+        field.close()
+        if (inLayout) removeViewInLayout(field.view) else removeView(field.view)
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        requestLayout()
         val next = findViewTreeLifecycleOwner()
         if (owner !== next) {
             owner?.lifecycle?.removeObserver(this)
             owner = next
             next?.lifecycle?.addObserver(this)
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        retireDropdown()
+        super.onDetachedFromWindow()
     }
 
     override fun onResume(owner: LifecycleOwner) {
@@ -197,6 +275,8 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         owner.lifecycle.removeObserver(this)
         this.owner = null
         onEdit = { false }
+        retireDropdown()
+        dropdownOwner = null
         selectorTarget.close()
     }
 

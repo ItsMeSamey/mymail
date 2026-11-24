@@ -2,6 +2,7 @@
 <resources>
     <string name="account_settings_avatar">Customize avatar</string>
     <string name="account_settings_avatar_preview">Account avatar</string>
+    <string name="account_settings_avatar_type">Avatar type</string>
     <string name="account_settings_avatar_mode_monogram">Monogram</string>
     <string name="account_settings_avatar_mode_icon">Icon</string>
     <string name="account_settings_avatar_mode_image">Image</string>
