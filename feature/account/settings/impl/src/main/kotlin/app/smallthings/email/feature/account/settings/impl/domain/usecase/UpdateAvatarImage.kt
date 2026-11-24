@@ -27,14 +27,14 @@ internal class UpdateAvatarImage(
 ) : UseCase.UpdateAvatarImage {
     override suspend fun invoke(accountId: AccountId, imageUri: Uri): Outcome<Avatar.Image, AccountSettingError> =
         AccountProfileMutationLock.mutex.withLock {
-            val mimeType = mimeTypeResolver.getMimeType(imageUri)
-            if (mimeType != MimeType.JPEG && mimeType != MimeType.PNG) {
-                return@withLock Outcome.Failure(
-                    AccountSettingError.UnsupportedFormat("Only JPEG and PNG images are supported."),
-                )
-            }
             var stagedUri: Uri? = null
             try {
+                val mimeType = mimeTypeResolver.getMimeType(imageUri)
+                if (mimeType != MimeType.JPEG && mimeType != MimeType.PNG) {
+                    return@withLock Outcome.Failure(
+                        AccountSettingError.UnsupportedFormat("Only JPEG and PNG images are supported."),
+                    )
+                }
                 val profile = profileRepository.getById(accountId).firstOrNull()
                     ?: return@withLock Outcome.Failure(AccountSettingError.NotFound("Account profile not found"))
                 val storedUri = repository.update(accountId, imageUri)
