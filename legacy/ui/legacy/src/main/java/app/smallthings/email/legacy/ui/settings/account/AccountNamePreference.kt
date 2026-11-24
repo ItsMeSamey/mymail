@@ -3,7 +3,7 @@ package app.smallthings.email.legacy.ui.settings.account
 import android.content.Context
 import android.text.InputFilter
 import android.util.AttributeSet
-import androidx.core.widget.doAfterTextChanged
+import android.widget.EditText
 import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.legacy.ui.R
@@ -15,21 +15,22 @@ class AccountNamePreference @JvmOverloads constructor(
 ) : EditTextPreference(context, attrs) {
     init {
         layoutResource = R.layout.preference_reverb
-        setOnBindEditTextListener { editor ->
-            editor.setSingleLine(true)
-            editor.filters += InputFilter.LengthFilter(MAX_NAME_LENGTH)
-            editor.doAfterTextChanged { value ->
-                editor.error = if (value.isNullOrBlank()) {
-                    context.getString(R.string.account_settings_account_name_error, MAX_NAME_LENGTH)
-                } else {
-                    null
-                }
-            }
-        }
         setOnPreferenceChangeListener { _, value ->
-            value is String && value.isNotBlank() && value.length <= MAX_NAME_LENGTH
+            value is String && validationError(value) == null
         }
     }
+
+    internal fun configureEditor(editor: EditText) {
+        editor.setSingleLine(true)
+        editor.filters += InputFilter.LengthFilter(MAX_NAME_LENGTH)
+    }
+
+    internal fun validationError(value: CharSequence): String? =
+        if (value.isBlank() || value.length > MAX_NAME_LENGTH) {
+            context.getString(R.string.account_settings_account_name_error, MAX_NAME_LENGTH)
+        } else {
+            null
+        }
 
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)

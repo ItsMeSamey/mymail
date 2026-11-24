@@ -46,7 +46,7 @@ class AccountControlsInteractionTest {
         check(args.getString("visualFixtureScope") == "isolated-demo-account-controls")
         check(!args.getString("visualSourceRevision").isNullOrBlank())
         val id = checkNotNull(args.getString("visualFixture"))
-        check(id in setOf("account-root-notifications", "account-avatar-editor", "account-avatar-dialogs", "account-quote-controls"))
+        check(id in setOf("account-root-notifications", "account-avatar-editor", "account-avatar-dialogs", "account-quote-controls", "account-name-dialog"))
         VisualFixtureAdapter.assertIsolatedPackage(context)
         fun assertNoActivity() = instrumentation.runOnMainSync {
             check(Stage.values().filter { it != Stage.DESTROYED }.all { stage ->
@@ -143,6 +143,69 @@ class AccountControlsInteractionTest {
                         if (capture.onMain { checkbox.isChecked }) toggle(false)
                     }
                     session.assertOwnedAccountsOnly()
+                } else if (id == "account-name-dialog") {
+                    val activity = host as AccountSettingsActivity
+                    val fragment = await("account name row host") { capture.onMain {
+                        activity.supportFragmentManager.fragments.filterIsInstance<AccountSettingsFragment>()
+                            .singleOrNull { it.isVisible && it.findPreference<Preference>("account_description") != null }
+                    } }
+                    val original = account().profile.name
+                    val draft = "QA mailbox renamed"
+                    val cancel = resourceLabel("cancel_action")
+                    val okay = resourceLabel("okay_action")
+                    fun open(): Pair<View, EditText> {
+                        val row = reveal(fragment, "account_description", capture)
+                        capture.onMain { tap(host, host.window.decorView, row) }
+                        val sheet = popup(host, capture)
+                        val editor = await("account name editor") { capture.onMain {
+                            (sheet as ViewGroup).descendants.filterIsInstance<EditText>().singleOrNull { it.isShown && it.isLaidOut }
+                        } }
+                        return sheet to editor
+                    }
+                    fun close(sheet: View, action: String) {
+                        val button = await(action) { capture.onMain { label(sheet, action) } }
+                        capture.onMain { tap(host, sheet, button) }
+                        await("account name sheet closed") { capture.onMain { true.takeIf {
+                            !sheet.isAttachedToWindow && host.window.decorView.hasWindowFocus()
+                        } } }
+                    }
+                    val (first, editor) = open()
+                    capture.onMain {
+                        check(editor.text.toString() == original)
+                        IsolatedVisualDisplay.beforeLocalInput(host, first)
+                        editor.isCursorVisible = false
+                        editor.setText("   ")
+                    }
+                    val error = context.getString(R.string.account_settings_account_name_error, 254)
+                    await("account name validation") { capture.onMain {
+                        true.takeIf { editor.error?.toString() == error || label(first, error) != null }
+                    } }
+                    val dialog = capture.onMain {
+                        val owner = activity.supportFragmentManager.findFragmentByTag("account_preference_dialog")
+                            as androidx.fragment.app.DialogFragment
+                        owner.requireDialog().also { check(it.window?.decorView === first) }
+                    }
+                    capture.captureDialog(host, dialog, "account-name-validation")
+                    capture.onMain { editor.setText(draft) }
+                    capture.captureDialog(host, dialog, "account-name-editor")
+                    close(first, cancel)
+                    check(account().profile.name == original)
+                    val (second, saved) = open()
+                    capture.onMain {
+                        check(saved.text.toString() == original)
+                        IsolatedVisualDisplay.beforeLocalInput(host, second)
+                        saved.setText(draft)
+                    }
+                    close(second, okay)
+                    await("stored account name") { true.takeIf { account().profile.name == draft && account().name == draft } }
+                    val (third, restored) = open()
+                    capture.onMain {
+                        check(restored.text.toString() == draft)
+                        IsolatedVisualDisplay.beforeLocalInput(host, third)
+                        restored.setText(original)
+                    }
+                    close(third, okay)
+                    await("restored account name") { true.takeIf { account().profile.name == original && account().name == original } }
                 } else if (id == "account-avatar-dialogs") {
                     val original = account().profile
                     val decor = host.window.decorView
