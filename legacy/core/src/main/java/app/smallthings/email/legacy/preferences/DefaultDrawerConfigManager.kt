@@ -1,39 +1,24 @@
 package app.smallthings.email.legacy.preferences
 
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
+import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettings
 import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettingsPreferenceManager
 import app.smallthings.email.core.preference.update
 import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawerExternalContract.DrawerConfig
 
 internal class DefaultDrawerConfigManager(
-    coroutineScope: CoroutineScope,
     private val displayInboxSettingsPreferenceManager: DisplayInboxSettingsPreferenceManager,
     private val displayVisualSettingsPreferenceManager: DisplayVisualSettingsPreferenceManager,
 ) : DrawerConfigManager {
-    private val drawerConfig: StateFlow<DrawerConfig> = flow {
-        emit(
-            DrawerConfig(
-                showStarredCount = displayInboxSettingsPreferenceManager.getConfig().isShowStarredCount,
-                showUnifiedFolders = displayInboxSettingsPreferenceManager.getConfig().isShowUnifiedInbox,
-                expandAllFolder = displayVisualSettingsPreferenceManager.getConfig().drawerExpandAllFolder,
-            ),
-        )
-    }
-        .stateIn(
-            scope = coroutineScope,
-            started = SharingStarted.WhileSubscribed(),
-            initialValue = DrawerConfig(
-                showStarredCount = false,
-                showUnifiedFolders = false,
-                expandAllFolder = false,
-            ),
-        )
+    private fun drawerConfig(inbox: DisplayInboxSettings, visual: DisplayVisualSettings) = DrawerConfig(
+        showStarredCount = inbox.isShowStarredCount,
+        showUnifiedFolders = inbox.isShowUnifiedInbox,
+        expandAllFolder = visual.drawerExpandAllFolder,
+    )
 
     override fun save(config: DrawerConfig) {
         displayInboxSettingsPreferenceManager.update {
@@ -47,12 +32,14 @@ internal class DefaultDrawerConfigManager(
         }
     }
 
-    @Synchronized
-    override fun getConfig(): DrawerConfig {
-        return drawerConfig.value
-    }
+    override fun getConfig(): DrawerConfig = drawerConfig(
+        displayInboxSettingsPreferenceManager.getConfig(),
+        displayVisualSettingsPreferenceManager.getConfig(),
+    )
 
-    override fun getConfigFlow(): Flow<DrawerConfig> {
-        return drawerConfig
-    }
+    override fun getConfigFlow(): Flow<DrawerConfig> = combine(
+        displayInboxSettingsPreferenceManager.getConfigFlow(),
+        displayVisualSettingsPreferenceManager.getConfigFlow(),
+        ::drawerConfig,
+    ).distinctUntilChanged()
 }

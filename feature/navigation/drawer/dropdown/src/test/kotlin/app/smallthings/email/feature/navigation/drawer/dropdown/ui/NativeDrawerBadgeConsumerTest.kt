@@ -124,6 +124,24 @@ class NativeDrawerBadgeConsumerTest {
         assertFalse(texts(host).contains("13"))
     }
 
+    @Test fun `starred badge tracks active account counts and removes zero counts`() = withDrawer { rig ->
+        val next = first.copy(starredMessageCount = 2)
+        rig.render(next, showStarredCount = true)
+        assertEquals(listOf("2", "7"), texts(rig.badge()))
+        rig.render(next.copy(starredMessageCount = 1), showStarredCount = true)
+        assertEquals(listOf("1", "7"), texts(rig.badge()))
+        rig.render(next.copy(starredMessageCount = 0), showStarredCount = true)
+        assertEquals(listOf("7"), texts(rig.badge()))
+        assertFalse(rig.badge().descendants.any { it is ImageView })
+
+        val second = account("Second", 0).copy(starredMessageCount = 3)
+        rig.render(second, showStarredCount = true)
+        assertEquals(listOf("3"), texts(rig.badge()))
+        rig.render(second, showStarredCount = false)
+        assertTrue(texts(rig.badge()).isEmpty())
+        assertFalse(rig.badge().descendants.any { it is ImageView })
+    }
+
     @Test fun `different account cannot inherit old badge visuals or old row action`() = withDrawer { rig ->
         rig.render(first.copy(hasError = true))
         idle(64)
