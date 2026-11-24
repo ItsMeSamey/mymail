@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.StringRes
+import app.smallthings.email.compat.core.ui.nativeui.common.R
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeButtonRecipe
