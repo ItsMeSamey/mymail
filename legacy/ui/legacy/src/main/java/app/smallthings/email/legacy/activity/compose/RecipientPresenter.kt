@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.Menu
 import androidx.core.content.ContextCompat
 import androidx.loader.app.LoaderManager
+import androidx.loader.content.Loader
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.activity.compose.ComposeCryptoStatus.AttachErrorState
 import app.smallthings.email.legacy.activity.compose.ComposeCryptoStatus.SendErrorState
@@ -43,6 +44,8 @@ private const val TAG = "RecipientPresenter"
 
 private const val STATE_KEY_CC_SHOWN = "state:ccShown"
 private const val STATE_KEY_BCC_SHOWN = "state:bccShown"
+private const val STATE_KEY_AUTOMATIC_BCC = "state:automaticBcc"
+private const val STATE_KEY_REMOVED_BCC_DEFAULTS = "state:removedBccDefaults"
 private const val STATE_KEY_LAST_FOCUSED_TYPE = "state:lastFocusedType"
 private const val STATE_KEY_CURRENT_CRYPTO_MODE = "state:currentCryptoMode"
 private const val STATE_KEY_CRYPTO_ENABLE_PGP_INLINE = "state:cryptoEnablePgpInline"
@@ -56,7 +59,7 @@ private const val REQUEST_CODE_AUTOCRYPT = 5
 private const val PGP_DIALOG_DISPLAY_THRESHOLD = 2
 
 @Suppress("LongParameterList")
-class RecipientPresenter(
+class RecipientPresenter @JvmOverloads constructor(
     private val context: Context,
     loaderManager: LoaderManager,
     private val openPgpApiManager: OpenPgpApiManager,
@@ -67,10 +70,17 @@ class RecipientPresenter(
     private val autocryptStatusInteractor: AutocryptStatusInteractor,
     private val replyToParser: ReplyToParser,
     private val draftStateHeaderParser: AutocryptDraftStateHeaderParser,
+    private val alwaysBccLoaderFactory: (String?, Array<Address>) -> RecipientLoader = { provider, addresses ->
+        RecipientLoader(context, provider, *addresses)
+    },
 ) {
     private var isToAddressAdded: Boolean = false
     private lateinit var account: LegacyAccount
-    private var alwaysBccAddresses: Array<Address>? = null
+    private val automaticBccAddresses = mutableSetOf<Address>()
+    private val explicitlyAddedBccAddresses = mutableSetOf<String>()
+    private val removedBccDefaults = mutableSetOf<String>()
+    private var alwaysBccLookupStarted = false
+    private var alwaysBccLookup: RecipientLoader? = null
     private var hasContactPicker: Boolean? = null
     private var isReplyToEncryptedMessage = false
 
@@ -202,6 +212,8 @@ class RecipientPresenter(
     fun onRestoreInstanceState(savedInstanceState: Bundle) {
         recipientMvpView.setCcVisibility(savedInstanceState.getBoolean(STATE_KEY_CC_SHOWN))
         recipientMvpView.setBccVisibility(savedInstanceState.getBoolean(STATE_KEY_BCC_SHOWN))
+        automaticBccAddresses.addAll(Address.unpack(savedInstanceState.getString(STATE_KEY_AUTOMATIC_BCC)))
+        removedBccDefaults.addAll(savedInstanceState.getStringArrayList(STATE_KEY_REMOVED_BCC_DEFAULTS).orEmpty())
         lastFocusedType = RecipientType.valueOf(savedInstanceState.getString(STATE_KEY_LAST_FOCUSED_TYPE)!!)
         currentCryptoMode = CryptoMode.valueOf(savedInstanceState.getString(STATE_KEY_CURRENT_CRYPTO_MODE)!!)
         isForceTextMessageFormat = savedInstanceState.getBoolean(STATE_KEY_CRYPTO_ENABLE_PGP_INLINE)
@@ -212,6 +224,8 @@ class RecipientPresenter(
     fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(STATE_KEY_CC_SHOWN, recipientMvpView.isCcVisible)
         outState.putBoolean(STATE_KEY_BCC_SHOWN, recipientMvpView.isBccVisible)
+        outState.putString(STATE_KEY_AUTOMATIC_BCC, Address.pack(automaticBccAddresses.toTypedArray()))
+        outState.putStringArrayList(STATE_KEY_REMOVED_BCC_DEFAULTS, ArrayList(removedBccDefaults))
         outState.putString(STATE_KEY_LAST_FOCUSED_TYPE, lastFocusedType.toString())
         outState.putString(STATE_KEY_CURRENT_CRYPTO_MODE, currentCryptoMode.toString())
         outState.putBoolean(STATE_KEY_CRYPTO_ENABLE_PGP_INLINE, isForceTextMessageFormat)
@@ -278,32 +292,60 @@ class RecipientPresenter(
 
     private fun addBccAddresses(vararg bccRecipients: Address) {
         if (bccRecipients.isNotEmpty()) {
+            // Mark explicit input before contact enrichment so either callback order preserves its ownership.
+            val explicit = bccRecipients.mapTo(mutableSetOf()) { it.address }
+            explicitlyAddedBccAddresses.addAll(explicit)
+            automaticBccAddresses.removeAll { it.address in explicit }
             addRecipientsFromAddresses(RecipientType.BCC, *bccRecipients)
             recipientMvpView.setBccVisibility(true)
             updateRecipientExpanderVisibility()
         }
     }
 
-    private fun addAlwaysBcc() {
-        val alwaysBccAddresses = Address.parse(account.alwaysBcc)
-        this.alwaysBccAddresses = alwaysBccAddresses
-        if (alwaysBccAddresses.isEmpty()) return
-
-        object : RecipientLoader(context, account.openPgpProvider, *alwaysBccAddresses) {
-            override fun deliverResult(result: List<Recipient>?) {
-                val recipientArray = result!!.toTypedArray()
-                recipientMvpView.silentlyAddBccAddresses(*recipientArray)
-
-                stopLoading()
-                abandon()
-            }
-        }.startLoading()
+    /**
+     * Wait for Activity view restoration before classifying which existing Bcc tokens belong to the user.
+     */
+    fun startAlwaysBccLookup() {
+        if (alwaysBccLookupStarted) return
+        alwaysBccLookupStarted = true
+        addAlwaysBcc()
     }
 
-    private fun removeAlwaysBcc() {
-        alwaysBccAddresses?.let { alwaysBccAddresses ->
-            recipientMvpView.silentlyRemoveBccAddresses(alwaysBccAddresses)
+    private fun addAlwaysBcc() {
+        val addresses = Address.parse(account.alwaysBcc)
+        if (addresses.isEmpty()) return
+
+        val loader = alwaysBccLoaderFactory(account.openPgpProvider, addresses)
+        alwaysBccLookup = loader
+        loader.registerListener(0, alwaysBccListener)
+        loader.startLoading()
+    }
+
+    private val alwaysBccListener = Loader.OnLoadCompleteListener<List<Recipient>> { loader, recipients ->
+        if (loader === alwaysBccLookup) {
+            cancelAlwaysBccLookup()
+            val existing = recipientMvpView.bccAddresses.mapTo(mutableSetOf()) { it.address }
+            val added = recipients.orEmpty().filter { recipient ->
+                val address = recipient.address.address
+                address !in removedBccDefaults && address !in explicitlyAddedBccAddresses && existing.add(address)
+            }
+            automaticBccAddresses.addAll(added.map { it.address })
+            if (added.isNotEmpty()) recipientMvpView.silentlyAddBccAddresses(*added.toTypedArray())
         }
+    }
+
+    private fun cancelAlwaysBccLookup() {
+        val lookup = alwaysBccLookup ?: return
+        alwaysBccLookup = null
+        lookup.unregisterListener(alwaysBccListener)
+        lookup.cancelLoad()
+        lookup.stopLoading()
+        lookup.abandon()
+    }
+
+    fun closeAlwaysBccLookup() {
+        alwaysBccLookupStarted = false
+        cancelAlwaysBccLookup()
     }
 
     fun onPrepareOptionsMenu(menu: Menu) {
@@ -336,6 +378,13 @@ class RecipientPresenter(
     }
 
     fun onSwitchAccount(account: LegacyAccount) {
+        cancelAlwaysBccLookup()
+        val previousAutomaticRecipients = automaticBccAddresses.toTypedArray()
+        automaticBccAddresses.clear()
+        if (previousAutomaticRecipients.isNotEmpty()) {
+            recipientMvpView.silentlyRemoveBccAddresses(previousAutomaticRecipients)
+        }
+        removedBccDefaults.clear()
         this.account = account
 
         if (isAlwaysShowCcBcc()) {
@@ -344,8 +393,7 @@ class RecipientPresenter(
             updateRecipientExpanderVisibility()
         }
 
-        removeAlwaysBcc()
-        addAlwaysBcc()
+        if (alwaysBccLookupStarted) addAlwaysBcc()
 
         val openPgpProvider = account.openPgpProvider
         recipientMvpView.setCryptoProvider(openPgpProvider)
@@ -480,7 +528,12 @@ class RecipientPresenter(
         asyncUpdateCryptoStatus()
     }
 
-    fun onBccTokenRemoved() {
+    fun onBccTokenRemoved(recipient: Recipient) {
+        automaticBccAddresses.remove(recipient.address)
+        explicitlyAddedBccAddresses.remove(recipient.address.address)
+        if (Address.parse(account.alwaysBcc).any { it.address == recipient.address.address }) {
+            removedBccDefaults.add(recipient.address.address)
+        }
         asyncUpdateCryptoStatus()
     }
 
