@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -66,6 +67,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     private lateinit var layoutInflater: LayoutInflater
 
+    private var webPool: ReaderWebViewPool? = null
+    internal var onBodyDrawn: (() -> Unit)? = null
+    private var pendingAttachmentRender: (() -> Unit)? = null
     private lateinit var messageContentView: MessageWebView
     private lateinit var attachmentsContainer: ViewGroup
     private lateinit var unsignedTextContainer: View
@@ -73,6 +77,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private lateinit var unsignedText: NativeXmlTextView
 
     private var released = false
+    private var contextRequest = 0L
+    private var documentGeneration = 0L
     private var currentHtmlText: String? = null
     private var attachmentReaderViewModel: MessageReaderViewContract.ViewModel<Part>? = null
     private var attachmentOwnerLifecycle: Lifecycle? = null
@@ -91,9 +97,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
         layoutInflater = LayoutInflater.from(context)
 
-        messageContentView = findViewById<MessageWebView>(R.id.message_content).apply {
+        webPool = ReaderWebViewPool.from(context)
+        messageContentView = (webPool?.acquire(context) ?: MessageWebView(context)).apply {
+            id = R.id.message_content
+            isSaveEnabled = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
             if (!isInEditMode) {
                 configure(webViewConfigProvider.createForMessageView())
+                setReaderNetworkAllowed(false)
             }
 
             setOnLongClickListener { showContextActions(this) }
@@ -102,6 +113,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             }
             visibility = VISIBLE
         }
+        addView(messageContentView, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         attachmentsContainer = findViewById(R.id.attachments_container)
         unsignedTextContainer = findViewById(R.id.message_unsigned_container)
@@ -109,16 +121,25 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         unsignedText = findViewById(R.id.message_unsigned_text)
     }
 
-    private fun showContextActions(webView: WebView): Boolean {
-        if (released || !webView.isShown || !webView.hasWindowFocus()) return false
-        val menu = contentActionsFor(webView) ?: return false
+    private fun showContextActions(webView: MessageWebView): Boolean {
+        if (!ownsContextAction(webView)) return false
         contextActions?.close()
-        contextActions = NativeMailMenu(webView, menu).also { it.show() }
-        return contextActions?.isShowing == true
+        return contentActionsFor(webView) { menu ->
+            if (ownsContextAction(webView)) {
+                contextActions = NativeMailMenu(webView, menu).also { it.show() }
+            }
+        }
     }
 
-    internal fun contentActionsFor(webView: WebView): Menu? {
-        val hitTestResult = webView.hitTestResult ?: return null
+    private fun ownsContextAction(webView: WebView): Boolean =
+        !released && messageContentView === webView && messageContentView.committedReaderDocumentUrl != null &&
+            webView.isAttachedToWindow && webView.isShown && webView.hasWindowFocus() &&
+            findViewTreeLifecycleOwner()?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
+
+    internal fun contentActionsFor(webView: WebView, deliver: (Menu) -> Unit): Boolean {
+        val request = ++contextRequest
+        val generation = documentGeneration
+        val hitTestResult = webView.hitTestResult ?: return false
         val menu = ContentActionMenu(context)
 
         when (hitTestResult.type) {
@@ -131,7 +152,23 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             }
 
             HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                createImageLinkMenu(menu, webView, imageUrl = hitTestResult.extra)
+                createImageMenu(menu, hitTestResult.extra)
+                var completed = false
+                fun finish(url: String?) {
+                    if (completed || released || request != contextRequest || generation != documentGeneration) return
+                    completed = true
+                    createLinkMenu(menu, webView, url, showCopyLinkTextItem = false)
+                    if (menu.size() > 0) deliver(menu)
+                }
+                val handler = Handler(Looper.getMainLooper()) { reply ->
+                    finish(reply.data.getString("url")?.takeIf { it.isNotBlank() })
+                    true
+                }
+                val fallback = Runnable { finish(null) }
+                val reply = handler.obtainMessage()
+                webView.requestFocusNodeHref(reply)
+                handler.postDelayed(fallback, 350L)
+                return true
             }
 
             HitTestResult.PHONE_TYPE -> {
@@ -142,7 +179,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 createEmailMenu(menu, email = hitTestResult.extra)
             }
         }
-        return menu.takeIf { it.size() > 0 }
+        if (menu.size() == 0) return false
+        deliver(menu)
+        return true
     }
 
     private fun createLinkMenu(
@@ -153,8 +192,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     ) {
         if (linkUrl == null) return
 
+        val generation = documentGeneration
         val listener = MenuItem.OnMenuItemClickListener { item ->
-            if (released) return@OnMenuItemClickListener false
+            if (released || generation != documentGeneration) return@OnMenuItemClickListener false
             when (item.itemId) {
                 MENU_ITEM_LINK_VIEW -> {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(linkUrl))
@@ -174,8 +214,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 }
 
                 MENU_ITEM_LINK_TEXT_COPY -> {
-                    val message = linkTextHandler.obtainMessage()
-                    webView.requestFocusNodeHref(message)
+                    val request = contextRequest
+                    val handler = Handler(Looper.getMainLooper()) { reply ->
+                        if (request == contextRequest && generation == documentGeneration && ownsContextAction(webView)) {
+                            linkTextHandler.handleMessage(reply)
+                        }
+                        true
+                    }
+                    webView.requestFocusNodeHref(handler.obtainMessage())
                 }
             }
             true
@@ -223,8 +269,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         val attachmentViewInfo = getAttachmentViewInfoIfCidUri(imageUri)
         val inlineImage = attachmentViewInfo != null
 
+        val generation = documentGeneration
         val listener = MenuItem.OnMenuItemClickListener { item ->
-            if (released) return@OnMenuItemClickListener false
+            if (released || generation != documentGeneration) return@OnMenuItemClickListener false
             val attachmentCallback = checkNotNull(attachmentCallback)
 
             when (item.itemId) {
@@ -289,17 +336,12 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         }
     }
 
-    private fun createImageLinkMenu(menu: ContentActionMenu, webView: WebView, imageUrl: String?) {
-        val linkUrl = webView.getLinkUrl()
-
-        createImageMenu(menu, imageUrl)
-        createLinkMenu(menu, webView, linkUrl, showCopyLinkTextItem = false)
-    }
-
     private fun createPhoneNumberMenu(menu: ContentActionMenu, phoneNumber: String?) {
         if (phoneNumber == null) return
 
+        val generation = documentGeneration
         val listener = MenuItem.OnMenuItemClickListener { item ->
+            if (released || generation != documentGeneration) return@OnMenuItemClickListener false
             when (item.itemId) {
                 MENU_ITEM_PHONE_CALL -> {
                     val uri = Uri.parse(WebView.SCHEME_TEL + phoneNumber)
@@ -347,7 +389,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private fun createEmailMenu(menu: ContentActionMenu, email: String?) {
         if (email == null) return
 
+        val generation = documentGeneration
         val listener = MenuItem.OnMenuItemClickListener { item ->
+            if (released || generation != documentGeneration) return@OnMenuItemClickListener false
             when (item.itemId) {
                 MENU_ITEM_EMAIL_SEND -> {
                     val uri = Uri.parse(WebView.SCHEME_MAILTO + email)
@@ -428,10 +472,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     private fun setLoadPictures(enable: Boolean) {
-        messageContentView.blockNetworkData(!enable)
+        messageContentView.setReaderNetworkAllowed(enable)
     }
 
     fun showPictures() {
+        if (released) return
         setLoadPictures(true)
         refreshDisplayedContent()
     }
@@ -444,7 +489,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         attachmentCallback: AttachmentViewCallback?,
         messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>,
     ) {
-        // Each document owns its WebView, resolver and decision about remote images.
+        // Only this container may use its renderer until release completes.
         check(!released && currentHtmlText == null)
         this.attachmentCallback = attachmentCallback
 
@@ -477,8 +522,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
         currentHtmlText = textToDisplay
         currentAttachmentResolver = messageViewInfo.attachmentResolver
+        pendingAttachmentRender = { renderAttachments(messageReaderViewModel, messageViewInfo) }
         refreshDisplayedContent()
-        renderAttachments(messageReaderViewModel, messageViewInfo)
 
         if (!messageViewInfo.extraText.isNullOrEmpty()) {
             unsignedTextContainer.isVisible = true
@@ -489,12 +534,30 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     private fun refreshDisplayedContent() {
         val htmlText = checkNotNull(currentHtmlText)
-
-        messageContentView.displayHtmlContentWithInlineAttachments(
-            htmlText = htmlText,
-            attachmentResolver = currentAttachmentResolver,
-            onPageFinishedListener = null,
-        )
+        val generation = ++documentGeneration
+        contextActions?.close()
+        contextActions = null
+        fun isCurrent() = !released && documentGeneration == generation
+        messageContentView.displayReaderDocument(htmlText, currentAttachmentResolver) committed@{
+            if (!isCurrent()) return@committed
+            // The visual fence includes the committed DOM without waiting for remote resource completion.
+            messageContentView.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    if (!isCurrent() || requestId != generation) return
+                    postOnAnimation firstFrame@{
+                        if (!isCurrent()) return@firstFrame
+                        postOnAnimation {
+                            if (isCurrent()) {
+                                val render = pendingAttachmentRender
+                                pendingAttachmentRender = null
+                                render?.invoke()
+                                onBodyDrawn?.invoke()
+                            }
+                        }
+                    }
+                }
+            })
+        }
     }
 
     private fun renderAttachments(
@@ -508,6 +571,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 extraNonInlineAttachments = messageViewInfo.extraAttachments,
             ),
         )
+        if (readerAttachments.none { !it.inlineAttachment }) return
         attachmentsContainer.addView(object : LinearLayout(context) {
             private var collection: Job? = null
             private var renderedBindings = emptyList<Pair<AttachmentUiItem<Part>, AttachmentViewInfo>>()
@@ -598,8 +662,24 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         messageContentView.setOnLongClickListener(null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) messageContentView.setOnContextClickListener(null)
         removeView(messageContentView)
-        messageContentView.stopLoading()
-        messageContentView.destroy()
+        val pool = webPool
+        webPool = null
+        pendingAttachmentRender = null
+        onBodyDrawn = null
+        if (pool == null) {
+            messageContentView.retireReaderDocument()
+            messageContentView.destroy()
+        } else {
+            pool.release(messageContentView)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!released && currentHtmlText != null) {
+            // Reproject theme defaults from the new reader window while preserving its image decision.
+            refreshDisplayedContent()
+        }
     }
 
     private fun clearMessageBindings() {
@@ -622,15 +702,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         val lifecycle = attachmentOwnerLifecycle ?: findViewTreeLifecycleOwner()?.lifecycle
         if (lifecycle?.currentState == Lifecycle.State.DESTROYED) return
         attachmentReaderViewModel?.event(MessageReaderViewContract.Event.RefreshAttachment(attachment))
-    }
-
-    private fun WebView.getLinkUrl(): String? {
-        val looper = requireNotNull(Looper.myLooper())
-        val handler = Handler(looper)
-        val message = handler.obtainMessage()
-        requestFocusNodeHref(message)
-
-        return message.data.getString("url")
     }
 
     private class ContentActionMenu(context: Context) : MenuBuilder(context) {

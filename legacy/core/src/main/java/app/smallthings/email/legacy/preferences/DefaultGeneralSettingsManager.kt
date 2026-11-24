@@ -19,6 +19,7 @@ import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.PreferenceChangePublisher
 import app.smallthings.email.core.preference.debugging.DebuggingSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.DisplaySettingsPreferenceManager
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.miscSettings.DisplayMiscSettingsPreferenceManager
@@ -67,11 +68,6 @@ internal class DefaultGeneralSettingsManager(
         .map { privacy ->
             GeneralSettings(privacy = privacy, platformConfigProvider = platformConfigProvider)
         }
-        .combine(privacySettingsPreferenceManager.getConfigFlow()) { generalSettings, privacySettings ->
-            generalSettings.copy(
-                privacy = privacySettings,
-            )
-        }
         .combine(notificationPreferenceManager.getConfigFlow()) { generalSettings, notificationSettings ->
             generalSettings.copy(
                 notification = notificationSettings,
@@ -82,21 +78,6 @@ internal class DefaultGeneralSettingsManager(
                 display = displaySettings,
             )
         }
-        .combine(displayCoreSettingsPreferenceManager.getConfigFlow()) { generalSettings, coreSettings ->
-            generalSettings.copy(
-                display = generalSettings.display.copy(coreSettings = coreSettings),
-            )
-        }
-        .combine(displayInboxSettingsPreferenceManager.getConfigFlow()) { generalSettings, inboxSettings ->
-            generalSettings.copy(
-                display = generalSettings.display.copy(inboxSettings = inboxSettings),
-            )
-        }
-        .combine(displayVisualSettingsPreferenceManager.getConfigFlow()) { generalSettings, visualSettings ->
-            generalSettings.copy(
-                display = generalSettings.display.copy(visualSettings = visualSettings),
-            )
-        }
         .combine(messageListPreferencesManager.getConfigFlow()) { generalSettings, messageListSettings ->
             logger.debug(TAG) { "messageListSettings: $messageListSettings" }
             generalSettings.copy(
@@ -105,11 +86,6 @@ internal class DefaultGeneralSettingsManager(
                         messageListSettings = messageListSettings,
                     ),
                 ),
-            )
-        }
-        .combine(displayMiscSettingsPreferenceManager.getConfigFlow()) { generalSettings, miscSettings ->
-            generalSettings.copy(
-                display = generalSettings.display.copy(miscSettings = miscSettings),
             )
         }
         .combine(networkSettingsPreferenceManager.getConfigFlow()) { generalSettings, networkSettings ->
@@ -127,7 +103,8 @@ internal class DefaultGeneralSettingsManager(
         }
         .stateIn(
             scope = coroutineScope,
-            started = SharingStarted.WhileSubscribed(),
+            // Synchronous readers need the latest preferences even when no UI is collecting.
+            started = SharingStarted.Eagerly,
             initialValue = GeneralSettings(platformConfigProvider = platformConfigProvider),
         )
 
@@ -140,7 +117,7 @@ internal class DefaultGeneralSettingsManager(
         replaceWith = ReplaceWith(expression = "getConfig()"),
     )
     @Synchronized
-    override fun getSettings(): GeneralSettings = generalSettings.value
+    override fun getSettings(): GeneralSettings = getConfig()
 
     @Deprecated(
         message = "Use PreferenceManager<GeneralSettings>.getConfigFlow() instead",
@@ -148,9 +125,16 @@ internal class DefaultGeneralSettingsManager(
     )
     override fun getSettingsFlow(): Flow<GeneralSettings> = generalSettings
 
-    override fun getConfig(): GeneralSettings = generalSettings.value
+    override fun getConfig(): GeneralSettings {
+        val snapshot = generalSettings.value
+        val core = displayCoreSettingsPreferenceManager.getConfig()
+        return if (snapshot.display.coreSettings == core) snapshot
+        else snapshot.copy(display = snapshot.display.copy(coreSettings = core))
+    }
 
     override fun getConfigFlow(): Flow<GeneralSettings> = generalSettings
+
+    fun reloadImportedDisplay(keys: Set<DisplayCoreSettingKey>) = displayCoreSettingsPreferenceManager.reloadImported(keys)
 
     @Synchronized
     fun loadSettings() {
@@ -159,19 +143,23 @@ internal class DefaultGeneralSettingsManager(
 
     @Deprecated(message = "This only exists for collaboration with the K9 class")
     fun saveSettingsAsync() {
-        coroutineScope.launch(backgroundDispatcher) {
-            save(config = getConfig())
-        }
+        enqueueRemainingSettings(getConfig())
     }
 
     override fun save(config: GeneralSettings) {
+        // Admit the caller's explicit display change before dispatch. A later picker choice
+        // supersedes this revision even when the remaining storage work is still queued.
+        val core = config.display.coreSettings
+        if (core != displayCoreSettingsPreferenceManager.getConfig()) displayCoreSettingsPreferenceManager.save(core)
+        enqueueRemainingSettings(config)
+    }
+
+    private fun enqueueRemainingSettings(config: GeneralSettings) {
         coroutineScope.launch(backgroundDispatcher) {
             mutex.withLock {
                 saveSettings()
                 privacySettingsPreferenceManager.save(config.privacy)
                 notificationPreferenceManager.save(config.notification)
-                displaySettingsSettingsPreferenceManager.save(config.display)
-                displayCoreSettingsPreferenceManager.save(config.display.coreSettings)
                 displayInboxSettingsPreferenceManager.save(config.display.inboxSettings)
                 displayVisualSettingsPreferenceManager.save(config.display.visualSettings)
                 messageListPreferencesManager.save(config.display.visualSettings.messageListSettings)

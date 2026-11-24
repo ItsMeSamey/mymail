@@ -30,6 +30,7 @@ dependencies {
     implementation(projects.core.android.account)
     implementation(projects.core.preference.api)
     implementation(projects.core.ui.theme.api)
+    implementation(projects.core.ui.navigation)
     implementation(project(":native-ui"))
 
     implementation(libs.androidx.activity)

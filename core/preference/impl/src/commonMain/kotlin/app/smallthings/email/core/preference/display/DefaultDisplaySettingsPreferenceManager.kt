@@ -1,8 +1,7 @@
 package app.smallthings.email.core.preference.display
 
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
@@ -18,10 +17,20 @@ class DefaultDisplaySettingsPreferenceManager(
     private val visualSettingsPreferenceManager: DisplayVisualSettingsPreferenceManager,
     private val miscSettingsPreferenceManager: DisplayMiscSettingsPreferenceManager,
 ) : DisplaySettingsPreferenceManager {
-    private val configState: MutableStateFlow<DisplaySettings> = MutableStateFlow(value = loadConfig())
+    override fun getConfig(): DisplaySettings = DisplaySettings(
+        coreSettings = coreSettingsPreferenceManager.getConfig(),
+        inboxSettings = inboxSettingsPreferenceManager.getConfig(),
+        visualSettings = visualSettingsPreferenceManager.getConfig(),
+        miscSettings = miscSettingsPreferenceManager.getConfig(),
+    )
 
-    override fun getConfig(): DisplaySettings = configState.value
-    override fun getConfigFlow(): Flow<DisplaySettings> = configState
+    override fun getConfigFlow(): Flow<DisplaySettings> = combine(
+        coreSettingsPreferenceManager.getConfigFlow(),
+        inboxSettingsPreferenceManager.getConfigFlow(),
+        visualSettingsPreferenceManager.getConfigFlow(),
+        miscSettingsPreferenceManager.getConfigFlow(),
+        ::DisplaySettings,
+    )
 
     override fun save(config: DisplaySettings) {
         logger.debug(TAG) { "save() called with: config = $config" }
@@ -29,13 +38,5 @@ class DefaultDisplaySettingsPreferenceManager(
         inboxSettingsPreferenceManager.save(config.inboxSettings)
         visualSettingsPreferenceManager.save(config.visualSettings)
         miscSettingsPreferenceManager.save(config.miscSettings)
-        configState.update { config }
     }
-
-    private fun loadConfig(): DisplaySettings = DisplaySettings(
-        coreSettings = coreSettingsPreferenceManager.getConfig(),
-        inboxSettings = inboxSettingsPreferenceManager.getConfig(),
-        visualSettings = visualSettingsPreferenceManager.getConfig(),
-        miscSettings = miscSettingsPreferenceManager.getConfig(),
-    )
 }

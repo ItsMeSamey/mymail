@@ -146,6 +146,8 @@ class MessageViewFragment :
     private lateinit var messageTopView: MessageTopView
 
     private var message: LocalMessage? = null
+    private var readerLoadStarted = false
+    private var nextPreparation: kotlinx.coroutines.Job? = null
     private lateinit var messageLoaderHelper: MessageLoaderHelper
     private lateinit var messageCryptoPresenter: MessageCryptoPresenter
     private var showProgressThreshold: Long? = null
@@ -282,7 +284,8 @@ class MessageViewFragment :
         )
 
         messageLoaderHelper.setIncludePlainText(messageTopView.renderPlainFormat)
-        loadMessage(messageReference)
+        val parent = parentFragment as? MessageViewContainerFragment
+        if (parent?.messageReference == messageReference) startReaderLoad()
     }
 
     private fun observeReaderSheets() {
@@ -359,17 +362,33 @@ class MessageViewFragment :
 
     override fun onDestroyView() {
         dismissReaderDialog()
+        readerLoadStarted = false
+        nextPreparation?.cancel()
+        nextPreparation = null
+        messageTopView.onBodyDrawn = null
         messageTopView.releaseMessageContent()
         mMessageViewInfo = null
         attachmentMetadataLoadFailed = false
         super.onDestroyView()
     }
 
-    private fun loadMessage(messageReference: MessageReference) {
+    private fun startReaderLoad() {
+        if (view == null || readerLoadStarted) return
+        readerLoadStarted = true
+        val parent = parentFragment as? MessageViewContainerFragment
+        messageTopView.onBodyDrawn = {
+            if (isResumed && isActive && nextPreparation == null) {
+                parent?.nextInFolder(messageReference)?.let { next ->
+                    nextPreparation = viewLifecycleOwner.lifecycleScope.launch {
+                        messageLoaderHelperFactory.prepareLocalReaderDocument(next)
+                    }
+                }
+            }
+        }
         account = accountManager.findById(messageReference.accountId)
             ?: error("Account ${messageReference.accountId} not found")
 
-        messageLoaderHelper.asyncStartOrResumeLoadingMessage(messageReference, null)
+        messageLoaderHelper.startSelectedReader(messageReference, parent?.takeInitialRead(messageReference))
 
         invalidateMenu()
     }
@@ -387,18 +406,20 @@ class MessageViewFragment :
         super.setMenuVisibility(menuVisible)
 
         if (menuVisible) {
-            markMessageAsOpened()
+            onReaderSelected()
             messageLoaderHelper.resumeCryptoOperationIfNecessary()
         } else {
             // When the menu is hidden, the message associated with this fragment is no longer active. If the user
             // returns to it, we want to mark the message as opened again.
             wasMessageMarkedAsOpened = false
+            nextPreparation?.cancel()
+            nextPreparation = null
         }
     }
 
     override fun onResume() {
         super.onResume()
-        markMessageAsOpened()
+        onReaderSelected()
         messageCryptoPresenter.onResume()
     }
 
@@ -1143,10 +1164,18 @@ class MessageViewFragment :
         messageTopView.refreshAttachmentThumbnail(attachment)
     }
 
+    internal fun onReaderSelected() {
+        val parent = parentFragment as? MessageViewContainerFragment ?: return
+        if (parent.messageReference != messageReference) return
+        startReaderLoad()
+        markMessageAsOpened()
+    }
+
     internal fun markMessageAsOpened() {
         val message = message ?: return
         if (!isActive || !isResumed || wasMessageMarkedAsOpened) return
-        if ((parentFragment as? MessageViewContainerFragment)?.isActive != true) return
+        val parent = parentFragment as? MessageViewContainerFragment ?: return
+        if (!parent.isActive || parent.messageReference != messageReference) return
         messagingController.markMessageAsOpened(account.id, message)
         wasMessageMarkedAsOpened = true
     }

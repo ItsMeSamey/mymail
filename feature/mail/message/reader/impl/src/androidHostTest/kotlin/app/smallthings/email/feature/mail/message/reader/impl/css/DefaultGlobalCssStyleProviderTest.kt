@@ -32,7 +32,8 @@ class DefaultGlobalCssStyleProviderTest {
 
         // Assert
         assertThat(mainContentRule).contains("width: 100%")
-        assertThat(mainContentRule).contains("padding: 0 8px")
+        assertThat(style).contains(":where(html:not([data-email-reader]))")
+        assertThat(style).contains("padding: 0 8px")
     }
 
     @Test

@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.message;
 
 
 import android.content.Context;
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.WorkerThread;
@@ -20,6 +21,7 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
 
     private final MessageViewInfoExtractor messageViewInfoExtractor;
     private final boolean includesPlainText;
+    private final long sourceGeneration;
 
     private LegacyAccountManager accountManager;
 
@@ -34,13 +36,15 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
         LocalMessage message,
         @Nullable MessageCryptoAnnotations annotations,
         MessageViewInfoExtractor messageViewInfoExtractor,
-        boolean includePlainText
+        boolean includePlainText,
+        long sourceGeneration
     ) {
         super(context);
         this.accountManager = accountManager;
         this.message = message;
         this.annotations = annotations;
         this.includesPlainText = includePlainText;
+        this.sourceGeneration = sourceGeneration;
         this.messageViewInfoExtractor = includePlainText ?
                 messageViewInfoExtractor : messageViewInfoExtractor.forHtmlDisplayOnly();
     }
@@ -66,9 +70,11 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
     @WorkerThread
     public MessageViewInfo loadInBackground() {
         try {
+            ReaderHtmlCache.Message owner = messageViewInfoExtractor.beginReaderDocument(message, sourceGeneration);
             LegacyAccount account = accountManager.findById(message.getAccountId());
             boolean isOpenPgpProviderConfigured = account != null && account.isOpenPgpProviderConfigured();
-            return messageViewInfoExtractor.extractMessageForView(message, annotations, isOpenPgpProviderConfigured);
+            return messageViewInfoExtractor.extractMessageForView(message, annotations, isOpenPgpProviderConfigured,
+                    account == null ? null : owner);
         } catch (Exception e) {
             Log.e(TAG, e, "Error while decoding message");
             return null;
@@ -79,6 +85,6 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
             boolean needPlainText) {
         boolean hasRequestedFormat = !needPlainText || includesPlainText ||
                 (messageViewInfo != null && messageViewInfo.textPlainFormatted != null);
-        return hasRequestedFormat && annotations == messageCryptoAnnotations && message.equals(localMessage);
+        return hasRequestedFormat && annotations == messageCryptoAnnotations && message == localMessage;
     }
 }

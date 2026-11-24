@@ -346,7 +346,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 // Keep profile edits in the existing flow, including custom OAuth registration and token invalidation.
                 FeatureLauncherActivity.launch(
                     context = requireActivity(),
-                    target = FeatureLauncherTarget.AccountEditIncomingSettings(accountId),
+                    target = FeatureLauncherTarget.AccountClientIdentity(accountId),
                 )
             }
         }

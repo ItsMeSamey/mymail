@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Process
 import androidx.lifecycle.ProcessLifecycleOwner
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.compat.feature.widget.message.list.MessageListWidgetManager
 import app.smallthings.email.compat.legacy.di.DI
 import app.smallthings.email.legacy.Core
@@ -108,7 +109,19 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
             .launchIn(appCoroutineScope)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        ReaderHtmlCache.shared.clear()
+    }
+
+    @Deprecated("Legacy Android memory callback")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        ReaderHtmlCache.shared.clear()
+    }
+
     override fun onConfigurationChanged(newConfiguration: Configuration) {
+        ReaderHtmlCache.shared.clear()
         applyOverrideLocaleToConfiguration()
         super.onConfigurationChanged(superResources.configuration)
         refreshWidgetAppearances()

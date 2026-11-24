@@ -1,5 +1,6 @@
 package app.smallthings.email.app.common.account.data
 
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -131,6 +132,7 @@ internal class DefaultLegacyAccountManager(
         loadAccountsIfNeeded()
         accountStorage.delete(accountId)
         accountCache.delete(accountId)
+        ReaderHtmlCache.shared.removeAccount(accountId.toString())
     }
 
     private fun ensureAssignedAccountNumber(account: LegacyAccount): LegacyAccount {

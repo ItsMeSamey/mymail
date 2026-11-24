@@ -1,9 +1,13 @@
 package app.smallthings.email.legacy.ui.message;
 
 
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+
 import android.content.Context;
 import androidx.loader.content.AsyncTaskLoader;
 
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 import app.smallthings.email.feature.account.AccountId;
 import app.smallthings.email.legacy.logging.Log;
 import app.smallthings.email.compat.legacy.message.controller.MessageReference;
@@ -20,14 +24,37 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     private final MessageReference messageReference;
     private final boolean onlyLoadMetadata;
     private LocalMessage message;
+    private InitialRead initialRead;
+    private LocalMessage lastRead;
+    private long lastGeneration = -1L;
+
+    public static final class InitialRead extends FutureTask<LocalMessage> {
+        private final long generation;
+
+        public InitialRead(Callable<LocalMessage> operation) {
+            super(operation);
+            generation = ReaderHtmlCache.shared.currentGeneration();
+        }
+    }
+
+    public synchronized long readerGenerationFor(LocalMessage result) {
+        return result != null && result == lastRead ? lastGeneration : -1L;
+    }
+
+    private synchronized LocalMessage recordRead(LocalMessage result, long generation) {
+        lastRead = result;
+        lastGeneration = generation;
+        return result;
+    }
 
     public LocalMessageLoader(Context context, MessagingController controller, AccountId accountId,
-            MessageReference messageReference, boolean onlyLoadMetaData) {
+            MessageReference messageReference, boolean onlyLoadMetaData, InitialRead initialRead) {
         super(context);
         this.controller = controller;
         this.accountId = accountId;
         this.messageReference = messageReference;
         this.onlyLoadMetadata = onlyLoadMetaData;
+        this.initialRead = initialRead;
     }
 
     @Override
@@ -50,11 +77,16 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     @Override
     public LocalMessage loadInBackground() {
         try {
-            if (onlyLoadMetadata) {
-                return loadMessageMetadataFromDatabase();
-            } else {
-                return loadMessageFromDatabase();
+            InitialRead selectedRead = initialRead;
+            initialRead = null;
+            if (selectedRead != null) {
+                // If IO did not pick it up yet, run here. FutureTask executes its callable only once.
+                selectedRead.run();
+                return recordRead(selectedRead.get(), selectedRead.generation);
             }
+            long generation = ReaderHtmlCache.shared.currentGeneration();
+            LocalMessage result = onlyLoadMetadata ? loadMessageMetadataFromDatabase() : loadMessageFromDatabase();
+            return recordRead(result, generation);
         } catch (Exception e) {
             Log.e(TAG, e, "Error while loading message from database");
             return null;

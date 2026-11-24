@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
@@ -63,6 +64,7 @@ internal class McpSettingsActivity : BaseActivity() {
     private var listScrollY = 0
     private lateinit var environment: ReverbUiEnvironment
     private var page: View? = null
+    private val pageMotion = NativeRouteMotion()
     private var pageKey: Pair<String, Boolean>? = null
     private var review: McpOperationReviewSheet? = null
     private var reviewKey: Triple<String, Long, String>? = null
@@ -170,14 +172,19 @@ internal class McpSettingsActivity : BaseActivity() {
         val form = state.form
         val key = form?.let { it.id to it.request }
         if (page == null || key != pageKey) {
+            val animate = page != null && root.hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            pageMotion.finish()
             if (page is McpConnectionsView) listScrollY = scroll.scrollY
             if (page is McpConnectionFormView) WindowCompat.getInsetsController(window, root).hide(WindowInsetsCompat.Type.ime())
             root.requestFocus()
             (page as? AutoCloseable)?.close()
             page?.let(body::removeView)
-            page = if (form == null) McpConnectionsView(this, env, vm, ::openBrokerConsent) else McpConnectionFormView(this, env, form, vm)
+            val next = if (form == null) McpConnectionsView(this, env, vm, ::openBrokerConsent)
+                else McpConnectionFormView(this, env, form, vm)
+            page = next
             pageKey = key
-            body.addView(page, LinearLayout.LayoutParams(-1, -2))
+            body.addView(next, LinearLayout.LayoutParams(-1, -2))
+            if (animate) pageMotion.enter(next, forward = form != null, layoutDirection = body.layoutDirection)
             val scrollY = if (form == null) listScrollY else 0
             scroll.doOnNextLayout { if (pageKey == key) scroll.scrollTo(0, scrollY) }
         }
@@ -258,6 +265,7 @@ internal class McpSettingsActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        pageMotion.finish()
         cancelSettingsInput()
         super.onPause()
     }

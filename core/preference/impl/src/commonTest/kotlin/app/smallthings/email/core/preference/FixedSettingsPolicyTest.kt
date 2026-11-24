@@ -5,6 +5,7 @@ import app.smallthings.email.core.logging.DebugLogConfigurator
 import app.smallthings.email.core.preference.debugging.DefaultDebuggingSettingsPreferenceManager
 import app.smallthings.email.core.preference.debugging.DebuggingSettings
 import app.smallthings.email.core.preference.display.coreSettings.DefaultDisplayCoreSettingsPreferenceManager
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.inboxSettings.DefaultDisplayInboxSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
@@ -87,6 +88,44 @@ class FixedSettingsPolicyTest {
         manager.receive(PreferenceScope.ALL)
         assertEquals(UiDensity.Compact, manager.getConfig().uiDensity)
         assertEquals(4, manager.getConfig().previewLines)
+    }
+
+    @Test
+    fun `theme switches are immediately visible and a refresh cannot revert a pending selection`() = runTest {
+        val provider = TestStorageProvider(mapOf("theme" to "DARK", "language" to "fr"))
+        val broker = DefaultPreferenceChangeBroker()
+        val manager = DefaultDisplayCoreSettingsPreferenceManager(
+            TestLogger(), provider, StandardTestDispatcher(testScheduler), this, broker,
+        )
+        val initial = manager.getConfig()
+        assertEquals(AppTheme.DARK, initial.appTheme)
+        manager.save(initial.copy(appTheme = AppTheme.FOLLOW_SYSTEM))
+        assertEquals(AppTheme.FOLLOW_SYSTEM, manager.getConfigFlow().first().appTheme)
+        manager.save(initial.copy(appTheme = AppTheme.LIGHT))
+        broker.publish(PreferenceScope.ALL)
+        assertEquals(AppTheme.LIGHT, manager.getConfig().appTheme)
+        assertEquals("DARK", provider.values["theme"])
+
+        testScheduler.runCurrent()
+        assertEquals("LIGHT", provider.values["theme"])
+        assertEquals(initial.appLanguage, manager.getConfig().appLanguage)
+        manager.save(manager.getConfig().copy(appTheme = AppTheme.DARK))
+        // A partial import updates language while the not-yet-written theme remains authoritative.
+        provider.values["language"] = "de"
+        manager.reloadImported(setOf(DisplayCoreSettingKey.AppLanguage))
+        broker.publish(PreferenceScope.DISPLAY_CORE)
+        testScheduler.runCurrent()
+        assertEquals(AppTheme.DARK, manager.getConfig().appTheme)
+        assertEquals("DARK", provider.values["theme"])
+        assertEquals("de", provider.values["language"])
+
+        manager.save(manager.getConfig().copy(appTheme = AppTheme.LIGHT))
+        provider.values["theme"] = "FOLLOW_SYSTEM"
+        manager.reloadImported(setOf(DisplayCoreSettingKey.Theme))
+        testScheduler.runCurrent()
+        assertEquals(AppTheme.FOLLOW_SYSTEM, manager.getConfig().appTheme)
+        assertEquals("FOLLOW_SYSTEM", provider.values["theme"])
+        assertEquals("de", manager.getConfig().appLanguage)
     }
 
     @Test

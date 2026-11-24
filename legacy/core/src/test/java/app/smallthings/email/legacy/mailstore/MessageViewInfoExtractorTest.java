@@ -36,6 +36,7 @@ import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation.CryptoError
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor.ViewableExtractedText;
 import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor;
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor;
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 import app.smallthings.email.legacy.logging.Log;
 import net.thunderbird.components.core.logging.testing.TestLogger;
 import org.junit.Before;
@@ -470,8 +471,10 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         MessageCryptoAnnotations messageCryptoAnnotations = createAnnotations(message, annotation);
 
 
-        MessageViewInfo messageViewInfo = messageViewInfoExtractor.extractMessageForView(message, messageCryptoAnnotations,
-                false);
+        ReaderHtmlCache.Message owner = ReaderHtmlCache.shared.messageAtGeneration(
+                ReaderHtmlCache.shared.currentGeneration(), "synthetic", 1, 1, "signed");
+        MessageViewInfo messageViewInfo = messageViewInfoExtractor.forReader().extractMessageForView(
+                message, messageCryptoAnnotations, false, owner);
 
 
         assertEquals("<pre class=\"k9mail\"><div dir=\"auto\">replacement text</div></pre>", messageViewInfo.text);

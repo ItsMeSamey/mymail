@@ -14,12 +14,16 @@ fun EditIncomingServerSettingsNavHost(
     onFinish: (AccountEditRoute) -> Unit,
     onBack: () -> Unit,
     viewModelStoreOwner: ViewModelStoreOwner = context.requireViewModelStoreOwner(lifecycleOwner),
+    clientIdentityOnly: Boolean = false,
 ): View = EditServerSettingsView(
     context = context,
     lifecycleOwner = lifecycleOwner,
     viewModelStoreOwner = viewModelStoreOwner,
     accountUuid = accountUuid,
     incoming = true,
-    onFinish = { onFinish(AccountEditRoute.IncomingServerSettings(accountUuid)) },
+    clientIdentityOnly = clientIdentityOnly,
+    onFinish = {
+        onFinish(if (clientIdentityOnly) AccountEditRoute.ClientIdentity(accountUuid) else AccountEditRoute.IncomingServerSettings(accountUuid))
+    },
     onBack = onBack,
 )

@@ -24,6 +24,17 @@ class MessageHtmlThemeSlotTest {
     )
 
     @Test
+    fun `reader canvas precedes authored styles and only generated plain text gets its extra defaults`() {
+        val body = """<body style="background:#fff;padding:24px"><p>Author</p></body>"""
+        val html = "<html><head><style>body {margin:12px}</style></head>$body</html>"
+        val projected = MessageHtmlThemeSlot.projectReader(html, "canvas") { error("Sender HTML is not generated text") }
+        assertEquals("<html data-email-reader><head><style>canvas</style>" + html.substringAfter("<head>"), projected)
+        val status = MessageHtmlThemeSlot.projectReader(display.wrapStatusMessage("Status"), "canvas") { css }
+        assertTrue(status.contains("<style>$css</style>"))
+        assertTrue(status.contains("<html data-email-reader dir=\"auto\">"))
+    }
+
+    @Test
     fun `ordinary sanitized sender HTML does not admit native defaults`() {
         val authored = "<html><head><style>* {color: red}</style></head>" +
             "<body bgcolor=\"white\" text=\"black\"><a href=\"cid:part1\">link</a></body></html>"

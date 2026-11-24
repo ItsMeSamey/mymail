@@ -7,6 +7,7 @@ import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.BodyContentType
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
@@ -17,6 +18,7 @@ import app.smallthings.email.core.preference.update
 class GeneralSettingsDataStore(
     private val appLanguageManager: AppLanguageManager,
     private val generalSettingsManager: GeneralSettingsManager,
+    private val displayCoreSettings: DisplayCoreSettingsPreferenceManager,
 ) : PreferenceDataStore() {
 
     private var skipSaveSettings = false
@@ -103,6 +105,7 @@ class GeneralSettingsDataStore(
     }
 
     override fun getString(key: String, defValue: String?): String? {
+        if (key == "theme") return appThemeToString(displayCoreSettings.getConfig().appTheme)
         val config = generalSettingsManager.getConfig()
         val coreSettings = config.display.coreSettings
         val interactionSettings = config.interaction
@@ -110,7 +113,6 @@ class GeneralSettingsDataStore(
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
             "language" -> appLanguageManager.getAppLanguage()
-            "theme" -> appThemeToString(coreSettings.appTheme)
             "messagelist_preview_lines" -> messageListSettings.previewLines.toString()
             "message_list_date_time_format" -> messageListSettings.dateTimeFormat.toString()
             "splitview_mode" -> coreSettings.splitViewMode.name
@@ -135,6 +137,10 @@ class GeneralSettingsDataStore(
 
     override fun putString(key: String, value: String?) {
         if (value == null) return
+        if (key == "theme") {
+            setTheme(value)
+            return
+        }
 
         when (key) {
             "language" -> {
@@ -142,7 +148,6 @@ class GeneralSettingsDataStore(
                 appLanguageManager.setAppLanguage(value)
             }
 
-            "theme" -> setTheme(value)
             "messagelist_preview_lines" -> setMessageListPreviewLines(value.toInt())
             "message_list_date_time_format" -> updateMessageListDateTimeFormat(value)
             "splitview_mode" -> setSplitViewModel(SplitViewMode.valueOf(value.uppercase()))
@@ -248,16 +253,9 @@ class GeneralSettingsDataStore(
     }
 
     private fun setTheme(value: String) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    coreSettings = settings.display.coreSettings.copy(
-                        appTheme = stringToAppTheme(value),
-                    ),
-                ),
-            )
-        }
+        val mode = stringToAppTheme(value)
+        val current = displayCoreSettings.getConfig()
+        if (current.appTheme != mode) displayCoreSettings.save(current.copy(appTheme = mode))
     }
 
     private fun setMessageListPreviewLines(previewLines: Int) {

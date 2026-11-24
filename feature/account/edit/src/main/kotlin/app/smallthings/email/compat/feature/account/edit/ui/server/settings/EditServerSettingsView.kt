@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -26,6 +27,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.validation.ui.IncomingServerValidationViewModel
 import app.smallthings.email.compat.feature.account.server.validation.ui.OutgoingServerValidationViewModel
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationScreen
+import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -52,17 +54,25 @@ internal class EditServerSettingsView(
     private val incoming: Boolean,
     private val onFinish: () -> Unit,
     private val onBack: () -> Unit,
+    private val clientIdentityOnly: Boolean = false,
 ) : FrameLayout(context) {
-    private val prefix = "server-edit:$accountUuid:$incoming"
+    private val prefix = if (clientIdentityOnly) "client-identity:$accountUuid" else "server-edit:$accountUuid:$incoming"
     private val navigation = ViewModelProvider(
         viewModelStoreOwner,
         viewModelFactory { initializer { ServerEditNavigationState(createSavedStateHandle()) } },
     )["$prefix:navigation", ServerEditNavigationState::class.java]
+    private val motion = NativeRouteMotion()
+    private val motionLifecycle = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) motion.finish()
+    }
     private var collection: Job? = null
     private var renderedStage: String? = null
     private val title = context.getString(
-        if (incoming) R.string.account_server_settings_incoming_top_bar_title
-        else R.string.account_server_settings_outgoing_top_bar_title,
+        when {
+            clientIdentityOnly -> R.string.account_server_settings_client_identity_title
+            incoming -> R.string.account_server_settings_incoming_top_bar_title
+            else -> R.string.account_server_settings_outgoing_top_bar_title
+        },
     )
 
     init {
@@ -71,14 +81,22 @@ internal class EditServerSettingsView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        lifecycleOwner.lifecycle.addObserver(motionLifecycle)
         collection?.cancel()
         val attachedCollection = lifecycleOwner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 navigation.stage.collect { stage ->
                     if (renderedStage != stage) {
+                        val activeTransition = renderedStage != null &&
+                            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                        motion.finish()
                         removeAllViews()
                         renderedStage = stage
-                        addView(render(stage), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+                        val page = render(stage)
+                        addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+                        if (activeTransition && isAttachedToWindow && page.parent === this@EditServerSettingsView) {
+                            motion.enter(page, forward = stage != "modify", layoutDirection = layoutDirection)
+                        }
                     }
                 }
             }
@@ -91,6 +109,8 @@ internal class EditServerSettingsView(
     override fun onDetachedFromWindow() {
         collection?.cancel()
         collection = null
+        motion.finish()
+        lifecycleOwner.lifecycle.removeObserver(motionLifecycle)
         super.onDetachedFromWindow()
     }
 
@@ -118,9 +138,12 @@ internal class EditServerSettingsView(
             IncomingServerSettingsScreen(
                 context = context,
                 lifecycleOwner = lifecycleOwner,
-                onBack = onBack,
+                onBack = { if (stage == "connection") navigation.go("modify") else onBack() },
                 onNext = { navigation.go("validate") },
                 viewModel = model<ModifyIncomingServerSettingsViewModel>("modify"),
+                onConnectionInvalid = if (clientIdentityOnly && stage != "connection") {
+                    { navigation.go("connection") }
+                } else null,
             )
         } else {
             OutgoingServerSettingsScreen(

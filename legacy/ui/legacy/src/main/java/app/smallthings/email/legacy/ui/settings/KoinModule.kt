@@ -27,6 +27,7 @@ val settingsUiModule = module {
         GeneralSettingsDataStore(
             appLanguageManager = get(),
             generalSettingsManager = get(),
+            displayCoreSettings = get(),
         )
     }
     single(named("SaveSettingsExecutorService")) {

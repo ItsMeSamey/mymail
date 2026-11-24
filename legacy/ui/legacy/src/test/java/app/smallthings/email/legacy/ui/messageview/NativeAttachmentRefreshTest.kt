@@ -35,7 +35,6 @@ import org.junit.Test
 import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
-import org.mockito.kotlin.isNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -121,8 +120,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
 
         top.showMessage(account, info)
-        verify(web).displayHtmlContentWithInlineAttachments(any(), anyOrNull(), anyOrNull())
-        verify(web).displayHtmlContentWithInlineAttachments(eq("body"), same(resolver), isNull())
+        verify(web).displayReaderDocument(eq("body"), same(resolver), any())
         verify(account, never()).showPictures
         assertSame(frame, container.parent)
         assertEquals(2, animator.displayedChild)
@@ -135,7 +133,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         assertEquals(0, frame.childCount)
         assertEquals(0, host.childCount)
         assertEquals(0, animator.displayedChild)
-        verify(web).stopLoading()
+        container.showPictures()
+        verify(web, never()).setReaderNetworkAllowed(true)
+        verify(web).retireReaderDocument()
         verify(web).destroy()
     }
 

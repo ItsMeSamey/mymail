@@ -14,7 +14,7 @@ val uiBaseModule = module {
         ThemeManager(
             context = get(),
             themeProvider = get(),
-            generalSettingsManager = get(),
+            displayCoreSettings = get(),
             appCoroutineScope = get(named("AppCoroutineScope")),
         )
     } bind ThemeManagerApi::class

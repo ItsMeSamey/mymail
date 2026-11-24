@@ -1,0 +1,240 @@
+package app.smallthings.email.visual
+
+import android.app.Application
+import android.content.ComponentCallbacks2
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.app.common.feature.account.AccountRemover
+import app.smallthings.email.backend.api.BackendStorageFactory
+import app.smallthings.email.compat.backend.demo.DemoBackend
+import app.smallthings.email.core.android.account.FolderMode
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.storage.profile.AvatarDto
+import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
+import app.smallthings.email.feature.search.legacy.LocalMessageSearch
+import app.smallthings.email.legacy.activity.MessageHomeActivity
+import app.smallthings.email.legacy.backend.BackendManager
+import app.smallthings.email.legacy.mail.MessageDownloadState
+import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
+import app.smallthings.email.legacy.ui.R
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+@RunWith(AndroidJUnit4::class)
+class ReaderCacheIsolationTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @OptIn(ExperimentalUuidApi::class)
+    @Test fun reuseAcrossOwnedAccountsAndRefreshContent() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualCapture") == "true")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(args.getString("visualFixtureScope") == "isolated-demo-reader-reuse")
+        check(args.getString("visualFixture") == "reader-cache-isolation")
+        check(args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
+        val context = instrumentation.targetContext
+        VisualFixtureAdapter.assertIsolatedPackage(context)
+        val koin = GlobalContext.get()
+        val manager = koin.get<LegacyAccountManager>()
+        val primary = HomeOverviewVisualFixtures.seed(context)
+        val second = AccountId(Uuid.random())
+        val ids = setOf(primary.accountId, second)
+        fun guard(requireBoth: Boolean = true) {
+            VisualFixtureAdapter.assertIsolatedPackage(context)
+            val all = manager.findAll()
+            check(ids.size == 2 && all.all { it.id in ids })
+            if (requireBoth) check(all.map { it.id }.toSet() == ids)
+            check(all.all { it.incomingServerSettings.type == "demo" && it.outgoingServerSettings.type == "demo" &&
+                it.folderPushMode == FolderMode.NONE && it.folderSyncMode == FolderMode.NONE &&
+                it.automaticCheckIntervalMinutes == -1 && it.oAuthState == null })
+        }
+        try {
+            primary.assertOwnedAccountsOnly()
+            val account = checkNotNull(manager.findById(primary.accountId))
+            manager.createSync(account.copy(id = second, accountNumber = account.accountNumber + 1, name = "Second test mailbox", email = "second@example.invalid",
+                profile = account.profile.copy(id = second, name = "Second test mailbox",
+                    avatar = AvatarDto(second, AvatarTypeDto.MONOGRAM, "SB", null, null)),
+                inboxFolderId = null, autoExpandFolderId = null, isFinishedSetup = false))
+            guard()
+            runBlocking { koin.get<SpecialLocalFoldersCreator>().createSpecialLocalFolders(second) }
+            val backend = koin.get<BackendManager>().getBackend(second)
+            check(backend is DemoBackend && !backend.isPushCapable)
+            backend.refreshFolderList()
+            val inbox = koin.get<LocalStoreProvider>().getInstance(second).getFolder("inbox").also { it.open() }.databaseId
+            check(inbox > 0)
+            checkNotNull(manager.updateSync(second) { it.copy(inboxFolderId = inbox, autoExpandFolderId = inbox, isFinishedSetup = true) })
+            val subjectA = "First owned cache example"
+            val subjectB = "Second owned cache example"
+            val firstText = "Orchid original body marker"
+            val secondText = "Larch other account marker"
+            val changedText = "Azure updated body marker"
+            val sharedUid = "08-owned-shared-server-uid"
+            val attachmentSubject = "Owned attachment fence example"
+            val attachmentMarker = "Cedar embedded image marker"
+            val attachedName = "qa-document.txt"
+            fun store(id: AccountId, subject: String, marker: String, html: Boolean) {
+                guard()
+                val type = if (html) "text/html" else "text/plain"
+                val value = if (html) "<p><strong>" + marker + "</strong></p>" else marker
+                val raw = listOf("From: author@example.invalid", "To: reader@example.invalid", "Subject: " + subject,
+                    "Date: Tue, 1 Jan 2030 12:00:00 +0000", "Message-ID: <" + id + "@example.invalid>",
+                    "MIME-Version: 1.0", "Content-Type: " + type + "; charset=utf-8", "", value).joinToString("\r\n")
+                val message = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { uid = sharedUid }
+                val folder = koin.get<BackendStorageFactory>().createBackendStorage(id).getFolder("inbox")
+                runBlocking { folder.saveMessage(message, MessageDownloadState.FULL) }
+                check(sharedUid in folder.getMessageServerIds())
+            }
+            store(primary.accountId, subjectA, firstText, true)
+            store(second, subjectB, secondText, false)
+            val attachmentUid = "09-owned-attachment"
+            val attachmentMime = listOf("From: author@example.invalid", "To: reader@example.invalid", "Subject: " + attachmentSubject,
+                "Date: Tue, 1 Jan 2030 12:01:00 +0000", "Message-ID: <attachment@example.invalid>", "MIME-Version: 1.0",
+                "Content-Type: multipart/mixed; boundary=outer-qa", "", "--outer-qa", "Content-Type: multipart/related; boundary=inner-qa", "",
+                "--inner-qa", "Content-Type: text/html; charset=utf-8", "", "<p>" + attachmentMarker + "</p><img src='cid:qa-image'>",
+                "--inner-qa", "Content-Type: image/png", "Content-ID: <qa-image>", "Content-Disposition: inline", "Content-Transfer-Encoding: base64", "",
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+km3sAAAAASUVORK5CYII=", "--inner-qa--",
+                "--outer-qa", "Content-Type: text/plain; name=qa-document.txt", "Content-Disposition: attachment; filename=qa-document.txt", "",
+                "An inert local attachment.", "--outer-qa--", "").joinToString("\r\n")
+            val attachFolder = koin.get<BackendStorageFactory>().createBackendStorage(primary.accountId).getFolder("inbox")
+            val attachMessage = attachmentMime.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { uid = attachmentUid }
+            guard()
+            runBlocking { attachFolder.saveMessage(attachMessage, MessageDownloadState.FULL) }
+            check(attachmentUid in attachFolder.getMessageServerIds())
+            IsolatedVisualDisplay.runIfRequested {
+                val capture = WindowCapture(instrumentation, { ids.map { it.toString() } }, { guard() })
+                val search = LocalMessageSearch().apply {
+                    addAccountId(primary.accountId); addAccountId(second)
+                    addAllowedFolder(primary.inboxFolderId)
+                    if (inbox != primary.inboxFolderId) addAllowedFolder(inbox)
+                }
+                val intent = MessageHomeActivity.intentDisplaySearch(context = context, search = search, noThreading = true,
+                    newTask = true, clearTop = false)
+                val home = IsolatedVisualDisplay.startActivity(intent) as MessageHomeActivity
+                val decor = home.window.decorView
+                val rendererIds = mutableListOf<Int>()
+                val lastDocument = mutableMapOf<Int, String>()
+                fun visible(v: View) = v.isShown && v.isAttachedToWindow && v.getGlobalVisibleRect(Rect()) &&
+                    generateSequence(v) { it.parent as? View }.all { it.alpha > .001f }
+                fun row(subject: String): View? {
+                    val list = home.findViewById<RecyclerView>(R.id.message_list) ?: return null
+                    if (list.isAnimating || list.isComputingLayout || !visible(list)) return null
+                    return (0 until list.childCount).map(list::getChildAt).filterIsInstance<ViewGroup>()
+                        .firstOrNull { it.descendants.filterIsInstance<TextView>().any { t -> t.text.toString().contains(subject) } }
+                        ?.getChildAt(0)?.takeIf { it.isClickable && visible(it) }
+                }
+                fun body(subject: String): WebView? {
+                    val c = home.findViewById<ViewGroup>(R.id.message_view_container) ?: return null
+                    return c.descendants.filterIsInstance<ViewGroup>().firstOrNull { page -> page.id == R.id.message_view &&
+                        page.findViewById<TextView>(R.id.subject)?.let { visible(it) && it.text.toString() == subject } == true }
+                        ?.findViewById<WebView>(R.id.message_content)?.takeIf { visible(it) && it.contentHeight > 0 }
+                }
+                fun open(subject: String, positive: String, absent: List<String>) {
+                    val found = await("owned visible list row", capture) { row(subject)?.takeIf { decor.hasWindowFocus() } }
+                    capture.onMain { IsolatedVisualDisplay.beforeLocalInput(home, decor); check(found.performClick()) }
+                    val deadline = SystemClock.uptimeMillis() + 12_000
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        val web = await("owned subject and body", capture) { body(subject) }
+                        for (stale in absent) check(!find(web, stale, capture)) { "Previous message text remained visible under new subject" }
+                        if (find(web, positive, capture) && capture.onMain { body(subject) === web }) {
+                            for (stale in absent) check(!find(web, stale, capture))
+                            val document = capture.onMain { checkNotNull(web.url) }
+                            check(Regex("about:blank[?]email-reader=[1-9][0-9]*").matches(document))
+                            val renderer = System.identityHashCode(web)
+                            check(lastDocument.put(renderer, document) != document) { "Old document token retained on reused renderer" }
+                            rendererIds.add(renderer)
+                            return
+                        }
+                    }
+                    error("Could not verify current body")
+                }
+                fun back(subject: String) {
+                    capture.onMain { IsolatedVisualDisplay.beforeLocalInput(home, decor); home.onBackPressedDispatcher.onBackPressed() }
+                    await("restored owned account list", capture) { row(subject)?.takeIf { decor.hasWindowFocus() } }
+                    // Allow the renderer's own neutral-document scrub/fence and the actual return transition.
+                    SystemClock.sleep(350)
+                }
+                open(subjectA, firstText, listOf(secondText, changedText)); back(subjectA)
+                open(subjectB, secondText, listOf(firstText, changedText)); back(subjectB)
+                open(subjectA, firstText, listOf(secondText, changedText)); back(subjectA)
+                store(primary.accountId, subjectA, changedText, true)
+                open(subjectA, changedText, listOf(firstText, secondText))
+                capture.captureActivity(home, "reader-cache-updated")
+                back(subjectA)
+                capture.onMain {
+                    @Suppress("DEPRECATION")
+                    (context.applicationContext as Application).onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+                }
+                open(subjectB, secondText, listOf(firstText, changedText)); back(subjectB)
+                open(attachmentSubject, attachmentMarker, listOf(firstText, changedText, secondText))
+                await("postcommit visible non-inline attachment row", capture) {
+                    val container = home.findViewById<ViewGroup>(R.id.message_view_container) ?: return@await null
+                    val group = container.descendants.filterIsInstance<ViewGroup>().firstOrNull { it.id == R.id.attachments_container &&
+                        it.isShown && it.childCount > 0 } ?: return@await null
+                    group.descendants.firstOrNull { v ->
+                        val label = when (v) {
+                            is TextView -> v.text
+                            is smallthingz.ui.text.view.ParagraphView -> v.getText()
+                            else -> v.contentDescription
+                        }
+                        label?.toString()?.contains(attachedName) == true && v.isAttachedToWindow
+                    }
+                }
+                capture.captureActivity(home, "reader-cache-cid-attachment")
+                back(attachmentSubject)
+                guard()
+                instrumentation.sendStatus(0, Bundle().apply { putString("emailReaderReuse", JSONObject()
+                    .put("rendererIdentities", JSONArray(rendererIds)).put("bindings", rendererIds.size)
+                    .put("uniqueRenderers", rendererIds.toSet().size).put("accountCount", ids.size)
+                    .put("sameUidDifferentAccounts", true).put("sameUidChangedContent", true)
+                    .put("freshDocumentTokenPerRebind", true).put("postCommitAttachmentBound", true)
+                    .put("wrongMarkersAbsentInVisibleWebViews", true).put("survivedAppLocalTrimCallback", true).toString()) })
+                check(rendererIds.take(4).toSet().size < 4) { "No renderer was reused on four settled opens before trim" }
+            }
+        } finally {
+            guard(false)
+            if (manager.findById(second) != null) koin.get<AccountRemover>().removeAccount(second)
+            primary.assertOwnedAccountsOnly()
+            primary.close()
+        }
+    }
+
+    private fun find(web: WebView, text: String, capture: WindowCapture): Boolean {
+        val latch = CountDownLatch(1)
+        var found = false
+        capture.onMain { web.setFindListener { _, count, finished -> if (finished) {
+            web.setFindListener(null); web.clearMatches(); found = count > 0; latch.countDown()
+        } }; web.findAllAsync(text) }
+        check(latch.await(3, TimeUnit.SECONDS))
+        return found
+    }
+
+    private fun <T : Any> await(label: String, capture: WindowCapture, f: () -> T?): T {
+        val deadline = SystemClock.uptimeMillis() + 12_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            capture.onMain(f)?.let { return it }
+            SystemClock.sleep(16)
+        }
+        error("Timed out waiting for " + label)
+    }
+}

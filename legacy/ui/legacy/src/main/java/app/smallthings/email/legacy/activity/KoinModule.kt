@@ -12,6 +12,7 @@ val activityModule = module {
             messageReaderHtmlSettingsProvider = get(),
             messageComposerHtmlSettingsProvider = get(),
             accountManager = get(),
+            localStoreProvider = get(),
         )
     }
     factory<AttachmentLoadingController> {

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipboardManager as AndroidClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import android.os.Message
 import android.view.Menu
 import android.view.MenuItem
@@ -115,7 +116,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         val webView = mock<WebView>()
         whenever(webView.hitTestResult).thenReturn(hitResult)
 
-        assertEquals(null, container.contentActionsFor(webView))
+        assertFalse(container.contentActionsFor(webView) { error("Unexpected menu") })
     }
 
     private fun openMenu(imageUrl: String, linkUrl: String? = null): Menu {
@@ -126,11 +127,22 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         whenever(hitResult.extra).thenReturn(imageUrl)
         val webView = mock<WebView>()
         whenever(webView.hitTestResult).thenReturn(hitResult)
+        var pending: Message? = null
         doAnswer {
-            it.getArgument<Message>(0).data.putString("url", linkUrl)
+            pending = it.getArgument<Message>(0)
             null
         }.whenever(webView).requestFocusNodeHref(any())
-        return checkNotNull(container.contentActionsFor(webView))
+        var menu: Menu? = null
+        assertTrue(container.contentActionsFor(webView) { menu = it })
+        if (linkUrl != null) {
+            assertEquals(null, menu)
+            checkNotNull(pending).apply {
+                data.putString("url", linkUrl)
+                sendToTarget()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        return checkNotNull(menu)
     }
 
     private fun reportedImageUrl(): String {

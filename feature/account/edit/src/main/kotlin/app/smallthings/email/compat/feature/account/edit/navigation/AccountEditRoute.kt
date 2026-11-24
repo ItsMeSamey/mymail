@@ -19,6 +19,16 @@ sealed interface AccountEditRoute : Route {
     }
 
     @Serializable
+    data class ClientIdentity(val accountId: String) : AccountEditRoute {
+        override val basePath: String = BASE_PATH
+        override fun route(): String = "$basePath/$accountId"
+
+        companion object {
+            const val BASE_PATH = "$ACCOUNT_EDIT_BASE_PATH/client-identity"
+        }
+    }
+
+    @Serializable
     data class OutgoingServerSettings(val accountId: String) : AccountEditRoute {
         override val basePath: String = BASE_PATH
 

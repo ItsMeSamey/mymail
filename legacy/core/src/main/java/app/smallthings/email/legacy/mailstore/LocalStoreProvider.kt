@@ -12,6 +12,9 @@ class LocalStoreProvider {
     private val localStores = ConcurrentHashMap<AccountId, LocalStore>()
     private val accountLocks = ConcurrentHashMap<AccountId, Any>()
 
+    /** Speculative reads may only use an already opened account store. */
+    fun existingInstance(accountId: AccountId): LocalStore? = localStores[accountId]
+
     /**
      * Retrieves an instance of [LocalStore] associated with the specified [AccountId].
      *

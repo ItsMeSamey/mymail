@@ -351,6 +351,26 @@ public class LocalFolder {
         });
     }
 
+    /** Read-only lookahead. SQL bounds the selected blob before it enters an Android cursor window. */
+    @Nullable
+    public LocalMessage getSmallCachedHtmlForReader(String uid) throws MessagingException {
+        LocalMessage message = getMessage(uid);
+        if (message == null || !message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
+                message.hasAttachments() || !"text/html".equalsIgnoreCase(message.getMimeType())) return null;
+
+        return localStore.getDatabase().execute(false, db -> {
+            String match = "id = ? AND root = id AND lower(mime_type) = 'text/html' AND data_location = ? " +
+                    "AND decoded_body_size BETWEEN 1 AND 131072 AND length(data) BETWEEN 1 AND 131072 " +
+                    "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.parent = message_parts.id)";
+            String[] args = { Long.toString(message.getMessagePartId()), Integer.toString(DataLocation.IN_DATABASE) };
+            try (Cursor cursor = db.query("message_parts", new String[] { "data", "encoding" }, match, args, null, null, null)) {
+                if (!cursor.moveToFirst()) return null;
+                message.setBody(new BinaryMemoryBody(cursor.getBlob(0), cursor.getString(1)));
+                return message;
+            }
+        });
+    }
+
     private void loadMessageParts(SQLiteDatabase db, LocalMessage message) throws MessagingException {
         Map<Long, Part> partById = new HashMap<>();
 
