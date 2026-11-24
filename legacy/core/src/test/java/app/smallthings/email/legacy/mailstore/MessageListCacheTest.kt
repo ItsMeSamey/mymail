@@ -112,8 +112,21 @@ class MessageListCacheTest {
     }
 
     @Test
+    fun `older thread completion preserves newer identical flags across overlapping groups`() {
+        val first = cache.setFlagForThreads(listOf(1L, 2L), Flag.FLAGGED, true)
+        val second = cache.setFlagForThreads(listOf(2L, 3L), Flag.FLAGGED, true)
+        first()
+        first()
+        assertThat(cache.getFlagForThread(1L, Flag.FLAGGED)).isNull()
+        assertThat(cache.getFlagForThread(2L, Flag.FLAGGED)).isNotNull().isTrue()
+        assertThat(cache.getFlagForThread(3L, Flag.FLAGGED)).isNotNull().isTrue()
+        second()
+        assertThat(cache.isEmpty()).isTrue()
+    }
+
+    @Test
     fun `getFlagForThread() returns value set for thread`() {
-        cache.setValueForThreads(listOf(1L), Flag.SEEN, false)
+        cache.setFlagForThreads(listOf(1L), Flag.SEEN, false)
 
         val result = cache.getFlagForThread(1L, Flag.SEEN)
 
@@ -129,8 +142,8 @@ class MessageListCacheTest {
 
     @Test
     fun `getFlagForThread() returns null when removed`() {
-        cache.setValueForThreads(listOf(1L), Flag.SEEN, true)
-        cache.removeFlagForThreads(listOf(1L), Flag.SEEN)
+        val complete = cache.setFlagForThreads(listOf(1L), Flag.SEEN, true)
+        complete()
 
         val result = cache.getFlagForThread(1L, Flag.SEEN)
 

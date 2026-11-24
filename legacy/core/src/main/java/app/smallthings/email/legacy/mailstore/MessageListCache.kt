@@ -9,7 +9,6 @@ import app.smallthings.email.feature.account.AccountId
 typealias MessageId = Long
 typealias ThreadId = Long
 typealias FolderId = Long
-typealias FlagValue = Boolean
 
 /**
  * Cache to bridge the time needed to write (user-initiated) changes to the database.
@@ -18,7 +17,7 @@ class MessageListCache private constructor(private val accountId: AccountId) {
     private class PendingFlag(val value: Boolean)
 
     private val messageCache = mutableMapOf<MessageId, MutableMap<Flag, PendingFlag>>()
-    private val threadCache = mutableMapOf<ThreadId, MutableMap<Flag, FlagValue>>()
+    private val threadCache = mutableMapOf<ThreadId, MutableMap<Flag, PendingFlag>>()
     private val hiddenMessageCache = mutableMapOf<MessageId, FolderId>()
 
     private val pendingMoves = mutableMapOf<Pair<MessageId, FolderId>, Int>()
@@ -33,57 +32,37 @@ class MessageListCache private constructor(private val accountId: AccountId) {
     fun getFlagForThread(threadRootId: Long, flag: Flag): Boolean? {
         synchronized(threadCache) {
             val columnMap = threadCache[threadRootId]
-            return columnMap?.get(flag)
+            return columnMap?.get(flag)?.value
         }
     }
 
-    /** Returns a completion callback that only releases this write's own optimistic values. */
-    fun setFlagForMessages(messageIds: List<Long>, flag: Flag, value: Boolean): () -> Unit {
+    fun setFlagForMessages(messageIds: List<Long>, flag: Flag, value: Boolean): () -> Unit =
+        setPendingFlag(messageCache, messageIds, flag, value)
+
+    fun setFlagForThreads(threadRootIds: List<Long>, flag: Flag, value: Boolean): () -> Unit =
+        setPendingFlag(threadCache, threadRootIds, flag, value)
+
+    private fun setPendingFlag(
+        cache: MutableMap<Long, MutableMap<Flag, PendingFlag>>,
+        ids: List<Long>,
+        flag: Flag,
+        value: Boolean,
+    ): () -> Unit {
         val pending = PendingFlag(value)
-        synchronized(messageCache) {
-            for (messageId in messageIds) {
-                val columnMap = messageCache.getOrPut(messageId) { mutableMapOf() }
-                columnMap[flag] = pending
+        synchronized(cache) {
+            for (id in ids) {
+                cache.getOrPut(id) { mutableMapOf() }[flag] = pending
             }
         }
 
         notifyChange()
-        return { removeFlagForMessages(messageIds, flag, pending) }
-    }
-
-    fun setValueForThreads(threadRootIds: List<Long>, flag: Flag, value: Boolean) {
-        synchronized(threadCache) {
-            for (threadRootId in threadRootIds) {
-                val columnMap = threadCache.getOrPut(threadRootId) { mutableMapOf() }
-                columnMap[flag] = value
-            }
-        }
-
-        notifyChange()
-    }
-
-    private fun removeFlagForMessages(messageIds: List<Long>, flag: Flag, pending: PendingFlag) {
-        synchronized(messageCache) {
-            for (messageId in messageIds) {
-                val columnMap = messageCache[messageId] ?: continue
-                if (columnMap[flag] === pending) {
-                    columnMap.remove(flag)
-                    if (columnMap.isEmpty()) {
-                        messageCache.remove(messageId)
-                    }
-                }
-            }
-        }
-    }
-
-    fun removeFlagForThreads(threadRootIds: List<Long>, flag: Flag) {
-        synchronized(threadCache) {
-            for (threadRootId in threadRootIds) {
-                val columnMap = threadCache[threadRootId]
-                if (columnMap != null) {
-                    columnMap.remove(flag)
-                    if (columnMap.isEmpty()) {
-                        threadCache.remove(threadRootId)
+        return {
+            synchronized(cache) {
+                for (id in ids) {
+                    val flags = cache[id] ?: continue
+                    if (flags[flag] === pending) {
+                        flags.remove(flag)
+                        if (flags.isEmpty()) cache.remove(id)
                     }
                 }
             }
@@ -160,7 +139,7 @@ class MessageListCache private constructor(private val accountId: AccountId) {
         return synchronized(hiddenMessageCache) { hiddenMessageCache.isEmpty() && pendingMoves.isEmpty() }
     }
 
-    private fun notifyChange() {
+    internal fun notifyChange() {
         val messageListRepository = DI.get<MessageListRepository>()
         messageListRepository.notifyMessageListChanged(accountId)
     }
