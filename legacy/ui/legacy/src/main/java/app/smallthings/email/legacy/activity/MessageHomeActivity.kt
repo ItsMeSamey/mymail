@@ -10,10 +10,12 @@ import android.content.res.ColorStateList
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.os.Bundle
 import android.os.Looper
+import android.os.MessageQueue
 import android.os.Parcelable
 import android.view.KeyEvent
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.ViewAnimator
 import android.widget.ProgressBar
 import android.widget.Toast
@@ -22,7 +24,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.ActionBar
 import androidx.appcompat.view.ActionMode
 import androidx.core.view.isGone
-import androidx.core.view.doOnPreDraw
+import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.drawerlayout.widget.DrawerLayout.DrawerListener
 import androidx.fragment.app.Fragment
@@ -32,6 +34,7 @@ import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
+import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.common.view.prepareWebViewProvider
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
@@ -166,7 +169,37 @@ open class MessageHomeActivity :
     private var messageListWasDisplayed = false
     private var viewSwitcher: ViewAnimator? = null
     private val routeMotion = NativeRouteMotion()
-    private var readerWarmUpRequested = false
+    private enum class ReaderWarmup { PROVIDER, WAITING, SPARE, DONE }
+    private var readerWarmup = ReaderWarmup.PROVIDER
+    private var warmupResumed = false
+    private var drawerMotionState = DrawerLayout.STATE_IDLE
+    private var warmupObserver: ViewTreeObserver? = null
+    private var drawnWarmupList: RecyclerView? = null
+    private var warmupAnimator: RecyclerView.ItemAnimator? = null
+    private var animationWakeupOwner: WeakReference<MessageHomeActivity>? = null
+    private var warmupIdleQueued = false
+    private val providerReadyWakeup = Runnable { observeReaderWarmup() }
+    private val warmupScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            if (newState == RecyclerView.SCROLL_STATE_IDLE) queueReaderWarmupIfIdle()
+        }
+    }
+    private val warmupPreDraw = ViewTreeObserver.OnPreDrawListener {
+        val list = currentWarmupList()
+        if (list !== drawnWarmupList) {
+            clearItemAnimationWakeup()
+            drawnWarmupList?.removeOnScrollListener(warmupScrollListener)
+            drawnWarmupList = list
+            list?.addOnScrollListener(warmupScrollListener)
+        }
+        queueReaderWarmupIfIdle()
+        true
+    }
+    private val warmupIdle = MessageQueue.IdleHandler {
+        warmupIdleQueued = false
+        if (canWarmReader()) runReaderWarmup()
+        false
+    }
     private var ownedReaderPool: ReaderWebViewPool? = null
     override val readerWebViewPool: ReaderWebViewPool
         get() = ownedReaderPool ?: ReaderWebViewPool(this).also { ownedReaderPool = it }
@@ -645,24 +678,13 @@ open class MessageHomeActivity :
 
     override fun onPostResume() {
         super.onPostResume()
-        if (!readerWarmUpRequested && displayMode != DisplayMode.MESSAGE_VIEW) {
-            window.decorView.doOnPreDraw {
-                Looper.myQueue().addIdleHandler {
-                    if (canWarmReader()) {
-                        readerWarmUpRequested = true
-                        val owner = WeakReference(this@MessageHomeActivity)
-                        prepareWebViewProvider(applicationContext) {
-                            // Construction stays off the first list frame and waits for provider startup.
-                            Looper.myQueue().addIdleHandler {
-                                owner.get()?.takeIf { it.canWarmReader() }?.readerWebViewPool?.warm()
-                                false
-                            }
-                        }
-                    }
-                    false
-                }
-            }
-        }
+        warmupResumed = true
+        observeReaderWarmup()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) observeReaderWarmup()
     }
 
     override fun onStart() {
@@ -673,8 +695,92 @@ open class MessageHomeActivity :
         }
     }
 
-    private fun canWarmReader(): Boolean = !isFinishing && !isDestroyed &&
-        displayMode != DisplayMode.MESSAGE_VIEW && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    private fun currentWarmupList(): RecyclerView? =
+        (messageListFragment as? Fragment)?.view?.findViewById<RecyclerView>(R.id.message_list)
+
+    private fun canWarmReader(): Boolean {
+        val list = drawnWarmupList ?: return false
+        return warmupResumed && !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            displayMode != DisplayMode.MESSAGE_VIEW && list === currentWarmupList() && list.isAttachedToWindow &&
+            list.isShown && list.hasWindowFocus() && list.isLaidOut && !list.isLayoutRequested && !list.isComputingLayout &&
+            list.scrollState == RecyclerView.SCROLL_STATE_IDLE && drawerMotionState == DrawerLayout.STATE_IDLE &&
+            (!isDrawerEnabled || !findViewById<DrawerLayout>(R.id.navigation_drawer_layout).isDrawerVisible(GravityCompat.START)) &&
+            itemAnimationsIdle(list)
+    }
+
+    private fun itemAnimationsIdle(list: RecyclerView): Boolean {
+        val animator = list.itemAnimator ?: return true
+        if (!animator.isRunning) return true
+        if (warmupAnimator !== animator) {
+            clearItemAnimationWakeup()
+            val owner = WeakReference(this)
+            warmupAnimator = animator
+            animationWakeupOwner = owner
+            animator.isRunning {
+                owner.get()?.let { home ->
+                    home.clearItemAnimationWakeup()
+                    home.queueReaderWarmupIfIdle()
+                }
+            }
+        }
+        return false
+    }
+
+    private fun clearItemAnimationWakeup() {
+        // ItemAnimator owns the one-shot until completion and has no listener removal API.
+        animationWakeupOwner?.clear()
+        animationWakeupOwner = null
+        warmupAnimator = null
+    }
+
+    private fun observeReaderWarmup() {
+        if (!warmupResumed || readerWarmup == ReaderWarmup.DONE || displayMode == DisplayMode.MESSAGE_VIEW) return
+        if (warmupObserver == null) {
+            warmupObserver = window.decorView.viewTreeObserver.also { it.addOnPreDrawListener(warmupPreDraw) }
+        }
+        queueReaderWarmupIfIdle()
+    }
+
+    private fun queueReaderWarmupIfIdle() {
+        if (warmupIdleQueued || readerWarmup == ReaderWarmup.WAITING || readerWarmup == ReaderWarmup.DONE ||
+            !canWarmReader()) return
+        warmupIdleQueued = true
+        Looper.myQueue().addIdleHandler(warmupIdle)
+    }
+
+    private fun runReaderWarmup() {
+        when (readerWarmup) {
+            ReaderWarmup.PROVIDER -> {
+                readerWarmup = ReaderWarmup.WAITING
+                val owner = WeakReference(this)
+                prepareWebViewProvider(applicationContext) {
+                    owner.get()?.takeIf { !it.isDestroyed && it.readerWarmup != ReaderWarmup.DONE }?.let {
+                        it.readerWarmup = ReaderWarmup.SPARE
+                        // A ready provider may call back inside the first IdleHandler. Wake the
+                        // queue once, so the spare gets its own idle turn even on a static screen.
+                        if (it.warmupObserver != null) it.window.decorView.post(it.providerReadyWakeup)
+                    }
+                }
+            }
+            ReaderWarmup.SPARE -> {
+                readerWarmup = ReaderWarmup.DONE
+                stopObservingReaderWarmup()
+                readerWebViewPool.warm()
+            }
+            else -> Unit
+        }
+    }
+
+    private fun stopObservingReaderWarmup() {
+        window.decorView.removeCallbacks(providerReadyWakeup)
+        clearItemAnimationWakeup()
+        warmupObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(warmupPreDraw)
+        warmupObserver = null
+        drawnWarmupList?.removeOnScrollListener(warmupScrollListener)
+        drawnWarmupList = null
+        if (warmupIdleQueued) Looper.myQueue().removeIdleHandler(warmupIdle)
+        warmupIdleQueued = false
+    }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
@@ -683,6 +789,7 @@ open class MessageHomeActivity :
     }
 
     override fun onDestroy() {
+        stopObservingReaderWarmup()
         super.onDestroy()
         ownedReaderPool?.close()
     }
@@ -738,7 +845,10 @@ open class MessageHomeActivity :
                 }
             }
 
-            override fun onDrawerStateChanged(newState: Int) = Unit
+            override fun onDrawerStateChanged(newState: Int) {
+                drawerMotionState = newState
+                if (newState == DrawerLayout.STATE_IDLE) queueReaderWarmupIfIdle()
+            }
 
             override fun onDrawerOpened(drawerView: View) {
                 collapseSearchView()
@@ -1373,6 +1483,7 @@ open class MessageHomeActivity :
         val messageViewContainerFragment = checkNotNull(this.messageViewContainerFragment)
 
         displayMode = DisplayMode.MESSAGE_VIEW
+        stopObservingReaderWarmup()
         messageListFragment?.isActive = false
         messageViewContainerFragment.isActive = true
 
@@ -1410,11 +1521,16 @@ open class MessageHomeActivity :
     }
 
     override fun onPause() {
+        warmupResumed = false
+        stopObservingReaderWarmup()
+        // A different Home may become the provider's weak callback owner while we are paused.
+        if (readerWarmup == ReaderWarmup.WAITING) readerWarmup = ReaderWarmup.PROVIDER
         routeMotion.finish()
         super.onPause()
     }
 
     private fun onMessageListDisplayed() {
+        observeReaderWarmup()
         clearNotifications()
     }
 

@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.preferences
 
+import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.GeneralSettings
 import app.smallthings.email.core.preference.PreferenceManager
@@ -13,7 +14,6 @@ import app.smallthings.email.core.preference.display.visualSettings.DisplayVisua
 import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
-import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -24,7 +24,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 
-class GeneralSettingsThemeOrderingTest : LegacyMailRobolectricTest() {
+class GeneralSettingsThemeOrderingTest : RobolectricTest() {
     @Test
     fun queuedAggregateSaveCannotReapplyAnOlderSelection() = runTest {
         val initial = GeneralSettings(platformConfigProvider = mock())
