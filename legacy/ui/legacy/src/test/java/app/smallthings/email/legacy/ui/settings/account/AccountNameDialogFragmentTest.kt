@@ -16,7 +16,6 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -59,7 +58,7 @@ class AccountNameDialogFragmentTest {
         previouslyPaused = ShadowChoreographer.isPaused()
         previousFrameDelay = ShadowChoreographer.getFrameDelay()
         ShadowChoreographer.setPaused(true)
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        ShadowChoreographer.setFrameDelay(FRAME_INTERVAL)
         fragments.beginTransaction().add(Target(), TARGET).commitNow()
     }
 
@@ -113,6 +112,10 @@ class AccountNameDialogFragmentTest {
         input.setText("Unconfirmed name")
         input.setSelection(2, 8)
         controller.recreate().visible().windowFocusChanged(true)
+        awaitWindowState("Restored dialog must attach to the recreated activity") {
+            val fragment = fragments.findFragmentByTag(DIALOG) as? AccountNameDialogFragment
+            fragment?.dialog?.window?.decorView?.isAttachedToWindow == true
+        }
         val restored = fragments.findFragmentByTag(DIALOG) as AccountNameDialogFragment
         val restoredInput = requireNotNull(restored.requireDialog().findViewById<EditText>(android.R.id.edit))
         assertEquals("Unconfirmed name", restoredInput.text.toString())
@@ -130,7 +133,7 @@ class AccountNameDialogFragmentTest {
         fragment.showNow(fragments, DIALOG)
         val dialog = fragment.requireDialog() as NativeActionSheet
         val decor = requireNotNull(dialog.window).decorView
-        runWindowTasksUntil { decor.isAttachedToWindow }
+        awaitWindowState("Native dialog must attach through window traversal") { decor.isAttachedToWindow }
         val root = requireNotNull(ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl"))
         val shadowRoot: ShadowViewRootImpl = Shadow.extract(root)
         shadowRoot.callDispatchResized()
@@ -138,8 +141,7 @@ class AccountNameDialogFragmentTest {
             View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST))
         decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
         shadowRoot.callWindowFocusChanged(true)
-        runWindowTasksUntil { dialog.hasCurrentWindowFocus }
-        assertTrue(dialog.hasCurrentWindowFocus)
+        awaitWindowState("Native dialog must receive window focus") { dialog.hasCurrentWindowFocus }
         return dialog
     }
 
@@ -151,16 +153,18 @@ class AccountNameDialogFragmentTest {
 
     private fun awaitDialogResult() {
         // Dialog posts onDismiss before FragmentManager removes the fragment.
-        runWindowTasksUntil { fragments.findFragmentByTag(DIALOG) == null }
-        assertNull("Dialog must deliver its dismissal before checking persistence", fragments.findFragmentByTag(DIALOG))
+        awaitWindowState("Dialog must deliver its dismissal before checking persistence") {
+            fragments.findFragmentByTag(DIALOG) == null
+        }
     }
 
-    private fun runWindowTasksUntil(ready: () -> Boolean) {
+    private fun awaitWindowState(description: String, ready: () -> Boolean) {
         val main = shadowOf(Looper.getMainLooper())
         repeat(32) {
             if (ready()) return
-            main.runOneTask()
+            main.idleFor(FRAME_INTERVAL)
         }
+        assertTrue(description, ready())
     }
 
     class ThemedActivity : AppCompatActivity() {
@@ -187,6 +191,7 @@ class AccountNameDialogFragmentTest {
     }
 
     companion object {
+        private val FRAME_INTERVAL = Duration.ofMillis(16)
         private const val NAME = "account_description"
         private const val TARGET = "test-account-preferences"
         private const val DIALOG = "account_preference_dialog"
