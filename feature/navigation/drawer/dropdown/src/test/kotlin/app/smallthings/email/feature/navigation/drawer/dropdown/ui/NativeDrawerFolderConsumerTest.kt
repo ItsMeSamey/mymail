@@ -494,16 +494,28 @@ class NativeDrawerFolderConsumerTest {
     @Test fun `large counts do not squeeze a deep folder title or its expander at twice the font size`() {
         var node = tree("Deep selectable folder", listOf(tree("Leaf")), unread = 2000, starred = 200)
         repeat(14) { level -> node = tree("Parent $level", listOf(node)) }
-        withDrawer(listOf(node), scale = 0f, fontScale = 2f) { f ->
+        // Trailing folders let the layout manager place each expander at the visible top,
+        // including the last child currently exposed by the branch.
+        val trailing = (1..20).map { tree("Other $it") }
+        withDrawer(listOf(node) + trailing, scale = 0f, fontScale = 2f) { f ->
             f.drawer.render(f.state.copy(config = f.state.config.copy(expandAllFolder = true, showStarredCount = true)))
             layout(f.drawer, 210)
             val manager = f.list.layoutManager as LinearLayoutManager
-            // The default opens root folders. Each deeper folder is expanded by its own control.
-            for (position in 1..14) {
+            val adapter = requireNotNull(f.list.adapter)
+            for (position in 1 until 14) {
+                val name = "Parent ${13 - position}"
                 manager.scrollToPositionWithOffset(position, 0)
                 layout(f.drawer, 210)
-                if (position < 14) (arrow(f.list, position).parent as View).performClick()
+                val parentRow = holder(f.list, position)
+                val expand = arrow(f.list, position).parent as View
+                assertEquals(name, expand.contentDescription)
+                assertNotNull("$name expander must intersect the visible window", parentRow.actionClip(expand))
+                val previousCount = adapter.itemCount
+                expand.performClick()
+                assertEquals("$name must expose its child", previousCount + 1, adapter.itemCount)
             }
+            manager.scrollToPositionWithOffset(14, 0)
+            layout(f.drawer, 210)
             val row = holder(f.list, 14)
             fun bounds(label: String): Rect {
                 val matches = arrayListOf<View>()

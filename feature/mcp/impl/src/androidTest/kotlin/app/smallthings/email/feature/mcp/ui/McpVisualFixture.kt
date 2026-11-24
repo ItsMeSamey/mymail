@@ -3,6 +3,7 @@ package app.smallthings.email.feature.mcp.ui
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.Build
 import android.os.Looper
 import android.view.KeyEvent
@@ -10,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -24,8 +26,12 @@ import androidx.lifecycle.ViewModelStore
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mcp.impl.R
 import kotlinx.coroutines.Dispatchers
+import org.json.JSONArray
 import org.json.JSONObject
+import smallthingz.ui.components.NativeButtonTouchTarget
+import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSegmentedControl
+import smallthingz.ui.scroll.NativeVerticalViewport
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
@@ -37,7 +43,8 @@ internal class McpVisualFixture private constructor(
     private val expectedNightMode = nightMode(fixtureId)
     private val darkTheme = expectedNightMode == Configuration.UI_MODE_NIGHT_YES
     private val layoutId = if (darkTheme) fixtureId.removeSuffix("-dark") + "-light" else fixtureId
-    val isSend = layoutId == SEND_PREVIEW
+    val showsPreviewBottom = layoutId == SEND_PREVIEW_BOTTOM
+    val isSend = layoutId == SEND_PREVIEW || showsPreviewBottom
     val renderer: String get() = if (isSend) "McpOperationReviewSheet/McpNativeSheet"
         else "McpConnectionFormView"
     val window: Window get() = nativeSheet?.dialog?.window ?: host.window
@@ -154,6 +161,52 @@ internal class McpVisualFixture private constructor(
         assertUnchanged()
     }
 
+    private fun previewViewport(): NativeVerticalViewport =
+        descendants(window.decorView).filterIsInstance<NativeVerticalViewport>().single()
+
+    fun requestPreviewBottom() {
+        requireMain()
+        check(showsPreviewBottom && openedPreview)
+        assertUnchanged()
+        val decor = window.decorView
+        checkNotNull(IsolatedVisualDisplay.snapshot(host, decor))
+        IsolatedVisualDisplay.beforeLocalInput(host, decor)
+        val viewport = previewViewport()
+        check(viewport.saveScrollPosition() == 0 && viewport.canScrollVertically(1))
+        check(viewport.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+    }
+
+    fun previewBottomReady(): Boolean {
+        requireMain()
+        val viewport = previewViewport()
+        val position = viewport.saveScrollPosition()
+        return position > 0 && !viewport.canScrollVertically(1) && viewport.getChildAt(0).top == -position
+    }
+
+    private fun previewFooterTargets(): JSONArray {
+        check(previewBottomReady())
+        val viewport = previewViewport()
+        val location = IntArray(2).also(viewport::getLocationOnScreen)
+        val viewportBounds = Rect(location[0], location[1], location[0] + viewport.width, location[1] + viewport.height)
+        val sheet = checkNotNull(nativeSheet)
+        val buttons = descendants(sheet.actions).filterIsInstance<NativeMaterialButtonView>().toList()
+        check(buttons.map { it.label.getText() } == listOf(
+            sheet.context.getString(R.string.mcp_deny),
+            sheet.context.getString(controller.review.request.kind.actionLabel()),
+        ))
+        return JSONArray(buttons.map { button ->
+            val bounds = requireMcpTouchTarget(button.parent as NativeButtonTouchTarget)
+            check(viewportBounds.contains(bounds)) { "The operation footer target is outside the scrolled viewport." }
+            requireMcpLabelFits(button.label)
+            val bottomGap = viewportBounds.bottom - bounds.bottom
+            check(bottomGap > 0)
+            JSONObject()
+                .put("label", button.label.getText())
+                .put("boundsPx", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
+                .put("bottomGapPx", bottomGap)
+        })
+    }
+
     fun assertUnchanged() {
         requireMain()
         check(!closed)
@@ -234,7 +287,13 @@ internal class McpVisualFixture private constructor(
             .put("mcpGrantsCreated", 0)
             .put("syntheticAccountDescriptors", 2)
             .put("persistedFixtureAccountsCreated", 0)
-            .put("scrollY", if (isSend) 0 else scroll.scrollY)
+            .put("scrollY", if (isSend) previewViewport().saveScrollPosition() else scroll.scrollY)
+            .apply {
+                if (showsPreviewBottom) {
+                    put("scrollMode", "owned-viewport-accessibility-forward")
+                    put("fullyVisibleFooterTargets", previewFooterTargets())
+                }
+            }
             .put("palette", JSONObject().put("surface", environment.colors.surface)
                 .put("onSurface", environment.colors.onSurface)
                 .put("primary", environment.colors.primary))
@@ -304,7 +363,8 @@ internal class McpVisualFixture private constructor(
         const val POLICY_TOP = "mcp-policy-top-light"
         const val POLICY_BOTTOM = "mcp-policy-bottom-light"
         const val SEND_PREVIEW = "mcp-send-preview-light"
-        private val LIGHT_IDS = setOf(POLICY_TOP, POLICY_BOTTOM, SEND_PREVIEW)
+        const val SEND_PREVIEW_BOTTOM = "mcp-send-preview-bottom-light"
+        private val LIGHT_IDS = setOf(POLICY_TOP, POLICY_BOTTOM, SEND_PREVIEW, SEND_PREVIEW_BOTTOM)
         val IDS = LIGHT_IDS + LIGHT_IDS.map { it.removeSuffix("-light") + "-dark" }
 
         fun nightMode(fixtureId: String): Int {

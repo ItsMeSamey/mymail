@@ -21,6 +21,9 @@ class McpVisualCaptureTest {
         check(args.getString("visualFixtureScope") == "synthetic-mcp-ui")
         val fixtureId = checkNotNull(args.getString("visualFixture"))
         check(fixtureId in McpVisualFixture.IDS)
+        if (fixtureId.startsWith("mcp-send-preview-bottom-")) {
+            check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        }
         val revision = checkNotNull(args.getString("visualSourceRevision")).trim()
         check(revision.isNotEmpty())
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -79,6 +82,14 @@ class McpVisualCaptureTest {
                         check(SystemClock.uptimeMillis() < windowReadyBy) { "Owned MCP window did not become ready." }
                         SystemClock.sleep(20)
                     }
+                    if (current.showsPreviewBottom) {
+                        capture.onMain { current.requestPreviewBottom() }
+                        val bottomReadyBy = SystemClock.uptimeMillis() + 5_000
+                        while (!capture.onMain { current.previewBottomReady() }) {
+                            check(SystemClock.uptimeMillis() < bottomReadyBy) { "The owned review could not scroll to the operation footer." }
+                            SystemClock.sleep(20)
+                        }
+                    }
                     capture.onMain {
                         assertApplicationConfigurationUnchanged(
                             checkNotNull(applicationAfterAttach),
@@ -95,7 +106,10 @@ class McpVisualCaptureTest {
                     }
                     png = capture.capture(current.host, ownedWindow, fixtureId, current.renderer, metadata)
                     privacy.assertUnchanged()
-                    capture.onMain { current.assertUnchanged() }
+                    capture.onMain {
+                        current.assertUnchanged()
+                        if (current.showsPreviewBottom) check(current.previewBottomReady())
+                    }
                 } finally {
                     capture.onMain {
                         try { fixture?.close() } finally {
