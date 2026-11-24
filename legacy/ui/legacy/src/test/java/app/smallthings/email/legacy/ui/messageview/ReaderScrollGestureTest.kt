@@ -26,6 +26,8 @@ class ReaderScrollGestureTest : RobolectricTest() {
             val scroll = page(activity.get())
             activity.get().setContentView(scroll)
             layout(scroll)
+            val web = scroll.findViewById<WebView>(R.id.message_content)
+            assertTrue("Reader body must have laid-out content", web.width > 0 && web.height > 0)
             scroll.scrollTo(0, 60)
             // The body starts 140 pixels below the viewport top after the 60 pixel scroll.
             assertTrue(interceptsDrag(scroll, 110))
@@ -84,6 +86,7 @@ class ReaderScrollGestureTest : RobolectricTest() {
             activity.setContentView(root)
             layout(root)
             val web = scroll.findViewById<WebView>(R.id.message_content)
+            assertTrue("Reader body must have laid-out content", web.width > 0 && web.height > 0)
             val origin = IntArray(2)
             root.getLocationOnScreen(origin)
             fun hits(x: Int, y: Int) = root.hitsVisibleBody(web, (origin[0] + x).toFloat(), (origin[1] + y).toFloat())
@@ -102,10 +105,21 @@ class ReaderScrollGestureTest : RobolectricTest() {
         column.addView(View(context), -1, 200)
         // Reader content is nested in multiple containers below the native header.
         column.addView(FrameLayout(context).apply {
-            addView(WebView(context).apply { id = R.id.message_content }, -1, 1200)
+            addView(MeasuredBody(context).apply { id = R.id.message_content }, -1, 1200)
         }, -1, 1200)
         scroll.addView(column)
         return scroll
+    }
+
+    // Robolectric's WebView provider leaves the body at 0x0 even with exact parent specs.
+    // Supply its measured size and let the real containers position, translate and clip it.
+    private class MeasuredBody(context: Context) : WebView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension(
+                View.resolveSize(suggestedMinimumWidth, widthMeasureSpec),
+                View.resolveSize(suggestedMinimumHeight, heightMeasureSpec),
+            )
+        }
     }
 
     private class CountingScroll(context: Context) : NonLockingScrollView(context) {
