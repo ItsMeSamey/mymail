@@ -16,12 +16,13 @@ import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoMoreInteractions
 import org.robolectric.Robolectric
+import app.smallthings.email.legacy.ui.test.R as TestR
 
 class AlternateRecipientCopyTest : LegacyMailRobolectricTest() {
     @Test fun copyUsesTheAddressShownOnTheReboundRow() {
         Robolectric.buildActivity(Activity::class.java).use { controller ->
             val activity = controller.get()
-            activity.setTheme(R.style.Theme_Legacy_Test)
+            activity.setTheme(TestR.style.Theme_ComposerDraftTest_Light)
             controller.setup()
             val parent = FrameLayout(activity)
             val listener = mock<AlternateRecipientAdapter.AlternateRecipientListener>()
