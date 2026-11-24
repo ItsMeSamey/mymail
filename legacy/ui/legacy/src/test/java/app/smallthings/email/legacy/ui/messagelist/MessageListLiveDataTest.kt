@@ -36,7 +36,7 @@ class MessageListLiveDataTest : RobolectricTest() {
         val accountManager = mock<LegacyAccountManager>()
         whenever(accountManager.findAll()).thenReturn(listOf(account))
         val config = MessageListConfig(
-            search = LocalMessageSearch("Inbox").apply { addAccountId(accountId) },
+            search = LocalMessageSearch().apply { addAccountId(accountId) },
             showingThreadedList = false,
             sortType = SortType.SORT_DATE,
             sortAscending = false,
