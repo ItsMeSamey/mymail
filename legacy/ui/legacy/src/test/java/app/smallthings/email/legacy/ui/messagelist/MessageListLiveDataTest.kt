@@ -63,13 +63,14 @@ class MessageListLiveDataTest : RobolectricTest() {
 
             repeat(100) { listener.onMessageListChanged() }
             runCurrent()
-            verify(loader, times(2)).getMessageList(config)
+            // The first update resumes the waiting receiver. The remaining 99 share one pending refresh.
+            verify(loader, times(3)).getMessageList(config)
 
             subject.removeObserver(observer)
             listener.onMessageListChanged()
             runCurrent()
             verify(repository).removeListener(listener)
-            verify(loader, times(2)).getMessageList(config)
+            verify(loader, times(3)).getMessageList(config)
         } finally {
             subject.removeObserver(observer)
             runCurrent()

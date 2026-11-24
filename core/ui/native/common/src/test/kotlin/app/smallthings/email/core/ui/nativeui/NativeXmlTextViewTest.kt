@@ -116,7 +116,8 @@ class NativeXmlTextViewTest {
         view.bindNativePalette(context.nativePalette().copy(content = Color.GREEN))
         measure(view)
         assertEquals(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22f, context.resources.displayMetrics), view.textSize, .01f)
-        assertTrue(view.typeface.isBold)
+        // The default Typeface may already have Robolectric's base shadow.
+        assertEquals(Typeface.BOLD, view.typeface.style and Typeface.BOLD)
         assertEquals(.06f, view.letterSpacing, .0001f)
         assertFalse(view.includeFontPadding)
         assertEquals(68, view.lineHeight)
