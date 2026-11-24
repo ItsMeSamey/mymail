@@ -33,6 +33,7 @@ class DefaultDrawerConfigManagerTest {
                 override fun getConfig() = visual.value
                 override fun getConfigFlow() = visual
                 override fun save(config: DisplayVisualSettings) { visual.value = config }
+                override fun saveVisualSettings(config: DisplayVisualSettings) = save(config)
             },
         )
         val initial = DrawerConfig(showStarredCount = false, showUnifiedFolders = false, expandAllFolder = false)

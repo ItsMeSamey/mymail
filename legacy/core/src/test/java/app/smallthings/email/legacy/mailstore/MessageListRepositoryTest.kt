@@ -118,7 +118,7 @@ class MessageListRepositoryTest {
         )
         MessageListCache.getCache(accountId).apply {
             setFlagForMessages(listOf(MESSAGE_ID), Flag.SEEN, true)
-            setValueForThreads(listOf(THREAD_ROOT), Flag.FLAGGED, false)
+            setFlagForThreads(listOf(THREAD_ROOT), Flag.FLAGGED, false)
         }
 
         val result = messageListRepository.getMessages(accountId, SELECTION, SELECTION_ARGS, SORT_ORDER) { message ->
@@ -191,7 +191,7 @@ class MessageListRepositoryTest {
         )
         MessageListCache.getCache(accountId).apply {
             setFlagForMessages(listOf(MESSAGE_ID), Flag.SEEN, true)
-            setValueForThreads(listOf(THREAD_ROOT), Flag.FLAGGED, false)
+            setFlagForThreads(listOf(THREAD_ROOT), Flag.FLAGGED, false)
         }
 
         val result = messageListRepository.getThreadedMessages(
@@ -289,7 +289,7 @@ class MessageListRepositoryTest {
         )
         MessageListCache.getCache(accountId).apply {
             setFlagForMessages(listOf(MESSAGE_ID), Flag.SEEN, true)
-            setValueForThreads(listOf(THREAD_ROOT), Flag.FLAGGED, false)
+            setFlagForThreads(listOf(THREAD_ROOT), Flag.FLAGGED, false)
         }
 
         val result = messageListRepository.getThread(
