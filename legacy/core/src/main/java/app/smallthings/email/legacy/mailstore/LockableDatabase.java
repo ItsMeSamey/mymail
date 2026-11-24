@@ -46,6 +46,9 @@ public class LockableDatabase {
          * @param db Never <code>null</code>.
          */
         void initializeDatabase(SQLiteDatabase db);
+
+        default void ensureCurrentExtensions(SQLiteDatabase db) {
+        }
     }
 
     private SQLiteDatabase mDb;
@@ -211,6 +214,8 @@ public class LockableDatabase {
 
                 if (mDb.getVersion() != mSchemaDefinition.getVersion()) {
                     mSchemaDefinition.initializeDatabase(mDb);
+                } else {
+                    mSchemaDefinition.ensureCurrentExtensions(mDb);
                 }
             } catch (RuntimeException | Error failure) {
                 try {

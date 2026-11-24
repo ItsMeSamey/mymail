@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.activity.misc.ContactPicture
 import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.RecipientSelectView
 
@@ -80,6 +81,17 @@ class LegacyMailNotificationResourceProvider(private val context: Context) : Not
     override fun noSender(): String = context.getString(R.string.general_no_sender)
 
     override fun sendFailedTitle(): String = context.getString(R.string.send_failure_subject)
+
+    override fun outboxDeliveryTitle(): String = context.getString(R.string.outbox_delivery_title)
+
+    override fun outboxDeliveryMessage(status: OutboxDeliveryStatus): String = context.getString(
+        when (status) {
+            OutboxDeliveryStatus.SENDING -> R.string.outbox_delivery_busy
+            OutboxDeliveryStatus.UNCONFIRMED -> R.string.outbox_delivery_unconfirmed
+            OutboxDeliveryStatus.ACCEPTED -> R.string.outbox_delivery_accepted
+            OutboxDeliveryStatus.ACCEPTED_DISCARD_PENDING -> R.string.outbox_delivery_cleanup
+        },
+    )
 
     override fun sendingMailTitle(): String = context.getString(R.string.notification_bg_send_title)
 

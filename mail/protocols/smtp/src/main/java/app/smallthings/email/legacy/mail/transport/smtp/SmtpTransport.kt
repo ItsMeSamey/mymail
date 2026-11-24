@@ -6,6 +6,7 @@ import app.smallthings.email.legacy.mail.Authentication
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.CertificateValidationException
 import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.legacy.mail.DefiniteSubmissionFailureException
 import app.smallthings.email.legacy.mail.LegacyMailLib
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Message.RecipientType
@@ -45,6 +46,7 @@ private const val TAG = "SmtpTransport"
 private const val SOCKET_SEND_MESSAGE_READ_TIMEOUT = 5 * 60 * 1000 // 5 minutes
 
 private const val SMTP_CONTINUE_REQUEST = 334
+private const val SMTP_CONTINUE_DATA = 354
 private const val SMTP_AUTHENTICATION_FAILURE_ERROR_CODE = 535
 
 // We use "ehlo.thunderbird.net" for privacy reasons,
@@ -331,24 +333,23 @@ class SmtpTransport(
         }
 
         if (addresses.isEmpty()) {
-            return
+            throw DefiniteSubmissionFailureException("Message has no recipients", isPermanentFailure = true)
         }
 
-        message.removeHeader("Bcc")
-
-        ensureClosed()
-        open()
-
-        // If the message has attachments and our server has told us about a limit on the size of messages, count
-        // the message's size before sending it.
-        if (largestAcceptableMessage > 0 && message.hasAttachments()) {
-            if (message.calculateSize() > largestAcceptableMessage) {
-                throw MessagingException("Message too large for server", true)
-            }
-        }
-
-        var entireMessageSent = false
+        var terminatorAttempted = false
         try {
+            message.removeHeader("Bcc")
+
+            ensureClosed()
+            open()
+
+            // If the server advertises a size limit, count the message bytes before attempting submission.
+            if (largestAcceptableMessage > 0 && message.hasAttachments() &&
+                message.calculateSize() > largestAcceptableMessage
+            ) {
+                throw DefiniteSubmissionFailureException("Message too large for server", isPermanentFailure = true)
+            }
+
             val mailFrom =
                 constructSmtpMailFromCommand(
                     message.from,
@@ -374,7 +375,10 @@ class SmtpTransport(
                 }
             }
 
-            executeCommand("DATA")
+            val dataResponse = executeCommand("DATA")
+            if (dataResponse.replyCode != SMTP_CONTINUE_DATA) {
+                throw DefiniteSubmissionFailureException("Unexpected SMTP DATA reply", isPermanentFailure = false)
+            }
 
             // Sending large messages might take a long time. We're using an extended timeout while waiting for the
             // final response to the DATA command.
@@ -391,13 +395,26 @@ class SmtpTransport(
             message.writeTo(msgOut)
             msgOut.endWithCrLfAndFlush()
 
-            // After the "\r\n." is attempted, we may have sent the message
-            entireMessageSent = true
-            executeCommand(".")
-        } catch (e: NegativeSmtpReplyException) {
+            // The server could accept the message as soon as it receives the terminating dot.
+            terminatorAttempted = true
+            val completion = executeCommand(".")
+            if (completion.replyCode !in 200..299) {
+                throw MessagingException("Unexpected SMTP message completion reply")
+            }
+        } catch (e: DefiniteSubmissionFailureException) {
+            throw e
+        } catch (e: AuthenticationFailedException) {
+            throw e
+        } catch (e: CertificateValidationException) {
             throw e
         } catch (e: Exception) {
-            throw MessagingException("Unable to send message", entireMessageSent, e)
+            if (terminatorAttempted) {
+                throw MessagingException("SMTP delivery could not be confirmed", e)
+            }
+            throw DefiniteSubmissionFailureException(
+                "Unable to submit message to SMTP server",
+                isPermanentFailure = (e as? MessagingException)?.isPermanentFailure == true,
+            )
         } finally {
             close()
         }

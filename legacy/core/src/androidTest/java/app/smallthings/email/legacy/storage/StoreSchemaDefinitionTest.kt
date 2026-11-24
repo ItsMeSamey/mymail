@@ -30,7 +30,10 @@ class StoreSchemaDefinitionTest {
                 schema.initializeDatabase(actual)
 
                 assertEquals(92, actual.version)
-                assertEquals(schemaObjects(expected), schemaObjects(actual))
+                assertEquals(schemaObjects(expected), schemaObjects(actual).filterNot {
+                    it.startsWith("table|outbox_submission|")
+                })
+                assertEquals(1, schemaObjects(actual).count { it.startsWith("table|outbox_submission|") })
             }
         }
     }
@@ -40,6 +43,7 @@ class StoreSchemaDefinitionTest {
         val file = directory.newFile("current.db")
         SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
             schema.initializeDatabase(database)
+            database.execSQL("DROP TABLE outbox_submission")
             database.execSQL("INSERT INTO messages (id, subject, new_message) VALUES (1, 'Unsent draft', 1)")
             database.execSQL("INSERT INTO pending_commands (id, command, data) VALUES (1, 'append', 'pending-data')")
             database.execSQL("INSERT INTO outbox_state (message_id, send_state, number_of_send_attempts) VALUES (1, 'queued', 2)")
@@ -50,7 +54,10 @@ class StoreSchemaDefinitionTest {
             schema.initializeDatabase(database)
 
             assertEquals(92, database.version)
-            assertEquals(before, schemaObjects(database))
+            assertEquals(before, schemaObjects(database).filterNot { it.startsWith("table|outbox_submission|") })
+            assertEquals(1, schemaObjects(database).count { it.startsWith("table|outbox_submission|") })
+            schema.initializeDatabase(database)
+            assertEquals(1, schemaObjects(database).count { it.startsWith("table|outbox_submission|") })
             assertEquals("Unsent draft", text(database, "SELECT subject FROM messages WHERE id = 1"))
             assertEquals("pending-data", text(database, "SELECT data FROM pending_commands WHERE id = 1"))
             assertEquals("queued", text(database, "SELECT send_state FROM outbox_state WHERE message_id = 1"))

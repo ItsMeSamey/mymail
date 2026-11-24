@@ -9,6 +9,7 @@ import app.smallthings.email.core.common.exception.rootCauseMessage
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryException
 
 internal class SendFailedNotificationController(
     private val notificationHelper: NotificationHelper,
@@ -21,8 +22,9 @@ internal class SendFailedNotificationController(
 ) {
     fun showSendFailedNotification(accountId: AccountId, exception: Exception) {
         val account = accountManager.findById(accountId) ?: return
-        val title = resourceProvider.sendFailedTitle()
-        val text = exception.rootCauseMessage.orEmpty()
+        val outboxStatus = (exception as? OutboxDeliveryException)?.status
+        val title = if (outboxStatus != null) resourceProvider.outboxDeliveryTitle() else resourceProvider.sendFailedTitle()
+        val text = outboxStatus?.let(resourceProvider::outboxDeliveryMessage) ?: exception.rootCauseMessage.orEmpty()
 
         val notificationId = getNotificationId(accountId)
 
@@ -49,7 +51,7 @@ internal class SendFailedNotificationController(
             .setContentText(text)
             .setContentIntent(pendingIntent)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPublicVersion(createLockScreenNotification(account))
+            .setPublicVersion(createLockScreenNotification(account, title))
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setErrorAppearance()
 
@@ -65,7 +67,7 @@ internal class SendFailedNotificationController(
         return notificationIdRegistry.getOrAllocate(accountId, AccountNotificationKind.SendFailed).value
     }
 
-    private fun createLockScreenNotification(account: LegacyAccount): Notification {
+    private fun createLockScreenNotification(account: LegacyAccount, title: String): Notification {
         return notificationHelper
             .createNotificationBuilder(
                 account.id, NotificationChannelManager.ChannelType.MISCELLANEOUS,
@@ -74,7 +76,7 @@ internal class SendFailedNotificationController(
             .setSmallIcon(resourceProvider.iconWarning)
             .setColor(account.profile.color)
             .setWhen(System.currentTimeMillis())
-            .setContentTitle(resourceProvider.sendFailedTitle())
+            .setContentTitle(title)
             .build()
     }
 

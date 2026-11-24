@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.controller
 
+import android.database.sqlite.SQLiteDatabase
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.message.controller.MessagingListener
 import app.smallthings.email.compat.legacy.mailstore.MessageListChangedListener
@@ -36,12 +37,24 @@ import app.smallthings.email.legacy.backend.api.Backend
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.internet.AddressHeaderBuilder
+import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody
+import app.smallthings.email.legacy.mail.internet.MimeBodyPart
+import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
 import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.LocalStore
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryException
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
+import app.smallthings.email.legacy.mailstore.OutboxDraftMoveResult
+import app.smallthings.email.legacy.mailstore.OutboxSubmission
+import app.smallthings.email.legacy.mailstore.SchemaDefinitionFactory
+import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
+import app.smallthings.email.legacy.mail.DefiniteSubmissionFailureException
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.SendState
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -73,6 +86,8 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     private val notifications = mock<NotificationController>()
     private val stores: MessageStoreManager by inject()
     private val localStores: LocalStoreProvider by inject()
+    private val storageFiles: StorageFilesProviderFactory by inject()
+    private val schemas: SchemaDefinitionFactory by inject()
     private val accounts: LegacyAccountManager by inject()
     private val backends: BackendManager by inject()
     private val backend = mock<Backend>()
@@ -664,6 +679,231 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         serverId = serverId, name = serverId, type = FolderType.REGULAR,
         settings = FolderSettings(25, true, false, false, false, false),
     ))).single()
+
+    @Test
+    fun failedDeliveryClaimRollsBackBeforeTransport() {
+        val id = controller.queueMessageForSending(accountId, mail("Claim failure"), null)
+        faultTrigger("claim", "INSERT", "outbox_submission")
+
+        controller.sendPendingMessagesSynchronous(accountId)
+
+        assertNoTransport()
+        val repository = localStore.outboxStateRepository
+        assertNull(repository.getSubmission(id))
+        assertEquals(SendState.READY, repository.getOutboxState(id).sendState)
+        assertEquals(0, repository.getOutboxState(id).numberOfSendAttempts)
+    }
+
+    @Test
+    fun checkpointFailureStaysUnconfirmedAfterControllerRecreation() {
+        val id = controller.queueMessageForSending(accountId, mail("Unconfirmed"), null)
+        faultTrigger("checkpoint", "UPDATE", "outbox_submission")
+
+        controller.sendPendingMessagesSynchronous(accountId)
+        controller.stop()
+        controller = createController(notifications)
+        dropFaultTrigger("checkpoint")
+        controller.sendPendingMessagesSynchronous(accountId)
+
+        val repository = localStore.outboxStateRepository
+        assertEquals(OutboxSubmission.Disposition.SUBMITTING, repository.getSubmission(id)?.disposition)
+        assertEquals(SendState.ERROR, repository.getOutboxState(id).sendState)
+        verify(backend, times(1)).sendMessage(any())
+        verify(backend, never()).uploadMessage(any(), any())
+    }
+
+    @Test
+    fun appendIntentFailureRollsBackSentMoveAndRecoveryDoesNotResubmit() {
+        val sent = store.createFolders(listOf(CreateFolderInfo(
+            serverId = "synthetic-sent", name = "Synthetic Sent", type = FolderType.SENT,
+            settings = FolderSettings(25, true, false, false, false, false),
+        ))).single()
+        account = account.copy(sentFolderId = sent, isUploadSentMessages = true)
+        whenever(backend.uploadMessage(any(), any())).thenThrow(MessagingException("Synthetic retryable append"))
+        val id = controller.queueMessageForSending(accountId, mail("File once"), null)
+        faultTrigger("append", "INSERT", "pending_commands")
+
+        controller.sendPendingMessagesSynchronous(accountId)
+
+        assertEquals(OutboxSubmission.Disposition.ACCEPTED, localStore.outboxStateRepository.getSubmission(id)?.disposition)
+        assertEquals("File once", messageSubject(id))
+        assertEquals(0L, count("pending_commands"))
+        assertEquals(0, store.getMessageCount(sent))
+        dropFaultTrigger("append")
+
+        // A newly created controller must decide from durable state rather than remembered transport.
+        controller.stop()
+        controller = createController(notifications)
+        controller.sendPendingMessagesSynchronous(accountId)
+        controller.sendPendingMessagesSynchronous(accountId)
+
+        assertEquals(1, store.getMessageCount(sent))
+        assertEquals(1L, count("pending_commands"))
+        assertNull(localStore.outboxStateRepository.getSubmission(id))
+        verify(backend, times(1)).sendMessage(any())
+    }
+
+    @Test
+    fun overlappingScansSubmitOneMessageAtMostOnce() {
+        account = account.copy(isUploadSentMessages = false)
+        controller.queueMessageForSending(accountId, mail("One owner"), null)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        doAnswer {
+            entered.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            null
+        }.whenever(backend).sendMessage(any())
+        val first = workers.submit { controller.sendPendingMessagesSynchronous(accountId) }
+        try {
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            controller.sendPendingMessagesSynchronous(accountId)
+            verify(backend, times(1)).sendMessage(any())
+        } finally {
+            release.countDown()
+            first.get(10, TimeUnit.SECONDS)
+        }
+        assertEquals(0L, count("outbox_submission"))
+    }
+
+    @Test
+    fun definiteTransientRejectionRetriesOnlyThroughCommittedAttemptCap() {
+        val id = controller.queueMessageForSending(accountId, mail("Definite rejection"), null)
+        doThrow(DefiniteSubmissionFailureException("Synthetic pre-accept rejection", false))
+            .whenever(backend).sendMessage(any())
+
+        repeat(app.smallthings.email.legacy.LegacyMail.MAX_SEND_ATTEMPTS + 1) {
+            controller.sendPendingMessagesSynchronous(accountId)
+        }
+
+        val repository = localStore.outboxStateRepository
+        assertEquals(SendState.RETRIES_EXCEEDED, repository.getOutboxState(id).sendState)
+        assertNull(repository.getSubmission(id))
+        verify(backend, times(app.smallthings.email.legacy.LegacyMail.MAX_SEND_ATTEMPTS)).sendMessage(any())
+    }
+
+    @Test
+    fun aReplacementControllerCannotMutateAnActiveOutboxRow() {
+        account = account.copy(isUploadSentMessages = false)
+        val id = controller.queueMessageForSending(accountId, mail("Owner must finish"), null)
+        val folder = outboxManager.getOutboxFolderIdSync(accountId, false)
+        val ref = requireNotNull(localStore.getFolder(folder).getMessage(id)).makeMessageReference()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        doAnswer {
+            entered.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            null
+        }.whenever(backend).sendMessage(any())
+        val first = workers.submit { controller.sendPendingMessagesSynchronous(accountId) }
+        val second = createController(notifications)
+        try {
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            assertEquals(OutboxDeliveryStatus.SENDING, second.getOutboxDeliveryStatus(ref))
+
+            val moved = CompletableFuture<OutboxDraftMoveResult>()
+            second.moveToDraftsFolder(accountId, folder, listOf(ref), confirmUnconfirmed = true) {
+                moved.complete(it)
+            }
+            assertEquals(OutboxDraftMoveResult.BUSY, moved.get(10, TimeUnit.SECONDS))
+            assertEquals(0, store.getMessageCount(draftsFolderId))
+
+            second.deleteMessage(ref)
+            val deletionFinished = CountDownLatch(1)
+            second.putBackground("synthetic delete barrier", null) { deletionFinished.countDown() }
+            assertTrue(deletionFinished.await(10, TimeUnit.SECONDS))
+            assertEquals("Owner must finish", messageSubject(id))
+            assertFalse(second.isMessageSuppressed(requireNotNull(localStore.getFolder(folder).getMessage(id))))
+            verify(notifications).showSendFailedNotification(eq(accountId), argThat {
+                this is OutboxDeliveryException && status == OutboxDeliveryStatus.SENDING
+            })
+            verify(backend, times(1)).sendMessage(any())
+        } finally {
+            release.countDown()
+            first.get(10, TimeUnit.SECONDS)
+            second.stop()
+        }
+    }
+
+    @Test
+    fun acceptedDiscardResumesCleanupOnlyAfterPartialAttachmentUnlink() {
+        account = account.copy(isUploadSentMessages = false)
+        BinaryTempFileBody.setTempDirectory(RuntimeEnvironment.getApplication().cacheDir)
+        val attachmentBody = BinaryTempFileBody("8bit").apply {
+            outputStream.use { it.write(ByteArray(128 * 1024) { 0x41 }) }
+        }
+        val email = mail("Accepted discard").apply {
+            MimeMessageHelper.setBody(this, MimeMultipart("synthetic-boundary").apply {
+                addBodyPart(MimeBodyPart.create(TextBody("Synthetic text"), "text/plain"))
+                addBodyPart(MimeBodyPart.create(attachmentBody, "application/octet-stream").apply {
+                    setHeader("Content-Disposition", "attachment; filename=synthetic.bin")
+                })
+            })
+        }
+        val id = controller.queueMessageForSending(accountId, email, null)
+        val attachments = storageFiles.createStorageFilesProvider(accountId).getAttachmentDirectory()
+        val attachment = checkNotNull(attachments.listFiles()).single()
+        assertTrue(attachment.isFile)
+        faultTrigger("discard", "DELETE", "messages")
+
+        controller.sendPendingMessagesSynchronous(accountId)
+
+        val receipt = localStore.outboxStateRepository.getSubmission(id)
+        assertEquals(OutboxSubmission.Disposition.ACCEPTED, receipt?.disposition)
+        assertEquals(true, receipt?.discardRequested)
+        assertFalse("Attachment unlink must actually have occurred before the synthetic failure", attachment.exists())
+        assertEquals("Accepted discard", messageSubject(id))
+
+        // A new preference and controller cannot turn the already-started discard into Sent filing or transport use.
+        dropFaultTrigger("discard")
+        val sent = localStore.createLocalFolder("Synthetic local Sent", FolderType.SENT)
+        account = account.copy(sentFolderId = sent, isUploadSentMessages = true)
+        controller.stop()
+        controller = createController(notifications)
+        controller.sendPendingMessagesSynchronous(accountId)
+
+        assertNull(localStore.outboxStateRepository.getSubmission(id))
+        assertEquals(0, store.getMessageCount(sent))
+        assertEquals(0L, count("outbox_state"))
+        verify(backend, times(1)).sendMessage(any())
+        verify(backend, never()).uploadMessage(any(), any())
+    }
+
+    @Test
+    fun normalOpenAddsTheExtensionToAnExistingVersion92Store() {
+        val existingAccountId = AccountIdFactory.create()
+        val file = storageFiles.createStorageFilesProvider(existingAccountId).getDatabaseFile()
+        check(file.parentFile?.isDirectory == true || file.parentFile?.mkdirs() == true)
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            schemas.createSchemaDefinition().initializeDatabase(db)
+            db.execSQL("DROP TABLE outbox_submission")
+            db.execSQL("INSERT INTO messages (id, subject) VALUES (42, 'Keep synthetic Outbox')")
+            db.execSQL("INSERT INTO outbox_state (message_id, send_state) VALUES (42, 'ready')")
+            assertEquals(92, db.version)
+        }
+
+        val reopened = localStores.getInstance(existingAccountId)
+        assertEquals(SendState.READY, reopened.outboxStateRepository.getOutboxState(42L).sendState)
+        assertNull(reopened.outboxStateRepository.getSubmission(42L))
+        reopened.database.execute(false) { db ->
+            assertEquals(92, db.version)
+            db.rawQuery("SELECT subject FROM messages WHERE id = 42", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Keep synthetic Outbox", cursor.getString(0))
+            }
+        }
+    }
+
+    private fun faultTrigger(name: String, operation: String, table: String) {
+        localStore.database.execute(true) { db ->
+            db.execSQL("CREATE TRIGGER outbox_test_$name BEFORE $operation ON $table " +
+                "BEGIN SELECT RAISE(ABORT, 'Synthetic Outbox write failure'); END")
+        }
+    }
+
+    private fun dropFaultTrigger(name: String) {
+        localStore.database.execute(true) { it.execSQL("DROP TRIGGER outbox_test_$name") }
+    }
 
     private fun createController(notificationController: NotificationController): MessagingController =
         MessagingController(

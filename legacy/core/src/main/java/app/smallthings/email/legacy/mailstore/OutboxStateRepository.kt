@@ -5,12 +5,12 @@ import app.smallthings.email.compat.core.android.common.database.getIntOrThrow
 import app.smallthings.email.compat.core.android.common.database.getLongOrThrow
 import app.smallthings.email.compat.core.android.common.database.getStringOrNull
 import app.smallthings.email.compat.core.android.common.database.getStringOrThrow
+import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
-class OutboxStateRepository
 @OptIn(ExperimentalTime::class)
-constructor(
+class OutboxStateRepository(
     private val database: LockableDatabase,
     private val clock: Clock,
 ) {
@@ -39,6 +39,149 @@ constructor(
 
                 OutboxState(sendState, numberOfSendAttempts, sendError, sendErrorTimestamp)
             }
+        }
+    }
+
+    fun getSubmission(messageId: Long): OutboxSubmission? {
+        return database.execute(false) { db ->
+            db.rawQuery(
+                "SELECT attempt_id, disposition, discard_requested FROM outbox_submission WHERE message_id = ?",
+                arrayOf(messageId.toString()),
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                OutboxSubmission(
+                    attemptId = cursor.getString(0),
+                    disposition = OutboxSubmission.Disposition.fromDatabaseName(cursor.getString(1)),
+                    discardRequested = cursor.getInt(2) != 0,
+                )
+            }
+        }
+    }
+
+    /** Claims the same live row that the caller loaded. Only the winner can submit it. */
+    fun claimSubmission(messageId: Long, folderId: Long, uid: String): OutboxSubmission? {
+        return database.execute(true) { db ->
+            val claimed = db.compileStatement(
+                """
+                UPDATE outbox_state
+                SET send_state = ?, number_of_send_attempts = number_of_send_attempts + 1,
+                    error_timestamp = ?, error = ?
+                WHERE message_id = ? AND send_state = ?
+                    AND EXISTS (
+                        SELECT 1 FROM messages WHERE id = ? AND folder_id = ? AND uid = ? AND deleted = 0 AND empty = 0
+                    )
+                """.trimIndent(),
+            ).use { statement ->
+                statement.bindString(1, SendState.ERROR.databaseName)
+                statement.bindLong(2, clock.now().toEpochMilliseconds())
+                statement.bindString(3, "Delivery could not be confirmed")
+                statement.bindLong(4, messageId)
+                statement.bindString(5, SendState.READY.databaseName)
+                statement.bindLong(6, messageId)
+                statement.bindLong(7, folderId)
+                statement.bindString(8, uid)
+                statement.executeUpdateDelete() == 1
+            }
+            if (!claimed) return@execute null
+
+            val attemptId = UUID.randomUUID().toString()
+            val values = ContentValues().apply {
+                put("message_id", messageId)
+                put("attempt_id", attemptId)
+                put("disposition", OutboxSubmission.Disposition.SUBMITTING.databaseName)
+            }
+            db.insertOrThrow("outbox_submission", null, values)
+            OutboxSubmission(attemptId, OutboxSubmission.Disposition.SUBMITTING, discardRequested = false)
+        }
+    }
+
+    fun getOutboxMessageIds(folderId: Long): List<Long> =
+        database.execute(false) { db ->
+            db.rawQuery(
+                "SELECT id FROM messages WHERE folder_id = ? AND empty = 0 ORDER BY date DESC",
+                arrayOf(folderId.toString()),
+            ).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) add(cursor.getLong(0))
+                }
+            }
+        }
+
+    fun isCurrentMessage(messageId: Long, folderId: Long, uid: String): Boolean =
+        database.execute(false) { db ->
+            db.rawQuery(
+                "SELECT 1 FROM messages WHERE id = ? AND folder_id = ? AND uid = ? AND deleted = 0 AND empty = 0",
+                arrayOf(messageId.toString(), folderId.toString(), uid),
+            ).use { it.moveToFirst() }
+        }
+
+    fun removeAcceptedSubmission(messageId: Long, attemptId: String) {
+        database.execute(true) { db ->
+            db.delete(
+                TABLE_NAME,
+                "$COLUMN_MESSAGE_ID = ? AND EXISTS (" +
+                    "SELECT 1 FROM outbox_submission WHERE message_id = ? AND attempt_id = ? " +
+                    "AND disposition = 'accepted')",
+                arrayOf(messageId.toString(), messageId.toString(), attemptId),
+            )
+        }
+    }
+
+    fun markAccepted(messageId: Long, attemptId: String) {
+        database.execute(true) { db ->
+            val values = ContentValues().apply {
+                put("disposition", OutboxSubmission.Disposition.ACCEPTED.databaseName)
+            }
+            check(db.update(
+                "outbox_submission",
+                values,
+                "message_id = ? AND attempt_id = ? AND disposition = 'submitting'",
+                arrayOf(messageId.toString(), attemptId),
+            ) == 1) { "Outbox submission ownership changed" }
+            val legacyError = ContentValues().apply { put(COLUMN_ERROR, "Message sent. Sent copy is pending.") }
+            check(db.update(TABLE_NAME, legacyError, "$COLUMN_MESSAGE_ID = ?", arrayOf(messageId.toString())) == 1)
+        }
+    }
+
+    fun markDiscardRequested(messageId: Long, attemptId: String) {
+        database.execute(true) { db ->
+            val values = ContentValues().apply { put("discard_requested", 1) }
+            check(db.update(
+                "outbox_submission",
+                values,
+                "message_id = ? AND attempt_id = ? AND disposition = 'accepted'",
+                arrayOf(messageId.toString(), attemptId),
+            ) == 1) { "Outbox submission ownership changed" }
+        }
+    }
+
+    fun finishRejectedSubmission(
+        messageId: Long,
+        attemptId: String,
+        permanentFailure: Boolean,
+        error: String?,
+        refundAttempt: Boolean,
+        attemptLimit: Int,
+    ) {
+        database.execute(true) { db ->
+            val sendState = when {
+                refundAttempt -> SendState.READY
+                permanentFailure -> SendState.ERROR
+                getOutboxState(messageId).numberOfSendAttempts >= attemptLimit -> SendState.RETRIES_EXCEEDED
+                else -> SendState.READY
+            }
+            check(db.delete(
+                "outbox_submission",
+                "message_id = ? AND attempt_id = ? AND disposition = 'submitting'",
+                arrayOf(messageId.toString(), attemptId),
+            ) == 1) { "Outbox submission ownership changed" }
+            val values = ContentValues().apply {
+                put(COLUMN_SEND_STATE, sendState.databaseName)
+                put(COLUMN_ERROR, error.takeIf { sendState == SendState.ERROR })
+                put(COLUMN_ERROR_TIMESTAMP, if (sendState == SendState.READY) 0L else clock.now().toEpochMilliseconds())
+            }
+            check(db.update(TABLE_NAME, values, "$COLUMN_MESSAGE_ID = ?", arrayOf(messageId.toString())) == 1)
+            if (refundAttempt) decrementSendAttempts(messageId)
         }
     }
 

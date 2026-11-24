@@ -1032,6 +1032,14 @@ open class LegacyMessageListFragment :
     }
 
     private fun onDeleteConfirmed(messages: List<MessageReference>) {
+        if (isOutbox) {
+            performOutboxDeleteIfAvailable(messagingController, messages) { deleteConfirmedMessages(messages) }
+        } else {
+            deleteConfirmedMessages(messages)
+        }
+    }
+
+    private fun deleteConfirmedMessages(messages: List<MessageReference>) {
         if (showingThreadedList) {
             messagingController.deleteThreads(messages)
         } else {
@@ -1783,7 +1791,8 @@ open class LegacyMessageListFragment :
     }
 
     private fun onMoveToDraftsFolder(messages: List<MessageReference>) {
-        account?.id?.let { messagingController.moveToDraftsFolder(it, currentFolder!!.databaseId, messages) }
+        val account = account ?: return
+        showOutboxDeliveryActions(messagingController, messages, account.hasDraftsFolder())
         activeMessages = null
     }
 
@@ -2631,8 +2640,9 @@ open class LegacyMessageListFragment :
                 disableMarkAsRead = true
                 disableFlag = true
 
-                if (account.hasDraftsFolder()) {
-                    menu.findItem(R.id.move_to_drafts).isVisible = true
+                menu.findItem(R.id.move_to_drafts).apply {
+                    isVisible = true
+                    setTitle(R.string.outbox_delivery_title)
                 }
             } else {
                 if (!messagingController.isCopyCapable(account.id)) {

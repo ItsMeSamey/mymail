@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import app.smallthings.email.legacy.ui.messagelist.performOutboxDeleteIfAvailable
+import app.smallthings.email.legacy.ui.messagelist.showOutboxDeliveryActions
 import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
@@ -40,6 +42,7 @@ import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCa
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import app.smallthings.email.legacy.activity.compose.MessageActions
 import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.controller.MessagingControllerWrapper
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
 import app.smallthings.email.legacy.helper.HttpsUnsubscribeUri
@@ -115,6 +118,7 @@ class MessageViewFragment :
     private val accountManager: LegacyAccountManager by inject()
     private val lastSelectedFolderStore: LastSelectedFolderStore by inject()
     private val messagingController: MessagingController by inject()
+    private val outboxActionsController by lazy { MessagingControllerWrapper(messagingController) }
     private val attachmentLoadingController: AttachmentLoadingController by inject()
     private val shareIntentBuilder: ShareIntentBuilder by inject()
     private val generalSettingsManager: GeneralSettingsManager by inject()
@@ -505,7 +509,10 @@ class MessageViewFragment :
             menu.findItem(R.id.refile_copy).isVisible = false
         }
 
-        menu.findItem(R.id.move_to_drafts).isVisible = isOutbox
+        menu.findItem(R.id.move_to_drafts).apply {
+            isVisible = isOutbox
+            setTitle(R.string.outbox_delivery_title)
+        }
         menu.findItem(R.id.unsubscribe).isVisible = canMessageBeUnsubscribed()
         menu.findItem(R.id.show_headers).isVisible = true
         menu.findItem(R.id.export_eml).isVisible =
@@ -706,6 +713,17 @@ class MessageViewFragment :
     }
 
     private fun delete() {
+        if (isOutbox) {
+            val reference = messageReference
+            performOutboxDeleteIfAvailable(outboxActionsController, listOf(reference)) {
+                if (reference == messageReference) deleteConfirmedMessage()
+            }
+        } else {
+            deleteConfirmedMessage()
+        }
+    }
+
+    private fun deleteConfirmedMessage() {
         disableDeleteMenuItem()
 
         fragmentListener.performNavigationAfterMessageRemoval()
@@ -831,12 +849,10 @@ class MessageViewFragment :
     }
 
     private fun onMoveToDrafts() {
-        fragmentListener.performNavigationAfterMessageRemoval()
-
-        val account = account
-        val folderId = messageReference.folderId
-        val messages = listOf(messageReference)
-        messagingController.moveToDraftsFolder(account.id, folderId, messages)
+        val reference = messageReference
+        showOutboxDeliveryActions(outboxActionsController, listOf(reference), account.hasDraftsFolder()) {
+            if (reference == messageReference) fragmentListener.performNavigationAfterMessageRemoval()
+        }
     }
 
     fun onArchive() {
