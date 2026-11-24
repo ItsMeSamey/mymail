@@ -651,6 +651,7 @@ class SmtpTransportTest {
         assertFailure {
             transport.sendMessage(createDefaultMessage())
         }.isInstanceOf<DefiniteSubmissionFailureException>()
+        server.waitForInteractionToComplete()
         server.verifyInteractionCompleted()
     }
 
@@ -675,6 +676,7 @@ class SmtpTransportTest {
         assertFailure {
             transport.sendMessage(createDefaultMessage())
         }.isInstanceOf<MessagingException>().hasMessage("SMTP delivery could not be confirmed")
+        server.waitForInteractionToComplete()
         server.verifyInteractionCompleted()
     }
 
