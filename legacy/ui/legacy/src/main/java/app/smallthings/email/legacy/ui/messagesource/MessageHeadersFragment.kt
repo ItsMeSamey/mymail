@@ -36,7 +36,7 @@ class MessageHeadersFragment : Fragment() {
         val messageHeaderView = view.findViewById<NativeXmlTextView>(R.id.message_source)
 
         messageHeadersViewModel.loadHeaders(messageReference).observeLoading(
-            owner = this,
+            owner = viewLifecycleOwner,
             loadingView = view.findViewById(R.id.message_headers_loading),
             errorView = view.findViewById(R.id.message_headers_error),
             dataView = view.findViewById(R.id.message_headers_data),

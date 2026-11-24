@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.core.view.isVisible
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
@@ -94,14 +95,27 @@ class NativeIdentityEditor @JvmOverloads constructor(
             editor.isSaveEnabled = true
         }
 
+    fun bindAddressErrors(emailError: String?, replyToError: String?) {
+        emailField.setError(emailError)
+        replyToField.setError(replyToError)
+    }
+
+    fun bindSignatureVisibility(): Boolean {
+        val showPreview = signatureUse.isChecked && signatureIsHtml.isChecked
+        signatureLayout.isVisible = signatureUse.isChecked
+        previewTitle.isVisible = showPreview
+        preview.isVisible = showPreview
+        return showPreview
+    }
+
     fun rebindEnvironment() {
         if (closed) return
         ui = context.reverbUiEnvironment()
         val spacing = ui.appearance.settingsSelectors.retentionSection
         val side = (spacing.sideInsetDp * ui.textDensity.density).roundToInt()
         val gap = (spacing.stackedGapDp * ui.textDensity.density).roundToInt()
-        setPadding(side, gap, side, gap)
-        setBackgroundColor(ui.colors.surface)
+        setPaddingRelative(side, gap, side, gap)
+        background = ui.appearance.backdrops.pageBackground(ui.colors)
         profileFields.bindPalette(ui.colors)
         signatureFields.bindPalette(ui.colors)
         ui.appearance.groupSurfaces.settingsGroup.bind(useGroup, ui.colors)

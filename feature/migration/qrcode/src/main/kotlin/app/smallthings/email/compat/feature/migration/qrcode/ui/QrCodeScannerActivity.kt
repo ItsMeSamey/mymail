@@ -65,7 +65,6 @@ class QrCodeScannerActivity : BaseActivity() {
     private var scannerGroup: NativeGroupLayout? = null
     private var permissionDialog: NativeFloatingDialog? = null
     private var permissionPanel: NativeFloatingPanelSurface? = null
-    private var permissionGroup: NativeGroupLayout? = null
     private var cameraJob: Job? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraUseCases = emptyList<UseCase>()
@@ -118,7 +117,6 @@ class QrCodeScannerActivity : BaseActivity() {
             permissionDialog?.dismiss()
             permissionDialog = null
             permissionPanel = null
-            permissionGroup = null
             buttons.forEach { it.close() }
             buttons.clear()
             buttonLabels.clear()
@@ -224,34 +222,24 @@ class QrCodeScannerActivity : BaseActivity() {
                 getString(R.string.migration_qrcode_go_to_settings_button_text),
                 context = windowContext,
             ) { viewModel.event(Event.GoToSettingsClicked) }
-            val groupRecipe = ui.appearance.groupSurfaces.settingsGroup
-            val group = groupRecipe.create(windowContext).also { group ->
-                permissionGroup = group
-                groupRecipe.bind(group, colors)
-                val body = LinearLayout(windowContext).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(recipe.horizontalPaddingDp), dp(recipe.headingGapDp),
-                        dp(recipe.horizontalPaddingDp), dp(recipe.headingGapDp))
-                    addView(title, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ))
-                    addView(message, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { topMargin = dp(recipe.headingGapDp) })
-                    addView(NativeButtonTouchTarget(settings), LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply {
-                        topMargin = dp(recipe.linkGapDp)
-                        gravity = Gravity.END
-                    })
-                }
-                group.addRow(body, NativeGroupLayout.LayoutParams(
+            val body = LinearLayout(windowContext).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(title, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 ))
+                addView(message, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(recipe.headingGapDp) })
+                addView(NativeButtonTouchTarget(settings), LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(recipe.linkGapDp)
+                    gravity = Gravity.END
+                })
             }
             val viewport = ScrollView(windowContext).apply {
                 isFillViewport = false
-                addView(group, ViewGroup.LayoutParams(
+                addView(body, ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 ))
                 setPadding(dp(recipe.horizontalPaddingDp), dp(recipe.topPaddingDp),
@@ -314,7 +302,6 @@ class QrCodeScannerActivity : BaseActivity() {
             button.bind(buttonLabels.getValue(button), button.isEnabled, colors.buttonPalette)
         }
         scannerGroup?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, colors) }
-        permissionGroup?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, colors) }
         permissionPanel?.bindSurface(ui.textDensity.density, ui.appearance.modals.floating, colors)
         bindScanProgress(viewModel.state.value.displayText)
     }

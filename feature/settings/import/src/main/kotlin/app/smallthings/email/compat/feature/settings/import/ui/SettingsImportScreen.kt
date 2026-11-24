@@ -3,17 +3,16 @@ package app.smallthings.email.compat.feature.settings.import.ui
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.Space
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import app.smallthings.email.compat.feature.settings.importing.R
-import app.smallthings.email.core.ui.theme.api.nativeBackIcon
+import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeCenteredTopBarLayout
-import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.text.view.ParagraphView
 
 /** Native host for the compatible import workflow, including password and OAuth activation. */
@@ -28,22 +27,19 @@ private class ImportScreenView(
     private val activity: FragmentActivity,
     action: SettingsImportAction,
     onImportSuccess: () -> Unit,
-    onBack: () -> Unit,
+    private val onBack: () -> Unit,
 ) : LinearLayout(activity), AutoCloseable {
     private var ui = activity.reverbUiEnvironment()
     private val appearance = ui.appearance
     private val title = ParagraphView(activity, appearance.typography[appearance.toolbars.centeredTitleRole],
         ui.textDensity, ui.fontResolver, appearance.toolbars.contentColor(ui.colors)).apply {
         setText(activity.getString(R.string.settings_import_title))
+        isAccessibilityHeading = true
     }
-    private val back = NativeMaterialButtonView(activity, appearance.buttons.raisedIcon,
-        ui.textDensity, ui.fontResolver, onClick = onBack).apply {
-        contentDescription = activity.getString(androidx.appcompat.R.string.abc_action_bar_up_description)
-        setLeadingIcon(activity.nativeBackIcon())
-        bind("", true, ui.colors.buttonPalette)
-    }
+    private val back = NativeToolbarBackAction(activity, ui,
+        activity.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
     private val toolbar = NativeCenteredTopBarLayout(activity, ui.textDensity.density,
-        NativeButtonTouchTarget(back), title, View(activity), appearance.toolbars)
+        back, title, Space(activity), appearance.toolbars)
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private var closed = false
     private var observedLifecycle: Lifecycle? = null
@@ -88,8 +84,7 @@ private class ImportScreenView(
         toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
         title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         title.animateTextColor(appearance.toolbars.contentColor(ui.colors))
-        back.bindTypography(ui.textDensity, ui.fontResolver)
-        back.bind("", true, ui.colors.buttonPalette)
+        back.bind(ui, onBack = onBack)
     }
 
     override fun close() {
@@ -97,7 +92,7 @@ private class ImportScreenView(
         closed = true
         observedLifecycle?.removeObserver(lifecycleObserver)
         observedLifecycle = null
-        back.close()
+        back.cancelInput()
     }
 }
 

@@ -243,9 +243,11 @@ private class WidgetConfigurationView(
     init {
         clipToPadding = false
         isSaveEnabled = false
-        for (row in listOf(account, toggle, folder)) {
+        listOf(account, toggle, folder).forEachIndexed { index, row ->
             row.filterTouchesWhenObscured = true
-            group.addRow(row, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            group.addRow(row, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                dividerTop = index > 0
+            })
         }
         addView(group, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }

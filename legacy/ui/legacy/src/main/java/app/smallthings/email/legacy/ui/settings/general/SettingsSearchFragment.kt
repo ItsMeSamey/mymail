@@ -34,6 +34,7 @@ class SettingsSearchFragment : Fragment() {
         empty = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
             ui.textDensity, ui.fontResolver, ui.colors.muted).also {
             it.setText(getString(R.string.preference_search_no_results))
+            it.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             body.addView(it, LinearLayout.LayoutParams(-1, -2))
         }
         return ScrollView(context).apply {

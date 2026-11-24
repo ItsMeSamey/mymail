@@ -272,6 +272,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         }
 
         if (message.getSentDate() != null) {
+            dateView.setVisibility(View.VISIBLE);
             dateView.setText(
                 relativeDateTimeFormatter.formatDate(
                     message.getSentDate().getTime(),
@@ -279,7 +280,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
                 )
             );
         } else {
-            dateView.setText("");
+            dateView.setVisibility(View.GONE);
         }
 
         setRecipientNames(message, account);

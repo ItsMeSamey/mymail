@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import android.os.Bundle
 import android.os.Looper
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -68,6 +70,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
+import smallthingz.ui.components.NativeLabeledTextField
 
 /**
  * Keeps database/network boundaries controlled, but exercises the actual composer,
@@ -480,6 +483,39 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             .setAction(MessageCompose.ACTION_EDIT_DRAFT)
             .putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, reference.toIdentityString())
         return Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+    }
+
+    @Test
+    fun narrowComposerKeepsTheSubjectEditableAndDropsFullWidthEditorUnderlines() {
+        val controller = start()
+        try {
+            val activity = controller.get()
+            val subject = activity.findViewById<EditText>(R.id.subject)
+            val field = subject.parent as NativeLabeledTextField
+            val text = "A long draft subject that needs to scroll horizontally. ".repeat(4)
+            subject.setText(text)
+            subject.setSelection(5, 12)
+
+            val width = (220 * activity.resources.displayMetrics.density).toInt()
+            field.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            field.layout(0, 0, width, field.measuredHeight)
+
+            assertEquals(width, subject.width)
+            assertEquals(1, subject.maxLines)
+            assertEquals(text, subject.text.toString())
+            assertEquals(5, subject.selectionStart)
+            assertEquals(12, subject.selectionEnd)
+            assertEquals(EditorInfo.IME_ACTION_NEXT, subject.imeOptions and EditorInfo.IME_MASK_ACTION)
+            assertEquals(R.id.message_content, subject.nextFocusForwardId)
+            listOf(R.id.message_content, R.id.quoted_text, R.id.upper_signature, R.id.lower_signature).forEach { id ->
+                assertNull(activity.findViewById<EditText>(id).background)
+            }
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     private fun body(activity: MessageCompose) = activity.findViewById<EditText>(R.id.message_content)

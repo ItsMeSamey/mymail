@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-We explicitly set the background color in case this layout is inflated using a theme different from the app theme (via
-the 'composer theme' setting).
--->
 <app.smallthings.email.legacy.ui.compose.NativeComposerContentView
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -15,44 +10,15 @@ the 'composer theme' setting).
     >
 
     <LinearLayout
-        android:layout_width="fill_parent"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
+        android:paddingStart="@dimen/message_compose_gutter"
+        android:paddingTop="@dimen/message_compose_editor_padding"
+        android:paddingEnd="@dimen/message_compose_gutter"
         >
 
         <include layout="@layout/message_compose_recipients" />
-
-        <app.smallthings.email.legacy.ui.compose.NativeComposerFieldGroup
-            android:layout_height="wrap_content"
-            android:layout_width="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:background="?attr/colorSurfaceContainerLow"
-            android:minHeight="50dp"
-            >
-
-            <EditText
-                android:id="@+id/subject"
-                android:layout_width="fill_parent"
-                android:layout_height="wrap_content"
-                android:hint="@string/message_compose_subject_hint"
-                android:inputType="textEmailSubject|textAutoCorrect|textCapSentences"
-                android:imeOptions="actionNext|flagNoExtractUi|flagNoPersonalizedLearning"
-                android:singleLine="true"
-                android:layout_marginLeft="12dip"
-                android:layout_marginRight="12dip"
-                android:background="@android:color/transparent"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:textAppearance="?attr/textAppearanceBodyLarge"
-                />
-        </app.smallthings.email.legacy.ui.compose.NativeComposerFieldGroup>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="?android:attr/listDivider"
-            />
 
         <!-- We have to use "wrap_content" (not "0dip") for "layout_height", otherwise the
              EditText won't properly grow in height while the user is typing the message -->
@@ -61,13 +27,17 @@ the 'composer theme' setting).
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:gravity="top"
+            android:layout_marginTop="@dimen/message_compose_editor_padding"
+            android:background="@null"
+            android:gravity="top|start"
             android:hint="@string/message_compose_content_hint"
             android:inputType="textMultiLine|textAutoCorrect|textCapSentences"
             android:imeOptions="actionDone|flagNoEnterAction|flagNoExtractUi|flagNoPersonalizedLearning"
             android:minLines="3"
-            android:paddingLeft="12dip"
-            android:paddingRight="12dip"
+            android:paddingStart="@dimen/message_compose_gutter"
+            android:paddingTop="@dimen/message_compose_editor_padding"
+            android:paddingEnd="@dimen/message_compose_gutter"
+            android:paddingBottom="@dimen/message_compose_editor_padding"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             tools:ignore="InefficientWeight"
             />
@@ -76,11 +46,16 @@ the 'composer theme' setting).
             android:id="@+id/upper_signature"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
-            android:gravity="top"
+            android:background="@null"
+            android:gravity="top|start"
             android:minLines="0"
             android:hint="@string/message_compose_signature_hint"
             android:inputType="textMultiLine|textAutoCorrect|textCapSentences"
             android:imeOptions="flagNoExtractUi|flagNoPersonalizedLearning"
+            android:paddingStart="@dimen/message_compose_gutter"
+            android:paddingTop="@dimen/message_compose_editor_padding"
+            android:paddingEnd="@dimen/message_compose_gutter"
+            android:paddingBottom="@dimen/message_compose_editor_padding"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             />
 
@@ -94,42 +69,23 @@ the 'composer theme' setting).
         <app.smallthings.email.legacy.ui.compose.NativeComposerActionView
             android:id="@+id/quoted_text_show"
             android:text="@string/message_compose_show_quoted_text_action"
-            android:padding="0dip"
             android:layout_gravity="end"
             android:layout_height="wrap_content"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             />
 
-        <!-- Quoted text bar -->
-        <RelativeLayout
+        <LinearLayout
             android:id="@+id/quoted_text_bar"
-            android:layout_width="fill_parent"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:orientation="vertical"
             >
-
-            <EditText
-                android:id="@+id/quoted_text"
-                android:layout_width="fill_parent"
-                android:layout_height="wrap_content"
-                android:gravity="top"
-                android:minLines="3"
-                android:inputType="textMultiLine|textAutoCorrect|textCapSentences"
-                android:imeOptions="flagNoExtractUi|flagNoPersonalizedLearning"
-                android:textAppearance="?attr/textAppearanceBodyLarge"
-                />
-
-            <app.smallthings.email.legacy.view.MessageWebView
-                android:id="@+id/quoted_html"
-                android:layout_height="wrap_content"
-                android:layout_width="fill_parent"
-                />
 
             <LinearLayout
                 android:id="@+id/quoted_text_buttons"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_alignParentTop="true"
-                android:layout_alignParentEnd="true"
+                android:layout_gravity="end"
                 >
 
                 <app.smallthings.email.legacy.ui.compose.NativeComposerActionView
@@ -149,17 +105,44 @@ the 'composer theme' setting).
 
             </LinearLayout>
 
-        </RelativeLayout>
+            <EditText
+                android:id="@+id/quoted_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@null"
+                android:gravity="top|start"
+                android:minLines="3"
+                android:inputType="textMultiLine|textAutoCorrect|textCapSentences"
+                android:imeOptions="flagNoExtractUi|flagNoPersonalizedLearning"
+                android:paddingStart="@dimen/message_compose_gutter"
+                android:paddingTop="@dimen/message_compose_editor_padding"
+                android:paddingEnd="@dimen/message_compose_gutter"
+                android:paddingBottom="@dimen/message_compose_editor_padding"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                />
+
+            <app.smallthings.email.legacy.view.MessageWebView
+                android:id="@+id/quoted_html"
+                android:layout_height="wrap_content"
+                android:layout_width="match_parent"
+                />
+
+        </LinearLayout>
 
         <EditText
             android:id="@+id/lower_signature"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
-            android:gravity="top"
+            android:background="@null"
+            android:gravity="top|start"
             android:minLines="0"
             android:hint="@string/message_compose_signature_hint"
             android:inputType="textMultiLine|textAutoCorrect|textCapSentences"
             android:imeOptions="flagNoExtractUi|flagNoPersonalizedLearning"
+            android:paddingStart="@dimen/message_compose_gutter"
+            android:paddingTop="@dimen/message_compose_editor_padding"
+            android:paddingEnd="@dimen/message_compose_gutter"
+            android:paddingBottom="@dimen/message_compose_editor_padding"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             />
 
@@ -181,6 +164,7 @@ the 'composer theme' setting).
             android:layout_marginTop="8dp"
             android:layout_marginBottom="8dp"
             android:orientation="vertical"
+            android:visibility="gone"
             />
 
     </LinearLayout>

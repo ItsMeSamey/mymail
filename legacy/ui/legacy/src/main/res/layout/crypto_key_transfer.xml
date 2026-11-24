@@ -19,22 +19,25 @@
 
     </app.smallthings.email.legacy.ui.base.NativeMailAppBar>
 
-    <LinearLayout
+    <ScrollView
         android:id="@+id/content_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingLeft="12dp"
-        android:paddingRight="12dp"
         android:layout_below="@id/app_bar_layout"
+        android:fillViewport="true"
         >
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp"
+            >
 
         <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             style="?android:textAppearanceMedium"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
             android:text="@string/ac_transfer_intro"
             />
 
@@ -76,7 +79,7 @@
 
         <LinearLayout
             android:id="@+id/transferLayoutGenerating"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:orientation="horizontal"
@@ -93,8 +96,9 @@
 
             <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 style="?android:textAppearanceMedium"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:layout_gravity="center_vertical"
                 android:text="@string/ac_transfer_generating"
                 />
@@ -103,7 +107,7 @@
 
         <LinearLayout
             android:id="@+id/transferLayoutSending"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:padding="8dp"
@@ -118,8 +122,9 @@
                 />
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:orientation="vertical"
                 >
 
@@ -146,7 +151,7 @@
 
         <LinearLayout
             android:id="@+id/transferLayoutFinish"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:padding="8dp"
@@ -161,8 +166,9 @@
 
             <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
                 style="?android:textAppearanceMedium"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:layout_gravity="center_vertical"
                 android:text="@string/ac_transfer_finish"
                 />
@@ -174,6 +180,9 @@
             style="?android:textAppearanceMedium"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:textColor="?attr/colorError"
+            android:accessibilityLiveRegion="polite"
             android:text="@string/ac_transfer_error_send"
             tools:visibility="gone"
             />
@@ -187,5 +196,6 @@
             android:text="@string/ac_transfer_show_code"
             />
 
-    </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
 </RelativeLayout>

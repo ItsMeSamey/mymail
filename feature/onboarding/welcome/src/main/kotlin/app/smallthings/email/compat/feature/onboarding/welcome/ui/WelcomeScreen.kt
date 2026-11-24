@@ -32,6 +32,7 @@ private class WelcomeContent(
 ) : ScrollView(context), AutoCloseable {
     private var environment = context.reverbUiEnvironment()
     private val appearance = environment.appearance
+    private val backdrop = appearance.backdrops.attachPage(this, environment.colors)
     private var closed = false
     private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
     private val title = NativeText(context, environment.colors.pageControls, appearance.statusContent.text).apply {
@@ -80,7 +81,7 @@ private class WelcomeContent(
     private fun bindAppearance() {
         if (closed) return
         environment = context.reverbUiEnvironment()
-        setBackgroundColor(environment.colors.background)
+        appearance.backdrops.bindPage(backdrop, environment.colors)
         title.applyPalette(environment.colors.pageControls)
         start.bindTypography(environment.textDensity, environment.fontResolver)
         importButton.bindTypography(environment.textDensity, environment.fontResolver)

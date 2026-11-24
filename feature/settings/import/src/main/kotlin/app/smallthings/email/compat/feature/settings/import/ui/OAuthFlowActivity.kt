@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Space
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -19,7 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.feature.settings.importing.R
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.ui.theme.api.nativeBackIcon
+import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.ui.base.BaseActivity
@@ -162,7 +163,7 @@ private class NativeOAuthContent(
     context: Context,
     usingGoogle: Boolean,
     onSignIn: () -> Unit,
-    onBack: () -> Unit,
+    private val onBack: () -> Unit,
 ) : LinearLayout(context), AutoCloseable {
     private var ui = context.reverbUiEnvironment()
     private val appearance = ui.appearance
@@ -171,8 +172,9 @@ private class NativeOAuthContent(
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val signInLabel = if (usingGoogle) R.string.settings_import_oauth_sign_in_with_google
         else R.string.settings_import_oauth_sign_in
-    private val title = paragraph(NativeTypographyRole.TITLE_LARGE).apply {
+    private val title = paragraph(appearance.toolbars.centeredTitleRole).apply {
         setText(context.getString(R.string.settings_import_oauth_sign_in))
+        isAccessibilityHeading = true
     }
     private val description = paragraph(NativeTypographyRole.BODY_LARGE).apply {
         setText(context.getString(R.string.settings_import_oauth_description))
@@ -182,12 +184,8 @@ private class NativeOAuthContent(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = GONE
     }
-    private val back = NativeMaterialButtonView(context, appearance.buttons.raisedIcon,
-        ui.textDensity, ui.fontResolver, onClick = onBack).apply {
-        contentDescription = context.getString(androidx.appcompat.R.string.abc_action_bar_up_description)
-        setLeadingIcon(context.nativeBackIcon())
-        bind("", true, ui.colors.buttonPalette)
-    }
+    private val back = NativeToolbarBackAction(context, ui,
+        context.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
     private val signIn = NativeMaterialButtonView(context, appearance.buttons.filled,
         ui.textDensity, ui.fontResolver, onClick = onSignIn).apply {
         id = if (usingGoogle) R.id.settings_import_google_sign_in_button else R.id.settings_import_oauth_sign_in_button
@@ -201,7 +199,7 @@ private class NativeOAuthContent(
         visibility = GONE
     }
     private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
-        NativeButtonTouchTarget(back), title, View(context), appearance.toolbars)
+        back, title, Space(context), appearance.toolbars)
     private var closed = false
     val isRunning get() = progress.isVisible
 
@@ -246,15 +244,14 @@ private class NativeOAuthContent(
         appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
         toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
-        title.setTypography(appearance.typography[NativeTypographyRole.TITLE_LARGE], ui.textDensity, ui.fontResolver)
+        title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         title.animateTextColor(appearance.toolbars.contentColor(ui.colors))
         description.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
         description.animateTextColor(ui.colors.onSurface)
         error.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
         error.animateTextColor(ui.colors.error)
         progress.setColor(ui.colors.primary)
-        back.bindTypography(ui.textDensity, ui.fontResolver)
-        back.bind("", true, ui.colors.buttonPalette)
+        back.bind(ui, onBack = onBack)
         signIn.bindTypography(ui.textDensity, ui.fontResolver)
         signIn.bind(context.getString(signInLabel), true, ui.colors.buttonPalette)
     }
@@ -267,7 +264,7 @@ private class NativeOAuthContent(
     override fun close() {
         if (closed) return
         closed = true
-        back.close()
+        back.cancelInput()
         signIn.close()
         progress.setPresentationActive(false)
         scope.cancel()

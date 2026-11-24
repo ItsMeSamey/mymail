@@ -22,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Space
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.core.widget.doAfterTextChanged
@@ -77,16 +78,19 @@ internal class NativeSetupScreen(
     init {
         orientation = VERTICAL
         val heading = ParagraphView(context, appearance.typography[appearance.toolbars.centeredTitleRole],
-            environment.textDensity, environment.fontResolver, environment.colors.onSurface).apply { setText(title) }
+            environment.textDensity, environment.fontResolver, appearance.toolbars.contentColor(environment.colors)).apply {
+            setText(title)
+            isAccessibilityHeading = true
+        }
         val header = NativeCenteredTopBarLayout(context, environment.textDensity.density,
-            View(context), heading, View(context), appearance.toolbars)
+            Space(context), heading, Space(context), appearance.toolbars)
         onEnvironmentChanged { ui ->
             setBackgroundColor(ui.colors.background)
             header.setBackgroundColor(ui.appearance.toolbars.backgroundColor(ui.colors))
             header.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
             heading.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
                 ui.textDensity, ui.fontResolver)
-            heading.setTextColor(ui.colors.onSurface)
+            heading.setTextColor(ui.appearance.toolbars.contentColor(ui.colors))
         }
         if (!scrollHeader) addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val scroll = ScrollView(context).apply {

@@ -3,8 +3,6 @@ package app.smallthings.email.legacy.ui.compose
 import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
-import android.view.View
-import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ScrollView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -40,11 +38,5 @@ class NativeComposerContentView @JvmOverloads constructor(
         // Subject and recipients are already owned by NativeComposerFieldGroup.
         intArrayOf(R.id.message_content, R.id.upper_signature, R.id.quoted_text, R.id.lower_signature)
             .forEach { id -> findViewById<EditText>(id)?.bindNativeComposerPalette(ui) }
-        // The sole direct plain View is the source layout's divider, not message/authored content.
-        val column = getChildAt(0) as? ViewGroup ?: return
-        for (index in 0 until column.childCount) {
-            val child = column.getChildAt(index)
-            if (child.javaClass == View::class.java) child.setBackgroundColor(ui.colors.border)
-        }
     }
 }

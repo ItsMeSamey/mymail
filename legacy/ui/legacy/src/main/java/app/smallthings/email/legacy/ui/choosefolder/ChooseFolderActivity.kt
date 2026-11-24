@@ -1,30 +1,41 @@
 package app.smallthings.email.legacy.ui.choosefolder
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
-import com.mikepenz.fastadapter.FastAdapter
-import com.mikepenz.fastadapter.adapters.ItemAdapter
-import java.util.Locale
+import app.smallthings.email.legacy.ui.managefolders.FolderListAdapter
+import app.smallthings.email.legacy.ui.managefolders.FolderListItem
+import app.smallthings.email.legacy.ui.managefolders.submitFilteredFolders
+import app.smallthings.email.legacy.ui.settings.addNativeSettingsEmptyState
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.folder.FolderType
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
+import smallthingz.ui.text.view.ParagraphView
+import kotlin.math.roundToInt
 
 @Suppress("TooManyFunctions")
 class ChooseFolderActivity : BaseActivity() {
@@ -34,7 +45,17 @@ class ChooseFolderActivity : BaseActivity() {
     private val folderIconProvider: FolderIconProvider by inject { parametersOf(theme) }
 
     private lateinit var recyclerView: RecyclerView
-    private lateinit var itemAdapter: ItemAdapter<FolderListItem>
+    private lateinit var emptyState: ParagraphView
+    private val folderAdapter = FolderListAdapter { folder -> returnResult(folder.folderId, folder.displayName) }
+    private var folders: List<FolderListItem>? = null
+    private var query = ""
+    private var searchExpanded = false
+    private var searchItem: MenuItem? = null
+    private val searchBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            searchItem?.collapseActionView()
+        }
+    }
     private lateinit var accountId: AccountId
     private lateinit var action: Action
     private var currentFolderId: Long? = null
@@ -58,6 +79,7 @@ class ChooseFolderActivity : BaseActivity() {
 
         initializeActionBar()
         initializeFolderList()
+        onBackPressedDispatcher.addCallback(this, searchBack)
 
         viewModel.getFolders().observe(this) { folders ->
             updateFolderList(folders)
@@ -77,6 +99,8 @@ class ChooseFolderActivity : BaseActivity() {
 
         messageReference = intent.getStringExtra(EXTRA_MESSAGE_REFERENCE)
         currentFolderId = intent.getLongExtraOrNull(EXTRA_CURRENT_FOLDER_ID)
+        query = savedInstanceState?.getString(STATE_QUERY).orEmpty()
+        searchExpanded = savedInstanceState?.getBoolean(STATE_SEARCH_EXPANDED) == true
 
         scrollToFolderId = if (savedInstanceState != null) {
             savedInstanceState.getLongOrNull(STATE_SCROLL_TO_FOLDER_ID)
@@ -94,23 +118,22 @@ class ChooseFolderActivity : BaseActivity() {
     }
 
     private fun initializeFolderList() {
-        itemAdapter = ItemAdapter()
-        itemAdapter.itemFilter.filterPredicate = ::folderListFilter
-
-        val folderListAdapter = FastAdapter.with(itemAdapter).apply {
-            setHasStableIds(true)
-            onClickListener = { _, _, item: FolderListItem, _ ->
-                returnResult(item.databaseId, item.displayName)
-                true
-            }
-        }
-
         recyclerView = findViewById(R.id.folderList)
-        recyclerView.adapter = folderListAdapter
+        emptyState = findViewById<ViewGroup>(R.id.content_container).addNativeSettingsEmptyState()
+        val ui = reverbUiEnvironment()
+        val gap = (ui.appearance.settingsSelectors.retentionSection.stackedGapDp * ui.textDensity.density)
+            .roundToInt()
+        recyclerView.updatePadding(top = gap)
+        recyclerView.adapter = folderAdapter
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
+            recyclerView.itemAnimator = null
+        } else {
+            (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        }
     }
 
     private fun updateFolderList(displayFolders: List<DisplayFolder>) {
-        val folderListItems = displayFolders.asSequence()
+        folders = displayFolders.asSequence()
             .filterNot { it.folder.type == FolderType.OUTBOX }
             .filterNot { it.folder.id == currentFolderId }
             .map { displayFolder ->
@@ -122,15 +145,24 @@ class ChooseFolderActivity : BaseActivity() {
             }
             .toList()
 
-        itemAdapter.set(folderListItems)
+        bindFolders()
+    }
 
-        scrollToFolder(folderListItems)
+    private fun bindFolders() {
+        val items = folders ?: return
+        folderAdapter.submitFilteredFolders(items, query) { visibleRows ->
+            if (!isDestroyed && !isFinishing) {
+                emptyState.setText(getString(if (items.isEmpty()) R.string.folder_list_empty else R.string.folder_list_no_matches))
+                emptyState.visibility = if (visibleRows.isEmpty()) View.VISIBLE else View.GONE
+                scrollToFolder(visibleRows)
+            }
+        }
     }
 
     private fun scrollToFolder(folders: List<FolderListItem>) {
         if (scrollToFolderId == null) return
 
-        val index = folders.indexOfFirst { it.databaseId == scrollToFolderId }
+        val index = folders.indexOfFirst { it.folderId == scrollToFolderId }
         if (index != -1) {
             recyclerView.scrollToPosition(index)
         }
@@ -142,6 +174,8 @@ class ChooseFolderActivity : BaseActivity() {
         super.onSaveInstanceState(outState)
         scrollToFolderId?.let { folderId -> outState.putLong(STATE_SCROLL_TO_FOLDER_ID, folderId) }
         outState.putBoolean(STATE_SHOW_HIDDEN_FOLDERS, viewModel.isShowHiddenFolders)
+        outState.putString(STATE_QUERY, query)
+        outState.putBoolean(STATE_SEARCH_EXPANDED, searchExpanded)
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -157,23 +191,64 @@ class ChooseFolderActivity : BaseActivity() {
     }
 
     private fun configureFolderSearchView(menu: Menu) {
+        clearSearchView()
         val folderMenuItem = menu.findItem(R.id.filter_folders)
+        searchItem = folderMenuItem
         val folderSearchView = folderMenuItem.actionView as NativeSearchView
         folderSearchView.maxWidth = Int.MAX_VALUE
         folderSearchView.queryHint = getString(R.string.folder_list_filter_hint)
+        folderSearchView.setQuery(query, false)
         folderSearchView.setOnQueryTextListener(
             object : NativeSearchView.OnQueryTextListener {
                 override fun onQueryTextSubmit(query: String): Boolean {
-                    itemAdapter.filter(query)
+                    updateQuery(query)
                     return true
                 }
 
                 override fun onQueryTextChange(newText: String): Boolean {
-                    itemAdapter.filter(newText)
+                    updateQuery(newText)
                     return true
                 }
             },
         )
+        folderMenuItem.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+                searchExpanded = true
+                searchBack.isEnabled = true
+                return true
+            }
+
+            override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                searchExpanded = false
+                searchBack.isEnabled = false
+                updateQuery("")
+                return true
+            }
+        })
+        if (searchExpanded) {
+            recyclerView.post {
+                if (searchItem === folderMenuItem && !isFinishing) folderMenuItem.expandActionView()
+            }
+        }
+    }
+
+    private fun updateQuery(query: String) {
+        if (this.query == query) return
+        this.query = query
+        bindFolders()
+    }
+
+    private fun clearSearchView() {
+        (searchItem?.actionView as? NativeSearchView)?.setOnQueryTextListener(null)
+        searchItem?.setOnActionExpandListener(null)
+        searchItem = null
+        searchBack.isEnabled = false
+    }
+
+    override fun onDestroy() {
+        clearSearchView()
+        if (::recyclerView.isInitialized) recyclerView.adapter = null
+        super.onDestroy()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -192,6 +267,7 @@ class ChooseFolderActivity : BaseActivity() {
 
     private fun setShowHiddenFolders(enabled: Boolean) {
         viewModel.setDisplayMode(accountId, enabled)
+        invalidateOptionsMenu()
     }
 
     private fun returnResult(folderId: Long, displayName: String) {
@@ -203,17 +279,6 @@ class ChooseFolderActivity : BaseActivity() {
 
         setResult(Activity.RESULT_OK, result)
         finish()
-    }
-
-    private fun folderListFilter(item: FolderListItem, constraint: CharSequence?): Boolean {
-        if (constraint.isNullOrEmpty()) return true
-
-        val locale = Locale.getDefault()
-        val displayName = item.displayName.lowercase(locale)
-        return constraint.splitToSequence(" ")
-            .filter { it.isNotEmpty() }
-            .map { it.lowercase(locale) }
-            .any { it in displayName }
     }
 
     private fun Intent.getLongExtraOrNull(name: String): Long? {
@@ -238,6 +303,8 @@ class ChooseFolderActivity : BaseActivity() {
     companion object {
         private const val STATE_SCROLL_TO_FOLDER_ID = "scrollToFolderId"
         private const val STATE_SHOW_HIDDEN_FOLDERS = "showHiddenFolders"
+        private const val STATE_QUERY = "folderQuery"
+        private const val STATE_SEARCH_EXPANDED = "folderSearchExpanded"
         private const val EXTRA_ACCOUNT = "accountUuid"
         private const val EXTRA_CURRENT_FOLDER_ID = "currentFolderId"
         private const val EXTRA_SCROLL_TO_FOLDER_ID = "scrollToFolderId"

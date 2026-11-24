@@ -21,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeCenteredTopBarLayout
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -40,6 +41,10 @@ class SaveServerSettingsScreenKtTest {
         )
         activity.setContentView(screen)
         shadowOf(Looper.getMainLooper()).idle()
+        val toolbar = descendants(screen).filterIsInstance<NativeCenteredTopBarLayout>().single()
+        toolbar.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        assertThat(toolbar.titleView.measuredWidth > 0).isTrue()
         val back = descendants(screen).filterIsInstance<NativeMaterialButtonView>().single()
         assertThat(back.isEnabled).isFalse()
 

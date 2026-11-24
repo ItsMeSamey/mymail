@@ -3,9 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="fill_parent"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/colorSurfaceContainerLow"
     android:orientation="vertical"
     >
 
@@ -13,7 +12,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="@dimen/message_compose_gutter"
+        android:layout_marginEnd="@dimen/message_compose_gutter"
         android:minHeight="50dp"
         android:animateLayoutChanges="true"
         >
@@ -180,10 +180,9 @@
 
         <ViewAnimator
             android:id="@+id/reply_to_expander_container"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="center"
-            android:layout_margin="12dp"
             android:inAnimation="@anim/fade_in"
             android:outAnimation="@anim/fade_out"
             >
@@ -192,7 +191,7 @@
                 android:id="@+id/reply_to_expander"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:padding="6dp"
+                android:padding="12dp"
                 android:scaleType="centerCrop"
                 app:srcCompat="@drawable/ic_expand_more"
                 android:contentDescription="@string/expand_content_description"
@@ -221,8 +220,8 @@
         android:visibility="gone"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
-        android:layout_marginLeft="12dip"
-        android:layout_marginRight="12dip"
+        android:layout_marginStart="@dimen/message_compose_gutter"
+        android:layout_marginEnd="@dimen/message_compose_gutter"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:minHeight="50dp"
@@ -246,7 +245,9 @@
         <app.smallthings.email.legacy.view.RecipientSelectView
             android:id="@+id/reply_to"
             android:layout_height="wrap_content"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:minHeight="48dp"
             android:inputType="textEmailAddress|textMultiLine"
             android:imeOptions="actionNext"
             android:background="@android:color/transparent"
@@ -265,19 +266,20 @@
         android:background="?android:attr/listDivider"
         />
 
-    <RelativeLayout
+    <LinearLayout
         android:id="@+id/to_wrapper"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
-        android:layout_marginLeft="12dp"
-        android:layout_marginRight="12dp"
+        android:layout_marginStart="@dimen/message_compose_gutter"
+        android:layout_marginEnd="@dimen/message_compose_gutter"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:minHeight="50dp"
         >
 
         <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_centerVertical="true"
             android:paddingTop="8dp"
             android:paddingStart="0dp"
             android:paddingEnd="8dp"
@@ -292,10 +294,9 @@
         <app.smallthings.email.legacy.view.RecipientSelectView
             android:id="@+id/to"
             android:layout_height="wrap_content"
-            android:layout_width="match_parent"
-            android:layout_centerVertical="true"
-            android:layout_toEndOf="@id/to_label"
-            android:layout_marginEnd="30dp"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:minHeight="48dp"
             android:inputType="textEmailAddress|textMultiLine"
             android:imeOptions="actionNext"
             android:background="@android:color/transparent"
@@ -308,10 +309,8 @@
             />
 
         <ViewAnimator
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:id="@+id/recipient_expander_container"
             android:inAnimation="@anim/fade_in"
             android:outAnimation="@anim/fade_out"
@@ -320,7 +319,7 @@
             <ImageView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:padding="6dp"
+                android:padding="12dp"
                 android:scaleType="centerCrop"
                 app:srcCompat="@drawable/ic_expand_more"
                 android:id="@+id/recipient_expander"
@@ -334,7 +333,7 @@
 
         </ViewAnimator>
 
-    </RelativeLayout>
+    </LinearLayout>
 
     <View
         android:layout_width="match_parent"
@@ -347,8 +346,8 @@
         android:visibility="gone"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
-        android:layout_marginLeft="12dip"
-        android:layout_marginRight="12dip"
+        android:layout_marginStart="@dimen/message_compose_gutter"
+        android:layout_marginEnd="@dimen/message_compose_gutter"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:minHeight="50dp"
@@ -371,7 +370,9 @@
         <app.smallthings.email.legacy.view.RecipientSelectView
             android:id="@+id/cc"
             android:layout_height="wrap_content"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:minHeight="48dp"
             android:inputType="textEmailAddress|textMultiLine"
             android:imeOptions="actionNext"
             android:background="@android:color/transparent"
@@ -397,8 +398,8 @@
         android:visibility="gone"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
-        android:layout_marginLeft="12dip"
-        android:layout_marginRight="12dip"
+        android:layout_marginStart="@dimen/message_compose_gutter"
+        android:layout_marginEnd="@dimen/message_compose_gutter"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:minHeight="50dp"
@@ -421,7 +422,9 @@
         <app.smallthings.email.legacy.view.RecipientSelectView
             android:id="@+id/bcc"
             android:layout_height="wrap_content"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:minHeight="48dp"
             android:inputType="textEmailAddress|textMultiLine"
             android:imeOptions="actionNext"
             android:background="@android:color/transparent"

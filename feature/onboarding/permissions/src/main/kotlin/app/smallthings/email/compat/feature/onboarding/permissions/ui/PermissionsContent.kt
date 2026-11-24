@@ -1,15 +1,14 @@
 package app.smallthings.email.compat.feature.onboarding.permissions.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Space
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import app.smallthings.email.compat.feature.onboarding.permissions.R
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.Event
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.State
@@ -19,7 +18,7 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
     private var closed = false
     private var currentState: State? = null
     private val boxes = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val progress = ProgressBar(context).apply { visibility = View.INVISIBLE }
+    private val progress = NativeIndeterminateProgressView(context).apply { visibility = View.INVISIBLE }
     private val contacts = PermissionBox(context, style,
         R.string.onboarding_permissions_contacts_title,
         R.string.onboarding_permissions_contacts_description,
@@ -50,6 +49,7 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
         isFillViewport = true
         accessibilityPaneTitle = "${brandName}: ${context.getString(R.string.onboarding_permissions_screen_title)}"
     }
+    private val backdrop = style.appearance.backdrops.attachPage(view, style.colors)
 
     init {
         val inset = style.dp(style.appearance.statusContent.paddingDp)
@@ -86,8 +86,8 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
     fun refreshAppearance() {
         if (closed) return
         style.refresh()
-        view.setBackgroundColor(style.colors.background)
-        progress.indeterminateTintList = ColorStateList.valueOf(style.colors.primary)
+        style.appearance.backdrops.bindPage(backdrop, style.colors)
+        progress.setProgressColor(style.colors.primary)
         currentState?.let(::bind)
         view.requestLayout()
     }

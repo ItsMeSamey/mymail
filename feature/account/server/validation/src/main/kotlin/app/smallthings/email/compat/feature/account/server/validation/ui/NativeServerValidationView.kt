@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Space
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.lifecycle.Lifecycle
@@ -215,7 +216,7 @@ private class ValidationToolbar(context: Context, title: String) : FrameLayout(c
         isAccessibilityHeading = true
     }
     private val bar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
-        View(context), heading, View(context), ui.appearance.toolbars)
+        Space(context), heading, Space(context), ui.appearance.toolbars)
     private val backdrop = NativeToolbarBackground(bar, ui.appearance.toolbars,
         ui.appearance.toolbars.backgroundColor(ui.colors))
     init { addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }

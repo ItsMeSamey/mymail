@@ -1,12 +1,13 @@
 package app.smallthings.email.legacy.activity
 
 import android.os.Bundle
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.AdapterView.OnItemClickListener
 import android.widget.ArrayAdapter
-import androidx.core.content.res.ResourcesCompat
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -88,6 +89,8 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
 
         accounts.addAll(realAccounts)
 
+        findViewById<View>(R.id.account_picker_progress).visibility = View.GONE
+        findViewById<View>(R.id.account_picker_empty).visibility = if (accounts.isEmpty()) View.VISIBLE else View.GONE
         listView.apply {
             adapter = AccountsAdapter(accounts)
             invalidate()
@@ -107,6 +110,8 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
         0,
         accounts,
     ) {
+        private val colors = this@AccountList.nativeColorScheme()
+
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val account = getItem(position)
             val view = convertView ?: layoutInflater.inflate(R.layout.accounts_item, parent, false)
@@ -123,19 +128,8 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
                 error("Unknown account type: $account")
             }
 
-            if (account is LegacyAccount) {
-                holder.chip.setBackgroundColor(account.profile.color)
-            } else {
-                holder.chip.setBackgroundColor(
-                    ResourcesCompat.getColor(
-                        resources,
-                        R.color.account_list_item_chip_background,
-                        null,
-                    ),
-                )
-            }
-
-            holder.chip.background.alpha = BACKGROUND_ALPHA
+            holder.swatch.setColor(if (account is LegacyAccount) account.profile.color else colors.muted)
+            holder.swatch.setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), colors.border)
 
             return view
         }
@@ -167,11 +161,8 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
         internal inner class AccountViewHolder(view: View) {
             var description: TextView = view.findViewById(R.id.description)
             var email: TextView = view.findViewById(R.id.email)
-            var chip: View = view.findViewById(R.id.chip)
+            val swatch = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+            init { view.findViewById<View>(R.id.chip).background = swatch }
         }
-    }
-
-    private companion object {
-        const val BACKGROUND_ALPHA = 255
     }
 }

@@ -1,17 +1,13 @@
 package app.smallthings.email.legacy.activity.setup.signature
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import androidx.core.widget.doAfterTextChanged
 import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract
@@ -20,20 +16,26 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.feature.mail.message.composer.signature.configureForSignaturePreview
-import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeLabeledTextFieldStyle
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextFieldStyle
-import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.components.NativeTextStyle
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeButtonTouchTarget
+import smallthingz.ui.components.NativeChoice
+import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeMaterialSwitchView
+import smallthingz.ui.components.NativeToggleRow
+import smallthingz.ui.text.NativeTypographyRole
+import smallthingz.ui.text.view.ParagraphView
 
 /** Retained editors keep the keyboard, selection and preview alive across state updates. */
 internal class SignatureContent(
     context: Context,
     private val onEvent: (Event) -> Unit,
 ) : LinearLayout(context), AutoCloseable {
-    private val colors = context.nativeColorScheme()
+    private var ui = context.reverbUiEnvironment()
+    private val appearance = ui.appearance
+    private val labels = mutableListOf<Pair<ParagraphView, NativeTypographyRole>>()
+    private var currentState: AccountSetupCompositionContract.State? = null
     private val handler = Handler(Looper.getMainLooper())
     private var binding = false
     private var closed = false
@@ -41,31 +43,17 @@ internal class SignatureContent(
     private var configuredPreview: WebViewConfig? = null
     private var pendingPreview: Runnable? = null
     private var previewHtml: String? = null
-    private var lastLocations: List<Pair<Int, String>> = emptyList()
 
-    private val useSignature = checkBox(R.string.account_settings_signature_use_label) {
+    private val useSignature = toggle(R.string.account_settings_signature_use_label) {
         onEvent(Event.UseSignatureChange(it))
     }
     private val settings = LinearLayout(context).apply { orientation = VERTICAL; clipChildren = false; clipToPadding = false }
     private val settingsVisibility = SignatureVisibility(context).apply { addView(settings, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-    private val html = checkBox(R.string.account_settings_signature_is_html_label) {
+    private val html = toggle(R.string.account_settings_signature_is_html_label, R.string.account_settings_signature_is_html_summary) {
         if (settingsVisibility.admitsInput) onEvent(Event.OnFormatSignatureAsHtmlCheck(it))
     }
-    private val editor = NativeLabeledTextField(
-        context,
-        colors.pageControls,
-        context.getString(R.string.account_settings_signature_label),
-        NativeLabeledTextFieldStyle(
-            errorColor = colors.error,
-            editorStyle = NativeTextFieldStyle(
-                radiusDp = 4f,
-                minHeightDp = 56f,
-                verticalPaddingDp = 16f,
-                textStyle = NativeTextStyle(16f, 24f, letterSpacingSp = .5f),
-            ),
-            containerColor = colors.surface,
-        ),
-    ).apply {
+    private val editor = appearance.joinedFields.createField(context, ui.colors,
+        context.getString(R.string.account_settings_signature_label)).apply {
         this.editor.apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -74,51 +62,51 @@ internal class SignatureContent(
             doAfterTextChanged { if (!binding && !closed && settingsVisibility.admitsInput) onEvent(Event.SignatureChange(it?.toString().orEmpty())) }
         }
     }
-    private val clear: NativeText = NativeText(
-        context, colors.pageControls, NativeTextStyle(14f, 20f, 500), NativeTextRole.ACCENT,
-    ).apply {
-        text = context.getString(R.string.account_settings_signature_clear_label)
-        minHeight = dp(48)
-        gravity = Gravity.CENTER
-        isFocusable = true
-        setOnClickListener {
+    private val fieldGroup = appearance.joinedFields.createGroup(context, ui.colors, editor)
+    private val clear: NativeMaterialButtonView = NativeMaterialButtonView(
+        context, appearance.buttons.neutralText, ui.textDensity, ui.fontResolver, onClick = {
             if (!closed && settingsVisibility.admitsInput && clearVisibility.admitsInput) onEvent(Event.SignatureChange(""))
-        }
+        },
+    )
+    private val clearVisibility: SignatureVisibility = SignatureVisibility(context).apply {
+        addView(NativeButtonTouchTarget(clear), android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END))
     }
-    private val clearVisibility: SignatureVisibility = SignatureVisibility(context).apply { addView(clear, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
     private val previewContainer = LinearLayout(context).apply { orientation = VERTICAL }
     private val previewVisibility = SignatureVisibility(context, slides = true).apply { addView(previewContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-    private val locations = RadioGroup(context).apply { orientation = VERTICAL }
+    private val locations = appearance.settingsSelectors.createSegmentedControl(context, ui.colors.settingsControls,
+        ui.textDensity.density, inputAllowed = { !closed && settingsVisibility.admitsInput })
+    private val locationTarget = ReverbSegmentedTouchTarget(context, locations) { !closed && settingsVisibility.admitsInput }
+    private val signatureGroup = group(useSignature)
+    private val htmlGroup = group(html)
 
     init {
         orientation = VERTICAL
-        addView(useSignature, fullWidth())
+        addView(signatureGroup, spaced())
         addView(settingsVisibility, fullWidth())
-        settings.addView(html, fullWidth())
-        settings.addView(label(R.string.account_settings_signature_is_html_summary, 12f), inset())
-        settings.addView(editor, inset())
-        settings.addView(clearVisibility, inset())
-        previewContainer.addView(label(R.string.account_settings_signature_preview), fullWidth())
-        settings.addView(previewVisibility, inset())
-        settings.addView(label(R.string.account_settings_signature__location_label), inset())
-        settings.addView(locations, inset())
-        locations.setOnCheckedChangeListener { group, checkedId ->
-            if (!binding && !closed && settingsVisibility.admitsInput) {
-                val option = group.findViewById<RadioButton>(checkedId)?.tag as? Pair<*, *>
-                val id = option?.first as? Int
-                val title = option?.second as? String
-                if (id != null && title != null) onEvent(Event.SignatureLocationChange(id to title))
-            }
+        settings.addView(htmlGroup, spaced())
+        settings.addView(fieldGroup.view, spaced())
+        settings.addView(clearVisibility, spaced())
+        previewContainer.addView(label(R.string.account_settings_signature_preview).apply { isAccessibilityHeading = true }, fullWidth())
+        settings.addView(previewVisibility, spaced())
+        settings.addView(label(R.string.account_settings_signature__location_label).apply { isAccessibilityHeading = true }, fullWidth())
+        settings.addView(locationTarget, spaced())
+        locations.onSelectionRequest = { id ->
+            val option = currentState?.signatureLocations?.firstOrNull { it.first.toString() == id }
+            if (option != null && !binding && !closed && settingsVisibility.admitsInput) {
+                onEvent(Event.SignatureLocationChange(option))
+                true
+            } else false
         }
+        bindAppearance()
     }
 
     fun bind(state: AccountSetupCompositionContract.State) {
         if (closed) return
+        currentState = state
         binding = true
         try {
-            useSignature.isChecked = state.useSignature
+            bindControls(state)
             settingsVisibility.show(state.useSignature)
-            html.isChecked = state.saveSignatureAsHtml
             editor.setLabel(
                 context.getString(
                     if (state.saveSignatureAsHtml) R.string.account_settings_signature_html_label
@@ -127,29 +115,11 @@ internal class SignatureContent(
             )
             if (editor.editor.text.toString() != state.signature) {
                 val selection = editor.editor.selectionStart.coerceAtLeast(0)
+                val end = editor.editor.selectionEnd.coerceAtLeast(0)
                 editor.editor.setText(state.signature)
-                editor.editor.setSelection(selection.coerceAtMost(state.signature.length))
+                editor.editor.setSelection(selection.coerceAtMost(state.signature.length), end.coerceAtMost(state.signature.length))
             }
             clearVisibility.show(state.signature.isNotBlank())
-            if (lastLocations != state.signatureLocations) {
-                lastLocations = state.signatureLocations
-                locations.removeAllViews()
-                lastLocations.forEach { option ->
-                    locations.addView(RadioButton(context).apply {
-                        id = View.generateViewId()
-                        tag = option
-                        text = option.second
-                        textSize = 16f
-                        setTextColor(colors.ink)
-                        buttonTintList = checkColors()
-                        minHeight = dp(48)
-                    })
-                }
-            }
-            for (index in 0 until locations.childCount) {
-                val button = locations.getChildAt(index) as RadioButton
-                button.isChecked = button.tag == state.selectedSignatureLocations
-            }
             bindPreview(state)
         } finally {
             binding = false
@@ -192,29 +162,51 @@ internal class SignatureContent(
         }.also { handler.postDelayed(it, LegacyIdentitySignatureWebViewConfigurator.PREVIEW_DEBOUNCE.inWholeMilliseconds) }
     }
 
-    private fun label(resource: Int, size: Float = 16f) =
-        NativeText(context, colors.pageControls, NativeTextStyle(size, if (size == 12f) 16f else 24f)).apply {
-            text = context.getString(resource)
+    private fun label(resource: Int, role: NativeTypographyRole = NativeTypographyRole.BODY_LARGE) =
+        ParagraphView(context, appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.settingsControls.content).also {
+            it.setText(context.getString(resource))
+            labels += it to role
         }
 
-    private fun checkBox(resource: Int, changed: (Boolean) -> Unit) = CheckBox(context).apply {
-        text = context.getString(resource)
-        textSize = 16f
-        setTextColor(colors.ink)
-        buttonTintList = checkColors()
-        minHeight = dp(48)
-        setPadding(dp(16), dp(4), dp(16), dp(4))
-        setOnCheckedChangeListener { _, checked -> if (!binding && !closed) changed(checked) }
+    private fun toggle(title: Int, detail: Int? = null, changed: (Boolean) -> Unit) =
+        NativeToggleRow(context, label(title), detail?.let { label(it, NativeTypographyRole.BODY_MEDIUM) },
+            NativeMaterialSwitchView(context, ui.colors.switchPalette), onChanged = {
+                if (!binding && !closed) changed(it)
+            })
+
+    private fun group(row: NativeToggleRow) = appearance.groupSurfaces.settingsGroup.create(context).apply {
+        addRow(row, NativeGroupLayout.LayoutParams(-1, -2))
     }
 
-    private fun checkColors() = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(colors.primary, colors.onSurfaceVariant),
-    )
+    fun bindAppearance() {
+        if (closed) return
+        ui = context.reverbUiEnvironment()
+        for ((text, role) in labels) {
+            text.setTypography(appearance.typography[role], ui.textDensity, ui.fontResolver)
+            text.setTextColor(if (role == NativeTypographyRole.BODY_MEDIUM) ui.colors.settingsControls.muted else ui.colors.settingsControls.content)
+        }
+        appearance.groupSurfaces.settingsGroup.bind(signatureGroup, ui.colors)
+        appearance.groupSurfaces.settingsGroup.bind(htmlGroup, ui.colors)
+        fieldGroup.bindPalette(ui.colors)
+        clear.bindTypography(ui.textDensity, ui.fontResolver)
+        clear.bind(context.getString(R.string.account_settings_signature_clear_label), true, ui.colors.buttonPalette)
+        currentState?.let(::bindControls)
+    }
+
+    private fun bindControls(state: AccountSetupCompositionContract.State) {
+        useSignature.bindToggle(state.useSignature, true, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+        html.bindToggle(state.saveSignatureAsHtml, state.useSignature, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+        locations.bind(state.signatureLocations.map { NativeChoice(it.first.toString(), it.second, enabled = state.useSignature) },
+            state.selectedSignatureLocations.first.toString(), ui.colors.settingsControls, ui.textDensity.density)
+    }
 
     override fun close() {
         if (closed) return
         closed = true
+        useSignature.close()
+        html.close()
+        clear.close()
+        locationTarget.close()
         settingsVisibility.close()
         clearVisibility.close()
         previewVisibility.close()
@@ -229,6 +221,6 @@ internal class SignatureContent(
     }
 
     private fun fullWidth() = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    private fun inset() = fullWidth().apply { setMargins(dp(16), dp(8), dp(16), dp(8)) }
+    private fun spaced() = fullWidth().apply { bottomMargin = dp(appearance.settingsSelectors.recordingSection.bodyGapDp) }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
 }

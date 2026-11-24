@@ -9,7 +9,6 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.view.ContextThemeWrapper
-import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -111,8 +110,6 @@ class NativeComposerPaletteTest {
         }
         val unownedBackground = unowned.background
         column.addView(unowned)
-        val divider = View(context)
-        column.addView(divider)
         val buffers = editors.map { it.text }
         ReflectionHelpers.callInstanceMethod<Unit>(host, "onFinishInflate")
         host.dispatchConfigurationChanged(Configuration(context.resources.configuration))
@@ -125,6 +122,5 @@ class NativeComposerPaletteTest {
             assertEquals(palette.selection, editor.highlightColor)
         }
         assertSame(unownedBackground, unowned.background)
-        assertEquals(context.reverbUiEnvironment().colors.border, (divider.background as ColorDrawable).color)
     }
 }

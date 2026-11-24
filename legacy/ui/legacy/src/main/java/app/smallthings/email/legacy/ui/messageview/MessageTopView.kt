@@ -135,9 +135,14 @@ class MessageTopView(
     }
 
     private fun resetAndPrepareMessageView(messageViewInfo: MessageViewInfo) {
-        downloadRemainderButton.visibility = GONE
+        hideContentActions()
         releaseMessageContent()
         setShowDownloadButton(messageViewInfo)
+    }
+
+    private fun hideContentActions() {
+        hideShowPicturesButton()
+        messageHeaderView.hideAttachmentSummary()
     }
 
     fun releaseMessageContent() {
@@ -364,6 +369,7 @@ class MessageTopView(
     }
 
     fun setToLoadingState() {
+        hideContentActions()
         viewAnimator.displayedChild = 0
         progressBar.progress = 0
         isShowingProgress = false
