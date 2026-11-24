@@ -1,6 +1,9 @@
 package app.smallthings.email.legacy.mailstore
 
+import android.database.sqlite.SQLiteDatabase
+import app.smallthings.email.compat.legacy.mailstore.toDatabaseFolderType
 import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.legacy.mailstore.folder.OutboxFolderStorage
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Protocols
@@ -58,6 +61,44 @@ class SpecialLocalFoldersCreator(
             }
 
             saveLocalSpecialFolders(account)
+        }
+    }
+
+    /**
+     * Prepares the real store before an imported account is visible. A failed preference commit can leave a
+     * prepared store behind, so a retry reuses the existing local roles without deleting or duplicating data.
+     */
+    internal fun prepareImportedAccount(account: LegacyAccount): LegacyAccount =
+        localStoreProvider.withUnpublishedStore(account.id) { store ->
+            store.database.execute(true) { database ->
+                OutboxFolderStorage.getOrCreate(store, createIfMissing = true)
+                if (account.isPop3()) {
+                    account.copy(
+                        draftsFolderId = findOrCreateLocalFolder(store, database, DRAFTS_FOLDER_NAME, FolderType.DRAFTS),
+                        draftsFolderSelection = SpecialFolderSelection.MANUAL,
+                        sentFolderId = findOrCreateLocalFolder(store, database, SENT_FOLDER_NAME, FolderType.SENT),
+                        sentFolderSelection = SpecialFolderSelection.MANUAL,
+                        trashFolderId = findOrCreateLocalFolder(store, database, TRASH_FOLDER_NAME, FolderType.TRASH),
+                        trashFolderSelection = SpecialFolderSelection.MANUAL,
+                    )
+                } else {
+                    account
+                }
+            }
+        }
+
+    private fun findOrCreateLocalFolder(
+        store: LocalStore,
+        database: SQLiteDatabase,
+        name: String,
+        type: FolderType,
+    ): Long {
+        val existing = database.rawQuery(
+            "SELECT id FROM folders WHERE local_only = 1 AND type = ? ORDER BY id LIMIT 1",
+            arrayOf(type.toDatabaseFolderType()),
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
+        return existing ?: store.createLocalFolder(name, type).also { id ->
+            check(id > 0) { "Could not prepare imported account folder" }
         }
     }
 

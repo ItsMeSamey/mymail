@@ -20,7 +20,7 @@ class SettingsImporterPrivacyInitializationTest : LegacyMailRobolectricTest() {
     private val unifiedInboxConfigurator = mock<UnifiedInboxConfigurator>()
     private val accountSettingsWriter = AccountSettingsWriter(
         accountManager = accountManager,
-        storageProvider = mock(),
+        importedAccountPublisher = mock(),
         localFoldersCreator = mock(),
         clock = mock(),
         generalSettingsManager = mock(),

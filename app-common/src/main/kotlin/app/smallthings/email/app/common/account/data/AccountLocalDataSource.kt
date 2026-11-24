@@ -28,7 +28,7 @@ internal interface AccountLocalDataSource {
      *
      * @param account The [LegacyAccount] to save.
      */
-    fun save(account: LegacyAccount)
+    fun save(account: LegacyAccount, pendingFolderSettings: Map<String, String?> = emptyMap())
 
     /**
      * Deletes the account with the specified [accountId] from persistent storage.

@@ -26,6 +26,7 @@ import app.smallthings.email.feature.account.avatar.DefaultAvatarIconCatalog
 import app.smallthings.email.feature.account.avatar.DefaultAvatarMonogramCreator
 import app.smallthings.email.feature.account.core.AccountCoreExternalContract.AccountProfileLocalDataSource
 import app.smallthings.email.feature.account.storage.legacy.featureAccountStorageLegacyModule
+import app.smallthings.email.legacy.preferences.ImportedAccountPublisher
 import org.koin.android.ext.koin.androidApplication
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.qualifier.named
@@ -69,6 +70,8 @@ internal val appCommonAccountModule = module {
             accountFolderUpdater = get(),
         )
     } bind LegacyAccountManager::class
+
+    single<ImportedAccountPublisher> { get<DefaultLegacyAccountManager>() }
 
     single<AccountProfileLocalDataSource> {
         DefaultAccountProfileLocalDataSource(

@@ -103,6 +103,32 @@ class LegacyAccountLocalDataSourceTest {
     }
 
     @Test
+    fun `imported pending folder and account settings share one commit`() {
+        val account = createFakeAccount(AccountIdFactory.create(), "Imported")
+        val pending = mapOf("${account.id}.INBOX.syncEnabled" to "true")
+        val testSubject = createTestSubject(FakeStorage())
+
+        testSubject.save(account, pending)
+
+        assertThat(fakeStorageProvider.editorCount).isEqualTo(1)
+        assertThat(fakeStorageProvider.committedValues).isEqualTo(pending + ("accountId" to account.id.toString()))
+    }
+
+    @Test
+    fun `failed imported settings commit exposes neither account nor pending folder keys`() {
+        val account = createFakeAccount(AccountIdFactory.create(), "Imported")
+        val pending = mapOf("${account.id}.INBOX.syncEnabled" to "true")
+        fakeStorageProvider.commitSucceeds = false
+        val testSubject = createTestSubject(FakeStorage())
+
+        assertFailure { testSubject.save(account, pending) }.isInstanceOf<IllegalStateException>()
+
+        assertThat(fakeStorageProvider.editorCount).isEqualTo(1)
+        assertThat(fakeStorageProvider.committedValues).isEmpty()
+        assertThat(testSubject.getById(account.id)).isNull()
+    }
+
+    @Test
     fun `save should fail when storage commit fails`() {
         val account = createFakeAccount(AccountIdFactory.create(), "Account")
         fakeStorageProvider.commitSucceeds = false
@@ -234,11 +260,16 @@ class LegacyAccountLocalDataSourceTest {
     private class FakeStorageProvider : StorageProvider {
         lateinit var storageInstance: Storage
         var commitSucceeds = true
+        var editorCount = 0
+            private set
         val committedValues = mutableMapOf<String, String?>()
         val committedRemovals = mutableListOf<String>()
 
         override val storage: Storage get() = storageInstance
-        override fun createStorageEditor(): StorageEditor = FakeStorageEditor(this)
+        override fun createStorageEditor(): StorageEditor {
+            editorCount++
+            return FakeStorageEditor(this)
+        }
     }
 
     private class FakeAccountStorageHandler : AccountStorageHandler {
