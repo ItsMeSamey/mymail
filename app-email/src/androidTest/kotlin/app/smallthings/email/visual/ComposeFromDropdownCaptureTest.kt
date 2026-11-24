@@ -19,6 +19,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import smallthingz.ui.text.view.ParagraphView
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class ComposeFromDropdownCaptureTest {
@@ -70,9 +72,19 @@ class ComposeFromDropdownCaptureTest {
                     val draftField = MessageCompose::class.java.getDeclaredField("draftMessageId").apply { isAccessible = true }
                     val originalAccount = capture.onMain { accountField.get(host) as LegacyAccount }
                     check(originalAccount.id == session.accountId)
+                    var laidOutChoicesChecked = false
                     fun signature(): String {
                         check(accountField.get(host) === originalAccount)
                         check(draftField.get(host) == null)
+                        if (!laidOutChoicesChecked) {
+                            val pane = decor.descendants.filterIsInstance<ViewGroup>().singleOrNull {
+                                it.isAttachedToWindow && it.accessibilityPaneTitle?.toString() == label
+                            }
+                            if (pane != null) {
+                                checkFullIdentityLabels(pane)
+                                laidOutChoicesChecked = true
+                            }
+                        }
                         return listOf(R.id.upper_signature, R.id.lower_signature)
                             .map { host.findViewById<EditText>(it).text.toString() }
                             .single { it == FIRST || it == SECOND }
@@ -80,6 +92,9 @@ class ComposeFromDropdownCaptureTest {
                     capture.onMain {
                         decor.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                         check(signature() == FIRST)
+                        val width = host.findViewById<View>(R.id.identity_dropdown).width
+                        val minimum = (160f * host.resources.displayMetrics.density).roundToInt()
+                        check(width >= minimum) { "The From picker is too narrow for the device fixture." }
                         check(host.findViewById<View>(R.id.reply_to_wrapper).visibility == View.GONE)
                     }
                     session.assertOwnedAccountsOnly()
@@ -91,6 +106,7 @@ class ComposeFromDropdownCaptureTest {
                     capture.onMain {
                         IsolatedVisualDisplay.beforeLocalInput(host, decor)
                         check(signature() == FIRST)
+                        check(laidOutChoicesChecked)
                         check(host.findViewById<View>(R.id.reply_to_expander).performClick())
                         check(host.findViewById<View>(R.id.reply_to_wrapper).isShown)
                         check(decor.descendants.none { it.accessibilityPaneTitle?.toString() == label })
@@ -114,6 +130,22 @@ class ComposeFromDropdownCaptureTest {
             }
         } finally {
             try { session.close() } finally { pm.setComponentEnabledSetting(component, initial, PackageManager.DONT_KILL_APP) }
+        }
+    }
+
+    private fun checkFullIdentityLabels(pane: ViewGroup) {
+        val labels = pane.descendants.filterIsInstance<ParagraphView>().toList()
+        for (identity in listOf("Personal <one@example.invalid>", "Projects <two@example.invalid>")) {
+            val value = labels.single { it.getText() == identity }
+            val paragraph = checkNotNull(value.currentParagraph)
+            check(!paragraph.didExceedMaxLines && paragraph.lineCount > 0) { "A sender choice was clipped." }
+            check(paragraph.getLineEnd(paragraph.lineCount - 1) == identity.length)
+            check(paragraph.height <= value.height - value.paddingTop - value.paddingBottom + 1f)
+            val width = value.width - value.paddingLeft - value.paddingRight
+            for (line in 0 until paragraph.lineCount) {
+                check(!paragraph.isLineEllipsized(line))
+                check(paragraph.getLineLeft(line) >= -1f && paragraph.getLineRight(line) <= width + 1f)
+            }
         }
     }
 

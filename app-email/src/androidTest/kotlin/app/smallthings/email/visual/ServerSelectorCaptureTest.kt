@@ -133,7 +133,7 @@ class ServerSelectorCaptureTest {
     }
 
     private fun ViewGroup.getDropdownByTitle(title: String) = descendants.filterIsInstance<NativeDropdown<*>>().firstOrNull { field ->
-        field.descendants.any { it.contentDescription?.toString() == title || it is ParagraphView && it.getText().toString() == title }
+        field.isShown && field.descendants.any { it.contentDescription?.toString() == title || it is ParagraphView && it.getText().toString() == title }
     }
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {

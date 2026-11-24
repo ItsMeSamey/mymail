@@ -1,23 +1,26 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.common
 
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
-import android.os.Looper
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
+import java.time.Duration
+import kotlin.math.abs
 import kotlin.test.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import org.robolectric.Shadows.shadowOf
-import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeSegmentedChoice
 
@@ -94,40 +97,70 @@ class NativeServerChoiceFieldTest {
         val labels = mapOf(ServerChoice.FIRST to "None", ServerChoice.SECOND to "StartTLS", ServerChoice.THIRD to "SSL/TLS")
         val field = NativeServerChoiceField(activity, dropdowns, activity, "Security", { labels.keys.toList() },
             { ServerChoice.THIRD }, labels::getValue, { requests += it })
+        val wasPaused = ShadowChoreographer.isPaused()
+        val previousDelay = ShadowChoreographer.getFrameDelay()
+        val frame = Duration.ofMillis(16)
         try {
+            // Focus the host before pausing vsync. Each stepped callback gets a later frame timestamp.
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(frame)
+            fun awaitFrames(reason: String, ready: () -> Boolean) {
+                repeat(40) {
+                    if (ready()) return
+                    shadowOf(Looper.getMainLooper()).idleFor(frame)
+                }
+                check(ready()) { reason }
+            }
             activity.setContentView(field)
-            hostContent.measure(
-                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
-            )
-            hostContent.layout(0, 0, 1080, 1920)
             val dropdown = field.descendants().filterIsInstance<NativeDropdown<*>>().single()
-            assertThat(dropdown.isShown).isTrue()
+            awaitFrames("Dropdown must be laid out in the real content window") {
+                dropdown.isShown && dropdown.width > 0 && dropdown.height > 0 && !dropdown.isLayoutRequested
+            }
             assertThat(field.choices().isShown).isEqualTo(false)
-            assertThat(dropdown.performClick()).isTrue()
-            assertThat(dropdowns.isExpanded).isTrue()
             fun overlay() = hostContent.getChildAt(hostContent.childCount - 1) as ViewGroup
             fun key(code: Int) {
-                overlay().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
-                overlay().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
-                repeat(24) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16)) }
+                val pane = overlay()
+                assertThat(pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))).isTrue()
+                assertThat(pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))).isTrue()
             }
-            key(KeyEvent.KEYCODE_DPAD_UP)
+            fun browseToStartTls(): View {
+                assertThat(dropdown.performClick()).isTrue()
+                assertThat(dropdowns.isExpanded).isTrue()
+                val rows = overlay().descendants().filterIsInstance<NativeDropdown<*>>().toList()
+                val original = rows.single { it.isSelected }
+                val target = rows.single { it.createAccessibilityNodeInfo().contentDescription == "StartTLS" }
+                // The wheel rotates its option order when the anchor is near a window edge.
+                val steps = rows.indexOf(target) - rows.indexOf(original)
+                check(steps != 0)
+                val direction = if (steps < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+                repeat(abs(steps)) { key(direction) }
+                val anchor = IntArray(2).also(dropdown::getLocationOnScreen)
+                val position = IntArray(2)
+                awaitFrames("StartTLS must be actionable at the anchor") {
+                    target.getLocationOnScreen(position)
+                    target.isShown && target.isFocusable && target.importantForAccessibility ==
+                        View.IMPORTANT_FOR_ACCESSIBILITY_YES && position.contentEquals(anchor)
+                }
+                return target
+            }
+
+            browseToStartTls()
             assertThat(requests).isEqualTo(emptyList<ServerChoice>())
             key(KeyEvent.KEYCODE_BACK)
-            assertThat(dropdowns.isExpanded).isEqualTo(false)
+            awaitFrames("Back must release the overlay") { !dropdowns.isExpanded }
             assertThat(requests).isEqualTo(emptyList<ServerChoice>())
-            assertThat(dropdown.performClick()).isTrue()
-            val option = overlay().descendants().filterIsInstance<NativeDropdown<*>>().first {
-                it.createAccessibilityNodeInfo().contentDescription == "StartTLS"
-            }
-            assertThat(option.performClick()).isTrue()
+            assertThat(browseToStartTls().performClick()).isTrue()
             assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
         } finally {
-            field.close()
-            dropdowns.close()
-            activity.setContentView(FrameLayout(activity))
-            controller.pause().stop().destroy()
+            try {
+                field.close()
+                dropdowns.close()
+                activity.setContentView(FrameLayout(activity))
+                controller.pause().stop().destroy()
+            } finally {
+                ShadowChoreographer.setFrameDelay(previousDelay)
+                ShadowChoreographer.setPaused(wasPaused)
+            }
         }
     }
 
