@@ -6,9 +6,12 @@ import app.smallthings.email.legacy.ui.base.locale.SystemLocaleChangeListener
 import app.smallthings.email.legacy.ui.base.locale.SystemLocaleManager
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.update
@@ -25,6 +28,8 @@ class AppLanguageManager(
     private val displayCoreSettingsPreferenceManager: DisplayCoreSettingsPreferenceManager,
 ) {
     private var currentOverrideLocale: Locale? = null
+    private var appliedLanguage: String? = null
+    private var languageUpdates: Job? = null
     private val _overrideLocale = MutableSharedFlow<Locale?>(replay = 1)
     private val _appLocale = MutableSharedFlow<Locale>(replay = 1)
     val overrideLocale: Flow<Locale?> = _overrideLocale
@@ -37,7 +42,15 @@ class AppLanguageManager(
     }
 
     fun init() {
-        setLocale(getAppLanguage())
+        applyConfiguredLanguage()
+        if (languageUpdates == null) {
+            languageUpdates = coroutineScope.launch {
+                displayCoreSettingsPreferenceManager.getConfigFlow()
+                    .map { it.appLanguage }
+                    .distinctUntilChanged()
+                    .collect { applyConfiguredLanguage() }
+            }
+        }
     }
 
     fun getOverrideLocale(): Locale? = currentOverrideLocale
@@ -47,14 +60,20 @@ class AppLanguageManager(
     }
 
     fun setAppLanguage(appLanguage: String) {
-        if (appLanguage == getAppLanguage()) {
-            return
+        if (appLanguage != getAppLanguage()) {
+            displayCoreSettingsPreferenceManager.update { displayCoreSettings ->
+                displayCoreSettings.copy(appLanguage = appLanguage)
+            }
         }
-        displayCoreSettingsPreferenceManager.update { displayCoreSettings ->
-            displayCoreSettings.copy(appLanguage = appLanguage)
-        }
+        applyConfiguredLanguage()
+    }
+
+    private fun applyConfiguredLanguage() {
+        val appLanguage = getAppLanguage()
+        if (appLanguage == appliedLanguage) return
 
         setLocale(appLanguage)
+        appliedLanguage = appLanguage
     }
 
     fun applyOverrideLocale() {
