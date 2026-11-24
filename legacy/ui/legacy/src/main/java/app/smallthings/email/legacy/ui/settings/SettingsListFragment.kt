@@ -50,7 +50,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
 
         initializeSettingsList(recyclerView = view.findViewById(R.id.settings_list))
-        populateSettingsList()
+        observeAccounts()
     }
 
     private fun initializeSettingsList(recyclerView: RecyclerView) {
@@ -81,11 +81,14 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         touchHelper.attachToRecyclerView(recyclerView)
     }
 
-    private fun populateSettingsList() {
-        viewModel.accounts.observeNotNull(this) { accounts ->
+    private fun observeAccounts() {
+        var displayedAccounts = viewModel.accounts.value.orEmpty()
+        populateSettingsList(displayedAccounts)
+        viewModel.accounts.observeNotNull(viewLifecycleOwner) { accounts ->
             if (accounts.isEmpty()) {
                 launchOnboarding()
-            } else {
+            } else if (accounts != displayedAccounts) {
+                displayedAccounts = accounts
                 populateSettingsList(accounts)
             }
         }

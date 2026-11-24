@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout="@layout/preference_reverb"
+    android:icon="@drawable/ic_touch_app"
+    android:key="interaction_preferences"
+    android:title="@string/interaction_preferences"
+    app:settingsSearchIgnore="true"
+    >
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        android:dialogTitle="@string/general_settings_post_remove_action_title"
+        android:entries="@array/post_remove_navigation_entries"
+        android:entryValues="@array/post_remove_navigation_values"
+        android:key="post_remove_navigation"
+        android:title="@string/general_settings_post_remove_action_title"
+        app:useSimpleSummaryProvider="true"
+        />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        android:dialogTitle="@string/general_settings_post_mark_as_unread_action_title"
+        android:entries="@array/post_mark_as_unread_navigation_entries"
+        android:entryValues="@array/post_mark_as_unread_navigation_values"
+        android:key="post_mark_as_unread_navigation"
+        android:title="@string/general_settings_post_mark_as_unread_action_title"
+        app:useSimpleSummaryProvider="true"
+        />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbMultiSelectPreference
+        android:dialogTitle="@string/global_settings_confirm_actions_title"
+        android:entries="@array/confirm_action_entries"
+        android:entryValues="@array/confirm_action_values"
+        android:key="confirm_actions"
+        android:summary="@string/global_settings_confirm_actions_summary"
+        android:title="@string/global_settings_confirm_actions_title"
+        />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        android:dialogTitle="@string/general_settings_right_swipe_title"
+        android:entries="@array/swipe_action_names"
+        android:entryValues="@array/swipe_action_values"
+        android:key="swipe_action_right"
+        app:useSimpleSummaryProvider="true"
+        android:title="@string/general_settings_right_swipe_title"
+        />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        android:dialogTitle="@string/general_settings_left_swipe_title"
+        android:entries="@array/swipe_action_names"
+        android:entryValues="@array/swipe_action_values"
+        android:key="swipe_action_left"
+        app:useSimpleSummaryProvider="true"
+        android:title="@string/general_settings_left_swipe_title"
+        />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
+        android:key="privacy_incognito_keyboard"
+        android:summary="@string/global_settings_privacy_incognito_keyboard_detail"
+        android:title="@string/global_settings_privacy_incognito_keyboard"
+        />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
+        android:key="notification_actions_settings"
+        android:title="@string/notification_actions_settings_title"
+        android:summary="@string/notification_actions_settings_summary"
+        />
+
+</PreferenceScreen>

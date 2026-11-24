@@ -13,6 +13,7 @@ import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.*
 import smallthingz.ui.text.NativeTypographyRole
+import smallthingz.ui.text.style.TextOverflow
 import smallthingz.ui.text.view.ParagraphView
 
 /** Preference continues to own persisted values, dependencies, validation and search identity. */
@@ -31,12 +32,31 @@ open class ReverbListPreference @JvmOverloads constructor(
     override fun onBindViewHolder(holder: PreferenceViewHolder) { super.onBindViewHolder(holder); bindNative(holder, this) }
 }
 
-class ReverbCheckBoxPreference @JvmOverloads constructor(
+class ReverbDropdownPreference @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = androidx.preference.R.attr.dialogPreferenceStyle,
+    defStyleRes: Int = 0,
+) : ReverbListPreference(context, attrs, defStyleAttr, defStyleRes)
+
+open class ReverbCheckBoxPreference @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.preference.R.attr.checkBoxPreferenceStyle, defStyleRes: Int = 0,
 ) : CheckBoxPreference(context, attrs, defStyleAttr, defStyleRes) {
     init { layoutResource = R.layout.preference_reverb }
     override fun onBindViewHolder(holder: PreferenceViewHolder) { super.onBindViewHolder(holder); bindNative(holder, this) }
+}
+
+class ReverbDependentCheckBoxPreference @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = androidx.preference.R.attr.checkBoxPreferenceStyle,
+    defStyleRes: Int = 0,
+) : ReverbCheckBoxPreference(context, attrs, defStyleAttr, defStyleRes) {
+    override fun onDependencyChanged(dependency: Preference, disableDependent: Boolean) {
+        super.onDependencyChanged(dependency, disableDependent)
+        isVisible = !disableDependent
+    }
 }
 
 class ReverbSwitchPreference @JvmOverloads constructor(
@@ -86,6 +106,7 @@ private class ReverbPreferenceContent(
     context: Context,
     private val preferenceView: View,
 ) : FrameLayout(context), ReverbPanelContent {
+    private var ui = context.reverbUiEnvironment()
     private var preference: Preference? = null
     private var currentKind: String? = null
     private var actionOnly = false
@@ -98,15 +119,18 @@ private class ReverbPreferenceContent(
     private var segments: NativeSegmentedControl? = null
     private var target: ReverbSegmentedTouchTarget? = null
     private var dropdown: NativeDropdown<String>? = null
+    private var dropdownPopup: ReverbPreferenceDropdown? = null
 
     init { filterTouchesWhenObscured = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     fun bind(next: Preference, forceAction: Boolean = false) {
+        if (preference !== next || !next.isEnabled) closeDropdown()
         preference = next
         actionOnly = forceAction
         val kind = when {
             forceAction -> "action"
             next is TwoStatePreference -> if (next.summary.isNullOrEmpty()) "toggle" else "toggle_detail"
+            next is ReverbDropdownPreference -> "dropdown"
             // These contextual navigation choices need a full row rather than a compact accessory.
             next is ListPreference && (
                 next.key == "post_remove_navigation" || next.key == "post_mark_as_unread_navigation"
@@ -123,7 +147,7 @@ private class ReverbPreferenceContent(
         val next = NativeGroupEdges(first, last)
         if (edges != next) {
             edges = next
-            paint()
+            bindPanel()
         }
     }
 
@@ -135,7 +159,6 @@ private class ReverbPreferenceContent(
     }
 
     private fun create(kind: String) {
-        val ui = context.reverbUiEnvironment()
         val container = ui.appearance.groupSurfaces.settingsGroup.create(context)
         group = container
         val control: View = when (kind) {
@@ -155,13 +178,22 @@ private class ReverbPreferenceContent(
             }
             "dropdown" -> {
                 val label = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-                    ui.textDensity, ui.fontResolver, ui.colors.muted)
+                    ui.textDensity, ui.fontResolver, ui.colors.muted).apply {
+                    setTextLayout(softWrap = true, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 val value = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-                    ui.textDensity, ui.fontResolver, ui.colors.ink)
+                    ui.textDensity, ui.fontResolver, ui.colors.ink).apply {
+                    setTextLayout(softWrap = true, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 val arrow = ImageView(context).apply { setImageDrawable(context.nativeExpandMoreIcon()) }
                 NativeDropdown<String>(context, label, value,
                     NativeDropdownIcon(arrow) { arrow.setColorFilter(it) }, dropdownColors(), inputRoot = { rootView },
-                    onBinding = { _, _ -> }, open = { _, _ -> dispatchPreferenceClick() },
+                    onBinding = { _, _ -> },
+                    open = { anchor, _ ->
+                        val selected = preference
+                        if (selected is ReverbDropdownPreference) showDropdown(anchor, selected)
+                        else dispatchPreferenceClick()
+                    },
                 ).also { dropdown = it }
             }
             else -> NativeSettingsRow(context, ui.colors.settingsControls).also { row ->
@@ -189,17 +221,20 @@ private class ReverbPreferenceContent(
         addView(container, LayoutParams(-1, -2))
     }
 
-    private fun paint() {
-        val selected = preference ?: return
-        val ui = context.reverbUiEnvironment()
+    private fun bindPanel() {
         val layout = ui.appearance.settingsSelectors.retentionSection
         val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
         setPaddingRelative(side, 0, side, if (edges.last) (layout.stackedGapDp * ui.textDensity.density).toInt() else 0)
         group?.let {
-            ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors)
             it.setJoinedEdges(edges)
             it.setJoinedSeparatorColor(ui.colors.border)
         }
+    }
+
+    private fun paint() {
+        val selected = preference ?: return
+        group?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
+        bindPanel()
         isEnabled = selected.isEnabled
         title?.apply {
             setText(selected.title?.toString().orEmpty())
@@ -235,8 +270,10 @@ private class ReverbPreferenceContent(
                     bindTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
                         ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
                     bindDescription(selected.title)
+                    val expanded = dropdownPopup != null ||
+                        (selected as? ReverbListPreference)?.isChoiceSheetOpen == true
                     bind(NativeDropdownContent(selected.title?.toString().orEmpty(), current, ids) { labels[ids.indexOf(it)] },
-                        expanded = (selected as? ReverbListPreference)?.isChoiceSheetOpen == true, palette = dropdownColors())
+                        expanded = expanded, palette = dropdownColors())
                     // NativeDropdown.bind publishes its activation state; dependency state wins last.
                     isEnabled = selected.isEnabled
                 }
@@ -244,13 +281,49 @@ private class ReverbPreferenceContent(
         }
     }
 
-    private fun dropdownColors(): NativeDropdownColors = context.reverbUiEnvironment().colors.let {
+    private fun showDropdown(anchor: View, selected: ReverbDropdownPreference) {
+        if (!selected.isEnabled || !selected.isSelectable || !anchor.isAttachedToWindow ||
+            !anchor.isShown || dropdownPopup != null
+        ) return
+        val opened = ReverbPreferenceDropdown(anchor, selected, ui) { closed ->
+            if (dropdownPopup === closed) {
+                dropdownPopup = null
+                paint()
+            }
+        }
+        dropdownPopup = opened
+        paint()
+        opened.show()
+    }
+
+    private fun closeDropdown() {
+        val opened = dropdownPopup
+        dropdownPopup = null
+        opened?.close()
+    }
+
+    private fun dropdownColors(): NativeDropdownColors = ui.colors.let {
         NativeDropdownColors(it.field, it.raised, it.muted, it.ink, it.border)
     }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); preference?.let { bind(it, actionOnly) } }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); paint() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (group == null) {
+            ui = context.reverbUiEnvironment()
+            preference?.let { bind(it, actionOnly) }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        closeDropdown()
+        ui = context.reverbUiEnvironment()
+        paint()
+    }
+
     override fun onDetachedFromWindow() { retire(); super.onDetachedFromWindow() }
     private fun retire() {
+        closeDropdown()
         target?.close()
         dropdown?.close()
         toggle?.close()

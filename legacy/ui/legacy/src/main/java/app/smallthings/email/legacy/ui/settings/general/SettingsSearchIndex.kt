@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.settings.general
 
 import android.content.Context
 import android.content.res.XmlResourceParser
+import androidx.annotation.XmlRes
 import app.smallthings.email.legacy.ui.R
 import java.util.Locale
 import org.xmlpull.v1.XmlPullParser
@@ -55,11 +56,15 @@ internal class SettingsSearchIndex(
 
     private data class Parent(val depth: Int, val title: String?, val screen: String?, val excluded: Boolean)
 
-    private fun read(): List<SettingsSearchEntry> = buildList {
-        val parents = mutableListOf<Parent>()
-        context.resources.getXml(R.xml.general_settings).use { parser ->
+    private fun read(): List<SettingsSearchEntry> = buildList { readScreen(R.xml.general_settings, emptyList(), this) }
+
+    private fun readScreen(@XmlRes xml: Int, ancestors: List<Parent>, results: MutableList<SettingsSearchEntry>) {
+        val parents = ancestors.toMutableList()
+        val startDepth = ancestors.lastOrNull()?.depth ?: 0
+        context.resources.getXml(xml).use { parser ->
             var event = parser.eventType
             while (event != XmlPullParser.END_DOCUMENT) {
+                val depth = startDepth + parser.depth
                 if (event == XmlPullParser.START_TAG) {
                     val type = parser.name.substringAfterLast('.')
                     val screen = type == "PreferenceScreen"
@@ -68,22 +73,39 @@ internal class SettingsSearchIndex(
                     val title = parser.text(ANDROID, "title")
                     val excluded = parents.any { it.excluded } ||
                         (!debugBuild && key in GeneralSettingsActivity.DEBUG_PREFERENCE_KEYS) ||
-                        (fontsDisabled && key == "font_size")
-                    if (!excluded && !category && !key.isNullOrEmpty() &&
-                        !parser.getAttributeBooleanValue(APP, "settingsSearchIgnore", false) && !title.isNullOrEmpty()
-                    ) {
-                        val summary = if (parser.getAttributeValue(APP, "settingsSearchSummary") != null)
-                            parser.text(APP, "settingsSearchSummary") else parser.text(ANDROID, "summary")
-                        val values = parser.getAttributeResourceValue(ANDROID, "entries", 0)
-                        add(SettingsSearchEntry(
-                            key, parents.lastOrNull { it.screen != null }?.screen, title,
-                            summary?.takeIf { it.isNotEmpty() },
-                            parents.mapNotNull { it.title?.takeIf(String::isNotEmpty) }.joinToString(" > "),
-                            if (values != 0) context.resources.getStringArray(values).joinToString(",") else null,
-                        ))
+                        (fontsDisabled && key == GeneralSettingsSection.Fonts.key)
+                    val section = if (screen && parser.depth > 1) GeneralSettingsSection.fromKey(key) else null
+                    if (section != null) {
+                        if (!excluded) readScreen(section.preferences, parents, results)
+                    } else {
+                        if (!excluded && !category && !key.isNullOrEmpty() && !title.isNullOrEmpty() &&
+                            !parser.getAttributeBooleanValue(APP, "settingsSearchIgnore", false)
+                        ) {
+                            val summary = if (parser.getAttributeValue(APP, "settingsSearchSummary") != null) {
+                                parser.text(APP, "settingsSearchSummary")
+                            } else {
+                                parser.text(ANDROID, "summary")
+                            }
+                            val values = parser.getAttributeResourceValue(ANDROID, "entries", 0)
+                            results.add(
+                                SettingsSearchEntry(
+                                    key = key,
+                                    screen = parents.lastOrNull { it.screen != null }?.screen,
+                                    title = title,
+                                    summary = summary?.takeIf { it.isNotEmpty() },
+                                    breadcrumbs = parents.mapNotNull { it.title?.takeIf(String::isNotEmpty) }
+                                        .joinToString(" > "),
+                                    entries = if (values != 0) {
+                                        context.resources.getStringArray(values).joinToString(",")
+                                    } else {
+                                        null
+                                    },
+                                ),
+                            )
+                        }
+                        if (screen || category) parents += Parent(depth, title, key.takeIf { screen }, excluded)
                     }
-                    if (screen || category) parents += Parent(parser.depth, title, key.takeIf { screen }, excluded)
-                } else if (event == XmlPullParser.END_TAG && parents.lastOrNull()?.depth == parser.depth) {
+                } else if (event == XmlPullParser.END_TAG && parents.lastOrNull()?.depth == depth) {
                     parents.removeAt(parents.lastIndex)
                 }
                 event = parser.next()

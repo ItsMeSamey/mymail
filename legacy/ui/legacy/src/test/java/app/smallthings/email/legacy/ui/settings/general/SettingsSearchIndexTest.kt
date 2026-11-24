@@ -34,7 +34,8 @@ class SettingsSearchIndexTest {
     @Test fun disabledFontConfigurationExcludesItsWholeSubtree() {
         val available = SettingsSearchIndex(context, false, false)
         val disabled = SettingsSearchIndex(context, false, true)
-        assertTrue(available.entries.any { it.key == "message_list_subject_font" })
+        assertNotNull(available.find("font_size", "display_preferences"))
+        assertNotNull(available.find("message_list_subject_font", "font_size"))
         assertFalse(disabled.entries.any { it.screen == "font_size" || it.key == "font_size" })
         assertTrue(disabled.entries.any { it.key == "theme" })
     }
