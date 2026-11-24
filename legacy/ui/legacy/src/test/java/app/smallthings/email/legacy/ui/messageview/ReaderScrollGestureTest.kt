@@ -26,8 +26,7 @@ class ReaderScrollGestureTest : RobolectricTest() {
             val scroll = page(activity.get())
             activity.get().setContentView(scroll)
             layout(scroll)
-            val web = scroll.findViewById<WebView>(R.id.message_content)
-            assertTrue("Reader body must have laid-out content", web.width > 0 && web.height > 0)
+            layoutMeasuredBody(scroll)
             scroll.scrollTo(0, 60)
             // The body starts 140 pixels below the viewport top after the 60 pixel scroll.
             assertTrue(interceptsDrag(scroll, 110))
@@ -85,8 +84,7 @@ class ReaderScrollGestureTest : RobolectricTest() {
             root.addView(page, -1, -1)
             activity.setContentView(root)
             layout(root)
-            val web = scroll.findViewById<WebView>(R.id.message_content)
-            assertTrue("Reader body must have laid-out content", web.width > 0 && web.height > 0)
+            val web = layoutMeasuredBody(scroll)
             val origin = IntArray(2)
             root.getLocationOnScreen(origin)
             fun hits(x: Int, y: Int) = root.hitsVisibleBody(web, (origin[0] + x).toFloat(), (origin[1] + y).toFloat())
@@ -120,6 +118,19 @@ class ReaderScrollGestureTest : RobolectricTest() {
                 View.resolveSize(suggestedMinimumHeight, heightMeasureSpec),
             )
         }
+    }
+
+    private fun layoutMeasuredBody(scroll: NonLockingScrollView): WebView {
+        val web = scroll.findViewById<WebView>(R.id.message_content)
+        val host = web.parent as FrameLayout
+        assertTrue("Fixture parent must allocate the body", host.width > 0 && host.height > 0)
+        assertTrue("Measured body must fill its parent", web.measuredWidth == host.width && web.measuredHeight == host.height)
+        // This Robolectric provider measures the body but leaves its frame empty after View.layout().
+        // Keep its parent-established origin and install only the measured width and height.
+        web.right = web.left + web.measuredWidth
+        web.bottom = web.top + web.measuredHeight
+        assertTrue("Reader body must have laid-out content", web.width == host.width && web.height == host.height)
+        return web
     }
 
     private class CountingScroll(context: Context) : NonLockingScrollView(context) {
