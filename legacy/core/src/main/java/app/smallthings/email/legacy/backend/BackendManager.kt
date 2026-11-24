@@ -15,6 +15,15 @@ class BackendManager(
     private val backendCache = mutableMapOf<AccountId, BackendContainer>()
     private val listeners = CopyOnWriteArraySet<BackendChangedListener>()
 
+    fun supportsScopedFolderDeletion(account: LegacyAccount): Boolean =
+        backendFactories[account.incomingServerSettings.type] is SnapshotFolderDeleteFactory
+
+    fun deleteAllMessages(account: LegacyAccount, folderServerId: String): Boolean {
+        val factory = backendFactories[account.incomingServerSettings.type] as? SnapshotFolderDeleteFactory ?: return false
+        factory.deleteAllMessages(account, folderServerId)
+        return true
+    }
+
     fun getBackend(accountId: AccountId): Backend {
         val newBackend = synchronized(backendCache) {
             val container = backendCache[accountId]
@@ -84,4 +93,10 @@ private data class BackendContainer(
 
 fun interface BackendChangedListener {
     fun onBackendChanged(accountId: AccountId)
+}
+
+
+/** Destructive replay must use the account that passed the command's mailbox checks. */
+interface SnapshotFolderDeleteFactory {
+    fun deleteAllMessages(account: LegacyAccount, folderServerId: String)
 }

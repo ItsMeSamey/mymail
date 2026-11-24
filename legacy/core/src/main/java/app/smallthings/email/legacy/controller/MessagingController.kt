@@ -15,6 +15,7 @@ import app.smallthings.email.compat.legacy.message.controller.MessagingControlle
 import app.smallthings.email.compat.legacy.message.controller.MessagingListener
 import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener
 import app.smallthings.email.legacy.LegacyMail
+import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.backend.api.Backend
 import app.smallthings.email.legacy.backend.api.SyncConfig
@@ -2414,115 +2415,107 @@ class MessagingController internal constructor(
         }
     }
 
-    @Throws(MessagingException::class)
-    fun processPendingEmptySpam(accountId: AccountId) {
-        val account = accountManager.findById(accountId)
-        if (account == null || !account.hasSpamFolder()) {
-            return
-        }
+    fun processPendingEmptySpam(
+        accountId: AccountId,
+        folderId: Long,
+        folderServerId: String?,
+        mailboxScope: IncomingMailboxScope?,
+    ) {
+        processPendingEmptyFolder(accountId, folderId, folderServerId, mailboxScope, spam = true)
+    }
 
-        val spamFolderId = account.spamFolderId ?: return
+    fun processPendingEmptyTrash(
+        accountId: AccountId,
+        folderId: Long,
+        folderServerId: String?,
+        mailboxScope: IncomingMailboxScope?,
+    ) {
+        processPendingEmptyFolder(accountId, folderId, folderServerId, mailboxScope, spam = false)
+    }
 
-        val localStore = localStoreProvider.getInstance(accountId)
-        val folder = localStore.getFolder(spamFolderId)
-        folder.open()
-        val spamFolderServerId = folder.serverId
-
-        val backend = getBackend(accountId)
-        backend.deleteAllMessages(spamFolderServerId)
-
-        // Remove all messages marked as deleted
-        folder.destroyDeletedMessages()
-
+    private fun processPendingEmptyFolder(
+        accountId: AccountId,
+        folderId: Long,
+        folderServerId: String?,
+        mailboxScope: IncomingMailboxScope?,
+        spam: Boolean,
+    ) {
+        val (account, folder) = resolveEmptyFolder(accountId, folderId, folderServerId, mailboxScope, spam) ?: return
+        if (folder.isLocalOnly || !backendManager.deleteAllMessages(account, folder.serverId)) return
+        val (_, currentFolder) = resolveEmptyFolder(accountId, folderId, folderServerId, mailboxScope, spam) ?: return
+        currentFolder.destroyDeletedMessages()
         compact(accountId)
     }
 
-    fun emptySpam(accountId: AccountId, listener: MessagingListener?) {
-        putBackground("emptySpam", listener) {
-            try {
-                val account = accountManager.findById(accountId) ?: return@putBackground
-                val spamFolderId = account.spamFolderId
-                if (spamFolderId == null) {
-                    logger.warn(TAG) { "No Spam folder configured. Can't empty spam." }
-                    return@putBackground
-                }
+    private fun resolveEmptyFolder(
+        accountId: AccountId,
+        folderId: Long,
+        folderServerId: String?,
+        mailboxScope: IncomingMailboxScope?,
+        spam: Boolean,
+    ): Pair<LegacyAccount, LocalFolder>? {
+        // Older queued commands had no target. Never infer one from a later account setting.
+        if (folderId <= 0 || folderServerId.isNullOrEmpty()) return null
+        val account = accountManager.findById(accountId) ?: return null
+        if (!account.isFinishedSetup || mailboxScope?.matches(account) != true) return null
+        val configuredId = if (spam) account.spamFolderId else account.trashFolderId
+        if (configuredId != folderId) return null
 
-                val localStore = localStoreProvider.getInstance(accountId)
-                val localFolder = localStore.getFolder(spamFolderId)
-                localFolder.open()
-
-                localFolder.destroyLocalOnlyMessages()
-                localFolder.setFlags(setOf(Flag.DELETED), true)
-
-                for (l in listeners) {
-                    l.folderStatusChanged(accountId, spamFolderId)
-                }
-
-                val command = PendingEmptySpam.create()
-                queuePendingCommand(accountId, command)
-                processPendingCommands(accountId)
-            } catch (e: Exception) {
-                logger.error(TAG, e) { "emptySpam failed" }
-            }
-        }
-    }
-
-    @Throws(MessagingException::class)
-    fun processPendingEmptyTrash(accountId: AccountId) {
-        val account = accountManager.findById(accountId)
-        if (account == null || !account.hasTrashFolder()) {
-            return
-        }
-
-        val trashFolderId = account.trashFolderId ?: return
-
-        val localStore = localStoreProvider.getInstance(accountId)
-        val folder = localStore.getFolder(trashFolderId)
+        val folder = localStoreProvider.getInstance(accountId).getFolder(folderId)
+        if (!folder.exists()) return null
         folder.open()
-        val trashFolderServerId = folder.serverId
-
-        val backend = getBackend(accountId)
-        backend.deleteAllMessages(trashFolderServerId)
-
-        // Remove all messages marked as deleted
-        folder.destroyDeletedMessages()
-
-        compact(accountId)
+        return if (folder.serverId == folderServerId) account to folder else null
     }
 
-    fun emptyTrash(accountId: AccountId, listener: MessagingListener?) {
-        putBackground("emptyTrash", listener) {
+    fun emptySpam(
+        accountId: AccountId,
+        folderId: Long,
+        folderServerId: String,
+        mailboxScope: IncomingMailboxScope,
+        listener: MessagingListener?,
+    ) {
+        emptyFolder(accountId, folderId, folderServerId, mailboxScope, spam = true, listener)
+    }
+
+    fun emptyTrash(
+        accountId: AccountId,
+        folderId: Long,
+        folderServerId: String,
+        mailboxScope: IncomingMailboxScope,
+        listener: MessagingListener?,
+    ) {
+        emptyFolder(accountId, folderId, folderServerId, mailboxScope, spam = false, listener)
+    }
+
+    private fun emptyFolder(
+        accountId: AccountId,
+        folderId: Long,
+        folderServerId: String,
+        mailboxScope: IncomingMailboxScope,
+        spam: Boolean,
+        listener: MessagingListener?,
+    ) {
+        putBackground(if (spam) "emptySpam" else "emptyTrash", listener) {
             try {
-                val account = accountManager.findById(accountId) ?: return@putBackground
-                val trashFolderId = account.trashFolderId
-                if (trashFolderId == null) {
-                    logger.warn(TAG) { "No Trash folder configured. Can't empty trash." }
-                    return@putBackground
-                }
-
-                val localStore = localStoreProvider.getInstance(accountId)
-                val localFolder = localStore.getFolder(trashFolderId)
-                localFolder.open()
-
-                val isTrashLocalOnly = isTrashLocalOnly(accountId)
-                if (isTrashLocalOnly) {
-                    localFolder.clearAllMessages()
+                val (account, folder) = resolveEmptyFolder(accountId, folderId, folderServerId, mailboxScope, spam) ?: return@putBackground
+                val localOnly = folder.isLocalOnly || (!spam && account.incomingServerSettings.type == Protocols.POP3)
+                if (!localOnly && !backendManager.supportsScopedFolderDeletion(account)) return@putBackground
+                if (localOnly) {
+                    folder.clearAllMessages()
                 } else {
-                    localFolder.destroyLocalOnlyMessages()
-                    localFolder.setFlags(setOf(Flag.DELETED), true)
+                    folder.destroyLocalOnlyMessages()
+                    folder.setFlags(setOf(Flag.DELETED), true)
                 }
 
-                for (l in listeners) {
-                    l.folderStatusChanged(accountId, trashFolderId)
-                }
-
-                if (!isTrashLocalOnly) {
-                    val command = PendingEmptyTrash.create()
+                notifyFolderStatusChanged(accountId, folderId)
+                if (!localOnly) {
+                    val command = if (spam) PendingEmptySpam.create(folderId, folderServerId, mailboxScope)
+                        else PendingEmptyTrash.create(folderId, folderServerId, mailboxScope)
                     queuePendingCommand(accountId, command)
                     processPendingCommands(accountId)
                 }
             } catch (e: Exception) {
-                logger.error(TAG, e) { "emptyTrash failed" }
+                logger.error(TAG, e) { "Empty folder failed" }
             }
         }
     }
@@ -2551,11 +2544,6 @@ class MessagingController internal constructor(
      * @return `true` if the account only has a local Trash folder that is not synchronized with a folder on the
      * server. `false` otherwise.
      */
-    private fun isTrashLocalOnly(accountId: AccountId): Boolean {
-        val backend = getBackend(accountId)
-        return !backend.supportsTrashFolder
-    }
-
     fun performPeriodicMailSync(accountId: AccountId): Boolean {
         val latch = CountDownLatch(1)
         val syncError = MutableBoolean(false)

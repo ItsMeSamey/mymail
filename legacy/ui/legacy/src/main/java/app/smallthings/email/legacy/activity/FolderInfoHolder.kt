@@ -15,6 +15,8 @@ class FolderInfoHolder(
     @JvmField
     val databaseId = localFolder.databaseId
 
+    val serverId = localFolder.serverId
+
     val isOutbox = localFolder.type == StoreFolderType.OUTBOX
 
     @JvmField

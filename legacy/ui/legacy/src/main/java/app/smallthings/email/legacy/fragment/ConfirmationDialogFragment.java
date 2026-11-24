@@ -58,6 +58,10 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
     public interface ConfirmationDialogFragmentListener {
 
         void doPositiveClick(int dialogId);
+
+        default void doPositiveClick(int dialogId, Bundle arguments) {
+            doPositiveClick(dialogId);
+        }
         void doNegativeClick(int dialogId);
         void dialogCancelled(int dialogId);
     }
@@ -127,7 +131,7 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
         decisionDelivered = true;
         switch (which) {
             case DialogInterface.BUTTON_POSITIVE: {
-                getListener().doPositiveClick(getDialogId());
+                getListener().doPositiveClick(getDialogId(), requireArguments());
                 break;
             }
             case DialogInterface.BUTTON_NEGATIVE: {

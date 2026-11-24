@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.backends
 
+import app.smallthings.email.legacy.backend.SnapshotFolderDeleteFactory
 import android.content.Context
 import app.smallthings.email.legacy.backend.api.Backend
 import app.smallthings.email.legacy.backend.imap.ImapBackend
@@ -33,13 +34,25 @@ class DefaultImapBackendFactory(
     private val context: Context,
     private val clientInfoAppName: String,
     private val clientInfoAppVersion: String,
-) : ImapBackendFactory {
+) : ImapBackendFactory, SnapshotFolderDeleteFactory {
     override fun createBackend(accountId: AccountId): Backend {
         val account = accountManager.findById(accountId) ?: error("Account not found: $accountId")
+        return createBackend(account, createImapStore(account))
+    }
+
+    override fun deleteAllMessages(account: LegacyAccount, folderServerId: String) {
+        val store = createImapStore(account)
+        try {
+            createBackend(account, store).deleteAllMessages(folderServerId)
+        } finally {
+            store.closeAllConnections()
+        }
+    }
+
+    private fun createBackend(account: LegacyAccount, imapStore: ImapStore): Backend {
         // TODO: should we pass the account name or userId here?
         val accountName = account.profile.name
-        val backendStorage = backendStorageFactory.createBackendStorage(accountId)
-        val imapStore = createImapStore(account)
+        val backendStorage = backendStorageFactory.createBackendStorage(account.id)
         val pushConfigProvider = createPushConfigProvider(account)
         val smtpTransport = createSmtpTransport(account)
 

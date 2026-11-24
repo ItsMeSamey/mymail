@@ -580,6 +580,91 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         }
     }
 
+    @Test
+    fun scopedEmptyCommandsCannotFollowSpamOrTrashAcrossFolderChanges() {
+        val old = remoteEmptyTarget("old")
+        val replacement = remoteEmptyTarget("replacement")
+        account = account.copy(trashFolderId = old, spamFolderId = old)
+        localStore.addPendingCommand(MessagingControllerCommands.PendingEmptySpam.create(old, "old", IncomingMailboxScope(account)))
+        localStore.addPendingCommand(MessagingControllerCommands.PendingEmptyTrash.create(old, "old", IncomingMailboxScope(account)))
+        account = account.copy(trashFolderId = replacement, spamFolderId = replacement)
+        controller.processPendingCommandsSynchronous(accountId)
+        assertTrue(localStore.pendingCommands.isEmpty())
+        verify(backends, never()).deleteAllMessages(any(), any())
+    }
+
+    @Test
+    fun legacyUnscopedEmptyCommandsAndChangedServerIdentityLeaveRemoteMailAlone() {
+        val target = remoteEmptyTarget("current")
+        account = account.copy(trashFolderId = target, spamFolderId = target)
+        for (name in listOf("empty_spam", "empty_trash")) {
+            localStore.database.execute(true) {
+                it.execSQL("INSERT INTO pending_commands(command, data) VALUES(?, ?)", arrayOf(name, "{}"))
+            }
+        }
+        localStore.addPendingCommand(MessagingControllerCommands.PendingEmptyTrash.create(target, "previous", IncomingMailboxScope(account)))
+        controller.processPendingCommandsSynchronous(accountId)
+        assertTrue(localStore.pendingCommands.isEmpty())
+        verify(backends, never()).deleteAllMessages(any(), any())
+    }
+
+    @Test
+    fun scopedEmptyRetryRemainsBoundToConfirmedFolder() {
+        val target = remoteEmptyTarget("confirmed")
+        account = account.copy(trashFolderId = target)
+        var attempts = 0
+        whenever(backends.deleteAllMessages(account, "confirmed")).thenAnswer {
+            if (++attempts == 1) throw app.smallthings.email.core.common.exception.MessagingException("temporary failure")
+            true
+        }
+        localStore.addPendingCommand(MessagingControllerCommands.PendingEmptyTrash.create(target, "confirmed", IncomingMailboxScope(account)))
+
+        assertThrows(app.smallthings.email.core.common.exception.MessagingException::class.java) {
+            controller.processPendingCommandsSynchronous(accountId)
+        }
+        assertEquals(1, localStore.pendingCommands.size)
+        controller.processPendingCommandsSynchronous(accountId)
+
+        verify(backends, times(2)).deleteAllMessages(account, "confirmed")
+        assertTrue(localStore.pendingCommands.isEmpty())
+    }
+
+    @Test
+    fun changedEndpointOrUsernamePreventsReplayDespiteIdenticalFolderAndAccountId() {
+        val target = remoteEmptyTarget("Trash")
+        account = account.copy(trashFolderId = target)
+        val original = account
+        val settings = original.incomingServerSettings
+        for (replacement in listOf(settings.copy(host = "other.invalid"), settings.copy(username = "other"))) {
+            localStore.addPendingCommand(MessagingControllerCommands.PendingEmptyTrash.create(target, "Trash", IncomingMailboxScope(original)))
+            account = original.copy(incomingServerSettings = replacement)
+            controller.processPendingCommandsSynchronous(accountId)
+            assertTrue(localStore.pendingCommands.isEmpty())
+        }
+        verify(backends, never()).deleteAllMessages(any(), any())
+    }
+
+    @Test
+    fun mailboxScopeExcludesSecretsAndIgnoresPasswordRotation() {
+        account = account.copy(
+            oAuthState = "secret-session",
+            incomingServerSettings = account.incomingServerSettings.copy(
+                password = "secret-password", extra = mapOf("unknown" to "secret-extra"),
+            ),
+        )
+        val command = MessagingControllerCommands.PendingEmptySpam.create(42L, "Spam", IncomingMailboxScope(account))
+        val data = PendingCommandSerializer.getInstance().serialize(command)
+        assertTrue(!data.contains("secret-"))
+        val restored = PendingCommandSerializer.getInstance().unserialize(1, command.commandName, data) as
+            MessagingControllerCommands.PendingEmptySpam
+        assertTrue(restored.mailboxScope.matches(account.copy(incomingServerSettings = account.incomingServerSettings.newPassword("replacement"))))
+    }
+
+    private fun remoteEmptyTarget(serverId: String): Long = store.createFolders(listOf(CreateFolderInfo(
+        serverId = serverId, name = serverId, type = FolderType.REGULAR,
+        settings = FolderSettings(25, true, false, false, false, false),
+    ))).single()
+
     private fun createController(notificationController: NotificationController): MessagingController =
         MessagingController(
             RuntimeEnvironment.getApplication(), notificationController, mock(), localStores, backends, stores, saveData,

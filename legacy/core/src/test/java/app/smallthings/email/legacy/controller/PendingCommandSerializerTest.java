@@ -3,6 +3,8 @@ package app.smallthings.email.legacy.controller;
 
 import java.util.HashMap;
 
+import app.smallthings.email.legacy.FakeLegacyAccount;
+
 import app.smallthings.email.legacy.LegacyMailRobolectricTest;
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingAppend;
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingCommand;
@@ -28,18 +30,22 @@ public class PendingCommandSerializerTest extends LegacyMailRobolectricTest {
     }
 
 
+    private final IncomingMailboxScope scope = new IncomingMailboxScope(FakeLegacyAccount.INSTANCE.getACCOUNT());
+
     PendingCommandSerializer pendingCommandSerializer = PendingCommandSerializer.getInstance();
 
 
     @Test
-    public void testSerializeDeserialize__withoutArguments() {
-        PendingCommand pendingCommand = PendingEmptyTrash.create();
+    public void testSerializeDeserialize__scopedEmptyTrash() {
+        PendingCommand pendingCommand = PendingEmptyTrash.create(SOURCE_FOLDER_ID, "remote-trash", scope);
 
         String serializedCommand = pendingCommandSerializer.serialize(pendingCommand);
         PendingEmptyTrash unserializedCommand = (PendingEmptyTrash) pendingCommandSerializer.unserialize(
                 DATABASE_ID, pendingCommand.getCommandName(), serializedCommand);
 
         assertEquals(DATABASE_ID, unserializedCommand.databaseId);
+        assertEquals(SOURCE_FOLDER_ID, unserializedCommand.folderId);
+        assertEquals("remote-trash", unserializedCommand.folderServerId);
     }
 
     @Test
@@ -72,7 +78,7 @@ public class PendingCommandSerializerTest extends LegacyMailRobolectricTest {
 
     @Test(expected = IllegalArgumentException.class)
     public void testDeserialize__withUnknownCommandName__shouldFail() {
-        PendingCommand pendingCommand = PendingEmptyTrash.create();
+        PendingCommand pendingCommand = PendingEmptyTrash.create(SOURCE_FOLDER_ID, "remote-trash", scope);
 
         String serializedCommand = pendingCommandSerializer.serialize(pendingCommand);
         pendingCommandSerializer.unserialize(DATABASE_ID,  "BAD_COMMAND_NAME", serializedCommand);
