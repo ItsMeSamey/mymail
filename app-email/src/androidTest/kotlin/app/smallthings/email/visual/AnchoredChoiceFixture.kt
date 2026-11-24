@@ -40,8 +40,11 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         it.createAccessibilityNodeInfo()?.className == "android.widget.NumberPicker"
     }
 
+    private fun admitted(row: NativeDropdown<*>) = visible(row) && row.isEnabled && row.isFocusable &&
+        row.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES
+
     private fun selected(pane: ViewGroup) = wheel(pane).descendants.filterIsInstance<NativeDropdown<*>>()
-        .singleOrNull { it.isSelected && visible(it) }
+        .singleOrNull { it.isSelected && admitted(it) }
 
     private fun name(view: View): String = checkNotNull(view.createAccessibilityNodeInfo()?.contentDescription).toString()
 
@@ -89,15 +92,20 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
     }
 
     private fun rowAt(p: ViewGroup, slot: Rect) = wheel(p).descendants.filterIsInstance<NativeDropdown<*>>()
-        .singleOrNull { visible(it) && bounds(it) == slot }
+        .singleOrNull { admitted(it) && bounds(it) == slot }
 
-    private fun browse(p: ViewGroup, slot: Rect): String {
-        val before = capture.onMain { name(checkNotNull(selected(p))) }
+    private fun scrollActions(p: ViewGroup) =
+        checkNotNull(wheel(p).createAccessibilityNodeInfo()).actionList.map { it.id }
+
+    private fun browse(p: ViewGroup, slot: Rect, direction: Int? = null): String {
+        val before = capture.onMain { name(checkNotNull(rowAt(p, slot))) }
         capture.onMain {
             guard()
             val wheel = wheel(p)
-            val actions = checkNotNull(wheel.createAccessibilityNodeInfo()).actionList.map { it.id }
-            val step = listOf(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD).first { it in actions }
+            val actions = scrollActions(p)
+            val step = direction ?: listOf(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD).first { it in actions }
+            check(step in actions)
             check(wheel.performAccessibilityAction(step, null))
         }
         return await("a different wheel draft") { rowAt(p, slot)?.let(::name)?.takeUnless { it == before } }
@@ -114,13 +122,27 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         await("cancelled wheel") { true.takeIf { !p.isAttachedToWindow && decor.hasWindowFocus() } }
     }
 
-    private fun acceptDraft(p: ViewGroup, slot: Rect) {
-        capture.onMain {
+    private fun acceptDraft(p: ViewGroup, slot: Rect, expected: String) {
+        await("accessible option " + expected + " at the anchor") {
+            val row = rowAt(p, slot)?.takeIf { name(it) == expected } ?: return@await null
             guard()
-            val row = checkNotNull(rowAt(p, slot))
             check(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+            true
         }
         await("committed wheel") { true.takeIf { !p.isAttachedToWindow && decor.hasWindowFocus() } }
+    }
+
+    private fun restoreOriginal(p: ViewGroup, slot: Rect, original: String) {
+        // Reopening may rotate the option order to keep the selection anchored near a screen edge.
+        for (step in listOf(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+            while (capture.onMain { step in scrollActions(p) }) {
+                if (browse(p, slot, step) == original) {
+                    acceptDraft(p, slot, original)
+                    return
+                }
+            }
+        }
+        error("Original option is no longer available in the wheel: " + original)
     }
 
     /** The optional oracle reads the actual isolated durable setting (or renderer model). */
@@ -137,17 +159,12 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         check(capture.onMain { name(checkNotNull(selected(second))) == original })
         if (commit) {
             check(browse(second, nextSlot) == newLabel)
-            acceptDraft(second, nextSlot)
+            acceptDraft(second, nextSlot, newLabel)
             if (readValue != null) await("committed typed setting") { readValue().takeUnless { it == originalValue } }
-            val (third, _) = open(label)
+            val (third, thirdSlot) = open(label)
             check(capture.onMain { name(checkNotNull(selected(third))) == newLabel })
             if (restore) {
-                capture.onMain {
-                    guard()
-                    val initial = wheel(third).descendants.filterIsInstance<NativeDropdown<*>>()
-                        .single { name(it) == original }
-                    check(initial.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
-                }
+                restoreOriginal(third, thirdSlot, original)
                 await("restored original value") { true.takeIf { !third.isAttachedToWindow && (readValue == null || readValue() == originalValue) } }
             } else cancel(third)
         } else cancel(second)
