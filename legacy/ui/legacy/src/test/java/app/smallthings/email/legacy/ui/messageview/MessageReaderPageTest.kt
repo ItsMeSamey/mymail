@@ -21,9 +21,19 @@ class MessageReaderPageTest {
     @Test
     fun keepsSelectedMessageOpenAfterItLeavesAnUnreadFilter() {
         val selectedPage = MessageReaderPage(selected, 43)
-        val result = readerPagesFor(selected, previousPage = selectedPage, mailboxPages = listOf(neighbor))
+        val next = MessageReaderPage(selected.copy(uid = "next"), 44)
+        val result = readerPagesFor(selected, selectedPage, listOf(neighbor, next), previousPosition = 1)
 
-        assertThat(result).isEqualTo(listOf(selectedPage))
+        assertThat(result).isEqualTo(listOf(neighbor, selectedPage, next))
+    }
+
+    @Test
+    fun shrinkingMailboxClampsFormerPositionAndKeepsReaderIdsUniqueAfterUidRemap() {
+        val selectedPage = MessageReaderPage(selected, 43)
+        val remapped = selectedPage.copy(reference = selected.copy(uid = "remapped"))
+        val result = readerPagesFor(selected, selectedPage, listOf(neighbor, remapped), previousPosition = 4)
+
+        assertThat(result).isEqualTo(listOf(neighbor, selectedPage))
     }
 
     @Test

@@ -162,12 +162,14 @@ class MessageViewContainerFragment : Fragment() {
     private fun updateMessageList(messageListItems: List<MessageListItem>) {
         if (viewPager.adapter != null && adapter.hasSameMailboxPages(messageListItems)) return
         val reference = messageReference
-        val previousPage = adapter.getPage(reference) ?: restoredPage
+        val previousIndex = adapter.pages.indexOfFirst { it.reference == reference }
+        val previousPage = adapter.pages.getOrNull(previousIndex) ?: restoredPage
         restoredPage = null
         val pages = readerPagesFor(
             reference = reference,
             previousPage = previousPage,
             mailboxPages = messageListItems.map { MessageReaderPage(it.messageReference, it.uniqueId) },
+            previousPosition = previousIndex.takeIf { it >= 0 && adapter.pages.size > 1 },
         )
         if (viewPager.adapter != null && adapter.pages == pages) return
         val position = pages.indexOfFirst { it.reference == reference }

@@ -19,8 +19,6 @@ private const val TAG = "GetDisplayTreeFolder"
 internal class GetDisplayTreeFolder(
     private val logger: Logger,
 ) : UseCase.GetDisplayTreeFolder {
-    private var placeholderCounter = 0L
-
     override fun invoke(folders: List<DisplayFolder>, maxDepth: Int): DisplayTreeFolder {
         val unifiedFolderTreeList = folders.filterIsInstance<UnifiedDisplayFolder>().map {
             DisplayTreeFolder(
@@ -111,11 +109,10 @@ internal class GetDisplayTreeFolder(
         pathDelimiter: FolderPathDelimiter,
         accountId: AccountId,
     ): MailDisplayFolder {
-        placeholderCounter += 1
         return MailDisplayFolder(
             accountId = accountId,
             folder = Folder(
-                id = -placeholderCounter,
+                id = -1L, // Virtual parents have no database ID. Their drawer identity uses their full path.
                 name = name,
                 type = FolderType.REGULAR,
                 isLocalOnly = false,

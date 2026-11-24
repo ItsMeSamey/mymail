@@ -46,6 +46,7 @@ internal class GetDisplayAccounts(
             .observeAll()
             .flatMapLatest { accounts -> accounts.associateWithAuthErrorIndication() }
             .flatMapLatest { accountsMap ->
+                if (accountsMap.isEmpty()) return@flatMapLatest flowOf(emptyList())
                 val accounts = accountsMap.keys.toList()
                 val messageCountsFlows: List<Flow<MessageCounts>> = accounts.map { account ->
                     getMessageCountsFlow(account.id)

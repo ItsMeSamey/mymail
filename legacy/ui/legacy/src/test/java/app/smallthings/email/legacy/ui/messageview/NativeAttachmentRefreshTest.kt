@@ -1,22 +1,27 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.net.Uri
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
+import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.DefaultAttachmentViewInfoMapper
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.ToolableViewAnimator
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import java.io.ByteArrayInputStream
 import kotlinx.collections.immutable.toPersistentList
@@ -25,10 +30,13 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.same
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
@@ -80,6 +88,49 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     fun tearDown() {
         reset()
         if (!activity.isDestroyed) controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `released reader frame ignores delayed page completion and destroys WebView once`() {
+        val top = MessageTopView(activity, null)
+        val frame = LinearLayout(activity)
+        val animator = ToolableViewAnimator(activity).apply { repeat(3) { addView(View(activity)) } }
+        val inflater = mock<LayoutInflater>()
+        activity.setContentView(frame)
+        whenever(inflater.inflate(R.layout.message_container, frame, false)).thenReturn(container)
+        ReflectionHelpers.setField(top, "layoutInflater", inflater)
+        ReflectionHelpers.setField(top, "containerView", frame)
+        ReflectionHelpers.setField(top, "viewAnimator", animator)
+        ReflectionHelpers.setField(top, "downloadRemainderButton", View(activity))
+        ReflectionHelpers.setField(top, "extraHeaderContainer", View(activity))
+        top.messageHeaderView = mock()
+        top.setMessageReaderViewModel(model)
+        top.setAttachmentCallback(callback)
+        val account = mock<LegacyAccount>()
+        whenever(account.showPictures).thenReturn(ShowPictures.NEVER)
+        val resolver = mock<AttachmentResolver>()
+        val info = MessageViewInfo(mock(), false, null, null, false, "body", null, emptyList(),
+            null, resolver, null, emptyList(), null)
+        val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+        val completion = argumentCaptor<MessageWebView.OnPageFinishedListener>()
+
+        top.showMessage(account, info)
+        verify(web).displayHtmlContentWithInlineAttachments(eq("body"), same(resolver), completion.capture())
+        assertSame(frame, container.parent)
+        completion.firstValue.onPageFinished()
+        assertEquals(2, animator.displayedChild)
+
+        animator.displayedChild = 0
+        top.releaseMessageContent()
+        top.releaseMessageContent()
+        container.release()
+        completion.firstValue.onPageFinished()
+        assertNull(container.parent)
+        assertEquals(0, frame.childCount)
+        assertEquals(0, host.childCount)
+        assertEquals(0, animator.displayedChild)
+        verify(web).stopLoading()
+        verify(web).destroy()
     }
 
     @Test
