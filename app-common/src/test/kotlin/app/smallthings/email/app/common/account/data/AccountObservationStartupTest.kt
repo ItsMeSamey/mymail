@@ -55,7 +55,7 @@ class AccountObservationStartupTest {
         runCurrent()
         manager.createSync(replacement)
         runCurrent()
-        assertThat(warm).containsExactly(listOf(active), emptyList(), listOf(replacement))
+        assertThat(warm).containsExactly(listOf(active), emptyList<LegacyAccount>(), listOf(replacement))
         assertThat(selected).containsExactly(active, null, replacement)
         verify(storage).loadAll()
     }
