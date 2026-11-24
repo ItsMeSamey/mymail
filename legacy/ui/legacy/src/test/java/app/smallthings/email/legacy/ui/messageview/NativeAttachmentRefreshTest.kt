@@ -13,6 +13,7 @@ import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
+import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
@@ -25,6 +26,7 @@ import app.smallthings.email.legacy.view.ToolableViewAnimator
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import java.io.ByteArrayInputStream
 import kotlinx.collections.immutable.toPersistentList
+import net.thunderbird.components.core.logging.testing.TestLogger
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -64,6 +66,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     @Before
     fun setUp() {
+        Log.logger = TestLogger()
         controller = Robolectric.buildActivity(AppCompatActivity::class.java)
         activity = controller.get()
         activity.setTheme(R.style.Theme_Legacy_Test)
