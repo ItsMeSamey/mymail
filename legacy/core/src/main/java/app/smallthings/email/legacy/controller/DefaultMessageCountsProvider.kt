@@ -11,11 +11,11 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -92,20 +92,21 @@ internal class DefaultMessageCountsProvider(
     }
 
     override fun getMessageCountsFlow(search: LocalMessageSearch): Flow<MessageCounts> {
-        return callbackFlow {
-            send(getMessageCounts(search))
-
+        return callbackFlow<Unit> {
             val folderStatusChangedListener = object : SimpleMessagingListener() {
                 override fun folderStatusChanged(accountId: AccountId, folderId: Long) {
-                    trySendBlocking(getMessageCounts(search))
+                    trySend(Unit)
                 }
             }
-            messagingControllerRegistry.addListener(folderStatusChangedListener)
-
-            awaitClose {
+            try {
+                messagingControllerRegistry.addListener(folderStatusChangedListener)
+                trySend(Unit)
+                awaitClose()
+            } finally {
                 messagingControllerRegistry.removeListener(folderStatusChangedListener)
             }
         }.buffer(capacity = Channel.CONFLATED)
+            .map { getMessageCounts(search) }
             .distinctUntilChanged()
             .flowOn(coroutineContext)
     }

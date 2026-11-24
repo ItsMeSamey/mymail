@@ -152,9 +152,12 @@ class DefaultMessageCountsProviderTest {
 
     @Test
     fun `getMessageCountsFlow should emit for every change`() = runTest {
+        var currentCount = 0
         var currentListener: SimpleMessagingListener? = null
         val registry = object : MessagingControllerRegistry {
             override fun addListener(listener: MessagingListener) {
+                // A store change immediately before registration cannot reach this listener.
+                currentCount = 3
                 currentListener = listener as SimpleMessagingListener
             }
 
@@ -162,7 +165,6 @@ class DefaultMessageCountsProviderTest {
                 currentListener = null
             }
         }
-        var currentCount = 0
         val messageStore = mock<ListenableMessageStore> {
             on {
                 getUnreadMessageCount(
@@ -187,7 +189,7 @@ class DefaultMessageCountsProviderTest {
         }
 
         testSubject.getMessageCountsFlow(search).test {
-            assertThat(awaitItem()).isEqualTo(MessageCounts(0, 0))
+            assertThat(awaitItem()).isEqualTo(MessageCounts(3, 3))
             currentCount = 1
             currentListener?.folderStatusChanged(ACCOUNT_ID, 0)
             testScheduler.advanceUntilIdle()
@@ -196,7 +198,10 @@ class DefaultMessageCountsProviderTest {
             currentListener?.folderStatusChanged(ACCOUNT_ID, 0)
             testScheduler.advanceUntilIdle()
             assertThat(awaitItem()).isEqualTo(MessageCounts(2, 2))
+            cancelAndIgnoreRemainingEvents()
         }
+        testScheduler.advanceUntilIdle()
+        assertThat(currentListener).isEqualTo(null)
     }
 
     private fun folderCondition(folderId: Long) =

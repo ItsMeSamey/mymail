@@ -10,13 +10,14 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.Folder
@@ -74,35 +75,28 @@ class DefaultDisplayFolderRepository(
         accountId: AccountId,
         includeHiddenFolders: Boolean,
     ): Flow<List<DisplayFolder>> {
-        val messageStore = messageStoreManager.getMessageStore(accountId)
-
-        return callbackFlow {
+        return flow {
+            val messageStore = messageStoreManager.getMessageStore(accountId)
             val outboxFolderId = outboxFolderManager.getOutboxFolderId(accountId)
-            send(getDisplayFolders(accountId, outboxFolderId, includeHiddenFolders))
-
-            val folderStatusChangedListener = object : SimpleMessagingListener() {
-                override fun folderStatusChanged(changedAccountId: AccountId, folderId: Long) {
-                    if (changedAccountId == accountId) {
-                        trySendBlocking(getDisplayFolders(accountId, outboxFolderId, includeHiddenFolders))
+            val changes = callbackFlow<Unit> {
+                val folderStatusListener = object : SimpleMessagingListener() {
+                    override fun folderStatusChanged(changedAccountId: AccountId, folderId: Long) {
+                        if (changedAccountId == accountId) trySend(Unit)
                     }
                 }
-            }
-            messagingController.addListener(folderStatusChangedListener)
-
-            val folderSettingsChangedListener = FolderSettingsChangedListener {
-                withContext(ioDispatcher) {
-                    trySendBlocking(getDisplayFolders(accountId, outboxFolderId, includeHiddenFolders))
+                val settingsListener = FolderSettingsChangedListener { trySend(Unit) }
+                try {
+                    messagingController.addListener(folderStatusListener)
+                    messageStore.addFolderSettingsChangedListener(settingsListener)
+                    trySend(Unit)
+                    awaitClose()
+                } finally {
+                    messageStore.removeFolderSettingsChangedListener(settingsListener)
+                    messagingController.removeListener(folderStatusListener)
                 }
-            }
-            messageStore.addFolderSettingsChangedListener(folderSettingsChangedListener)
-
-            awaitClose {
-                messagingController.removeListener(folderStatusChangedListener)
-                messageStore.removeFolderSettingsChangedListener(folderSettingsChangedListener)
-            }
-        }.buffer(capacity = Channel.CONFLATED)
-            .distinctUntilChanged()
-            .flowOn(ioDispatcher)
+            }.buffer(capacity = Channel.CONFLATED)
+            emitAll(changes.map { getDisplayFolders(accountId, outboxFolderId, includeHiddenFolders) })
+        }.distinctUntilChanged().flowOn(ioDispatcher)
     }
 
     override fun getDisplayFoldersFlow(accountId: AccountId): Flow<List<DisplayFolder>> {
