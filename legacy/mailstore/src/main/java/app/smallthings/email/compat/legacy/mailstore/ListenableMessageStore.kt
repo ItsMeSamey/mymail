@@ -37,6 +37,11 @@ class ListenableMessageStore(
         notifyFolderSettingsChanged()
     }
 
+    override fun setInTopGroup(folderId: Long, inTopGroup: Boolean) {
+        messageStore.setInTopGroup(folderId, inTopGroup)
+        notifyFolderSettingsChanged()
+    }
+
     override fun setSyncEnabled(folderId: Long, enable: Boolean) {
         messageStore.setSyncEnabled(folderId, enable)
         notifyFolderSettingsChanged()

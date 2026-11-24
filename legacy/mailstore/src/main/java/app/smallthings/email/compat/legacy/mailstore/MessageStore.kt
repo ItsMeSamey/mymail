@@ -259,6 +259,9 @@ interface MessageStore {
      */
     fun setVisible(folderId: Long, visible: Boolean)
 
+    /** Update the top-group setting of a folder. */
+    fun setInTopGroup(folderId: Long, inTopGroup: Boolean)
+
     /**
      * Update the sync setting of a folder.
      */

@@ -37,6 +37,10 @@ internal class UpdateFolderOperations(private val lockableDatabase: LockableData
         setBoolean(folderId = folderId, columnName = "visible", value = visible)
     }
 
+    fun setInTopGroup(folderId: Long, inTopGroup: Boolean) {
+        setBoolean(folderId = folderId, columnName = "top_group", value = inTopGroup)
+    }
+
     fun setSyncEnabled(folderId: Long, enable: Boolean) {
         setBoolean(folderId = folderId, columnName = "sync_enabled", value = enable)
     }

@@ -125,6 +125,7 @@ class DefaultFolderDetailsRepository(
         val folderId = folderDetails.folderId
         logger.verbose(TAG) { "$LOG_ID executing partial update of folder '$folderId'" }
         messageStore.apply {
+            folderDetails.inTopGroup?.let { setInTopGroup(folderId, it) }
             val syncEnabled = folderDetails.syncEnabled
             val visible = folderDetails.visible
             val notificationsEnabled = folderDetails.notificationsEnabled
