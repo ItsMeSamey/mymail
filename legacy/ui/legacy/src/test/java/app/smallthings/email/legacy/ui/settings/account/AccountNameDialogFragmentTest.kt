@@ -16,6 +16,7 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -111,13 +112,24 @@ class AccountNameDialogFragmentTest {
         val initial = target.name.text
         input.setText("Unconfirmed name")
         input.setSelection(2, 8)
-        controller.recreate().visible().windowFocusChanged(true)
+        val savedState = Bundle()
+        controller.pause().stop().saveInstanceState(savedState).destroy()
+        // ActivityController.recreate() dispatches focus synchronously, while
+        // a window under the paused frame clock needs another traversal first.
+        controller = Robolectric.buildActivity(ThemedActivity::class.java)
+        controller.create(savedState).start().restoreInstanceState(savedState)
+            .postCreate(savedState).resume().postResume().visible()
+        awaitWindowState("Recreated activity must attach before receiving focus") {
+            activity.window.decorView.isAttachedToWindow
+        }
+        controller.windowFocusChanged(true)
         awaitWindowState("Restored dialog must attach to the recreated activity") {
             val fragment = fragments.findFragmentByTag(DIALOG) as? AccountNameDialogFragment
             fragment?.dialog?.window?.decorView?.isAttachedToWindow == true
         }
         val restored = fragments.findFragmentByTag(DIALOG) as AccountNameDialogFragment
         val restoredInput = requireNotNull(restored.requireDialog().findViewById<EditText>(android.R.id.edit))
+        assertNotSame(input, restoredInput)
         assertEquals("Unconfirmed name", restoredInput.text.toString())
         assertEquals(2, restoredInput.selectionStart)
         assertEquals(8, restoredInput.selectionEnd)
