@@ -11,6 +11,7 @@ class ValidatePassword : UseCase.ValidatePassword {
     // TODO change behavior to allow empty password when no password is required based on auth type
     override fun execute(password: String): ValidationOutcome {
         return when {
+            '\r' in password || '\n' in password -> Outcome.Failure(ValidatePasswordError.ContainsLineBreak)
             password.isBlank() -> Outcome.Failure(ValidatePasswordError.EmptyPassword)
             else -> ValidationSuccess
         }
@@ -18,5 +19,6 @@ class ValidatePassword : UseCase.ValidatePassword {
 
     sealed interface ValidatePasswordError : ValidationError {
         data object EmptyPassword : ValidatePasswordError
+        data object ContainsLineBreak : ValidatePasswordError
     }
 }

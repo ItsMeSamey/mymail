@@ -35,4 +35,18 @@ class ValidatePasswordTest {
             .prop(Outcome.Failure<ValidationError>::error)
             .isInstanceOf<ValidatePassword.ValidatePasswordError.EmptyPassword>()
     }
+
+    @Test
+    fun boundarySpacesAndTabsAreValid() {
+        assertThat(testSubject.execute(" \tsynthetic password\t ")).isInstanceOf<Outcome.Success<Unit>>()
+    }
+
+    @Test
+    fun lineBreaksAreRejectedAtAnyPosition() {
+        for (password in listOf("\rsynthetic", "synthetic\n", "syn\rthetic", "syn\nthetic", "synthetic\r\n")) {
+            assertThat(testSubject.execute(password)).isInstanceOf<Outcome.Failure<ValidationError>>()
+                .prop(Outcome.Failure<ValidationError>::error)
+                .isInstanceOf<ValidatePassword.ValidatePasswordError.ContainsLineBreak>()
+        }
+    }
 }

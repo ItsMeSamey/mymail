@@ -8,11 +8,13 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Connect
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
+import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePassword
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ServerSettings
 import kotlin.test.AfterTest
@@ -286,6 +288,32 @@ class OutgoingServerSettingsViewModelTest {
                 )
             }
         }
+
+    @Test
+    fun passwordWithALineBreakShowsValidationErrorWithoutSavingOrNavigating() = runMviTest {
+        val initialState = State(
+            server = StringInputField(value = "smtp.example.org"),
+            username = StringInputField(value = "synthetic-user"),
+            password = StringInputField(value = "synthetic\r\n"),
+        )
+        val repository = InMemoryAccountStateRepository()
+        val testSubject = createTestSubject(
+            initialState = initialState,
+            repository = repository,
+            validator = OutgoingServerSettingsValidator(),
+        )
+        val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
+
+        testSubject.event(Event.OnNextClicked)
+
+        assertThatAndMviTurbinesConsumed(
+            actual = turbines.awaitStateItem().password.error,
+            turbines = turbines,
+        ) {
+            isEqualTo(ValidatePassword.ValidatePasswordError.ContainsLineBreak)
+        }
+        assertThat(repository.getState().outgoingServerSettings).isNull()
+    }
 
     @Test
     fun `should emit NavigateBack effect when OnBackClicked event received`() = runMviTest {

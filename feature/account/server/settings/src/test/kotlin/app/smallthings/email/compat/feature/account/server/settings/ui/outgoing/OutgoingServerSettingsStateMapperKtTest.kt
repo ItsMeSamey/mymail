@@ -8,6 +8,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.common.to
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.core.validation.input.NumberInputField
@@ -138,7 +139,7 @@ class OutgoingServerSettingsStateMapperKtTest {
     }
 
     @Test
-    fun `should map state to server settings and trim input`() {
+    fun `maps state to SMTP settings with exact password bytes`() {
         val outgoingState = OUTGOING_STATE.copy(
             server = StringInputField(value = " smtp.example.org "),
             username = StringInputField(value = " user "),
@@ -147,7 +148,27 @@ class OutgoingServerSettingsStateMapperKtTest {
 
         val result = outgoingState.toServerSettings()
 
-        assertThat(result).isEqualTo(SMTP_SERVER_SETTINGS)
+        assertThat(result).isEqualTo(SMTP_SERVER_SETTINGS.copy(password = " password "))
+    }
+
+    @Test
+    fun changingHostPreservesUntouchedOutgoingPassword() {
+        val password = " \tsynthetic password\t "
+        val account = AccountState(outgoingServerSettings = SMTP_SERVER_SETTINGS.copy(password = password))
+        val edited = account.toOutgoingServerSettingsState().copy(
+            server = StringInputField(value = "changed.example.org"),
+        )
+
+        assertThat(edited.toServerSettings()).isEqualTo(
+            SMTP_SERVER_SETTINGS.copy(host = "changed.example.org", password = password),
+        )
+    }
+
+    @Test
+    fun changingOutgoingAuthenticationToOAuthClearsPassword() {
+        val state = OUTGOING_STATE.copy(authenticationType = AuthenticationType.OAuth2)
+
+        assertThat(state.toServerSettings().password).isNull()
     }
 
     private companion object {
