@@ -28,6 +28,7 @@ import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeHarmonize
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.Avatar as NativeAvatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
@@ -538,8 +539,10 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         val compact = resources.configuration.let {
             (it.screenWidthDp > it.screenHeightDp && it.screenHeightDp < 480) || it.screenWidthDp < 300 || it.screenHeightDp < 300
         }
-        val unified = state.accounts.firstOrNull { it.id == state.selectedAccountId } is UnifiedDisplayAccount
-        val next = FooterState(compact, state.showAccountSelection, unified, state.isLoading)
+        val selected = state.accounts.firstOrNull { it.id == state.selectedAccountId }
+        val unified = selected is UnifiedDisplayAccount
+        val manageAccount = (selected as? MailDisplayAccount)?.id?.takeUnless { state.showAccountSelection }
+        val next = FooterState(compact, state.showAccountSelection, unified, state.isLoading, manageAccount)
         if (contentPane.footerState == next) return
         contentPane.footerState = next
         footer.removeAllViews()
@@ -569,13 +572,21 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             action(R.string.navigation_drawer_dropdown_action_sync_account, Icons.Outlined.Sync, state.isLoading,
                 DrawerContract.Event.OnSyncAccount)
         }
+        if (manageAccount != null) action(R.string.navigation_drawer_dropdown_action_manage_folders, Icons.Outlined.Folder,
+            event = DrawerContract.Event.OnManageFoldersClick(manageAccount))
         if (state.showAccountSelection) action(R.string.navigation_drawer_dropdown_action_add_account, Icons.Outlined.Add,
             event = DrawerContract.Event.OnAddAccountClick)
         action(R.string.navigation_drawer_dropdown_action_settings, Icons.Outlined.Settings,
             event = DrawerContract.Event.OnSettingsClick)
     }
 
-    private data class FooterState(val compact: Boolean, val selectingAccount: Boolean, val unified: Boolean, val loading: Boolean)
+    private data class FooterState(
+        val compact: Boolean,
+        val selectingAccount: Boolean,
+        val unified: Boolean,
+        val loading: Boolean,
+        val manageAccount: AccountId?,
+    )
 
     private data class DrawerRow(
         val key: String, val label: String, val secondary: String? = null, val account: DisplayAccount? = null,

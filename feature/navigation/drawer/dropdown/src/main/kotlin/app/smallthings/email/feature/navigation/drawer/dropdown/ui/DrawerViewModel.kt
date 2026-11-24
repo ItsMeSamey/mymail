@@ -170,6 +170,15 @@ internal class DrawerViewModel(
                 }
             }
 
+            is Event.OnManageFoldersClick -> {
+                val current = state.value
+                if (!current.showAccountSelection && current.selectedAccountId == event.accountId &&
+                    current.accounts.any { it is MailDisplayAccount && it.id == event.accountId }
+                ) {
+                    emitEffect(Effect.OpenManageFolders(event.accountId))
+                }
+            }
+
             Event.OnSettingsClick -> emitEffect(Effect.OpenSettings)
 
             Event.OnSyncAccount -> onSyncAccount()

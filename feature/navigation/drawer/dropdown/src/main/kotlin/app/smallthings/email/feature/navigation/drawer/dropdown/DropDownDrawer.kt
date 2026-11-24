@@ -37,6 +37,7 @@ class DropDownDrawer(
     private val openAccount: (accountId: AccountId) -> Unit,
     private val openFolder: (accountId: AccountId, folderId: Long) -> Unit,
     private val openUnifiedFolder: (role: FolderRole) -> Unit,
+    private val openManageFolders: (AccountId) -> Unit,
     private val openSettings: () -> Unit,
     private val openAddAccount: () -> Unit,
     createDrawerListener: () -> DrawerLayout.DrawerListener,
@@ -74,6 +75,7 @@ class DropDownDrawer(
                             is DrawerContract.Effect.OpenAccount -> openAccount(effect.accountId)
                             is DrawerContract.Effect.OpenFolder -> openFolder(effect.accountId, effect.folderId)
                             is DrawerContract.Effect.OpenUnifiedFolder -> openUnifiedFolder(effect.role)
+                            is DrawerContract.Effect.OpenManageFolders -> openManageFolders(effect.accountId)
                             DrawerContract.Effect.OpenSettings -> openSettings()
                             DrawerContract.Effect.OpenAddAccount -> openAddAccount()
                             DrawerContract.Effect.CloseDrawer -> close()
