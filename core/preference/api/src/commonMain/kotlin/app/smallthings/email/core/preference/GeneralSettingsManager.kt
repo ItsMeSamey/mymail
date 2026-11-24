@@ -7,6 +7,11 @@ import kotlinx.coroutines.flow.Flow
  *
  */
 interface GeneralSettingsManager : PreferenceManager<GeneralSettings> {
+    /** Admits a short settings transformation against the latest effective configuration. */
+    fun update(updater: (GeneralSettings) -> GeneralSettings) {
+        save(updater(getConfig()))
+    }
+
     @Deprecated(
         message = "Use PreferenceManager<GeneralSettings>.getConfig() instead",
         replaceWith = ReplaceWith(

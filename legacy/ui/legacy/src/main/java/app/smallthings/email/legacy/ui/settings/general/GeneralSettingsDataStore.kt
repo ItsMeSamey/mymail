@@ -12,7 +12,6 @@ import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
-import app.smallthings.email.core.preference.update
 
 @Suppress("LargeClass")
 class GeneralSettingsDataStore(

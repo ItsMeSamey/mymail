@@ -7,15 +7,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.common.notification.NotificationActionTokens
 import app.smallthings.email.core.preference.FixedSettingsPolicy
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
+import app.smallthings.email.core.preference.OrderedPreferenceWrites
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.core.preference.storage.getEnumOrDefault
@@ -34,7 +32,8 @@ class DefaultNotificationPreferenceManager(
     init {
         preferenceChangeBroker.subscribe(this)
     }
-    private val mutex = Mutex()
+    private val admissionLock = Any()
+    private val writes = OrderedPreferenceWrites(scope, ioDispatcher)
     private val storage: Storage
         get() = storageProvider.storage
 
@@ -98,54 +97,56 @@ class DefaultNotificationPreferenceManager(
     override fun getConfig(): NotificationPreference = configState.value
     override fun getConfigFlow(): Flow<NotificationPreference> = configState
 
-    override fun save(config: NotificationPreference) {
+    override fun save(config: NotificationPreference) = synchronized(admissionLock) {
         val effective = FixedSettingsPolicy.normalize(config)
         logger.debug(TAG) { "writeConfig() called with: config = $effective" }
-        scope.launch(ioDispatcher) {
-            mutex.withLock {
-                val storageEditor = storageProvider.createStorageEditor()
-                storageEditor.putString(NotificationSettingKey.QuietTimeEnds.value, effective.quietTimeEnds)
-                storageEditor.putString(NotificationSettingKey.QuietTimeStarts.value, effective.quietTimeStarts)
-                storageEditor.putBoolean(
-                    NotificationSettingKey.QuietTimeEnabled.value,
-                    effective.isQuietTimeEnabled,
-                )
-                storageEditor.putBoolean(
-                    NotificationSettingKey.NotificationDuringQuietTimeEnabled.value,
-                    effective.isNotificationDuringQuietTimeEnabled,
-                )
-                storageEditor.putString(
-                    NotificationSettingKey.MessageActionsOrder.value,
-                    NotificationActionTokens.serializeOrder(effective.messageActionsOrder),
-                )
-                storageEditor.putInt(NotificationSettingKey.MessageActionsCutoff.value, effective.messageActionsCutoff)
-                storageEditor.putBoolean(
-                    NotificationSettingKey.IsSummaryDeleteActionEnabled.value,
-                    effective.isSummaryDeleteActionEnabled,
-                )
-                storageEditor.putBoolean(
-                    NotificationSettingKey.ShowContactPictureInNotification.value,
-                    effective.isShowContactPictureInNotification,
-                )
-                storageEditor.putEnum(
-                    NotificationSettingKey.NotificationQuickDeleteBehaviour.value,
-                    effective.notificationQuickDeleteBehaviour,
-                )
-                storageEditor.putEnum(
-                    NotificationSettingKey.LockScreenNotificationVisibility.value,
-                    effective.lockScreenNotificationVisibility,
-                )
-                storageEditor.commit().also { commited ->
-                    logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
-                }
+        configState.update { effective }
+        writes.enqueue {
+            val storageEditor = storageProvider.createStorageEditor()
+            storageEditor.putString(NotificationSettingKey.QuietTimeEnds.value, effective.quietTimeEnds)
+            storageEditor.putString(NotificationSettingKey.QuietTimeStarts.value, effective.quietTimeStarts)
+            storageEditor.putBoolean(
+                NotificationSettingKey.QuietTimeEnabled.value,
+                effective.isQuietTimeEnabled,
+            )
+            storageEditor.putBoolean(
+                NotificationSettingKey.NotificationDuringQuietTimeEnabled.value,
+                effective.isNotificationDuringQuietTimeEnabled,
+            )
+            storageEditor.putString(
+                NotificationSettingKey.MessageActionsOrder.value,
+                NotificationActionTokens.serializeOrder(effective.messageActionsOrder),
+            )
+            storageEditor.putInt(NotificationSettingKey.MessageActionsCutoff.value, effective.messageActionsCutoff)
+            storageEditor.putBoolean(
+                NotificationSettingKey.IsSummaryDeleteActionEnabled.value,
+                effective.isSummaryDeleteActionEnabled,
+            )
+            storageEditor.putBoolean(
+                NotificationSettingKey.ShowContactPictureInNotification.value,
+                effective.isShowContactPictureInNotification,
+            )
+            storageEditor.putEnum(
+                NotificationSettingKey.NotificationQuickDeleteBehaviour.value,
+                effective.notificationQuickDeleteBehaviour,
+            )
+            storageEditor.putEnum(
+                NotificationSettingKey.LockScreenNotificationVisibility.value,
+                effective.lockScreenNotificationVisibility,
+            )
+            storageEditor.commit().also { commited ->
+                logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
             }
-            configState.update { effective }
         }
     }
 
     override fun receive(scope: PreferenceScope) {
-        if (scope == PreferenceScope.ALL || scope == PreferenceScope.NOTIFICATION) {
-            configState.update { getConfigFromStorage(storage) }
+        synchronized(admissionLock) {
+            // The admitted value is newer than a reload from storage while its write is pending.
+            if (writes.hasPendingWrites) return
+            if (scope == PreferenceScope.ALL || scope == PreferenceScope.NOTIFICATION) {
+                configState.update { getConfigFromStorage(storage) }
+            }
         }
     }
 }

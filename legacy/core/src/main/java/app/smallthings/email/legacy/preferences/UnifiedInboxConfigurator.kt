@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.preferences
 
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.update
 
 /**
  * Configures the unified inbox based on the number of accounts:
