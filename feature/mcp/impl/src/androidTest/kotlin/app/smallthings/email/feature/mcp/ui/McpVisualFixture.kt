@@ -1,6 +1,9 @@
 package app.smallthings.email.feature.mcp.ui
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Build
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -203,10 +206,13 @@ internal class McpVisualFixture private constructor(
         }
         val header = checkNotNull(toolbar).view
         val location = IntArray(2).also(header::getLocationInWindow)
+        // The outermost toolbar gutter is unobstructed by the inset Back action in either direction.
+        val x = location[0] + 1
+        val y = location[1] + header.height / 2
         return JSONObject()
-            // The outermost toolbar gutter is unobstructed by the inset Back action in either direction.
-            .put("backdropSampleX", location[0] + 1)
-            .put("backdropSampleY", location[1] + header.height / 2)
+            .put("backdropSampleX", x)
+            .put("backdropSampleY", y)
+            .put("backdropDiagnostic", if (isSend) JSONObject.NULL else backdropDiagnostic(x, y))
             .put("largeTextMetrics", largeText ?: JSONObject.NULL)
             .put("sourceRevision", sourceRevision)
             .put("fixtureVersion", 2)
@@ -232,6 +238,37 @@ internal class McpVisualFixture private constructor(
             .put("palette", JSONObject().put("surface", environment.colors.surface)
                 .put("onSurface", environment.colors.onSurface)
                 .put("primary", environment.colors.primary))
+    }
+
+    private fun backdropDiagnostic(x: Int, y: Int): JSONObject {
+        val origin = IntArray(2).also(root::getLocationInWindow)
+        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val pixel = try {
+            val canvas = Canvas(bitmap)
+            canvas.translate((origin[0] - x).toFloat(), (origin[1] - y).toFloat())
+            root.background.draw(canvas)
+            bitmap.getPixel(0, 0)
+        } finally {
+            bitmap.recycle()
+        }
+        return JSONObject()
+            .put("x", x).put("y", y)
+            .put("rootX", origin[0]).put("rootY", origin[1])
+            .put("rootWidth", root.width).put("rootHeight", root.height)
+            .put("windowWidth", window.decorView.width).put("windowHeight", window.decorView.height)
+            .put("drawableARGB", Integer.toHexString(pixel))
+            .put("activityNight", host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+            .put("windowNight", window.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+            .apply {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    put("rootForceDarkAllowed", root.isForceDarkAllowed)
+                    put("decorForceDarkAllowed", window.decorView.isForceDarkAllowed)
+                    val attributes = window.context.obtainStyledAttributes(intArrayOf(android.R.attr.forceDarkAllowed))
+                    try {
+                        put("windowThemeForceDarkAllowed", if (attributes.hasValue(0)) attributes.getBoolean(0, false) else JSONObject.NULL)
+                    } finally { attributes.recycle() }
+                }
+            }
     }
 
     private fun blockUserInput(window: Window): AutoCloseable {

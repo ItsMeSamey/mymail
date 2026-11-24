@@ -239,7 +239,16 @@ class McpApprovalTestActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         setTheme(if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+        val args = InstrumentationRegistry.getArguments()
+        val nativePaletteWindow = args.getString("mcpDisableWindowForceDark") == "true"
+        if (nativePaletteWindow) {
+            check(Build.VERSION.SDK_INT >= 29 && args.getString("visualCapture") == "true" &&
+                args.getString("visualFixtureScope") == "synthetic-mcp-ui" &&
+                args.getString("visualDisplayIsolation") == "private-own-focus")
+            theme.applyStyle(app.smallthings.email.feature.mcp.impl.test.R.style.mcp_visual_native_palette, true)
+        }
         super.onCreate(savedInstanceState)
+        if (nativePaletteWindow && Build.VERSION.SDK_INT >= 29) window.decorView.isForceDarkAllowed = false
         anchor = FrameLayout(this)
         setContentView(anchor)
     }
