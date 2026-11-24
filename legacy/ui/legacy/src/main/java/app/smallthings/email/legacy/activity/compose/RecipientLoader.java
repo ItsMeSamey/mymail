@@ -592,7 +592,7 @@ public class RecipientLoader extends AsyncTaskLoader<List<Recipient>> {
         }
     }
 
-    private boolean isSupportedEmailAddress(String address) {
+    static boolean isSupportedEmailAddress(String address) {
         return CharsetUtil.isASCII(address);
     }
 }

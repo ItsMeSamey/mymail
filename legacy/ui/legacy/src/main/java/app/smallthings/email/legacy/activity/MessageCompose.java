@@ -843,7 +843,7 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     protected void onDestroy() {
-        if (recipientPresenter != null) recipientPresenter.closeAlwaysBccLookup();
+        if (recipientPresenter != null) recipientPresenter.close();
         if (buildingSend != null) {
             buildingSend.detach(this);
             if (!isChangingConfigurations()) ComposeRecoveryDialog.relinquish(buildingSend.action);
