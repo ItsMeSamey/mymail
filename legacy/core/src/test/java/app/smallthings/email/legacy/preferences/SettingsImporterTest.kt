@@ -14,6 +14,9 @@ import assertk.assertions.isInstanceOf
 import assertk.assertions.isTrue
 import assertk.assertions.prop
 import com.eygraber.uri.Uri
+import app.smallthings.email.legacy.LegacyMail
+import app.smallthings.email.legacy.FontSizes
+import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.account.FakeStorageBackedAccountManager
 import java.io.ByteArrayOutputStream
@@ -69,6 +72,50 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
             generalSettingsWriter = get(),
             unifiedInboxConfigurator = unifiedInboxConfigurator,
         )
+    }
+
+    @Test
+    fun retainedAndImportedFontsSurviveOrdinarySortSavesWithoutOpeningHome() = runTest {
+        val provider = get<StorageProvider>()
+        val fonts = LegacyMail.fontSizes
+        val priorSubject = fonts.messageListSubject
+        val priorCompose = fonts.messageComposeInput
+        val priorSort = LegacyMail.sortType
+        val manager = get<DefaultGeneralSettingsManager>()
+        suspend fun saveSort(sort: SortType) {
+            LegacyMail.sortType = sort
+            manager.saveSettingsAsync()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.withTimeout(5000) {
+                    while (provider.storage.getStringOrNull("sortTypeEnum") != sort.name) kotlinx.coroutines.delay(10)
+                }
+            }
+        }
+        try {
+            provider.createStorageEditor().putInt("fontSizeMessageListSubject", FontSizes.SMALL)
+                .putInt("fontSizeMessageComposeInput", FontSizes.LARGE).commit()
+            fonts.messageListSubject = FontSizes.FONT_DEFAULT
+            fonts.messageComposeInput = FontSizes.MEDIUM
+            manager.loadSettings()
+            assertThat(fonts.messageListSubject).isEqualTo(FontSizes.SMALL)
+            saveSort(SortType.SORT_SUBJECT)
+            assertThat(provider.storage.getInt("fontSizeMessageComposeInput", -1)).isEqualTo(FontSizes.LARGE)
+
+            val input = """
+                <k9settings format="1" version="${Settings.VERSION}">
+                  <global><value key="fontSizeMessageListSubject">large</value></global>
+                </k9settings>
+            """.trimIndent().byteInputStream()
+            assertThat(settingsImporter.importSettings(input, globalSettings = true, accountUuids = emptyList()).globalSettings).isTrue()
+            assertThat(fonts.messageListSubject).isEqualTo(FontSizes.FONT_20SP)
+            saveSort(SortType.SORT_DATE)
+            assertThat(provider.storage.getInt("fontSizeMessageListSubject", -1)).isEqualTo(FontSizes.FONT_20SP)
+            assertThat(provider.storage.getInt("fontSizeMessageComposeInput", -1)).isEqualTo(FontSizes.LARGE)
+        } finally {
+            fonts.messageListSubject = priorSubject
+            fonts.messageComposeInput = priorCompose
+            LegacyMail.sortType = priorSort
+        }
     }
 
     @Test

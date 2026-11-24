@@ -48,7 +48,6 @@ import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.CoreResourceProvider
-import app.smallthings.email.legacy.LegacyMail.fontSizes
 import app.smallthings.email.legacy.activity.compose.MessageActions
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.search.isUnified
@@ -70,14 +69,11 @@ import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import kotlinx.coroutines.launch
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
-import app.smallthings.email.core.featureflag.provider.evaluator.MultiFeatureFlagProviderEvaluator
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
 import app.smallthings.email.core.preference.interaction.PostRemoveNavigation
-import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.usecase.GetDefaultAccountId
 import app.smallthings.email.feature.account.AccountId
@@ -135,8 +131,6 @@ open class MessageHomeActivity :
     private val getDefaultAccountId: GetDefaultAccountId by inject()
 
     private val foldableStateObserver: FoldableStateObserver by inject { parametersOf(this) }
-    private val featureFlagProvider: MultiFeatureFlagProviderEvaluator by inject()
-    private val storageProvider: StorageProvider by inject()
 
     private lateinit var actionBar: ActionBar
 
@@ -213,9 +207,6 @@ open class MessageHomeActivity :
     @Suppress("ReturnCount")
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG)
-            .onDisabledOrUnavailable { fontSizes.load(storageProvider.storage) }
 
         if (useSplitView()) {
             setLayout(R.layout.split_message_list)

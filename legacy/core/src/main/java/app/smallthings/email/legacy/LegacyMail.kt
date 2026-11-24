@@ -75,6 +75,7 @@ object LegacyMail : KoinComponent {
             editor.commit()
         }
 
+        fontSizes.load(storage)
         sortType = storage.getEnum("sortTypeEnum", AccountDefaultsProvider.DEFAULT_SORT_TYPE)
 
         val sortAscendingSetting = storage.getBoolean("sortAscending", AccountDefaultsProvider.DEFAULT_SORT_ASCENDING)
