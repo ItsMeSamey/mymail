@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 
 import android.app.Activity
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -18,12 +19,15 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.MotionDurationScale
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.runtime.MonotonicFrameClock
+import java.time.Duration
 
 @RunWith(org.robolectric.RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -193,23 +197,34 @@ class NativeArchiveMotionTest {
     }
 
     @Test fun `same class bind before posted folder scroll restore preserves saved offset`() {
-        DialogHarness().use { h ->
-            val folders = (1L..20L).map { RemoteFolder(it, "folder$it", "Folder $it", FolderType.INBOX) }
-            val ready = State.ChooseArchiveFolder(false, folders = folders)
-            h.show(ready)
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            val old = h.view.findViewWithTag<android.widget.ScrollView>("archiveFolders")
-            old.scrollTo(0, 240)
-            assertEquals(240, old.scrollY)
-            h.show(ready.copy(isLoadingFolders = true))
-            h.tick(0)
-            h.tick(400_000_000)
-            h.show(ready)
-            val restored = h.view.findViewWithTag<android.widget.ScrollView>("archiveFolders")
-            assertNotSame(old, restored)
-            h.show(ready.copy(selectedFolder = folders.last()))
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            assertEquals(240, restored.scrollY)
+        val previousPause = ShadowChoreographer.isPaused()
+        val previousDelay = ShadowChoreographer.getFrameDelay()
+        try {
+            DialogHarness().use { h ->
+                // Allow posted scroll restores to run without replaying button indication
+                // frames at the same uptime. The harness advances pane motion explicitly.
+                ShadowChoreographer.setPaused(true)
+                ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+                val folders = (1L..20L).map { RemoteFolder(it, "folder$it", "Folder $it", FolderType.INBOX) }
+                val ready = State.ChooseArchiveFolder(false, folders = folders)
+                h.show(ready)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+                val old = h.view.findViewWithTag<android.widget.ScrollView>("archiveFolders")
+                old.scrollTo(0, 240)
+                assertEquals(240, old.scrollY)
+                h.show(ready.copy(isLoadingFolders = true))
+                h.tick(0)
+                h.tick(400_000_000)
+                h.show(ready)
+                val restored = h.view.findViewWithTag<android.widget.ScrollView>("archiveFolders")
+                assertNotSame(old, restored)
+                h.show(ready.copy(selectedFolder = folders.last()))
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+                assertEquals(240, restored.scrollY)
+            }
+        } finally {
+            ShadowChoreographer.setFrameDelay(previousDelay)
+            ShadowChoreographer.setPaused(previousPause)
         }
     }
 
