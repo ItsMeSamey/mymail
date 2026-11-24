@@ -2,13 +2,13 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -26,13 +26,6 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContrac
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract.Event
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract.State
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract.ViewModel
-
-/**
- * Delay before closing the drawer to avoid the drawer being closed immediately and give time
- * for the ripple effect to finish.
- */
-private const val DRAWER_CLOSE_DELAY = 250L
-private const val ACCOUNT_CLOSE_DELAY = 150L
 
 @Suppress("MagicNumber", "TooManyFunctions")
 internal class DrawerViewModel(
@@ -79,54 +72,51 @@ internal class DrawerViewModel(
     }
 
     private fun updateAccounts(accounts: List<DisplayAccount>) {
-        val selectedAccount = accounts.find { it.id == state.value.selectedAccountId }
-            ?: accounts.firstOrNull()
-
-        updateState {
-            it.copy(
-                accounts = accounts.toImmutableList(),
-                selectedAccountId = selectedAccount?.id,
-            )
+        updateState { current ->
+            val selected = accounts.find { it.id == current.selectedAccountId } ?: accounts.firstOrNull()
+            current.withSelectedAccount(selected?.id).copy(accounts = accounts.toImmutableList())
         }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun loadFolders() {
-        state.map {
-            it.selectedAccountId
-        }.filterNotNull()
+        state.map { it.selectedAccountId }
             .distinctUntilChanged()
             .flatMapLatest { accountId ->
-                getDisplayFoldersForAccount(accountId)
-            }.collect { folders ->
-                updateFolders(folders, getDisplayTreeFolder(folders, maxNestingLevel))
+                if (accountId == null) emptyFlow()
+                else getDisplayFoldersForAccount(accountId).map { accountId to it }
+            }.collect { (accountId, folders) ->
+                if (state.value.selectedAccountId == accountId) {
+                    updateFolders(accountId, folders, getDisplayTreeFolder(folders, maxNestingLevel))
+                }
             }
     }
 
-    private fun updateFolders(displayFolders: List<DisplayFolder>, rootFolder: DisplayTreeFolder) {
-        // First try to find the folder in the flat list
-        var selectedFolder = displayFolders.find {
-            it.folderId == state.value.selectedFolderId
-        }
-
-        // If not found, try to find it in the tree hierarchy
-        if (selectedFolder == null) {
-            selectedFolder = findFolderById(rootFolder, state.value.selectedFolderId)
-        }
-
-        // If still not found, default to the first folder
-        if (selectedFolder == null) {
-            selectedFolder = displayFolders.firstOrNull() ?: rootFolder.children.firstOrNull()?.displayFolder
-        }
-
-        updateState {
-            it.copy(
+    private fun updateFolders(accountId: AccountId, displayFolders: List<DisplayFolder>, rootFolder: DisplayTreeFolder) {
+        updateState { current ->
+            if (current.selectedAccountId != accountId) return@updateState current
+            val selectedFolder = displayFolders.find { it.folderId == current.selectedFolderId }
+                ?: findFolderById(rootFolder, current.selectedFolderId)
+                ?: displayFolders.firstOrNull()
+                ?: rootFolder.children.firstOrNull()?.displayFolder
+            current.copy(
                 rootFolder = rootFolder,
                 folders = displayFolders.toImmutableList(),
                 selectedFolderId = selectedFolder?.folderId,
                 selectedFolder = selectedFolder,
             )
         }
+    }
+
+    private fun State.withSelectedAccount(accountId: AccountId?): State {
+        if (accountId == selectedAccountId) return this
+        // The selection ID may already target the new mailbox while its folders are loading.
+        return copy(
+            selectedAccountId = accountId,
+            rootFolder = State.EMPTY_FOLDER_TREE,
+            folders = persistentListOf(),
+            selectedFolder = null,
+        )
     }
 
     /**
@@ -169,14 +159,11 @@ internal class DrawerViewModel(
             }
 
             Event.OnAccountSelectorClick -> {
-                viewModelScope.launch {
-                    delay(ACCOUNT_CLOSE_DELAY)
-                    updateState {
-                        it.copy(
-                            showAccountSelection = it.showAccountSelection.not(),
-                            showAccountSelector = it.showAccountSelector.not(),
-                        )
-                    }
+                updateState {
+                    it.copy(
+                        showAccountSelection = !it.showAccountSelection,
+                        showAccountSelector = !it.showAccountSelector,
+                    )
                 }
             }
 
@@ -192,18 +179,8 @@ internal class DrawerViewModel(
 
     private fun selectAccount(accountId: AccountId?) {
         if (accountId != state.value.selectedAccountId) {
-            viewModelScope.launch {
-                updateState {
-                    it.copy(
-                        selectedAccountId = accountId,
-                    )
-                }
-                delay(ACCOUNT_CLOSE_DELAY)
-                updateState {
-                    it.copy(
-                        showAccountSelection = false,
-                    )
-                }
+            updateState {
+                it.withSelectedAccount(accountId).copy(showAccountSelection = false)
             }
         }
     }
@@ -225,19 +202,11 @@ internal class DrawerViewModel(
     }
 
     private fun openAccount(account: DisplayAccount?) {
-        if (account != null) {
-            emitEffect(Effect.OpenAccount(account.id))
-            viewModelScope.launch {
-                delay(DRAWER_CLOSE_DELAY)
-                updateState {
-                    it.copy(
-                        showAccountSelection = false,
-                    )
-                }
-                if (account is MailDisplayAccount && account.hasAutoExpandFolder) {
-                    emitEffect(Effect.CloseDrawer)
-                }
-            }
+        if (account == null) return
+        emitEffect(Effect.OpenAccount(account.id))
+        updateState { it.copy(showAccountSelection = false) }
+        if (account is MailDisplayAccount && account.hasAutoExpandFolder) {
+            emitEffect(Effect.CloseDrawer)
         }
     }
 
@@ -253,6 +222,8 @@ internal class DrawerViewModel(
     }
 
     private fun openFolder(folder: DisplayFolder) {
+        // A view can still deliver a click before it observes an account switch.
+        if (state.value.folders.none { it.folderId == folder.folderId }) return
         // Update the selected type ID in the state
         selectFolder(folder.folderId)
 
@@ -267,10 +238,7 @@ internal class DrawerViewModel(
             emitEffect(Effect.OpenUnifiedFolder(folder.role))
         }
 
-        viewModelScope.launch {
-            delay(DRAWER_CLOSE_DELAY)
-            emitEffect(Effect.CloseDrawer)
-        }
+        emitEffect(Effect.CloseDrawer)
     }
 
     private fun onSyncAccount() {

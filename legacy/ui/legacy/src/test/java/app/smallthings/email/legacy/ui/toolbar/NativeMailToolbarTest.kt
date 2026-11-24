@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.MenuProvider
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import java.time.Duration
@@ -34,8 +35,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.ConscryptMode
 import smallthingz.ui.components.NativeTopBarAction
+import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -127,6 +130,31 @@ class NativeMailToolbarTest {
         assertTrue(toolbar.hideOverflowMenu())
         assertFalse(toolbar.isOverflowMenuShowing())
         assertFalse(toolbar.isOverflowMenuShowPending())
+    }
+
+    @Test
+    fun directlyAnchoredSortMenuShowsOnlyItsChoicesAndTheirCheckedState() {
+        val sort = toolbar.menu.addSubMenu(Menu.NONE, 809, Menu.NONE, "Sort by")
+        val date = sort.add(1, 810, Menu.NONE, "Date")
+        val sender = sort.add(1, 811, Menu.NONE, "Sender")
+        sort.setGroupCheckable(1, true, true)
+        date.isChecked = true
+        toolbar.menu.add(Menu.NONE, 812, Menu.NONE, "Root action")
+
+        NativeMailMenu(toolbar, toolbar.menu, initialSubmenu = sort.item).use { menu ->
+            menu.show()
+            assertTrue(menu.isShowing)
+            val root = ReflectionHelpers.getField<View>(menu, "popup")
+            val labels = descendants(root).filterIsInstance<ParagraphView>().toList()
+            assertEquals(listOf("Date", "Sender"), labels.map(ParagraphView::getText))
+            assertTrue((labels.first().parent as View).createAccessibilityNodeInfo().isChecked)
+            assertFalse((labels.last().parent as View).createAccessibilityNodeInfo().isChecked)
+
+            sender.isChecked = true
+            menu.rebind()
+            assertFalse((labels.first().parent as View).createAccessibilityNodeInfo().isChecked)
+            assertTrue((labels.last().parent as View).createAccessibilityNodeInfo().isChecked)
+        }
     }
 
     @Test

@@ -100,6 +100,21 @@ class NativeDrawerBadgeConsumerTest {
         assertNull(warning.parent)
     }
 
+    @Test fun `changing starred count visibility updates a retained account badge`() = withDrawer { rig ->
+        val next = first.copy(starredMessageCount = 13)
+        rig.render(next)
+        val host = rig.badge()
+        assertFalse(texts(host).contains("13"))
+
+        rig.render(next, showStarredCount = true)
+        assertSame(host, rig.badge())
+        assertTrue(texts(host).contains("13"))
+
+        rig.render(next)
+        assertSame(host, rig.badge())
+        assertFalse(texts(host).contains("13"))
+    }
+
     @Test fun `different account cannot inherit old badge visuals or old row action`() = withDrawer { rig ->
         rig.render(first.copy(hasError = true))
         idle(64)
@@ -198,9 +213,13 @@ class NativeDrawerBadgeConsumerTest {
         fun row(): LinearLayout =
             (requireNotNull(list.findViewHolderForAdapterPosition(0)).itemView as NativeDrawerFolderRow).content
         fun badge(): FrameLayout = row().let { it.getChildAt(it.childCount - 1) as FrameLayout }
-        fun render(next: MailDisplayAccount) {
+        fun render(next: MailDisplayAccount, showStarredCount: Boolean = false) {
             account = next
-            drawer.render(initial.copy(accounts = persistentListOf(next), selectedAccountId = next.id))
+            drawer.render(initial.copy(
+                accounts = persistentListOf(next),
+                selectedAccountId = next.id,
+                config = initial.config.copy(showStarredCount = showStarredCount),
+            ))
             layout()
         }
         fun layout() {

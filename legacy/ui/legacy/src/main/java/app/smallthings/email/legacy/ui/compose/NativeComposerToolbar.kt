@@ -111,9 +111,9 @@ class NativeComposerToolbar @JvmOverloads constructor(
 
     private fun action() = NativeTopBarAction(
         context, ui.textDensity.density, { this@NativeComposerToolbar }, "",
-        selectionWrapper = true, rolePresent = true, initialTint = ui.colors.ink,
+        selectionWrapper = true, sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink,
         foreground = { _, tint ->
-            textSurfaceForeground(textSurfaceRange(ui.appearance.toolbars.actionFill(ui.colors)), tint)
+            textSurfaceForeground(textSurfaceRange(ui.appearance.toolbars.backgroundColor(ui.colors)), tint)
         },
         actionStyle = ui.appearance.toolbars.action,
     )
@@ -126,11 +126,7 @@ class NativeComposerToolbar @JvmOverloads constructor(
         if (nativeContent == null || closed) return
         val style = ui.appearance.toolbars
         val tint = style.actionTint(ui.colors, NativeToolbarActionTone.NEUTRAL)
-        fun decorate(action: NativeTopBarAction) {
-            action.bindStyle(style.action)
-            action.setSurfacePaletteImmediately(style.actionFill(ui.colors), ui.colors.border)
-        }
-        listOf(back, attach, send, overflow).forEach(::decorate)
+        listOf(back, attach, send, overflow).forEach { it.bindStyle(style.action) }
         back.visibility = if (navigationIcon == null) View.GONE else View.VISIBLE
         navigationIcon?.let { drawable ->
             val glyph = drawable.constantState?.newDrawable()?.mutate() ?: drawable.mutate()

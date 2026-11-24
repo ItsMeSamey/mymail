@@ -143,8 +143,9 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     internal fun bindIcon(drawable: Drawable?) {
+        if (icon === drawable) return
         icon = drawable
-        rebindEnvironment()
+        bindSearchGlyph()
     }
 
     internal fun requestEditorFocus() {
@@ -153,10 +154,11 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     internal fun bindEnabled(value: Boolean) {
+        if (isEnabled == value) return
         isEnabled = value
         editor.isEnabled = value
         if (!value) clearFocus()
-        rebindEnvironment()
+        bindActions()
     }
 
     override fun clearFocus() {
@@ -199,7 +201,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     private fun action() = NativeTopBarAction(
         context, ui.textDensity.density, { presentation }, "", selectionWrapper = true,
-        rolePresent = true, initialTint = ui.colors.ink, actionStyle = ui.appearance.toolbars.action,
+        sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink, actionStyle = ui.appearance.toolbars.action,
     )
 
     private fun bindVisibility() {
@@ -210,19 +212,29 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     fun rebindEnvironment() {
         ui = context.reverbUiEnvironment()
         ui.appearance.compactField.bind(editor, ui.colors)
-        for (button in listOf(search, clear)) {
-            button.bindStyle(ui.appearance.toolbars.action)
-            button.setSurfacePaletteImmediately(ui.appearance.toolbars.actionFill(ui.colors), ui.colors.border)
-        }
-        icon?.let { search.setGlyph(it.constantState?.newDrawable()?.mutate() ?: it.mutate(), ui.colors.ink) }
+        search.bindStyle(ui.appearance.toolbars.action)
+        clear.bindStyle(ui.appearance.toolbars.action)
+        bindSearchGlyph()
         search.setDescription(queryHint?.toString().orEmpty())
-        search.bindAction(ui.textDensity.density, isEnabled, ui.colors.ink, ui.colors.ink) {
-            if (admitted()) isIconified = false
-        }
         ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_clear_material)?.mutate()?.let {
+            it.setTint(ui.colors.ink)
             clear.setGlyph(it, ui.colors.ink)
         }
         clear.setDescription(context.getString(androidx.appcompat.R.string.abc_searchview_description_clear))
+        bindActions()
+    }
+
+    private fun bindSearchGlyph() {
+        val glyph = icon ?: ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_search_api_material)
+        val copy = glyph?.let { it.constantState?.newDrawable()?.mutate() ?: it.mutate() } ?: return
+        copy.setTint(ui.colors.ink)
+        search.setGlyph(copy, ui.colors.ink)
+    }
+
+    private fun bindActions() {
+        search.bindAction(ui.textDensity.density, isEnabled, ui.colors.ink, ui.colors.ink) {
+            if (admitted()) isIconified = false
+        }
         clear.bindAction(ui.textDensity.density, isEnabled, ui.colors.ink, ui.colors.ink) {
             if (admitted()) {
                 if (query.isNotEmpty()) { setQuery(null, false); editor.requestFocus() }

@@ -8,12 +8,14 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.core.ui.theme.api.nativeBackIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.base.R
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,7 @@ import smallthingz.ui.components.NativeMenuIcons
 import smallthingz.ui.components.NativePopupMenu
 import smallthingz.ui.platform.AndroidUiFrameClock
 import smallthingz.ui.scroll.NativeVerticalScrollState
+import smallthingz.ui.text.NativeTypographyRole
 
 /** Native presentation of the existing framework Menu; it never owns mail commands. */
 class NativeMailMenu @JvmOverloads constructor(
@@ -42,6 +45,10 @@ class NativeMailMenu @JvmOverloads constructor(
     private var closed = false
     private var dismissing = false
     private val path = mutableListOf<MenuItem>().apply { initialSubmenu?.let(::add) }
+    private val rootDepth = path.size
+    private val ui by lazy(LazyThreadSafetyMode.NONE) { anchor.context.reverbUiEnvironment() }
+    private var presentedRows: List<MenuRow> = emptyList()
+    private var presentedBack: String? = null
 
     // This popup is a direct WindowManager root. Its parent is assigned on registration,
     // before the first traversal attaches it, and cleared when the window is removed.
@@ -78,18 +85,17 @@ class NativeMailMenu @JvmOverloads constructor(
     fun show() {
         if (closed || popup != null) return
         val owner = anchor.findViewTreeLifecycleOwner()?.lifecycle
-        if (!anchor.isAttachedToWindow || !anchor.isShown || visibleItems().isEmpty() ||
+        if (!anchor.isAttachedToWindow || !anchor.isShown || !validPath() || visibleItems().isEmpty() ||
             owner?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false
         ) {
             close()
             return
         }
-        val ui = anchor.context.reverbUiEnvironment()
         val colors = NativeMenuColors(
             ui.colors.raised, ui.colors.surfaceContainerHigh, ui.colors.ink, ui.colors.muted, ui.colors.primary,
         )
         val window = NativePopupMenu(
-            anchor, ui.textDensity, ui.appearance.typography.buttonLabelStyle, ui.fontResolver,
+            anchor, ui.textDensity, ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.fontResolver,
             colors, NativeVerticalScrollState(), AndroidUiFrameClock(Choreographer.getInstance()), scope,
             object : NativeMenuIcons<MenuIcon?> {
                 override val check = MenuIcon(
@@ -123,6 +129,8 @@ class NativeMailMenu @JvmOverloads constructor(
             window.show()
             if (closed || popup !== window || window.parent == null) return
             focusObserver = window.viewTreeObserver.also { it.addOnWindowFocusChangeListener(windowFocus) }
+        } catch (_: WindowManager.BadTokenException) {
+            close()
         } catch (failure: Throwable) {
             try { close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
             throw failure
@@ -134,18 +142,26 @@ class NativeMailMenu @JvmOverloads constructor(
         if (closed || dismissing) return
         val current = popup ?: return
         if (!validPath()) { close(); return }
-        val items = visibleItems()
-        if (items.isEmpty()) {
+        val rows = visibleItems().map { item ->
+            MenuRow(item, item.title?.toString().orEmpty(), item.icon, item.isEnabled, item.isCheckable, item.isChecked)
+        }
+        if (rows.isEmpty()) {
             close()
             return
         }
-        val colors = anchor.context.reverbUiEnvironment().colors
+        // A submenu opened directly from its toolbar action is the top of this popup.
+        // Back is shown only when this popup itself navigated deeper.
+        val back = if (path.size > rootDepth) path.last().title?.toString().orEmpty() else null
+        if (rows == presentedRows && back == presentedBack) return
+        presentedRows = rows
+        presentedBack = back
+        val colors = ui.colors
         current.bindActions(
             buildList {
-                path.lastOrNull()?.let { parent ->
+                if (back != null) {
                     add(NativeMenuAction<MenuIcon?>(
-                        label = parent.title?.toString().orEmpty(),
-                        icon = MenuIcon(ContextCompat.getDrawable(anchor.context, androidx.appcompat.R.drawable.abc_ic_ab_back_material)),
+                        label = back,
+                        icon = MenuIcon(anchor.context.nativeBackIcon()),
                         textColor = colors.ink, iconColor = colors.ink,
                     ) {
                         if (!closed && !dismissing && popup?.hasWindowFocus() == true && validPath()) {
@@ -154,21 +170,18 @@ class NativeMailMenu @JvmOverloads constructor(
                         }
                     })
                 }
-                addAll(items.map { item ->
-                val ink = if (item.isEnabled) colors.ink else colors.muted
-                NativeMenuAction<MenuIcon?>(
-                    label = item.title?.toString().orEmpty(),
-                    icon = MenuIcon(
-                        if (item.isCheckable && item.isChecked)
-                            ContextCompat.getDrawable(anchor.context, R.drawable.native_menu_check)
-                        else item.icon,
-                        checkable = item.isCheckable, checked = item.isChecked,
-                    ),
-                    textColor = ink,
-                    iconColor = ink,
-                    enabled = item.isEnabled,
-                ) { admit(item) }
-                })
+                rows.forEach { row ->
+                    val ink = if (row.enabled) colors.ink else colors.muted
+                    val icon = if (row.checkable && row.checked)
+                        ContextCompat.getDrawable(anchor.context, R.drawable.native_menu_check) else row.icon
+                    add(NativeMenuAction<MenuIcon?>(
+                        label = row.label,
+                        icon = MenuIcon(icon, row.checkable, row.checked),
+                        textColor = ink,
+                        iconColor = if (row.enabled && row.checkable && row.checked) colors.primary else ink,
+                        enabled = row.enabled,
+                    ) { admit(row.item) })
+                }
             },
             NativeMenuColors(colors.raised, colors.surfaceContainerHigh, colors.ink, colors.muted, colors.primary),
         )
@@ -178,19 +191,25 @@ class NativeMailMenu @JvmOverloads constructor(
         if (closed || dismissing || !anchor.isAttachedToWindow || !anchor.isShown || popup?.hasWindowFocus() != true) return
         if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return
         if (!validPath()) { close(); return }
-        val current = menu.findItem(boundItem.itemId)
-        if (current !== boundItem || !current.isVisible || !current.isEnabled ||
-            (path.isEmpty() && current.itemId in excludedIds)
-        ) return
-        if (current.hasSubMenu()) {
-            path.add(current)
+        if (!boundItem.isEnabled || visibleItems().none { it === boundItem }) return
+        if (boundItem.hasSubMenu()) {
+            path.add(boundItem)
             rebind()
             return
         }
         close()
         // Dispatch only through the authoritative menu; screen owners retain admission and side effects.
-        menu.performIdentifierAction(current.itemId, 0)
+        menu.performIdentifierAction(boundItem.itemId, 0)
     }
+
+    private data class MenuRow(
+        val item: MenuItem,
+        val label: String,
+        val icon: Drawable?,
+        val enabled: Boolean,
+        val checkable: Boolean,
+        val checked: Boolean,
+    )
 
     private data class MenuIcon(val drawable: Drawable?, val checkable: Boolean = false, val checked: Boolean = false)
 

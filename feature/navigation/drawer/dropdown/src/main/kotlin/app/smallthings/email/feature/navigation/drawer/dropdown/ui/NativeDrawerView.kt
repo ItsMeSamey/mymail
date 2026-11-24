@@ -2,12 +2,9 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.os.Bundle
 import android.os.Parcelable
 import android.util.SparseArray
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
@@ -18,8 +15,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import androidx.appcompat.R as AppCompatR
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -30,11 +25,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeHarmonize
-import app.smallthings.email.core.ui.theme.api.nativeOnSecondaryColor
-import app.smallthings.email.core.ui.theme.api.nativePalette
-import app.smallthings.email.core.ui.theme.api.nativeThemeColor
-import app.smallthings.email.core.ui.theme.api.R as NativeThemeR
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.Avatar as NativeAvatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
@@ -52,20 +44,35 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Un
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.common.labelForCount
 import smallthingz.ui.components.NativeText
+import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeTextStyle
 import kotlinx.coroutines.CoroutineScope
 import smallthingz.ui.MotionDurationScale
 import smallthingz.ui.animation.view.AttachedFrameLoop
 import smallthingz.ui.components.NativeModalWindowRuntime
+import smallthingz.ui.controls.ControlStyle
 import kotlin.math.roundToInt
 
 /** Native rendering of the existing drawer state; all mailbox operations remain in DrawerViewModel. */
 internal class NativeDrawerView(context: Context, private val dispatch: (DrawerContract.Event) -> Unit) : LinearLayout(context) {
-    private fun color(attribute: Int, fallback: Int) = nativeThemeColor(context, attribute, fallback)
-    private val palette = context.nativePalette()
+    private val colors = context.nativeColorScheme()
+    private val palette = colors.pageControls.copy(
+        surface = colors.surfaceContainerLow,
+        selection = colors.secondaryContainer,
+    )
+    private val selectedPalette = palette.copy(
+        content = colors.onSecondaryContainer,
+        muted = colors.onSecondaryContainer,
+    )
+    private val controls = ControlStyle(context, palette)
     private val header = LinearLayout(context).apply {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPaddingRelative(dp(24), dp(8), dp(16), dp(8))
+        background = controls.background(radius = 0)
+        isFocusable = true
+        setOnClickListener {
+            if (headerPane?.let(::acceptsHeaderAction) == true) dispatch(DrawerContract.Event.OnAccountSelectorClick)
+        }
     }
     private val headerBody = FrameLayout(context)
     private var headerPane: HeaderPane? = null
@@ -114,6 +121,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             itemAnimator = null
         }
         val footer = LinearLayout(context)
+        var footerState: FooterState? = null
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             rows.attachFolderMotion(nativeMotionScope())
@@ -191,7 +199,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     }
 
     fun render(next: DrawerContract.State) {
-        if (next == state && rows.itemCount > 0) return
+        if (hasRendered && next == state) return
+        val previous = state
         val selectorChanged = hasRendered && state.showAccountSelection != next.showAccountSelection
         val animateFolderRefresh = hasRendered && !selectorChanged && !next.showAccountSelection &&
             state.selectedAccountId != null && state.selectedAccountId == next.selectedAccountId &&
@@ -211,16 +220,23 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
         val accountKey = next.selectedAccountId?.toString()
         // Initial asynchronous loading must not erase state restored for this account.
-        if (next.accounts.isNotEmpty() && accountKey != null &&
+        val folderScopeChanged = next.accounts.isNotEmpty() && accountKey != null &&
             (accountKey != displayedAccount || next.config.expandAllFolder != expandByDefault)
-        ) {
+        if (folderScopeChanged) {
             expandedFolders.clear()
             displayedAccount = accountKey
             expandByDefault = next.config.expandAllFolder
         }
         state = next
         renderHeader()
-        renderRows(animateFolders = animateFolderRefresh)
+        val rowsChanged = if (next.showAccountSelection) {
+            previous.accounts != next.accounts || previous.selectedAccountId != next.selectedAccountId
+        } else {
+            previous.rootFolder != next.rootFolder || previous.selectedFolderId != next.selectedFolderId || folderScopeChanged
+        }
+        if (!hasRendered || selectorChanged || rowsChanged || previous.config.showStarredCount != next.config.showStarredCount) {
+            renderRows(animateFolders = animateFolderRefresh)
+        }
         renderFooter()
         if (selectorChanged) {
             list.layoutManager?.onRestoreInstanceState(previousScroll)
@@ -320,18 +336,34 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     private inner class HeaderPane : LinearLayout(context) {
         var retired = false
             private set
+        private var boundAccount: DisplayAccount? = null
+        private var presentation: HeaderPresentation? = null
         init { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun bind(account: DisplayAccount, selection: Boolean) {
+            boundAccount = account
+            val mail = account as? MailDisplayAccount
+            val next = if (selection) {
+                HeaderPresentation(context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title))
+            } else {
+                HeaderPresentation(
+                    accountName(account),
+                    mail?.let { if (it.email != it.name) it.email else null },
+                    mail?.avatar,
+                    mail?.color,
+                )
+            }
+            if (presentation == next) return
+            presentation = next
             removeAllViews()
             if (!selection) addView(avatar(account, harmonize = true).apply {
-                setOnClickListener { if (acceptsHeaderAction(this)) dispatch(DrawerContract.Event.OnAccountViewClick(account)) }
+                setOnClickListener {
+                    if (acceptsHeaderAction(this)) boundAccount?.let { dispatch(DrawerContract.Event.OnAccountViewClick(it)) }
+                }
             }, LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(16) })
             val labels = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-            labels.addView(text(if (selection)
-                context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title) else accountName(account),
-                16f, 700, 24f).apply { maxLines = 2 })
-            if (!selection && account is MailDisplayAccount && account.name != account.email) {
-                labels.addView(text(account.email, 14f, 400, 20f).apply { maxLines = 1 })
+            labels.addView(text(next.title, 16f, 700, 24f).apply { maxLines = 2 })
+            next.subtitle?.let {
+                labels.addView(text(it, 14f, 400, 20f, muted = true).apply { maxLines = 1 })
             }
             addView(labels, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
@@ -351,6 +383,13 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             if (retired) true else super.dispatchGenericMotionEvent(event)
         override fun dispatchKeyEvent(event: KeyEvent): Boolean = if (retired) true else super.dispatchKeyEvent(event)
     }
+
+    private data class HeaderPresentation(
+        val title: String,
+        val subtitle: String? = null,
+        val avatar: Avatar? = null,
+        val color: Int? = null,
+    )
 
     private fun canAnimateDrawer(): Boolean = nativeMotionVisible && isShown && windowVisibility == VISIBLE &&
         isAttachedToWindow && hasWindowFocus() &&
@@ -410,21 +449,20 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         expandMotion.bind(selection, animate = headerSelection != null && canAnimateDrawer())
         headerAccountId = accountId
         headerSelection = selection
-        header.background = ripple(Color.TRANSPARENT, 0)
-        header.setOnClickListener {
-            if (headerPane?.let(::acceptsHeaderAction) == true) dispatch(DrawerContract.Event.OnAccountSelectorClick)
-        }
     }
 
     private fun renderRows(animateFolders: Boolean = false) {
         val next = mutableListOf<DrawerRow>()
+        val showStarredCount = state.config.showStarredCount
         if (state.showAccountSelection) {
             state.accounts.forEach { account ->
                 next += DrawerRow(
                     key = "account:" + account.id, label = accountName(account),
                     secondary = (account as? MailDisplayAccount)?.let { if (it.email != it.name) it.email else null },
                     account = account, selected = account.id == state.selectedAccountId,
-                    unread = account.unreadMessageCount, starred = account.starredMessageCount, error = account.hasError,
+                    unread = account.unreadMessageCount,
+                    starred = if (showStarredCount) account.starredMessageCount else 0,
+                    error = account.hasError,
                     action = { dispatch(DrawerContract.Event.OnAccountClick(account)) },
                 )
             }
@@ -443,7 +481,11 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                     key = folder.folderId, label = name, depth = depth, icon = folderIcon(folder),
                     selected = folder.folderId == state.selectedFolderId,
                     unread = if (expanded) folder.unreadMessageCount else node.totalUnreadCount,
-                    starred = if (expanded) folder.starredMessageCount else node.totalStarredCount,
+                    starred = when {
+                        !showStarredCount -> 0
+                        expanded -> folder.starredMessageCount
+                        else -> node.totalStarredCount
+                    },
                     expanded = if (node.children.isNotEmpty()) expanded else null,
                     expand = toggle,
                     action = {
@@ -459,19 +501,22 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     }
 
     private fun renderFooter() {
-        footer.removeAllViews()
         val compact = resources.configuration.let {
             (it.screenWidthDp > it.screenHeightDp && it.screenHeightDp < 480) || it.screenWidthDp < 300 || it.screenHeightDp < 300
         }
+        val unified = state.accounts.firstOrNull { it.id == state.selectedAccountId } is UnifiedDisplayAccount
+        val next = FooterState(compact, state.showAccountSelection, unified, state.isLoading)
+        if (contentPane.footerState == next) return
+        contentPane.footerState = next
+        footer.removeAllViews()
         footer.orientation = if (compact) HORIZONTAL else VERTICAL
         footer.setPadding(0, dp(if (compact) 16 else 8), 0, dp(if (compact) 16 else 8))
-        val unified = state.accounts.firstOrNull { it.id == state.selectedAccountId } is UnifiedDisplayAccount
         fun action(label: Int, image: Int, loading: Boolean = false, event: DrawerContract.Event) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(48)
                 setPaddingRelative(dp(28), 0, dp(24), 0)
-                background = ripple(Color.TRANSPARENT, 28)
+                background = controls.background(radius = 18)
                 contentDescription = context.getString(label)
                 isEnabled = !loading
                 setOnClickListener { if (acceptsContentAction(this)) dispatch(event) }
@@ -495,6 +540,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         action(R.string.navigation_drawer_dropdown_action_settings, Icons.Outlined.Settings,
             event = DrawerContract.Event.OnSettingsClick)
     }
+
+    private data class FooterState(val compact: Boolean, val selectingAccount: Boolean, val unified: Boolean, val loading: Boolean)
 
     private data class DrawerRow(
         val key: String, val label: String, val secondary: String? = null, val account: DisplayAccount? = null,
@@ -1039,28 +1086,28 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             }
             row.layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(if (item.account != null) 64 else 56))
             row.setPaddingRelative(dp(28 + item.depth * 16), 0, dp(28), 0)
-            row.background = ripple(if (item.selected) palette.selection else Color.TRANSPARENT, 28)
+            if (row.background == null) row.background = controls.background(radius = 18)
             row.isSelected = item.selected
             row.setOnClickListener { if (acceptsBoundAction(item.key, actionGeneration, row)) owner.activate(item.key) }
             gateAccessibility(row, item.key, actionGeneration)
             appendRowChild(item.account?.let {
-                avatar(it, surfaceColor = if (item.selected) {
-                    ColorUtils.compositeColors(palette.selection, palette.surface)
-                } else palette.surface)
-            } ?: icon(item.icon),
+                avatar(it, surfaceColor = if (item.selected) palette.selection else palette.surface)
+            } ?: icon(item.icon, tint = if (item.selected) colors.onSecondaryContainer else palette.muted),
                 LayoutParams(dp(if (item.account != null) 48 else 24), dp(if (item.account != null) 48 else 24))
                     .apply { marginEnd = dp(16) })
             val labels = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
             labels.addView(text(item.label, if (item.account != null) 16f else 14f, if (item.account != null) 700 else 500,
-                if (item.account != null) 24f else 20f).apply { maxLines = 2 })
-            item.secondary?.let { labels.addView(text(it, 14f, 400, 20f).apply { maxLines = 1 }) }
+                if (item.account != null) 24f else 20f, selected = item.selected).apply { maxLines = 2 })
+            item.secondary?.let {
+                labels.addView(text(it, 14f, 400, 20f, selected = item.selected, muted = true).apply { maxLines = 1 })
+            }
             appendRowChild(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             item.expanded?.let { expanded ->
                 val arrow = icon(Icons.Outlined.ExpandMore)
                 appendRowChild(FrameLayout(context).apply {
                     addView(arrow,
                         FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-                    background = ripple(Color.TRANSPARENT, 24)
+                    background = controls.background(radius = 18)
                     contentDescription = item.label
                     isSelected = expanded
                     setOnClickListener { if (acceptsBoundAction(item.key, actionGeneration, this)) owner.activate(item.key, expand = true) }
@@ -1086,10 +1133,10 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
         private fun renderBadgeContent(target: LinearLayout, item: DrawerRow, error: Boolean) {
             if (error) target.addView(icon(Icons.Outlined.Warning).apply {
-                imageTintList = ColorStateList.valueOf(color(AppCompatR.attr.colorError, Color.RED))
+                imageTintList = ColorStateList.valueOf(colors.error)
             }, LayoutParams(dp(24), dp(24)))
             else {
-                if (state.config.showStarredCount && item.starred > 0) {
+                if (item.starred > 0) {
                     target.addView(icon(Icons.Outlined.Star), LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4) })
                     target.addView(text(labelForCount(item.starred, resources), 12f, 500, 16f),
                         LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
@@ -1108,7 +1155,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     ): View {
         val mail = account as? MailDisplayAccount
         val avatarColor = (mail?.color ?: palette.muted).let {
-            if (harmonize) nativeHarmonize(it, color(NativeThemeR.attr.colorSurface, palette.surface)) else it
+            if (harmonize) nativeHarmonize(it, palette.surface) else it
         }
         return NativeAvatar(
             context = context,
@@ -1116,11 +1163,11 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             color = avatarColor,
             size = AvatarSize.MEDIUM,
             colors = AvatarColors(
-                monogramSurface = context.nativePalette().raised,
+                monogramSurface = palette.raised,
                 iconTint = accountAvatarIconTint(
                     accountColor = avatarColor,
                     surfaceColor = surfaceColor,
-                    preferredColor = context.nativeOnSecondaryColor(),
+                    preferredColor = colors.onSecondary,
                 ),
             ),
         )
@@ -1154,21 +1201,19 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         else -> Icons.Outlined.Folder
     }
 
-    private fun text(value: String, size: Float, weight: Int, line: Float) =
-        NativeText(context, palette, NativeTextStyle(sizeSp = size, lineHeightSp = line, weight = weight)).apply {
+    private fun text(value: String, size: Float, weight: Int, line: Float, selected: Boolean = false, muted: Boolean = false) =
+        NativeText(context, if (selected) selectedPalette else palette,
+            NativeTextStyle(sizeSp = size, lineHeightSp = line, weight = weight),
+            role = if (muted) NativeTextRole.MUTED else NativeTextRole.CONTENT).apply {
             text = value; ellipsize = TextUtils.TruncateAt.END
         }
-    private fun icon(resource: Int) = ImageView(context).apply {
+    private fun icon(resource: Int, tint: Int = palette.muted) = ImageView(context).apply {
         setImageResource(resource)
-        imageTintList = ColorStateList.valueOf(palette.muted)
+        imageTintList = ColorStateList.valueOf(tint)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private fun divider() = View(context).apply {
         setBackgroundColor(palette.outline); layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(1))
     }
-    private fun ripple(fill: Int, radius: Int) = RippleDrawable(
-        ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(palette.content, 30)),
-        GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat() }, null,
-    )
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 }
