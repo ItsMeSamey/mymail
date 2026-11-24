@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.backend.imap
 
 import app.smallthings.email.legacy.backend.api.BackendPusherCallback
+import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.mail.power.PowerManager
 import app.smallthings.email.legacy.mail.power.WakeLock
 import app.smallthings.email.legacy.mail.store.imap.IdleRefreshManager
@@ -16,10 +17,12 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import net.thunderbird.components.core.logging.testing.TestLogger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
@@ -30,6 +33,15 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 class ImapPushLifetimeTest {
+    @Before
+    fun initializeLoggerIfNeeded() {
+        try {
+            Log.logger
+        } catch (_: UninitializedPropertyAccessException) {
+            Log.logger = TestLogger()
+        }
+    }
+
     @Test
     fun initialSyncFailureReleasesWakeLockAndReportsTheSameError() {
         val events = mutableListOf<String>()
