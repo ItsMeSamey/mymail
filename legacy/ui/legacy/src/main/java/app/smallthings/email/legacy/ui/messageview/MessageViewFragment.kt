@@ -9,10 +9,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.content.IntentSender.SendIntentException
+import android.content.res.Configuration
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.Menu
@@ -127,6 +130,7 @@ class MessageViewFragment :
     private val messageReaderViewModel: MessageReaderViewContract.ViewModel<Part> by viewModel()
     private val messageReaderBottomSheet: MessageReaderBottomSheet by inject()
     private var readerDialog: Dialog? = null
+    private var readToggleIcons: ReaderToggleIcons? = null
     private val logger: Logger by inject()
     private val replyAllStrategy: ReplyActionStrategy<LegacyAccount, Message> by inject()
 
@@ -232,6 +236,7 @@ class MessageViewFragment :
         val layoutInflater = LayoutInflater.from(themedContext)
 
         val view = layoutInflater.inflate(R.layout.message, container, false)
+        readToggleIcons = ReaderToggleIcons(requireContext())
         messageTopView = view.findViewById(R.id.message_view)
 
         initializeMessageTopView(messageTopView)
@@ -362,6 +367,7 @@ class MessageViewFragment :
     }
 
     override fun onDestroyView() {
+        readToggleIcons = null
         dismissReaderDialog()
         readerLoadStarted = false
         nextPreparation?.cancel()
@@ -454,14 +460,7 @@ class MessageViewFragment :
                 menu.findItem(R.id.toggle_unread).setTitle(R.string.mark_as_read_action)
             }
 
-            val drawableId = if (isMessageRead) {
-                Icons.Outlined.MarkEmailUnread
-            } else {
-                Icons.Outlined.MarkEmailRead
-            }
-
-            val drawable = ContextCompat.getDrawable(requireContext(), drawableId)
-            menu.findItem(R.id.toggle_unread).icon = drawable
+            menu.findItem(R.id.toggle_unread).icon = readToggleIcons?.forMessage(isMessageRead)
         }
 
         if (isMoveCapable) {
@@ -1381,6 +1380,37 @@ class MessageViewFragment :
                 putString(ARG_REFERENCE, reference.toIdentityString())
                 putBoolean(ARG_SHOW_ACCOUNT_INDICATOR, showAccountIndicator)
             }
+        }
+    }
+}
+
+/** A reader view owns its two menu glyphs across AppCompat menu replacements. */
+internal class ReaderToggleIcons(private val context: Context) {
+    private val configuration = Configuration(context.resources.configuration)
+    private var theme = context.theme
+    private val tint = TypedValue()
+    private var tintData = 0
+    private var tintResource = 0
+    private val icons = mutableMapOf<Boolean, Drawable?>()
+
+    fun forMessage(isRead: Boolean): Drawable? {
+        val currentTheme = context.theme
+        val hasTint = currentTheme.resolveAttribute(androidx.appcompat.R.attr.colorControlNormal, tint, true)
+        val currentTintData = if (hasTint) tint.data else 0
+        val currentTintResource = if (hasTint) tint.resourceId else 0
+        val currentConfiguration = context.resources.configuration
+        if (theme !== currentTheme || configuration != currentConfiguration ||
+            tintData != currentTintData || tintResource != currentTintResource
+        ) {
+            icons.clear()
+            configuration.setTo(currentConfiguration)
+            theme = currentTheme
+            tintData = currentTintData
+            tintResource = currentTintResource
+        }
+        return icons.getOrPut(isRead) {
+            val id = if (isRead) Icons.Outlined.MarkEmailUnread else Icons.Outlined.MarkEmailRead
+            ContextCompat.getDrawable(context, id)
         }
     }
 }
