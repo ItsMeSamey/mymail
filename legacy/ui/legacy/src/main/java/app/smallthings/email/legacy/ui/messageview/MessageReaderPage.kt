@@ -7,6 +7,32 @@ internal const val STANDALONE_MESSAGE_PAGE_ID = 0L
 
 internal data class MessageReaderPage(val reference: MessageReference, val itemId: Long)
 
+/** An existing pager fragment always keeps the message reference in its creation arguments. */
+internal class MessageReaderFragmentIds {
+    private val owners = mutableMapOf<Long, MessageReference>()
+    private val ids = mutableMapOf<MessageReference, Long>()
+    private var nextReplacement = -2L // RecyclerView reserves -1.
+
+    fun remember(page: MessageReaderPage) {
+        owners[page.itemId] = page.reference
+        ids[page.reference] = page.itemId
+    }
+
+    fun idFor(reference: MessageReference): Long? = ids[reference]
+
+    fun resolve(pages: List<MessageReaderPage>): List<MessageReaderPage> = pages.map { page ->
+        val knownId = ids[page.reference]
+        when {
+            knownId != null -> if (knownId == page.itemId) page else page.copy(itemId = knownId)
+            page.itemId !in owners -> page
+            else -> {
+                while (nextReplacement in owners || pages.any { it.itemId == nextReplacement }) nextReplacement--
+                page.copy(itemId = nextReplacement--).also(::remember)
+            }
+        }
+    }
+}
+
 internal fun readerPagesFor(
     reference: MessageReference,
     previousPage: MessageReaderPage?,

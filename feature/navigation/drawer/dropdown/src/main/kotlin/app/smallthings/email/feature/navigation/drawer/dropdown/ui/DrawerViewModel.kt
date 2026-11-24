@@ -4,14 +4,16 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -37,6 +39,7 @@ internal class DrawerViewModel(
     private val syncAllAccounts: UseCase.SyncAllAccounts,
     private val maxNestingLevel: Int = 2,
     initialState: State = State(),
+    private val folderTreeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : BaseViewModel<State, Event, Effect>(
     initialState = initialState,
 ),
@@ -78,16 +81,16 @@ internal class DrawerViewModel(
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun loadFolders() {
         state.map { it.selectedAccountId }
             .distinctUntilChanged()
-            .flatMapLatest { accountId ->
-                if (accountId == null) emptyFlow()
-                else getDisplayFoldersForAccount(accountId).map { accountId to it }
-            }.collect { (accountId, folders) ->
-                if (state.value.selectedAccountId == accountId) {
-                    updateFolders(accountId, folders, getDisplayTreeFolder(folders, maxNestingLevel))
+            .collectLatest { accountId ->
+                if (accountId == null) return@collectLatest
+                getDisplayFoldersForAccount(accountId).collectLatest { folders ->
+                    val tree = withContext(folderTreeDispatcher) {
+                        getDisplayTreeFolder(folders, maxNestingLevel)
+                    }
+                    updateFolders(accountId, folders, tree)
                 }
             }
     }

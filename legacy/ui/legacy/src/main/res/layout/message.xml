@@ -124,10 +124,4 @@ the 'message view theme' setting).
         tools:visibility="visible"
         />
 
-    <View
-        android:id="@+id/reader_sheet_anchor"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        />
-
 </app.smallthings.email.legacy.ui.messageview.MessageTopView>

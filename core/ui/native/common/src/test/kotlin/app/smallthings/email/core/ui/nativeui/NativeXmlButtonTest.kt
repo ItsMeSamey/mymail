@@ -14,9 +14,11 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -29,6 +31,9 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [28], application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeXmlButtonTest {
+    @get:Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     private var previousScale: String? = null
     private var previousNumericScale = 1f
 

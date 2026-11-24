@@ -8,12 +8,14 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -384,6 +386,27 @@ internal class DrawerViewModelTest {
     }
 
     @Test
+    fun `switching accounts before queued tree construction publishes only the new account folders`() = runTest {
+        val accounts = createDisplayAccountList(2)
+        val firstFolders = createDisplayFolderList(1)
+        val secondFolders = createDisplayFolderList(2)
+        val viewModel = createTestSubject(
+            displayAccountsFlow = MutableStateFlow(accounts),
+            displayFoldersFlow = MutableStateFlow(mapOf(accounts[0].id to firstFolders, accounts[1].id to secondFolders)),
+            folderTreeDispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        assertThat(viewModel.state.value.selectedAccountId).isEqualTo(accounts[0].id)
+        assertThat(viewModel.state.value.folders.size).isEqualTo(0)
+        viewModel.event(Event.SelectAccount(accounts[1].id))
+        assertThat(viewModel.state.value.folders.size).isEqualTo(0)
+        advanceUntilIdle()
+
+        assertThat(viewModel.state.value.selectedAccountId).isEqualTo(accounts[1].id)
+        assertThat(viewModel.state.value.folders).isEqualTo(secondFolders)
+    }
+
+    @Test
     fun `deselection clears visible folders and stops previous account emissions`() = runTest {
         val account = createDisplayAccount()
         val folders = MutableStateFlow(mapOf(account.id to createDisplayFolderList(3)))
@@ -499,6 +522,7 @@ internal class DrawerViewModelTest {
 
     private fun createTestSubject(
         initialState: State = State(),
+        folderTreeDispatcher: CoroutineDispatcher = mainDispatcher.testDispatcher,
         drawerConfigFlow: Flow<DrawerConfig> = flow { emit(createDrawerConfig()) },
         displayAccountsFlow: Flow<List<MailDisplayAccount>> = flow { emit(emptyList()) },
         displayFoldersFlow: Flow<Map<AccountId, List<DisplayFolder>>> = flow { emit(emptyMap()) },
@@ -514,6 +538,7 @@ internal class DrawerViewModelTest {
     ): DrawerViewModel {
         return DrawerViewModel(
             initialState = initialState,
+            folderTreeDispatcher = folderTreeDispatcher,
             getDrawerConfig = { drawerConfigFlow },
             getDisplayAccounts = { displayAccountsFlow },
             getDisplayFoldersForAccount = { accountId ->

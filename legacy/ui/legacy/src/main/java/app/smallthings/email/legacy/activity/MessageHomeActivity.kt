@@ -200,6 +200,7 @@ open class MessageHomeActivity :
         findFragments()
         initializeDisplayMode(savedInstanceState)
         initializeLayout()
+        supportFragmentManager.addOnBackStackChangedListener(this)
         initializeFragments()
         displayViews()
         initializeFoldableObserver()
@@ -309,7 +310,6 @@ open class MessageHomeActivity :
 
     private fun initializeFragments() {
         val fragmentManager = supportFragmentManager
-        fragmentManager.addOnBackStackChangedListener(this)
 
         val hasMessageListFragment = messageListFragment != null
         if (!hasMessageListFragment) {
@@ -768,7 +768,6 @@ open class MessageHomeActivity :
                 performSearch(search)
             } else {
                 actionDisplaySearch(this, search, noThreading = false, newTask = false)
-                initializeFolderDrawer()
             }
         }
     }
