@@ -1,5 +1,13 @@
 package app.smallthings.email.legacy.mail.store.pop3
 
+import app.smallthings.email.legacy.logging.Log
+import app.smallthings.email.legacy.mail.LegacyMailLib
+import net.thunderbird.components.core.logging.Logger
+import net.thunderbird.components.core.logging.testing.TestLogger
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
+import org.mockito.Mockito.mockingDetails
 import assertk.assertThat
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
@@ -39,7 +47,51 @@ class Pop3FolderTest {
 
     @Before
     fun setUp() {
+        Log.logger = TestLogger()
         BinaryTempFileBody.setTempDirectory(File(System.getProperty("java.io.tmpdir")))
+    }
+
+    @Test
+    fun uidlDiagnosticsOmitServerData() {
+        val marker = "uidl-marker@example.invalid"
+        stubbing(connection) {
+            on { readLine() } doReturn "1 $marker" doReturn "."
+        }
+        val logger = mock<Logger>()
+        val previousLogger = Log.logger
+        val previousDebug = LegacyMailLib.isDebug()
+        Log.logger = logger
+        LegacyMailLib.setDebug(true)
+        try {
+            folder.open()
+            val messages = folder.getMessages(1, 1, messageRetrievalListener)
+            assertThat(messages.single().uid).isEqualTo(marker)
+
+            val diagnostics = mockingDetails(logger).invocations.flatMap { invocation ->
+                invocation.arguments.filterIsInstance<Function0<*>>().map { it.invoke().toString() }
+            }
+            assertTrue(diagnostics.any { it.contains("Indexed POP3 message number") })
+            assertFalse(diagnostics.any { it.contains(marker) })
+        } finally {
+            LegacyMailLib.setDebug(previousDebug)
+            Log.logger = previousLogger
+        }
+    }
+
+    @Test
+    fun invalidNumericReplyDoesNotExposeServerToken() {
+        val marker = "numeric-marker@example.invalid"
+        stubbing(connection) {
+            on { readLine() } doReturn "$marker synthetic-uid"
+        }
+        folder.open()
+
+        val exception = assertThrows(MessagingException::class.java) {
+            folder.getMessages(1, 1, messageRetrievalListener)
+        }
+        val cause = exception.cause
+        assertThat(cause?.message).isEqualTo("POP3 reply contains an invalid numeric field")
+        assertThat(cause?.cause).isEqualTo(null)
     }
 
     @Test(expected = MessagingException::class)

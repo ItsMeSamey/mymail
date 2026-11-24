@@ -48,7 +48,6 @@ class GeneralSettingsDataStore(
             "privacy_incognito_keyboard" -> privacySettings.isIncognitoKeyboardEnabled
             "debug_logging" -> debuggingSettings.isDebugLoggingEnabled
             "sync_debug_logging" -> debuggingSettings.isSyncLoggingEnabled
-            "sensitive_logging" -> debuggingSettings.isSensitiveLoggingEnabled
             else -> defValue
         }
     }
@@ -81,7 +80,6 @@ class GeneralSettingsDataStore(
             "privacy_incognito_keyboard" -> setIsIncognitoKeyboardEnabled(isIncognitoKeyboardEnabled = value)
             "debug_logging" -> setIsDebugLoggingEnabled(isDebugLoggingEnabled = value)
             "sync_debug_logging" -> setIsSyncLoggingEnabled(isSyncLoggingEnabled = value)
-            "sensitive_logging" -> setIsSensitiveLoggingEnabled(isSensitiveLoggingEnabled = value)
             else -> return
         }
 
@@ -488,17 +486,6 @@ class GeneralSettingsDataStore(
             settings.copy(
                 debugging = settings.debugging.copy(
                     isSyncLoggingEnabled = isSyncLoggingEnabled,
-                ),
-            )
-        }
-    }
-
-    private fun setIsSensitiveLoggingEnabled(isSensitiveLoggingEnabled: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                debugging = settings.debugging.copy(
-                    isSensitiveLoggingEnabled = isSensitiveLoggingEnabled,
                 ),
             )
         }

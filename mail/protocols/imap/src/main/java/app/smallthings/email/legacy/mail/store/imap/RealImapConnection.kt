@@ -219,7 +219,7 @@ internal class RealImapConnection(
         val initialResponse = responseParser.readResponse()
 
         if (LegacyMailLib.isDebug() && LegacyMailLib.DEBUG_PROTOCOL_IMAP) {
-            Log.v(TAG, "%s <<< %s", logId, initialResponse)
+            Log.v(TAG, "%s <<< %s", logId, ImapResponseParser.diagnosticStatus(initialResponse))
         }
 
         extractCapabilities(listOf(initialResponse))
@@ -229,7 +229,7 @@ internal class RealImapConnection(
         val capabilityResponse = CapabilityResponse.parse(responses) ?: return false
         val receivedCapabilities = capabilityResponse.capabilities
 
-        Log.d(TAG, "Saving %s capabilities for %s", receivedCapabilities, logId)
+        Log.d(TAG, "Saving %d capabilities for %s", receivedCapabilities.size, logId)
         capabilities = receivedCapabilities
 
         return true
@@ -644,12 +644,7 @@ internal class RealImapConnection(
         settings.setCombinedPrefix(null)
 
         if (LegacyMailLib.isDebug()) {
-            Log.d(
-                TAG,
-                "Got path '%s' and separator '%s'",
-                namespaceResponse.prefix,
-                namespaceResponse.hierarchyDelimiter,
-            )
+            Log.d(TAG, "Updated NAMESPACE settings for %s", logId)
         }
     }
 
@@ -675,7 +670,7 @@ internal class RealImapConnection(
                 settings.setCombinedPrefix(null)
 
                 if (LegacyMailLib.isDebug()) {
-                    Log.d(TAG, "Got path delimiter '%s' for %s", hierarchyDelimiter, logId)
+                    Log.d(TAG, "Updated LIST hierarchy delimiter for %s", logId)
                 }
 
                 break
@@ -750,16 +745,11 @@ internal class RealImapConnection(
 
     @Throws(IOException::class, MessagingException::class)
     fun executeSimpleCommand(command: String, sensitive: Boolean): List<ImapResponse> {
-        var commandToLog = command
-        if (sensitive && !LegacyMailLib.isDebugSensitive()) {
-            commandToLog = "*sensitive*"
-        }
-
         val tag = sendCommand(command, sensitive)
 
         val responseParser = checkNotNull(responseParser)
         return try {
-            responseParser.readStatusResponse(tag, commandToLog, logId, null)
+            responseParser.readStatusResponse(tag, command, logId, null)
         } catch (e: IOException) {
             close()
             throw e
@@ -800,11 +790,8 @@ internal class RealImapConnection(
             outputStream.flush()
 
             if (LegacyMailLib.isDebug() && LegacyMailLib.DEBUG_PROTOCOL_IMAP) {
-                if (sensitive && !LegacyMailLib.isDebugSensitive()) {
-                    Log.v(TAG, "%s>>> [Command Hidden, Enable Sensitive Debug Logging To Show]", logId)
-                } else {
-                    Log.v(TAG, "%s>>> %s %s %s", logId, tag, command, initialClientResponse)
-                }
+                val name = if (sensitive) "[authentication]" else ImapResponseParser.diagnosticCommand(command)
+                Log.v(TAG, "%s>>> %s %s", logId, tag, name)
             }
 
             return tag
@@ -832,11 +819,8 @@ internal class RealImapConnection(
             outputStream.flush()
 
             if (LegacyMailLib.isDebug() && LegacyMailLib.DEBUG_PROTOCOL_IMAP) {
-                if (sensitive && !LegacyMailLib.isDebugSensitive()) {
-                    Log.v(TAG, "%s>>> [Command Hidden, Enable Sensitive Debug Logging To Show]", logId)
-                } else {
-                    Log.v(TAG, "%s>>> %s %s", logId, tag, command)
-                }
+                val name = if (sensitive) "[authentication]" else ImapResponseParser.diagnosticCommand(command)
+                Log.v(TAG, "%s>>> %s %s", logId, tag, name)
             }
 
             return tag
@@ -861,7 +845,7 @@ internal class RealImapConnection(
             outputStream.flush()
 
             if (LegacyMailLib.isDebug() && LegacyMailLib.DEBUG_PROTOCOL_IMAP) {
-                Log.v(TAG, "%s>>> %s", logId, continuation)
+                Log.v(TAG, "%s>>> continuation [omitted]", logId)
             }
         } catch (e: IOException) {
             close()
@@ -882,7 +866,7 @@ internal class RealImapConnection(
             val response = responseParser.readResponse(callback)
 
             if (LegacyMailLib.isDebug() && LegacyMailLib.DEBUG_PROTOCOL_IMAP) {
-                Log.v(TAG, "%s<<<%s", logId, response)
+                Log.v(TAG, "%s<<< %s", logId, ImapResponseParser.diagnosticStatus(response))
             }
 
             return response
@@ -900,13 +884,12 @@ internal class RealImapConnection(
             val responseTag = response.tag
             if (responseTag != null) {
                 if (responseTag.equals(tag, ignoreCase = true)) {
-                    throw MessagingException("Command continuation aborted: $response")
+                    throw MessagingException("Command continuation aborted: " + ImapResponseParser.diagnosticStatus(response))
                 } else {
                     Log.w(
                         TAG,
-                        "After sending tag %s, got tag response from previous command %s for %s",
+                        "Unexpected tagged continuation response while waiting for command %s on %s",
                         tag,
-                        response,
                         logId,
                     )
                 }

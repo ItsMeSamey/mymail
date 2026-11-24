@@ -33,6 +33,7 @@ import java.util.TimeZone
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
+import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.logging.testing.TestLogger
 import app.smallthings.email.feature.mail.folder.api.FOLDER_DEFAULT_PATH_DELIMITER
 import app.smallthings.email.feature.mail.folder.api.FolderPathDelimiter
@@ -47,6 +48,7 @@ import org.mockito.ArgumentMatchers.anySet
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.startsWith
 import org.mockito.Mockito.atLeastOnce
+import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoMoreInteractions
@@ -273,6 +275,27 @@ class RealImapFolderTest {
         val success = imapFolder.create()
 
         assertThat(success).isFalse()
+    }
+
+    @Test
+    fun folderDiagnosticsOmitServerName() {
+        val marker = "folder-marker@example.invalid"
+        val folder = createFolder(marker)
+        doThrow(NegativeImapResponseException::class).whenever(imapConnection)
+            .executeSimpleCommand("CREATE \"$marker\"")
+        val previousLogger = Log.logger
+        val logger = mock<Logger>()
+        Log.logger = logger
+        try {
+            assertThat(folder.create()).isFalse()
+            val diagnostics = mockingDetails(logger).invocations.flatMap { invocation ->
+                invocation.arguments.filterIsInstance<Function0<*>>().map { it.invoke().toString() }
+            }
+            assertThat(diagnostics.any { it.contains("Unable to create folder") }).isTrue()
+            assertThat(diagnostics.none { it.contains(marker) }).isTrue()
+        } finally {
+            Log.logger = previousLogger
+        }
     }
 
     @Test

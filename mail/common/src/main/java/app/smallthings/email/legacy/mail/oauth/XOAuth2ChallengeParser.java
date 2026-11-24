@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.mail.oauth;
 
 import java.io.IOException;
 
-import app.smallthings.email.legacy.mail.LegacyMailLib;
 import app.smallthings.email.legacy.mail.filter.Base64;
 import com.squareup.moshi.JsonAdapter;
 import com.squareup.moshi.JsonDataException;
@@ -24,10 +23,6 @@ public class XOAuth2ChallengeParser {
     public static boolean shouldRetry(String response, String host) {
         String decodedResponse = Base64.decode(response);
 
-        if (LegacyMailLib.isDebug()) {
-            Log.v(TAG, "Challenge response: %s", decodedResponse);
-        }
-
         try {
             Moshi moshi = new Moshi.Builder().build();
             JsonAdapter<XOAuth2Response> adapter = moshi.adapter(XOAuth2Response.class);
@@ -37,7 +32,7 @@ public class XOAuth2ChallengeParser {
                 return false;
             }
         } catch (IOException | JsonDataException e) {
-            Log.e(TAG, e, "Error decoding JSON response from: %s. Response was: %s", host, decodedResponse);
+            Log.e(TAG, "Invalid OAuth challenge response from %s", host);
         }
 
         return true;

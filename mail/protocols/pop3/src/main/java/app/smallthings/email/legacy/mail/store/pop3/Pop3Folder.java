@@ -60,7 +60,7 @@ public class Pop3Folder {
 
             String response = connection.executeSimpleCommand(STAT_COMMAND);
             String[] parts = response.split(" ");
-            messageCount = Integer.parseInt(parts[1]);
+            messageCount = parseNumber(parts, 1);
 
             uidToMsgMap.clear();
             msgNumToMsgMap.clear();
@@ -175,7 +175,7 @@ public class Pop3Folder {
                     // response = "+OK msgNum msgUid"
                     String[] uidParts = response.split(" +");
                     if (uidParts.length < 3 || !"+OK".equals(uidParts[0])) {
-                        Log.e(TAG, "ERR response: %s", response);
+                        Log.e(TAG, "Invalid UIDL response");
                         return;
                     }
                     String msgUid = uidParts[2];
@@ -215,7 +215,7 @@ public class Pop3Folder {
                     uidParts[1] = uidParts[2];
                 }
                 if (uidParts.length >= 2) {
-                    Integer msgNum = Integer.valueOf(uidParts[0]);
+                    Integer msgNum = parseNumber(uidParts, 0);
                     String msgUid = uidParts[1];
                     if (msgNum >= start && msgNum <= end) {
                         Pop3Message message = msgNumToMsgMap.get(msgNum);
@@ -234,14 +234,14 @@ public class Pop3Folder {
         Set<String> unindexedUids = new HashSet<>();
         for (String uid : uids) {
             if (uidToMsgMap.get(uid) == null) {
-                if (LegacyMailLib.isDebug() && DEBUG_PROTOCOL_POP3) {
-                    Log.d(TAG, "Need to index UID %s", uid);
-                }
                 unindexedUids.add(uid);
             }
         }
         if (unindexedUids.isEmpty()) {
             return;
+        }
+        if (LegacyMailLib.isDebug() && DEBUG_PROTOCOL_POP3) {
+            Log.d(TAG, "Looking up %d POP3 UIDL entries", unindexedUids.size());
         }
         /*
          * If we are missing uids in the cache the only sure way to
@@ -258,13 +258,9 @@ public class Pop3Folder {
 
             // Ignore messages without a unique-id
             if (uidParts.length >= 2) {
-                Integer msgNum = Integer.valueOf(uidParts[0]);
+                Integer msgNum = parseNumber(uidParts, 0);
                 String msgUid = uidParts[1];
                 if (unindexedUids.contains(msgUid)) {
-                    if (LegacyMailLib.isDebug() && DEBUG_PROTOCOL_POP3) {
-                        Log.d(TAG, "Got msgNum %d for UID %s", msgNum, msgUid);
-                    }
-
                     Pop3Message message = uidToMsgMap.get(msgUid);
                     if (message == null) {
                         message = new Pop3Message(msgUid);
@@ -277,7 +273,7 @@ public class Pop3Folder {
 
     private void indexMessage(int msgNum, Pop3Message message) {
         if (LegacyMailLib.isDebug() && DEBUG_PROTOCOL_POP3) {
-            Log.d(TAG, "Adding index for UID %s to msgNum %d", message.getUid(), msgNum);
+            Log.d(TAG, "Indexed POP3 message number %d", msgNum);
         }
         msgNumToMsgMap.put(msgNum, message);
         uidToMsgMap.put(message.getUid(), message);
@@ -369,8 +365,7 @@ public class Pop3Folder {
                         String.format(Locale.US, LIST_COMMAND + " %d",
                                 uidToMsgNumMap.get(message.getUid())));
                 String[] listParts = response.split(" ");
-                //int msgNum = Integer.parseInt(listParts[1]);
-                int msgSize = Integer.parseInt(listParts[2]);
+                int msgSize = parseNumber(listParts, 2);
                 message.setSize(msgSize);
                 if (listener != null) {
                     listener.messageFinished(message);
@@ -389,8 +384,8 @@ public class Pop3Folder {
                     break;
                 }
                 String[] listParts = response.split(" ");
-                int msgNum = Integer.parseInt(listParts[0]);
-                int msgSize = Integer.parseInt(listParts[1]);
+                int msgNum = parseNumber(listParts, 0);
+                int msgSize = parseNumber(listParts, 1);
                 Pop3Message pop3Message = msgNumToMsgMap.get(msgNum);
                 if (pop3Message != null && msgUidIndex.contains(pop3Message.getUid())) {
                     pop3Message.setSize(msgSize);
@@ -492,7 +487,7 @@ public class Pop3Folder {
             Integer msgNum = uidToMsgNumMap.get(message.getUid());
             if (msgNum == null) {
                 throw new MessagingException(
-                        "Could not delete message " + message.getUid() + " because no msgNum found; permanent error",
+                        "Could not delete message because no POP3 message number was found",
                         true
                 );
             }
@@ -538,6 +533,17 @@ public class Pop3Folder {
             }
         } catch (IOException e) {
             handleIOException(e);
+        }
+    }
+
+    private static int parseNumber(String[] tokens, int index) throws IOException {
+        if (index >= tokens.length) {
+            throw new IOException("POP3 reply is missing a numeric field");
+        }
+        try {
+            return Integer.parseInt(tokens[index]);
+        } catch (NumberFormatException ignored) {
+            throw new IOException("POP3 reply contains an invalid numeric field");
         }
     }
 

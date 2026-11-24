@@ -585,7 +585,7 @@ class ImapResponseParserTest {
         assertFailure {
             parser.readStatusResponse("1", "COMMAND", "[logId]", null)
         }.isInstanceOf<NegativeImapResponseException>()
-            .hasMessage("Command: COMMAND; response: #1# [NO]")
+            .hasMessage("IMAP command [command] failed: NO")
     }
 
     @Test
@@ -601,6 +601,20 @@ class ImapResponseParserTest {
     private fun createParserWithResponses(vararg responses: String): ImapResponseParser {
         val response = responses.joinToString(separator = "\r\n", postfix = "\r\n")
         return createParserWithData(response)
+    }
+
+    @Test
+    fun diagnosticsDoNotIncludeServerTagsAuthDataOrCommandArguments() {
+        val parser = createParserWithResponses(
+            "+ synthetic-auth-response",
+            "private@example.invalid NO recipient@example.invalid",
+        )
+
+        assertThat(ImapResponseParser.diagnosticStatus(parser.readResponse())).isEqualTo("continuation")
+        assertThat(ImapResponseParser.diagnosticStatus(parser.readResponse())).isEqualTo("NO")
+        assertThat(ImapResponseParser.diagnosticCommand("LOGIN user@example.invalid synthetic-password"))
+            .isEqualTo("LOGIN")
+        assertThat(ImapResponseParser.diagnosticCommand("synthetic-auth-response")).isEqualTo("[command]")
     }
 
     private fun createParserWithData(response: String): ImapResponseParser {

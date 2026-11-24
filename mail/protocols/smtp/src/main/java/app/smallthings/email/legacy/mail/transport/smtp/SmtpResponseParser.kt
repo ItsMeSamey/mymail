@@ -25,16 +25,12 @@ internal class SmtpResponseParser(
     private val logger: SmtpLogger,
     private val input: PeekableInputStream,
 ) {
-    private val logBuffer = Buffer()
-
     fun readGreeting(): SmtpResponse {
         // We're not interested in the domain or address literal in the greeting. So we use the standard parser.
         return readResponse(enhancedStatusCodes = false)
     }
 
     fun readHelloResponse(): SmtpHelloResponse {
-        logBuffer.clear()
-
         val replyCode = readReplyCode()
 
         if (replyCode != 250) {
@@ -129,7 +125,7 @@ internal class SmtpResponseParser(
 
             keywords[keyword] = parameters
         } catch (_: SmtpResponseParserException) {
-            logger.log("Ignoring EHLO keyword line: %s", ehloLine)
+            logger.log("Ignoring an invalid SMTP EHLO keyword")
         }
     }
 
@@ -157,8 +153,6 @@ internal class SmtpResponseParser(
     }
 
     fun readResponse(enhancedStatusCodes: Boolean): SmtpResponse {
-        logBuffer.clear()
-
         val replyCode = readReplyCode()
         return readResponseAfterReplyCode(replyCode, enhancedStatusCodes)
     }
@@ -272,11 +266,7 @@ internal class SmtpResponseParser(
     }
 
     private fun readByte(): Int {
-        return input.read()
-            .also {
-                throwIfEndOfStreamReached(it)
-                logBuffer.writeByte(it)
-            }
+        return input.read().also(::throwIfEndOfStreamReached)
     }
 
     private fun readChar(): Char {
@@ -410,7 +400,7 @@ internal class SmtpResponseParser(
 
     private fun parserError(message: String, logging: Boolean = true): Nothing {
         if (logging && logger.isRawProtocolLoggingEnabled) {
-            logger.log("SMTP response data on parser error:\n%s", logBuffer.readUtf8().replace("\r\n", "\n"))
+            logger.log("SMTP parser rejected response syntax")
         }
 
         throw SmtpResponseParserException(message)

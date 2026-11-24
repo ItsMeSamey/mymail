@@ -71,7 +71,7 @@ class SmtpResponseParserTest {
 
         assertThat(response).isInstanceOf<SmtpHelloResponse.Hello>().all {
             prop(SmtpHelloResponse.Hello::response)
-                .transform { it.toLogString(false, "") }.isEqualTo(input)
+                .transform { it.texts }.isEqualTo(input.lines().map { it.drop(4) })
             prop(SmtpHelloResponse.Hello::keywords).all {
                 transform { it.keys }.containsExactlyInAnyOrder(
                     "PIPELINING",
@@ -134,10 +134,7 @@ class SmtpResponseParserTest {
         assertThat(logger.logEntries).containsExactly(
             LogEntry(
                 throwable = null,
-                message = """
-                    SMTP response data on parser error:
-                    250
-                """.trimIndent(),
+                message = "SMTP parser rejected response syntax",
             ),
         )
     }
@@ -158,11 +155,7 @@ class SmtpResponseParserTest {
         assertThat(logger.logEntries).containsExactly(
             LogEntry(
                 throwable = null,
-                message = """
-                    SMTP response data on parser error:
-                    250-smtp.domain.example
-                    220
-                """.trimIndent(),
+                message = "SMTP parser rejected response syntax",
             ),
         )
     }
@@ -192,9 +185,9 @@ class SmtpResponseParserTest {
             )
 
         assertThat(logger.logEntries.map { it.message }).containsExactly(
-            "Ignoring EHLO keyword line: PIPE_CONNECT",
-            "Ignoring EHLO keyword line: AUTH=PLAIN",
-            "Ignoring EHLO keyword line: %1 crash when included in format string",
+            "Ignoring an invalid SMTP EHLO keyword",
+            "Ignoring an invalid SMTP EHLO keyword",
+            "Ignoring an invalid SMTP EHLO keyword",
         )
         assertThat(logger.logEntries.map { it.throwable }).containsExactly(null, null, null)
     }
@@ -302,7 +295,7 @@ class SmtpResponseParserTest {
         assertThat(logger.logEntries).hasSize(1)
         assertThat(logger.logEntries.first().throwable).isNull()
         assertThat(logger.logEntries.first().message)
-            .isEqualTo("Ignoring EHLO keyword line: KEYWORD para${"\t"}meter")
+            .isEqualTo("Ignoring an invalid SMTP EHLO keyword")
     }
 
     @Test
@@ -322,10 +315,7 @@ class SmtpResponseParserTest {
         assertThat(logger.logEntries).containsExactly(
             LogEntry(
                 throwable = null,
-                message = """
-                    SMTP response data on parser error:
-                    I
-                """.trimIndent(),
+                message = "SMTP parser rejected response syntax",
             ),
         )
     }
@@ -509,11 +499,7 @@ class SmtpResponseParserTest {
         assertThat(logger.logEntries).containsExactly(
             LogEntry(
                 throwable = null,
-                message = """
-                    SMTP response data on parser error:
-                    200-Line one
-                    500
-                """.trimIndent(),
+                message = "SMTP parser rejected response syntax",
             ),
         )
     }
@@ -573,10 +559,7 @@ class SmtpResponseParserTest {
         assertThat(logger.logEntries).containsExactly(
             LogEntry(
                 throwable = null,
-                message = """
-                    SMTP response data on parser error:
-                    20x
-                """.trimIndent(),
+                message = "SMTP parser rejected response syntax",
             ),
         )
     }
@@ -594,10 +577,7 @@ class SmtpResponseParserTest {
         assertThat(logger.logEntries).containsExactly(
             LogEntry(
                 throwable = null,
-                message = """
-                    SMTP response data on parser error:
-                    200
-                """.trimIndent(),
+                message = "SMTP parser rejected response syntax",
             ),
         )
     }
@@ -626,10 +606,7 @@ class SmtpResponseParserTest {
         assertThat(logger.logEntries).containsExactly(
             LogEntry(
                 throwable = null,
-                message = """
-                    SMTP response data on parser error:
-                    200
-                """.trimIndent(),
+                message = "SMTP parser rejected response syntax",
             ),
         )
     }

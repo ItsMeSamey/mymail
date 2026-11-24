@@ -17,6 +17,7 @@ import net.openid.appauth.AuthorizationException.AuthorizationRequestErrors
 import net.openid.appauth.AuthorizationException.GeneralErrors
 import net.openid.appauth.AuthorizationService
 import app.smallthings.email.legacy.logging.Log
+import org.json.JSONException
 
 private const val TAG = "RealOAuth2TokenProvider"
 
@@ -64,7 +65,7 @@ class RealOAuth2TokenProvider(
 
         val capturedAuthorization = authStateStorage.getAuthorizationState()
             ?: throw AuthenticationFailedException("Login required")
-        val authState = AuthState.jsonDeserialize(capturedAuthorization)
+        val authState = deserialize(capturedAuthorization)
         if (requestFreshToken) {
             authState.needsTokenRefresh = true
         }
@@ -94,17 +95,14 @@ class RealOAuth2TokenProvider(
         } catch (e: IOException) {
             // A late callback only completes local variables. It cannot change stored authorization.
             throw e
-        } catch (e: Exception) {
-            Log.w(TAG, e, "Failed to fetch an access token. Clearing authorization state.")
+        } catch (_: Exception) {
+            Log.w(TAG, "Unable to refresh authorization. Clearing the current authorization state.")
 
             if (!authStateStorage.updateAuthorizationStateIfUnchanged(capturedAuthorization, authorizationState = null)) {
-                throw IOException("Authorization changed; retry the connection", e)
+                throw IOException("Authorization changed; retry the connection")
             }
 
-            throw AuthenticationFailedException(
-                message = "Failed to fetch an access token",
-                throwable = e,
-            )
+            throw AuthenticationFailedException("Failed to fetch an access token")
         }
 
         val authException = exception
@@ -113,15 +111,14 @@ class RealOAuth2TokenProvider(
             authException == AuthorizationRequestErrors.SERVER_ERROR ||
             authException == AuthorizationRequestErrors.TEMPORARILY_UNAVAILABLE
         ) {
-            throw IOException("Error while fetching an access token", authException)
+            throw IOException("Error while fetching an access token")
         } else if (authException != null) {
             if (!authStateStorage.updateAuthorizationStateIfUnchanged(capturedAuthorization, authorizationState = null)) {
-                throw IOException("Authorization changed; retry the connection", authException)
+                throw IOException("Authorization changed; retry the connection")
             }
 
             throw AuthenticationFailedException(
                 message = "Failed to fetch an access token",
-                throwable = authException,
                 messageFromServer = authException.error,
             )
         }
@@ -142,7 +139,15 @@ class RealOAuth2TokenProvider(
     private fun parseAuthState(): AuthState {
         return authStateStorage
             .getAuthorizationState()
-            ?.let { AuthState.jsonDeserialize(it) }
+            ?.let(::deserialize)
             ?: throw AuthenticationFailedException("Login required")
+    }
+
+    private fun deserialize(serialized: String): AuthState {
+        return try {
+            AuthState.jsonDeserialize(serialized)
+        } catch (_: JSONException) {
+            throw AuthenticationFailedException("Stored authorization is invalid")
+        }
     }
 }

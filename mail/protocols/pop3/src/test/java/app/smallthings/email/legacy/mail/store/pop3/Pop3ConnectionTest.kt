@@ -42,6 +42,19 @@ class Pop3ConnectionTest {
     }
 
     @Test
+    fun protocolDiagnosticsOmitCredentialsAndReplyPayloads() {
+        org.junit.Assert.assertEquals(
+            "[authentication]", Pop3Connection.diagnosticCommand("AUTH synthetic-credential", true),
+        )
+        org.junit.Assert.assertEquals("RETR", Pop3Connection.diagnosticCommand("RETR 42", false))
+        org.junit.Assert.assertEquals("continuation", Pop3Connection.diagnosticResponse("+ synthetic-auth-response"))
+        org.junit.Assert.assertEquals("-ERR", Pop3Connection.diagnosticResponse("-ERR recipient@example.invalid"))
+        val exception = Pop3ErrorResponse("-ERR recipient@example.invalid")
+        org.junit.Assert.assertEquals("Negative POP3 reply", exception.message)
+        org.junit.Assert.assertEquals("-ERR recipient@example.invalid", exception.responseText)
+    }
+
+    @Test
     fun `when TrustedSocketFactory throws wrapped CertificateChainException, open() should throw`() {
         val server = startTlsServer()
         val settings = server.createSettings(connectionSecurity = SSL_TLS_REQUIRED)

@@ -58,9 +58,6 @@ object LegacyMail : KoinComponent {
             object : LegacyMailLib.DebugStatus {
                 override fun enabled(): Boolean = app.smallthings.email.legacy.core.BuildConfig.DEBUG &&
                     generalSettingsManager.getConfig().debugging.isDebugLoggingEnabled
-
-                override fun debugSensitive(): Boolean = app.smallthings.email.legacy.core.BuildConfig.DEBUG && generalSettingsManager
-                    .getConfig().debugging.isSensitiveLoggingEnabled
             },
         )
 
