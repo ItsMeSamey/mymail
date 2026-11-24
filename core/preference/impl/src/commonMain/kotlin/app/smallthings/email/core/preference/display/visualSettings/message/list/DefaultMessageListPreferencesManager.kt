@@ -8,44 +8,79 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
-import app.smallthings.email.core.preference.OrderedPreferenceWrites
+import app.smallthings.email.core.preference.PendingPreferenceWrites
 import app.smallthings.email.core.preference.storage.Storage
+import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.core.preference.storage.getEnumOrDefault
 import app.smallthings.email.core.preference.storage.putEnum
 
-private const val TAG = "DefaultMessageListPreferencesManager"
-
 class DefaultMessageListPreferencesManager(
-    private val logger: Logger,
-    private val storageProvider: StorageProvider,
+    logger: Logger,
+    storageProvider: StorageProvider,
     preferenceChangeBroker: PreferenceChangeBroker,
-    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    scope: CoroutineScope = CoroutineScope(SupervisorJob()),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob()),
+    private val writes: PendingPreferenceWrites = PendingPreferenceWrites(storageProvider, logger),
 ) : MessageListPreferencesManager, PreferenceChangeSubscriber {
+
+    private val preferences = MutableStateFlow(value = loadPreferences())
+    private val policyKeys = FixedSettingsPolicy.storageValues(isDebugBuild = false).keys
+    private val admissionLock = Any()
 
     init {
         preferenceChangeBroker.subscribe(this)
     }
-    private val preferences = MutableStateFlow(value = loadPreferences())
-    private val admissionLock = Any()
-    private val writes = OrderedPreferenceWrites(scope, ioDispatcher)
 
-    private val storage: Storage
-        get() = storageProvider.storage
 
     override fun save(config: DisplayMessageListSettings) = synchronized(admissionLock) {
-        val effective = FixedSettingsPolicy.normalize(config)
-        preferences.update { effective }
-        writes.enqueue { write(effective) }
+        admit(loadPreferences(), config)
     }
 
-    private fun loadPreferences(): DisplayMessageListSettings = DisplayMessageListSettings(
+    override fun saveChanges(previous: DisplayMessageListSettings, next: DisplayMessageListSettings) =
+        synchronized(admissionLock) { admit(previous, next) }
+
+    private fun admit(previous: DisplayMessageListSettings, next: DisplayMessageListSettings) {
+        writes.admit(normalize(previous), normalize(next), ::encode, policyKeys)
+        preferences.value = loadPreferences()
+        writes.scheduleFlush(scope, ioDispatcher)
+    }
+
+    private fun normalize(value: DisplayMessageListSettings): DisplayMessageListSettings = FixedSettingsPolicy.normalize(value)
+
+    private fun encode(storageEditor: StorageEditor, config: DisplayMessageListSettings) {
+        storageEditor.putBoolean(
+            DisplayMessageListSettingKey.ChangeRegisteredNameColor.value,
+            config.isChangeContactNameColor,
+        )
+        storageEditor.putBoolean(
+            DisplayMessageListSettingKey.ColorizeMissingContactPicture.value,
+            config.isColorizeMissingContactPictures,
+        )
+        storageEditor.putBoolean(
+            DisplayMessageListSettingKey.ShowContactPicture.value,
+            config.isShowContactPicture,
+        )
+        storageEditor.putBoolean(
+            DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value,
+            config.isUseBackgroundAsUnreadIndicator,
+        )
+        storageEditor.putBoolean(DisplayMessageListSettingKey.ShowContactName.value, config.isShowContactName)
+        storageEditor.putBoolean(
+            DisplayMessageListSettingKey.ShowCorrespondentNames.value,
+            config.isShowCorrespondentNames,
+        )
+        storageEditor.putInt(DisplayMessageListSettingKey.MessageListPreviewLines.value, config.previewLines)
+        storageEditor.putInt(DisplayMessageListSettingKey.RegisteredNameColor.value, config.contactNameColor)
+        storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDensity.value, config.uiDensity)
+        storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDateTimeFormat.value, config.dateTimeFormat)
+    }
+
+    private fun loadPreferences(storage: Storage = writes.snapshot()): DisplayMessageListSettings = DisplayMessageListSettings(
         isColorizeMissingContactPictures = storage.getBoolean(
             DisplayMessageListSettingKey.ColorizeMissingContactPicture.value,
             MESSAGE_LIST_SETTINGS_DEFAULT_IS_COLORIZE_MISSING_CONTACT_PICTURE,
@@ -88,48 +123,14 @@ class DefaultMessageListPreferencesManager(
         ),
     ).let { FixedSettingsPolicy.normalize(it) }
 
-    private fun write(preferences: DisplayMessageListSettings) {
-        val storageEditor = storageProvider.createStorageEditor()
-        storageEditor.putBoolean(
-            DisplayMessageListSettingKey.ChangeRegisteredNameColor.value,
-            preferences.isChangeContactNameColor,
-        )
-        storageEditor.putBoolean(
-            DisplayMessageListSettingKey.ColorizeMissingContactPicture.value,
-            preferences.isColorizeMissingContactPictures,
-        )
-        storageEditor.putBoolean(
-            DisplayMessageListSettingKey.ShowContactPicture.value,
-            preferences.isShowContactPicture,
-        )
-        storageEditor.putBoolean(
-            DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value,
-            preferences.isUseBackgroundAsUnreadIndicator,
-        )
-        storageEditor.putBoolean(DisplayMessageListSettingKey.ShowContactName.value, preferences.isShowContactName)
-        storageEditor.putBoolean(
-            DisplayMessageListSettingKey.ShowCorrespondentNames.value,
-            preferences.isShowCorrespondentNames,
-        )
-        storageEditor.putInt(DisplayMessageListSettingKey.MessageListPreviewLines.value, preferences.previewLines)
-        storageEditor.putInt(DisplayMessageListSettingKey.RegisteredNameColor.value, preferences.contactNameColor)
-        storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDensity.value, preferences.uiDensity)
-        storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDateTimeFormat.value, preferences.dateTimeFormat)
-        storageEditor.commit().also { commited ->
-            logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
-        }
-    }
-
     override fun getConfig(): DisplayMessageListSettings = preferences.value
     override fun getConfigFlow(): Flow<DisplayMessageListSettings> = preferences
 
     override fun receive(scope: PreferenceScope) {
+        if (scope != PreferenceScope.ALL && scope != PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST) return
+        writes.refreshCommitted()
         synchronized(admissionLock) {
-            // The admitted value is newer than a reload from storage while its write is pending.
-            if (writes.hasPendingWrites) return
-            if (scope == PreferenceScope.ALL || scope == PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST) {
-                preferences.update { loadPreferences() }
-            }
+            preferences.value = loadPreferences()
         }
     }
 }

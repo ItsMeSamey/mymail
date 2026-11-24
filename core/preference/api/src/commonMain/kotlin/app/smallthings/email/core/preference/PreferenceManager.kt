@@ -17,6 +17,9 @@ interface PreferenceManager<T> {
      */
     fun save(config: T)
 
+    /** Applies the changes made relative to the original configuration snapshot. */
+    fun saveChanges(previous: T, next: T) = save(next)
+
     /**
      * Retrieves a snapshot of the current configuration.
      *
@@ -50,5 +53,5 @@ interface PreferenceManager<T> {
  */
 inline fun <reified T> PreferenceManager<T>.update(updater: (T) -> T) {
     val config = getConfig()
-    save(updater(config))
+    saveChanges(config, updater(config))
 }

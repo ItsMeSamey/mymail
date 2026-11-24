@@ -1,9 +1,9 @@
 package app.smallthings.email.legacy.preferences
 
 import app.smallthings.email.core.preference.FixedSettingsPolicy
+import app.smallthings.email.core.preference.PendingPreferenceWrites
 import app.smallthings.email.core.preference.PreferenceChangePublisher
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
-import app.smallthings.email.core.preference.display.coreSettings.withDisplayCoreWrite
 import app.smallthings.email.core.preference.getPreferenceScope
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
@@ -16,6 +16,7 @@ internal class GeneralSettingsWriter(
     private val storageProvider: StorageProvider,
     private val generalSettingsManager: DefaultGeneralSettingsManager,
     private val changePublisher: PreferenceChangePublisher,
+    private val pendingWrites: PendingPreferenceWrites,
 ) {
     fun write(settings: InternalSettingsMap): Boolean {
         // Convert general settings to the string representation used in preference storage
@@ -39,12 +40,8 @@ internal class GeneralSettingsWriter(
         // The legacy asynchronous writer snapshots and commits under this same manager monitor.
         // Reload imported legacy values before a queued sort change can save its font settings.
         val committed = synchronized(generalSettingsManager) {
-            val success = storageProvider.withDisplayCoreWrite {
-                editor.commit().also { saved ->
-                    if (saved && importedDisplay.isNotEmpty()) {
-                        generalSettingsManager.reloadImportedDisplay(importedDisplay)
-                    }
-                }
+            val success = pendingWrites.commitImport(changes.keys, editor::commit) {
+                if (importedDisplay.isNotEmpty()) generalSettingsManager.reloadImportedDisplay(importedDisplay)
             }
             if (success) generalSettingsManager.loadSettings()
             success

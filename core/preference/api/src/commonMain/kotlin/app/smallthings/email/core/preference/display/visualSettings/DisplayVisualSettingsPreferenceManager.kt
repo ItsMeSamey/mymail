@@ -19,4 +19,7 @@ enum class DisplayVisualSettingKey(val value: String) {
 interface DisplayVisualSettingsPreferenceManager : PreferenceManager<DisplayVisualSettings> {
     /** Saves the visual values without replacing separately stored message-list preferences. */
     fun saveVisualSettings(config: DisplayVisualSettings)
+
+    /** Applies only the changed visual keys; nested message-list preferences have their own writer. */
+    fun saveVisualSettingsChanges(previous: DisplayVisualSettings, next: DisplayVisualSettings) = saveVisualSettings(next)
 }
