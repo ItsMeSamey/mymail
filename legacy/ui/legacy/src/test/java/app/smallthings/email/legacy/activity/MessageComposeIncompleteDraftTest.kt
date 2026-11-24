@@ -590,7 +590,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         val activity = activityController.get()
         val text = "Reopened draft body"
         val original = viewInfo(text).message as MimeMessage
-        val local = mock<LocalMessage>(defaultAnswer = org.mockito.AdditionalAnswers.delegatesTo<Any?>(original))
+        val local = mock<LocalMessage>(defaultAnswer = org.mockito.AdditionalAnswers.delegatesTo<Any>(original))
         doReturn("decoded revision").whenever(local).loadedDraftRevision
         doReturn(mock<app.smallthings.email.legacy.mailstore.LocalFolder>()).whenever(local).folder
         val info = MessageViewInfo(local, false, original, "Large draft", false, text, null, emptyList(),
