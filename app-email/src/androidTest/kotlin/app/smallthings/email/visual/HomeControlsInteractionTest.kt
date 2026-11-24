@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
@@ -222,6 +223,11 @@ class HomeControlsInteractionTest {
             capture.onMain {
                 IsolatedVisualDisplay.beforeLocalInput(owner, decor)
                 editor.text.replace(0, editor.length(), if (id == "home-search-field") "Localpart" else "contact")
+            }
+            if (id == "home-search-field") {
+                // The inbox scrollbar can start fading after the first two matching samples.
+                // Let its native delay and animation elapse before the unchanged whole-window proof.
+                SystemClock.sleep((ViewConfiguration.getScrollDefaultDelay() + ViewConfiguration.getScrollBarFadeDuration()).toLong())
             }
             capture.captureActivity(owner, "$id-entered")
             clickLabel(owner, decor, owner.getString(androidx.appcompat.R.string.abc_searchview_description_clear), capture)
