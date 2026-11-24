@@ -305,6 +305,7 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
     fun `retry after failed publication reuses the intended POP account and local role folders`() = runTest {
         val manager = get<LegacyAccountManager>()
         val id = AccountIdFactory.create()
