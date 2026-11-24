@@ -264,11 +264,11 @@ internal class SendingMailSettingsBuilderTest {
     fun `quote options should be hidden when quoting is off`() {
         val settings = builder.buildSettings(createState(quoteMessageWhenReplying = false)) {}
 
-        assertThat(settings.map(Setting::id)).doesNotContain(
-            SendingMailSettingsId.REPLY_QUOTING_STYLE,
-            SendingMailSettingsId.STRIP_SIGNATURE_ON_REPLY,
-            SendingMailSettingsId.QUOTED_TEXT_PREFIX,
-        )
+        assertThat(settings.map(Setting::id)).all {
+            doesNotContain(SendingMailSettingsId.REPLY_QUOTING_STYLE)
+            doesNotContain(SendingMailSettingsId.STRIP_SIGNATURE_ON_REPLY)
+            doesNotContain(SendingMailSettingsId.QUOTED_TEXT_PREFIX)
+        }
     }
 
     @Test
