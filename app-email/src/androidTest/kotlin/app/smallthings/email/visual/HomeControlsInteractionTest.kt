@@ -26,6 +26,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.SortType
+import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsFragment
@@ -129,23 +130,40 @@ class HomeControlsInteractionTest {
                     val display = id == "settings-display-controls"
                     val key = if (display) "message_list_date_time_format" else "post_remove_navigation"
                     val pref = capture.onMain { checkNotNull(fragment.findPreference<ListPreference>(key)) }
-                    val original = capture.onMain { checkNotNull(pref.value) }
-                    val choices = capture.onMain { pref.entryValues.map { it.toString() }.zip(pref.entries.map { it.toString() }).toMap() }
-                    val newValue = choices.keys.first { it != original }
-                    fun choose(value: String, screenshot: Boolean) {
-                        reveal(fragment, key, capture)
-                        click(decor, capture.onMain { pref.title.toString() })
-                        val window = popup()
-                        if (screenshot) capture.captureViewWindow(owner, window, "$id-options")
-                        click(window, choices.getValue(value))
-                        awaitValue("preference selection committed") {
-                            capture.onMain { pref.takeIf { it.value == value && decor.hasWindowFocus() } }
-                        }
+                    val settings = GlobalContext.get().get<GeneralSettingsManager>()
+                    fun storedChoice(): String {
+                        val config = settings.getConfig()
+                        return if (display) config.display.visualSettings.messageListSettings.dateTimeFormat.toString()
+                            else config.interaction.messageViewPostRemoveNavigation
                     }
+                    val original = storedChoice()
+                    val choices = capture.onMain {
+                        check(pref.value == original)
+                        pref.entryValues.map { it.toString() }.zip(pref.entries.map { it.toString() }).toMap()
+                    }
+                    val committed = mutableSetOf<String>()
+                    val title = capture.onMain { pref.title.toString() }
                     try {
-                        choose(newValue, true)
+                        reveal(fragment, key, capture)
+                        AnchoredChoiceFixture(host, capture).exercise(title, "$id-options", readValue = {
+                            val stored = storedChoice()
+                            if (stored != original) {
+                                check(pref.value == stored && pref.entry.toString() == choices.getValue(stored))
+                                committed += stored
+                            }
+                            stored
+                        })
+                        check(committed.size == 1)
+                        check(capture.onMain { pref.value == original && storedChoice() == original })
                     } finally {
-                        if (capture.onMain { pref.value == newValue }) choose(original, false)
+                        // A failed assertion can interrupt the wheel after commit and before its normal UI restoration.
+                        if (storedChoice() != original) {
+                            capture.onMain {
+                                checkNotNull(fragment.preferenceManager.preferenceDataStore).putString(key, original)
+                                pref.value = original
+                            }
+                            awaitValue("restored isolated setting") { true.takeIf { storedChoice() == original } }
+                        }
                     }
                     if (display) {
                         val toggleKey = "messagelist_show_contact_picture"
@@ -160,8 +178,9 @@ class HomeControlsInteractionTest {
                                 capture.onMain {
                                     val position = (fragment.listView.adapter as PreferencePositionCallback)
                                         .getPreferenceAdapterPosition(dependentKey)
-                                    toggle.takeIf { it.isChecked == expected && dependent.isVisible == expected &&
-                                        ((position >= 0) == expected) }
+                                    val saved = settings.getConfig().display.visualSettings.messageListSettings.isShowContactPicture
+                                    toggle.takeIf { it.isChecked == expected && saved == expected &&
+                                        dependent.isVisible == expected && ((position >= 0) == expected) }
                                 }
                             }
                         }

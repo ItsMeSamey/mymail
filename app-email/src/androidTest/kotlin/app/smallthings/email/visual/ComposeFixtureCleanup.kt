@@ -42,12 +42,14 @@ internal fun closeSyntheticComposer(host: MessageCompose, capture: WindowCapture
                     it.context.packageName == host.packageName && it.hasWindowFocus() && it.isAttachedToWindow
             } ?: return@onMain false
             IsolatedVisualDisplay.beforeLocalInput(host, dialog)
+            val visible = Rect()
             val target = dialog.descendants.firstOrNull { v ->
                 val text = when (v) { is TextView -> v.text; is ParagraphView -> v.getText(); else -> v.contentDescription }
-                v.isShown && v.width > 0 && v.height > 0 && text?.toString() == discard
+                v.isShown && v.width > 0 && v.height > 0 && text?.toString() == discard &&
+                    v.getLocalVisibleRect(visible) && !visible.isEmpty
             }
             if (backRequested && target != null && !discardAccepted) {
-                val visible = Rect().also { check(target.getLocalVisibleRect(it)) }
+                check(target.getLocalVisibleRect(visible) && !visible.isEmpty)
                 val origin = IntArray(2).also(dialog::getLocationInWindow)
                 val point = IntArray(2).also(target::getLocationInWindow)
                 val x = point[0] - origin[0] + visible.exactCenterX()

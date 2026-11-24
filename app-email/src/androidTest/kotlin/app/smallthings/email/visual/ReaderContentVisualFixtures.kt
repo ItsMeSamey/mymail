@@ -92,6 +92,9 @@ object ReaderContentVisualFixtures {
         private var closed = false
         private var visualRequested = false
         private var visualReady = false
+        private var waitingForLocalLinkDocument = false
+        private var firstReaderDocumentAllowed = true
+        private val firstReaderDocument = "about:blank?email-reader=1"
 
         val view: View get() = checkNotNull(top)
 
@@ -146,12 +149,33 @@ object ReaderContentVisualFixtures {
             assertSafe()
         }
 
+        internal fun loadLocalLinkDocument(html: String) {
+            requireMainThread()
+            val content = checkNotNull(web)
+            check(isReady() && firstReaderDocumentAllowed && !waitingForLocalLinkDocument)
+            check(content.url == firstReaderDocument && content.committedReaderDocumentUrl == firstReaderDocument)
+            // The reader must finish its real commit before the link fixture replaces the document.
+            visualReady = false
+            visualRequested = false
+            waitingForLocalLinkDocument = true
+            content.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        }
+
         /** Poll from the runner's UI-thread block; never blocks the main looper. */
         fun isReady(): Boolean {
             requireMainThread()
             assertSafe()
             val root = checkNotNull(top)
             val content = checkNotNull(web)
+            if (waitingForLocalLinkDocument) {
+                if (content.url != "about:blank" || content.progress != 100) return false
+                waitingForLocalLinkDocument = false
+                firstReaderDocumentAllowed = false
+            } else if (firstReaderDocumentAllowed) {
+                if (content.url != firstReaderDocument || content.committedReaderDocumentUrl != firstReaderDocument) return false
+            } else if (content.url != "about:blank") {
+                return false
+            }
             val animator = root.findViewById<ViewAnimator>(R.id.message_layout_animator)
             if (!root.isAttachedToWindow || !content.isAttachedToWindow ||
                 animator.displayedChild != 2 || content.progress != 100 ||
@@ -182,7 +206,10 @@ object ReaderContentVisualFixtures {
             check(!content.settings.allowFileAccess && !content.settings.allowContentAccess)
             @Suppress("DEPRECATION")
             check(!content.settings.allowFileAccessFromFileURLs && !content.settings.allowUniversalAccessFromFileURLs)
-            check(content.url == null || content.url == "about:blank") { "Unexpected reader navigation" }
+            val url = content.url
+            check(url == null || url == "about:blank" || (firstReaderDocumentAllowed && url == firstReaderDocument)) {
+                "Unexpected reader navigation"
+            }
         }
 
         override fun close() {
