@@ -39,10 +39,10 @@ open class IncomingServerSettingsViewModel(
 
             is Event.AuthenticationTypeChanged -> updateState { it.copy(authenticationType = event.authenticationType) }
 
-            is Event.UsernameChanged -> updateState {
-                it.copy(
-                    username = it.username.updateValue(event.username),
-                    originalUsername = it.originalUsername?.takeIf { event.username == it.username.value },
+            is Event.UsernameChanged -> updateState { state ->
+                state.copy(
+                    username = state.username.updateValue(event.username),
+                    originalUsername = state.originalUsername?.takeIf { event.username == state.username.value },
                 )
             }
 
@@ -56,12 +56,12 @@ open class IncomingServerSettingsViewModel(
                 it.copy(imapAutodetectNamespaceEnabled = event.enabled)
             }
 
-            is Event.ImapPrefixChanged -> updateState {
-                it.copy(
-                    imapPrefix = it.imapPrefix.updateValue(event.imapPrefix),
-                    preserveAbsentImapPrefix = it.preserveAbsentImapPrefix && event.imapPrefix == it.imapPrefix.value,
-                    originalManualImapPrefix = it.originalManualImapPrefix?.takeIf {
-                        event.imapPrefix == it.imapPrefix.value
+            is Event.ImapPrefixChanged -> updateState { state ->
+                state.copy(
+                    imapPrefix = state.imapPrefix.updateValue(event.imapPrefix),
+                    preserveAbsentImapPrefix = state.preserveAbsentImapPrefix && event.imapPrefix == state.imapPrefix.value,
+                    originalManualImapPrefix = state.originalManualImapPrefix?.takeIf {
+                        event.imapPrefix == state.imapPrefix.value
                     },
                 )
             }
