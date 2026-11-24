@@ -8,6 +8,7 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -59,11 +60,12 @@ class NativeMailToolbar @JvmOverloads constructor(
     private var callerHeading: View? = null
     private var activeSearch: NativeSearchView? = null
     private var expandedSearchSurface: View? = null
-    private val buttons = linkedMapOf<Int, NativeTopBarAction>()
+    private val buttons = linkedMapOf<Int, MenuAction>()
     private val textButtons = linkedMapOf<Int, NativeMaterialButtonView>()
     private val textTargets = linkedMapOf<Int, NativeButtonTouchTarget>()
     private val actionViews = linkedMapOf<Int, View>()
     private var presentedIds = emptySet<Int>()
+    private var presentedActionOrder = emptyList<Int>()
     private val titleLabel = label(NativeTypographyRole.TITLE_LARGE)
     private val subtitleLabel = label(NativeTypographyRole.TITLE_MEDIUM)
     private val heading = LinearLayout(context).apply {
@@ -194,6 +196,82 @@ class NativeMailToolbar @JvmOverloads constructor(
     private fun visibleItems(menu: Menu): List<MenuItem> =
         (0 until menu.size()).map(menu::getItem).filter { it.isVisible }
 
+    private fun allocatedItems(model: Menu, visible: List<MenuItem>): List<MenuItem> =
+        ((model as? MenuBuilder)?.actionItems?.filter { it.isVisible } ?: visible.filter { it.icon != null })
+            .filter { it.actionView == null || it.actionView is NativeSearchView }
+
+    /** AppCompat may also mutate an existing item before its posted presentation catches up. */
+    private class RenderedCommand(item: MenuItem, private val actionOrder: List<Int>) {
+        private val id = item.itemId
+        private val group = item.groupId
+        private val order = item.order
+        private val title = item.title?.toString()
+        private val description = MenuItemCompat.getContentDescription(item)?.toString()
+        private val enabled = item.isEnabled
+        private val checkable = item.isCheckable
+        private val checked = item.isChecked
+        private val submenu = item.hasSubMenu()
+        private val icon = item.icon
+        private val iconState = icon?.constantState
+
+        fun matches(item: MenuItem, allocated: List<Int>): Boolean {
+            val liveIcon = item.icon ?: return false
+            return item.isVisible && item.actionView == null && !item.isActionViewExpanded &&
+                item.itemId == id && item.groupId == group && item.order == order &&
+                item.title?.toString() == title && MenuItemCompat.getContentDescription(item)?.toString() == description &&
+                item.isEnabled == enabled && item.isCheckable == checkable && item.isChecked == checked &&
+                item.hasSubMenu() == submenu && (liveIcon === icon || (iconState != null && liveIcon.constantState === iconState)) &&
+                allocated == actionOrder
+        }
+    }
+
+    private inner class MenuAction : NativeTopBarAction(
+        this@NativeMailToolbar.context, ui.textDensity.density, { this@NativeMailToolbar }, "",
+        selectionWrapper = true, sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink,
+        actionStyle = ui.appearance.toolbars.action,
+    ) {
+        private var owner: MenuItem? = null
+        private var ownerMenu: Menu? = null
+        private var rendered: RenderedCommand? = null
+        private var rejectGesture = false
+
+        fun bindOwner(item: MenuItem) {
+            if (owner !== item || ownerMenu !== menuModel || rendered?.matches(item, presentedActionOrder) != true) {
+                cancelInput()
+            }
+            owner = item
+            ownerMenu = menuModel
+            rendered = RenderedCommand(item, presentedActionOrder)
+            bindAction(ui.textDensity.density, item.isEnabled, ui.colors.ink, ui.colors.ink) {
+                val model = menuModel
+                if (admitted() && model != null && model === ownerMenu && model.findItem(item.itemId) === item &&
+                    matchesPresentation(model, item)
+                ) {
+                    if (item.hasSubMenu()) showSubMenu(this, item)
+                    else model.performIdentifierAction(item.itemId, 0)
+                }
+            }
+        }
+
+        private fun matchesPresentation(model: Menu, item: MenuItem): Boolean =
+            item.isEnabled && rendered?.matches(item, allocatedItems(model, visibleItems(model)).map { it.itemId }) == true
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) rejectGesture = !admitFreshDown()
+            return rejectGesture || super.dispatchTouchEvent(event)
+        }
+
+        private fun admitFreshDown(): Boolean {
+            val model = menuModel ?: return false
+            if (model !== ownerMenu) return false
+            val live = model.findItem(id) ?: return false
+            if (!matchesPresentation(model, live)) return false
+            // Only a fresh press can adopt an equivalent replacement in this same menu.
+            if (owner !== live) bindOwner(live)
+            return true
+        }
+    }
+
     private fun glyph(button: NativeTopBarAction, drawable: Drawable?) {
         val glyph = drawable?.let { it.constantState?.newDrawable()?.mutate() ?: it.mutate() }
         var appliedTint = ui.colors.ink
@@ -232,14 +310,12 @@ class NativeMailToolbar @JvmOverloads constructor(
             expandedSearch.isIconified = false
         }
         val visible = visibleItems(model)
-        val allocated = ((model as? MenuBuilder)?.actionItems?.filter { it.isVisible }
-            ?: visible.filter { it.icon != null }).filter {
-                it.actionView == null || it.actionView is NativeSearchView
-            }
+        val allocated = allocatedItems(model, visible)
+        presentedActionOrder = allocated.map { it.itemId }
         val nativeSearch = allocated.filterNot { it.isActionViewExpanded }.mapNotNull { it.actionView as? NativeSearchView }
             .firstOrNull { !it.isIconified }
         activeSearch = nativeSearch
-        val ids = allocated.map { it.itemId }.toSet() + listOfNotNull(expandedModel?.itemId)
+        val ids = presentedActionOrder.toSet() + listOfNotNull(expandedModel?.itemId)
         presentedIds = ids
         buttons.keys.filter { it !in ids }.toList().forEach {
             buttons.remove(it)?.cancelInput()
@@ -287,18 +363,13 @@ class NativeMailToolbar @JvmOverloads constructor(
                 }
                 desired += textTargets.getOrPut(item.itemId) { NativeButtonTouchTarget(button) }
             } else if (!item.isActionViewExpanded && actionView == null) {
-                val button = buttons.getOrPut(item.itemId, ::action)
+                val button = buttons.getOrPut(item.itemId) { MenuAction() }
                 button.id = item.itemId
                 button.bindStyle(ui.appearance.toolbars.action)
                 glyph(button, item.icon)
                 describe(button, MenuItemCompat.getContentDescription(item) ?: item.title)
                 button.accessibilityAction.isSelected = item.isChecked
-                button.bindAction(ui.textDensity.density, item.isEnabled, ui.colors.ink, ui.colors.ink) {
-                    if (admitted() && menuModel?.findItem(item.itemId) === item && item.isVisible && item.isEnabled) {
-                        if (item.hasSubMenu()) showSubMenu(button, item)
-                        else menuModel?.performIdentifierAction(item.itemId, 0)
-                    }
-                }
+                button.bindOwner(item)
                 desired += button
             }
         }
