@@ -438,6 +438,43 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
     }
 
     @Test
+    public void searchRemoteMessagesSynchronous_missingAccountFinishesWithoutAccessingMail() throws Exception {
+        when(accountManager.findById(accountId)).thenReturn(null);
+
+        controller.searchRemoteMessagesSynchronous(accountId, FOLDER_ID, "synthetic query",
+                reqFlags, forbiddenFlags, listener);
+
+        InOrder events = inOrder(listener);
+        events.verify(listener).remoteSearchStarted(FOLDER_ID);
+        events.verify(listener).remoteSearchFailed(null, "Account not found");
+        events.verify(listener).remoteSearchFinished(FOLDER_ID, 0, 0, Collections.<String>emptyList());
+        verify(localStoreProvider, never()).getInstance(accountId);
+        verifyNoMoreInteractions(listener);
+    }
+
+    @Test
+    public void searchRemoteMessages_doesNotLogQueryOrServerEcho() throws Exception {
+        setupRemoteSearch();
+        String privateQuery = "synthetic-private-search-9821";
+        when(backend.search(anyString(), anyString(), nullable(Set.class), nullable(Set.class), eq(false)))
+                .thenThrow(new MessagingException("Server echoed " + privateQuery));
+
+        controller.searchRemoteMessages(accountId, FOLDER_ID, privateQuery, reqFlags, forbiddenFlags, listener)
+                .get(5, TimeUnit.SECONDS);
+
+        verify(listener).remoteSearchFailed(null, "Server echoed " + privateQuery);
+        verify(listener).remoteSearchFinished(FOLDER_ID, 0, 50, Collections.<String>emptyList());
+        for (org.mockito.invocation.Invocation invocation : org.mockito.Mockito.mockingDetails(syncLogger).getInvocations()) {
+            for (Object argument : invocation.getArguments()) {
+                Object logged = argument instanceof kotlin.jvm.functions.Function0
+                        ? ((kotlin.jvm.functions.Function0<?>) argument).invoke() : argument;
+                assertFalse("Remote search query leaked through the logger",
+                        String.valueOf(logged).contains(privateQuery));
+            }
+        }
+    }
+
+    @Test
     public void searchRemoteMessagesSynchronous_shouldNotifyStartedListingRemoteMessages() throws Exception {
         setupRemoteSearch();
 
