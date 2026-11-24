@@ -10,6 +10,11 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeGroupLayout
+import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.R
@@ -34,6 +39,51 @@ import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 @Config(sdk = [28])
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeServerFormTest {
+    @Test
+    fun `detached form releases owner and regains back priority on reattach`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val owner = object : LifecycleOwner {
+            override val lifecycle: LifecycleRegistry = LifecycleRegistry(this)
+        }
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        // The shared lifecycle scope keeps its own observer until the owner is destroyed.
+        owner.lifecycleScope
+        shadowOf(Looper.getMainLooper()).idle()
+        val baselineObservers = owner.lifecycle.observerCount
+        val events = mutableListOf<String>()
+        fun fallback(name: String) = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { events += name }
+        }
+        val dispatcher = activity.onBackPressedDispatcher
+        val first = fallback("first")
+        val second = fallback("second")
+        dispatcher.addCallback(first)
+        try {
+            val form = NativeServerForm(activity, "Server", owner, { events += "form" }, {})
+            form.collect {}
+            assertThat(owner.lifecycle.observerCount).isEqualTo(baselineObservers)
+            dispatcher.onBackPressed()
+            activity.setContentView(form)
+            dispatcher.onBackPressed()
+            activity.setContentView(FrameLayout(activity))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(owner.lifecycle.observerCount).isEqualTo(baselineObservers)
+            dispatcher.addCallback(second)
+            dispatcher.onBackPressed()
+            activity.setContentView(form)
+            dispatcher.onBackPressed()
+            activity.setContentView(FrameLayout(activity))
+            dispatcher.onBackPressed()
+            assertThat(events).isEqualTo(listOf("first", "form", "second", "form", "second"))
+        } finally {
+            first.remove()
+            second.remove()
+            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun `state binding does not dispatch edits or replace selection`() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()

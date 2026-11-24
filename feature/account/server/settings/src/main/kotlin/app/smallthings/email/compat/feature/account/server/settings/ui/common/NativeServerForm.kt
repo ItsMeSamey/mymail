@@ -95,21 +95,22 @@ internal class NativeServerForm(
         footer.addView(NativeButtonTouchTarget(button(context.getString(CommonR.string.account_common_button_next), true, next)))
         addView(footer, LayoutParams(-1, -2))
         bindAppearance()
-        owner.lifecycle.addObserver(object : LifecycleEventObserver {
-            override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
-                if (event == Lifecycle.Event.ON_STOP) dropdowns.dismiss()
-                if (event == Lifecycle.Event.ON_DESTROY) {
-                    dropdowns.close()
-                    cleanups.forEach { it() }
-                    retirement.forEach { it() }
-                    cleanups.clear()
-                    retirement.clear()
-                    paletteBindings.clear()
-                    groups.clear()
-                    source.lifecycle.removeObserver(this)
-                }
+    }
+
+    private val formLifecycle = object : LifecycleEventObserver {
+        override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+            if (event == Lifecycle.Event.ON_STOP) dropdowns.dismiss()
+            if (event == Lifecycle.Event.ON_DESTROY) {
+                dropdowns.close()
+                cleanups.forEach { it() }
+                retirement.forEach { it() }
+                cleanups.clear()
+                retirement.clear()
+                paletteBindings.clear()
+                groups.clear()
+                source.lifecycle.removeObserver(this)
             }
-        })
+        }
     }
 
     fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
@@ -334,20 +335,24 @@ internal class NativeServerForm(
     fun collect(joinIdentityRows: Boolean = false, block: suspend CoroutineScope.() -> Unit) {
         if (joinIdentityRows) assembleIdentityGroup() else assembleGroups()
         var job: Job? = null
-        val callback = object : OnBackPressedCallback(false) {
+        val callback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         }
-        (context.activity() as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher?.addCallback(owner, callback)
+        val dispatcher = (context.activity() as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher
         addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                callback.isEnabled = true
+                if (owner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
+                owner.lifecycle.addObserver(formLifecycle)
+                dispatcher?.addCallback(owner, callback)
                 job = owner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
                     owner.repeatOnLifecycle(Lifecycle.State.STARTED, block)
                 }
                 job?.start()
             }
             override fun onViewDetachedFromWindow(v: View) {
-                callback.isEnabled = false
+                callback.remove()
+                owner.lifecycle.removeObserver(formLifecycle)
+                dropdowns.dismiss()
                 job?.cancel()
                 job = null
                 cleanups.forEach { it() }
