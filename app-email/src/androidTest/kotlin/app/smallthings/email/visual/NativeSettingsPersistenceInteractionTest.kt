@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.view.descendants
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
@@ -42,8 +43,7 @@ class NativeSettingsPersistenceInteractionTest {
                 row.findPreference<ListPreference>(key)?.let { it.isEnabled && it.entryValues.size > 1 &&
                     it.value == "MANUAL|" + first.inboxFolderId } == true
             } }
-            tapPreference(host, row, key)
-            choose(host, none)
+            chooseFolder(host, row, key, none)
             until("persisted empty auto-select folder") { manager.findById(first.accountId)?.let { it.autoExpandFolderId == null } == true }
         }
         withActivity(accountSettings("folders")) { host ->
@@ -51,8 +51,7 @@ class NativeSettingsPersistenceInteractionTest {
             until("reopened empty folder selection") { capture.onMain {
                 row.findPreference<ListPreference>(key)?.let { it.isEnabled && it.summary.toString() == none } == true
             } }
-            tapPreference(host, row, key)
-            choose(host, "Inbox")
+            chooseFolder(host, row, key, "Inbox")
             until("persisted Inbox selection") { manager.findById(first.accountId)?.autoExpandFolderId == original }
         }
         check(requireNotNull(manager.findById(second)).autoExpandFolderId == neighbor)
@@ -161,14 +160,65 @@ class NativeSettingsPersistenceInteractionTest {
         tap(host, host.window.decorView) { fragment.listView.findViewHolderForAdapterPosition(position)?.itemView }
     }
 
-    private fun MailBehaviorFixture.choose(host: Activity, option: String) {
+    private fun MailBehaviorFixture.chooseFolder(host: Activity, fragment: PreferenceFragmentCompat, key: String, option: String) {
         val root = host.window.decorView as ViewGroup
-        tap(host, root) {
-            val pane = root.descendants.filterIsInstance<ViewGroup>().singleOrNull { visible(it) && it.accessibilityPaneTitle != null &&
-                it.descendants.any { child -> child is NativeDropdown<*> && child.isFocusable } }
-            pane?.descendants?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull {
-                visible(it) && it.isFocusable && it.createAccessibilityNodeInfo()?.contentDescription?.toString() == option
-            }
+        val (title, count) = capture.onMain {
+            val pref = requireNotNull(fragment.findPreference<ListPreference>(key))
+            check(pref.entries.count { it.toString() == option } == 1)
+            pref.title.toString() to pref.entries.size
         }
+        val position = capture.onMain {
+            val index = (fragment.listView.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
+            check(index >= 0)
+            (fragment.listView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, 0)
+            index
+        }
+        fun center(view: View): Int = IntArray(2).also(view::getLocationOnScreen)[1] + view.height / 2
+        var anchorY = 0
+        tap(host, root) {
+            val holder = fragment.listView.findViewHolderForAdapterPosition(position)?.itemView as? ViewGroup
+            holder?.descendants?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull { visible(it) }?.also { anchorY = center(it) }
+        }
+        var wheel: ViewGroup? = null
+        until("attached $title folder picker") {
+            wheel = capture.onMain {
+                root.descendants.filterIsInstance<ViewGroup>().singleOrNull { visible(it) && it.accessibilityPaneTitle == title }
+                    ?.descendants?.filterIsInstance<ViewGroup>()?.singleOrNull {
+                        visible(it) && it.createAccessibilityNodeInfo().className == "android.widget.NumberPicker"
+                    }
+            }
+            wheel != null
+        }
+        val picker = requireNotNull(wheel)
+        fun rows() = picker.descendants.filterIsInstance<NativeDropdown<*>>().filter {
+            visible(it) && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        fun name(row: View) = row.createAccessibilityNodeInfo().contentDescription?.toString()
+        fun centered() = rows().singleOrNull { kotlin.math.abs(center(it) - anchorY) <= 1 }?.let(::name)
+        until("fully presented current folder") { capture.onMain { centered() != null } }
+
+        // The wheel may wrap its option order to fit the space above and below this anchor.
+        // Walk to its first edge and then forward. Each advertised step must expose a new centered row.
+        var direction = AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        repeat(count * 2) {
+            val chosen = capture.onMain { rows().singleOrNull { name(it) == option } }
+            if (chosen != null) {
+                tap(host, root) { chosen.takeIf { it.isAttachedToWindow && it.isFocusable && name(it) == option } }
+                return
+            }
+            guard()
+            val previous = capture.onMain {
+                check(picker.rootView === root && picker.windowToken === root.windowToken)
+                val current = requireNotNull(centered())
+                val actions = picker.createAccessibilityNodeInfo().actionList.map { it.id }
+                if (direction !in actions) direction = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                check(direction in actions) { "Reached the folder picker edge without finding $option" }
+                IsolatedVisualDisplay.beforeLocalInput(host, root)
+                check(picker.performAccessibilityAction(direction, null))
+                current
+            }
+            until("folder picker advanced from $previous") { capture.onMain { centered()?.let { it != previous } == true } }
+        }
+        error("Folder picker did not expose $option among $count entries")
     }
 }
