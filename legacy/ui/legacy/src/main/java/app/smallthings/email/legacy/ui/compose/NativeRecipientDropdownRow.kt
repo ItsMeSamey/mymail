@@ -1,9 +1,9 @@
 package app.smallthings.email.legacy.ui.compose
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Color
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.controls.ControlStyle
 
 /**
  * Paint-only native decoration for the original autocomplete/alternate Android rows.
@@ -26,20 +27,19 @@ class NativeRecipientDropdownRow @JvmOverloads constructor(
     private val surface: NativeGroupLayout =
         chrome.ui.appearance.groupSurfaces.settingsChoices.create(context)
     private var contentReady = false
-    private var paintedSelected = false
+    private var paintedActive = false
 
     override fun onFinishInflate() {
         super.onFinishInflate()
-        // Keep every direct child, LayoutParams, orientation, weight and listener in its original place.
         background = null
         setWillNotDraw(false)
         contentReady = true
         bindChrome(force = true)
     }
 
-    override fun setSelected(selected: Boolean) {
-        super.setSelected(selected)
-        if (contentReady) bindChrome(force = true)
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        bindChrome()
     }
 
     override fun onAttachedToWindow() {
@@ -66,20 +66,23 @@ class NativeRecipientDropdownRow @JvmOverloads constructor(
     private fun bindChrome(force: Boolean = false) {
         if (!contentReady) return
         val changed = chrome.refresh()
-        if (!force && !changed && paintedSelected == isSelected) return
-        paintedSelected = isSelected
+        val active = isSelected || isPressed
+        if (!force && !changed && paintedActive == active) return
+        paintedActive = active
         val colors = chrome.ui.colors
-        val recipe = chrome.ui.appearance.groupSurfaces.settingsChoices
         // Android TextView ink switches immediately: change the native underlay in the same frame.
         surface.setPaletteImmediately(
-            if (isSelected) colors.surfaceContainerHighest else recipe.fillColor(colors),
-            if (isSelected) chrome.accent else recipe.borderColor(colors),
+            if (active) colors.surfaceContainerHighest else Color.TRANSPARENT,
+            if (active) chrome.accent else Color.TRANSPARENT,
         )
-        for (index in 0 until childCount) recolor(getChildAt(index))
+        if (changed || force) {
+            val controls = ControlStyle(context, colors.pageControls)
+            for (index in 0 until childCount) recolor(getChildAt(index), controls)
+        }
         invalidate()
     }
 
-    private fun recolor(view: View) {
+    private fun recolor(view: View, controls: ControlStyle) {
         val colors = chrome.ui.colors
         when (view) {
             is TextView -> {
@@ -89,10 +92,12 @@ class NativeRecipientDropdownRow @JvmOverloads constructor(
             }
             is ImageView -> when (view.id) {
                 // Photos, contact badges and crypto availability/error states are not rebound here.
-                R.id.alternate_remove, R.id.button_copy_email_address ->
-                    view.imageTintList = ColorStateList.valueOf(colors.onSurfaceVariant)
+                R.id.alternate_remove, R.id.button_copy_email_address -> controls.applyIcon(view)
             }
-            is ViewGroup -> for (index in 0 until view.childCount) recolor(view.getChildAt(index))
+            is ViewGroup -> {
+                if (view.id == R.id.alternate_container_item) view.background = controls.background()
+                for (index in 0 until view.childCount) recolor(view.getChildAt(index), controls)
+            }
         }
     }
 }

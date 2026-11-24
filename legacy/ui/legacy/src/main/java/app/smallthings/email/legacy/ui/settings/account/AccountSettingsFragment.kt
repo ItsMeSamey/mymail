@@ -641,7 +641,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
     private fun onDeleteAccount() {
         if (parentFragmentManager.findFragmentByTag(TAG_DELETE_ACCOUNT_CONFIRMATION) != null) return
-        val dialogFragment = ConfirmationDialogFragment.newInstance(
+        val dialogFragment = ConfirmationDialogFragment.newDestructiveInstance(
             DIALOG_DELETE_ACCOUNT,
             getString(R.string.account_delete_dlg_title),
             getString(R.string.account_delete_dlg_instructions_fmt, getAccount().profile.name, appNameProvider.appName),

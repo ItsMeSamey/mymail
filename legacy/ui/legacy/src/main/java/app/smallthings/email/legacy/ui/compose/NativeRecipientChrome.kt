@@ -37,10 +37,10 @@ internal class RecipientChromePalette(private val context: Context) {
         themeSurface = currentSurface
         ui = context.reverbUiEnvironment()
         val colors = ui.colors
-        val recipe = ui.appearance.groupSurfaces.settingsChoices
+        val recipe = ui.appearance.modals.anchoredPanel
         // The same match span is drawn in selected and unselected rows. Keep it legible in both.
         accent = colors.primary.takeIf {
-            ColorUtils.calculateContrast(it, recipe.fillColor(colors)) >= 4.5 &&
+            ColorUtils.calculateContrast(it, recipe.surfaceColor(colors)) >= 4.5 &&
                 ColorUtils.calculateContrast(it, colors.surfaceContainerHighest) >= 4.5
         } ?: colors.onSurface
         return true

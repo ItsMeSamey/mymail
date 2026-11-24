@@ -8,7 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageButton
+import smallthingz.ui.components.NativeMaterialButtonView
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.R
@@ -230,8 +230,11 @@ class NativeServerFormTest {
         }
     }
 
-    private fun View.eye(): ImageButton {
-        if (this is ImageButton) return this
+    private fun View.eye(): NativeMaterialButtonView {
+        if (this is NativeMaterialButtonView && (
+            contentDescription == context.getString(R.string.account_server_settings_password_show_action) ||
+                contentDescription == context.getString(R.string.account_server_settings_password_hide_action)
+        )) return this
         if (this is ViewGroup) {
             for (index in 0 until childCount) {
                 val child = getChildAt(index)

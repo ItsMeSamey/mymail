@@ -77,7 +77,7 @@ class RouteAuditCaptureTest {
                     "route-sync" -> launch(FeatureLauncherTarget.AccountSyncAndNotifications(account)) to "account_settings_notificaction_and_sync"
                     "route-fetching" -> launch(FeatureLauncherTarget.AccountFetchingMailSettings(account)) to "account_settings_fetching_mail"
                     "route-advanced" -> launch(FeatureLauncherTarget.AccountAdvancedFetchingMailSettings(account)) to "account_settings_push_advanced_title"
-                    "route-sending" -> launch(FeatureLauncherTarget.AccountSendingMailSettings(account)) to "account_settings_composition"
+                    "route-sending", "route-quote-editor" -> launch(FeatureLauncherTarget.AccountSendingMailSettings(account)) to "account_settings_composition"
                     "route-search" -> launch(FeatureLauncherTarget.AccountSearchSettings(account)) to "account_settings_search_action"
                     "route-special-folders" -> legacy("folders") to "account_settings_special_folders"
                     "route-openpgp" -> legacy("openpgp") to "account_settings_crypto"
@@ -90,7 +90,7 @@ class RouteAuditCaptureTest {
                     "route-composition" -> Intent(context, AccountSetupComposition::class.java)
                         .putExtra("account", account.toString()) to null
                     "route-import", "route-import-results", "route-export" -> Intent(context, SettingsActivity::class.java) to null
-                    "route-debug-notifications" -> launch(FeatureLauncherTarget.SecretDebugSettingsNotification) to null
+                    "route-debug-notifications", "route-debug-choice" -> launch(FeatureLauncherTarget.SecretDebugSettingsNotification) to null
                     "route-debug-flags" -> launch(FeatureLauncherTarget.SecretDebugSettingsFeatureFlag) to null
                     else -> error("Unknown account route $id")
                 }
@@ -140,6 +140,8 @@ class RouteAuditCaptureTest {
                         instrumentation.sendStatus(0, Bundle().apply { putInt("routeVisibleTitleWidthPx", width) })
                     }
                     capture.onMain { decor.descendants.filterIsInstance<EditText>().forEach { it.isCursorVisible = false } }
+                    if (id == "route-debug-choice") exerciseDebugAccountChoice(host, decor, capture)
+                    if (id == "route-quote-editor") ModernEditorVisualFixture.exercise(host, capture)
                     if (id == "route-folder-filter") exerciseFolderFilter(host, decor, capture)
                     if (id == "route-notification-reorder") exerciseNotificationReorder(host, decor, capture)
                     capture.captureActivity(host, id)
@@ -161,6 +163,30 @@ class RouteAuditCaptureTest {
                 }
             }
         } finally { session.close() }
+    }
+
+    private fun exerciseDebugAccountChoice(host: Activity, decor: ViewGroup, capture: WindowCapture) {
+        val selector = awaitView("offline account selector", capture) {
+            labels(decor).firstOrNull { it.first.endsWith(" - Visual Mail") }?.second
+        }
+        capture.onMain { click(host, decor, selector) }
+        val window = awaitView("checked offline account in owned chooser", capture) {
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>().singleOrNull { popup ->
+                popup !== decor && popup.context.packageName == host.packageName && popup.display?.displayId == decor.display?.displayId &&
+                    popup.hasWindowFocus() && visible(popup) && popup.descendants.any { view ->
+                        val node = view.createAccessibilityNodeInfo()
+                        view.isShown && node?.isChecked == true &&
+                            listOf(node.text, node.contentDescription).any { it?.toString()?.contains("Visual Mail") == true }
+                    }
+            }
+        }
+        capture.captureViewWindow(host, window, "debug-account-choice")
+        capture.onMain {
+            IsolatedVisualDisplay.beforeLocalInput(host, window)
+            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
+        await("debug account chooser cancelled") { capture.onMain { !window.isAttachedToWindow && decor.hasWindowFocus() } }
     }
 
     private fun exerciseFolderFilter(host: Activity, decor: ViewGroup, capture: WindowCapture) {

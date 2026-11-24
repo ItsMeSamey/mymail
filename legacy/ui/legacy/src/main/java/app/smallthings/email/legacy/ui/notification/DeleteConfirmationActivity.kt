@@ -51,7 +51,7 @@ class DeleteConfirmationActivity : BaseActivity(ThemeType.DIALOG), ConfirmationD
         val messageCount = messagesToDelete.size
         val message = resources.getQuantityString(R.plurals.dialog_confirm_delete_messages, messageCount, messageCount)
 
-        return ConfirmationDialogFragment.newInstance(
+        return ConfirmationDialogFragment.newDestructiveInstance(
             DIALOG_ID,
             getString(R.string.dialog_confirm_delete_title),
             message,

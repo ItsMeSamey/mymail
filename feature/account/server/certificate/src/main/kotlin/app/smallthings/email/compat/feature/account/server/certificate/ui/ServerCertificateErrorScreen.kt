@@ -2,10 +2,8 @@ package app.smallthings.email.compat.feature.account.server.certificate.ui
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.PorterDuff
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -16,11 +14,11 @@ import app.smallthings.email.compat.feature.account.server.certificate.ui.Server
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.State
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.ViewModel
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.components.NativeButtonInputPolicy
 import smallthingz.ui.components.NativeButtonRecipe
 import smallthingz.ui.components.NativeButtonTouchTarget
@@ -48,6 +46,7 @@ private class CertificateScreen(
     private val accepted: () -> Unit,
     private val back: () -> Unit,
 ) : FrameLayout(context) {
+    private val backdrop = context.reverbUiEnvironment().let { it.appearance.backdrops.attachPage(this, it.colors) }
     private var job: Job? = null
     private var session: SheetSession? = null
     private var savedScrollPosition = 0
@@ -109,15 +108,10 @@ private class CertificateScreen(
         private var closed = false
         private val leases = mutableListOf<AutoCloseable>()
         private val dismiss = { if (!closed) viewModel.event(Event.OnBackClicked) }
-        private val icon = ImageView(context).apply {
-            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
         val dialog = NativeActionSheet(this@CertificateScreen,
             ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             context.getString(R.string.account_server_certificate_warning_title), dismiss,
-            NativeActionSheetIcon(icon, { _, _ -> AutoCloseable {} },
-                { color -> icon.setColorFilter(color, PorterDuff.Mode.SRC_IN) }))
+            context.nativeSheetCloseIcon())
         private val window = dialog.contentContext
         private val inheritedClip = window.accessibility.extraClip
         private val body = CertificateContent(context, window)
@@ -195,7 +189,7 @@ private class CertificateScreen(
         fun bind(state: State) {
             if (closed) return
             ui = context.reverbUiEnvironment()
-            this@CertificateScreen.setBackgroundColor(ui.colors.background)
+            ui.appearance.backdrops.bindPage(backdrop, ui.colors)
             dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
             dialog.bind(context.getString(R.string.account_server_certificate_warning_title), dismiss)
             body.bind(state)

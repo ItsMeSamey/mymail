@@ -43,7 +43,7 @@ class HomeOverviewCaptureTest {
 
     @Test
     fun captureActualHome() = captureOwnedAccountFixture(
-        allowedFixtures = setOf("home-overview", "home-drawer"),
+        allowedFixtures = setOf("home-overview", "home-drawer", "home-archive-setup"),
         requiredScope = "isolated-demo-home",
     )
 
@@ -230,7 +230,10 @@ class HomeOverviewCaptureTest {
                     await("Back to reader") { capture.onMain { home.window.decorView.hasWindowFocus() } }
                 }
             }
-            if (fixture == "home-reader-timing") {
+            if (fixture == "home-archive-setup") {
+                check(home is MessageHomeActivity)
+                ArchiveSetupVisualFixture.exercise(home, session, capture)
+            } else if (fixture == "home-reader-timing") {
                 check(home is MessageHomeActivity && IsolatedVisualDisplay.isActive())
                 ReaderOpenTimingFixture.measure(home, session, capture)
             } else if (fixture == "home-restored-list-alias") {

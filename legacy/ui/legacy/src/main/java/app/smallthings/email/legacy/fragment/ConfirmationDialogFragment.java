@@ -21,6 +21,7 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
     private static final String ARG_DIALOG_ID = "dialog_id";
     private static final String ARG_TITLE = "title";
     private static final String ARG_MESSAGE = "message";
+    private static final String ARG_DESTRUCTIVE = "destructive";
     private static final String ARG_CONFIRM_TEXT = "confirm";
     private static final String ARG_CANCEL_TEXT = "cancel";
     private static final String TAG = "ConfirmationDialogFragment";
@@ -38,6 +39,13 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
         args.putString(ARG_CANCEL_TEXT, cancelText);
         fragment.setArguments(args);
 
+        return fragment;
+    }
+
+    public static ConfirmationDialogFragment newDestructiveInstance(int dialogId, String title, String message,
+            String confirmText, String cancelText) {
+        ConfirmationDialogFragment fragment = newInstance(dialogId, title, message, confirmText, cancelText);
+        fragment.requireArguments().putBoolean(ARG_DESTRUCTIVE, true);
         return fragment;
     }
 
@@ -69,7 +77,7 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
         viewDestroyed = false;
         decisionDelivered = false;
         nativeSheet = NativeLegacyDialogSheet.confirmation(
-                requireActivity().getWindow().getDecorView(), title, message, confirmText, cancelText,
+                requireActivity().getWindow().getDecorView(), title, message, confirmText, cancelText, args.getBoolean(ARG_DESTRUCTIVE),
                 which -> {
                     Dialog dialog = nativeSheet.getDialog();
                     onClick(dialog, which);

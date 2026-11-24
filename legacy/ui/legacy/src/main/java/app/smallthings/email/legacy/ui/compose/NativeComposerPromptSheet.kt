@@ -10,12 +10,12 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.compat.core.ui.legacy.designsystem.R as DesignSystemR
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeIndeterminateLinearProgress
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeStandardIconButtonView
@@ -25,9 +25,7 @@ import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.text.view.ParagraphView
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** A Fragment-owned prompt; crypto decisions and cancellation admission remain with the caller. */
@@ -49,17 +47,8 @@ internal class NativeComposerPromptSheet private constructor(
     private var ownerResumed = false
     private var inputReady = false
     private var ownedSheet: NativeActionSheet? = null
-    private val closeGlyph = FrameLayout(anchor.context)
-    private val closeImage = ImageView(anchor.context).apply {
-        setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-    }
-    private val closeDescription = NativeActionDescriptionView(anchor.context,
-        anchor.context.getString(android.R.string.cancel))
-    private val closeIcon = NativeActionSheetIcon(closeGlyph.apply {
-        addView(closeImage, FrameLayout.LayoutParams(-1, -1))
-        addView(closeDescription, FrameLayout.LayoutParams(-1, -1))
-    }, { cursor, node -> closeDescription.bindAccessibility(cursor) { node(closeGlyph) } },
-        { ink -> closeImage.imageTintList = ColorStateList.valueOf(ink) })
+    private val closeIcon = anchor.context.nativeSheetCloseIcon()
+    private val closeGlyph = closeIcon.view
 
     val dialog = NativeActionSheet(
         anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
@@ -111,7 +100,7 @@ internal class NativeComposerPromptSheet private constructor(
         ) to action.label
     }
     private val footer = ComposerPromptInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
-        if (buttons.isNotEmpty()) addView(ComposerPromptActions(context, buttons.map { it.first }),
+        if (buttons.isNotEmpty()) addView(ReverbSheetActionRow(context, buttons.map { it.first }),
             FrameLayout.LayoutParams(-1, -2))
     }
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
@@ -344,26 +333,5 @@ private class ComposerPromptInteropFrame(
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         nativeInteropRequests.request(disallowIntercept)
         super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
-}
-
-private class ComposerPromptActions(
-    context: Context,
-    private val buttons: List<NativeMaterialButtonView>,
-) : LinearLayout(context) {
-    init {
-        gravity = Gravity.END
-        buttons.forEach { addView(NativeButtonTouchTarget(it), LayoutParams(-2, -2)) }
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val required = buttons.sumOf {
-            max(it.preferredWidth(false), (it.minimumTouchTargetDp * resources.displayMetrics.density).roundToInt())
-        }
-        val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
-        orientation = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED || required <= available) {
-            HORIZONTAL
-        } else VERTICAL
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }

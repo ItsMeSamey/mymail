@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.settings.account
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.text.method.LinkMovementMethod
@@ -12,11 +11,11 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import java.util.function.Consumer
 import kotlin.math.roundToInt
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
@@ -34,7 +33,6 @@ import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.font.FontStyle
 import smallthingz.ui.text.font.FontSynthesis
 import smallthingz.ui.text.font.FontWeight
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.text.view.ParagraphView
 
 /**
@@ -45,26 +43,12 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
     private val initial = anchor.context.reverbUiEnvironment()
     private var closed = false
     private var built = false
-    private val closeGlyph = object : NativeActionDescriptionView(
-        anchor.context, anchor.context.getString(android.R.string.cancel),
-    ) {
-        private val glyph = context.getDrawable(android.R.drawable.ic_menu_close_clear_cancel)!!.mutate()
-        override fun onDraw(canvas: Canvas) {
-            glyph.setBounds(0, 0, width, height)
-            glyph.draw(canvas)
-        }
-        fun tint(color: Int) { glyph.setTint(color); invalidate() }
-    }
     val dialog = NativeActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title,
         onDismiss = { if (!closed) onDismiss.run() },
-        closeIcon = NativeActionSheetIcon(
-            closeGlyph,
-            { cursor, node -> closeGlyph.bindAccessibility(cursor) { node(closeGlyph) } },
-            closeGlyph::tint,
-        ),
+        closeIcon = anchor.context.nativeSheetCloseIcon(),
     )
     private val body = InteropFrame(dialog.context) { bindAppearance() }
     private val actions = InteropFrame(dialog.context) { bindAppearance() }

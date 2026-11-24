@@ -18,6 +18,7 @@ import android.view.PixelCopy
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.Window
+import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -57,26 +58,38 @@ internal class WindowCapture(
         return capture(owner, null, fixtureId, "window-from-view", decor)
     }
 
+    /** Captures a synthetic recipient popup whose owning Activity retains focus. */
+    fun captureAnchoredPopup(owner: Activity, decor: View, fixtureId: String, hasFixtureRows: (View) -> Boolean): File {
+        check(Build.VERSION.SDK_INT >= 34) { "Window-from-View PixelCopy requires API 34." }
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        check(args.getString("visualFixtureScope") == "isolated-demo-recipient-popups")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(fixtureId == "compose-recipient-alternates" || fixtureId == "compose-recipient-autocomplete")
+        return capture(owner, null, fixtureId, "anchored-popup", decor, hasFixtureRows)
+    }
+
     private fun capture(
         owner: Activity,
         window: Window?,
         fixtureId: String,
         kind: String,
         decor: View = checkNotNull(window).decorView,
+        hasFixtureRows: ((View) -> Boolean)? = null,
     ): File {
         require(fixtureId.matches(Regex("[a-z0-9_-]+"))) { "Unsafe fixture identifier." }
         assertFixturePrivacy()
         awaitDraw(decor)
         instrumentation.waitForIdleSync()
-        val before = snapshot(owner, decor, window == null)
-        val first = awaitStableWindow(owner, window, decor, before)
+        val readState = { snapshot(owner, decor, window == null, hasFixtureRows) }
+        val before = readState()
+        val first = awaitStableWindow(window, decor, before, readState)
         try {
             SystemClock.sleep(150)
-            val middle = snapshot(owner, decor, window == null)
+            val middle = readState()
             check(before == middle) { "Target window changed before stability sample." }
             val second = copyWindow(window, decor, middle)
             try {
-                val after = snapshot(owner, decor, window == null)
+                val after = readState()
                 check(before == after) { "Target window identity, focus, size or lifecycle changed." }
                 assertFixturePrivacy()
                 check(first.width == second.width && first.height == second.height && first.sameAs(second)) {
@@ -144,9 +157,16 @@ internal class WindowCapture(
                         .put("ownedSyntheticAccountIds", org.json.JSONArray(syntheticIds))
                         .put("telemetry", "runtime-not-asserted-by-capture; see build graph audit")
                         .put("wholeDisplayCapture", false)
+                    before.popupWindowType?.let { type ->
+                        metadata.put("popupModality", "non-focusable-owned-subwindow")
+                            .put("focusedWindow", "owner-activity")
+                            .put("popupWindowType", type)
+                            .put("popupParentTokenVerified", true)
+                            .put("syntheticPopupRowsVerified", true)
+                    }
                     json.writeText(metadata.toString(2) + "\n")
                     // Recheck after encoding as well; a changed foreground must not publish an artifact.
-                    check(before == snapshot(owner, decor, window == null))
+                    check(before == readState())
                     assertFixturePrivacy()
                     instrumentation.sendStatus(0, Bundle().apply {
                         putString("visualCapturePng", png.absolutePath)
@@ -172,10 +192,10 @@ internal class WindowCapture(
      * retains its own existing timeout. The caller still checks one further frame.
      */
     private fun awaitStableWindow(
-        owner: Activity,
         window: Window?,
         decor: View,
         before: WindowState,
+        readState: () -> WindowState,
     ): Bitmap {
         val deadline = SystemClock.uptimeMillis() + 3_000L
         var previous: Bitmap? = null
@@ -184,14 +204,14 @@ internal class WindowCapture(
                 check(SystemClock.uptimeMillis() < deadline) {
                     "Fixture pixels have not settled; no screenshot was saved."
                 }
-                check(before == snapshot(owner, decor, window == null)) {
+                check(before == readState()) {
                     "Target window changed before stability sample."
                 }
                 assertFixturePrivacy()
                 val current = copyWindow(window, decor, before)
                 var retained = false
                 try {
-                    check(before == snapshot(owner, decor, window == null)) {
+                    check(before == readState()) {
                         "Target window identity, focus, size or lifecycle changed."
                     }
                     assertFixturePrivacy()
@@ -266,9 +286,15 @@ internal class WindowCapture(
         val effectiveAppTheme: String,
         val timeZoneId: String,
         val ownedDisplay: String?,
+        val popupWindowType: Int?,
     )
 
-    private fun snapshot(owner: Activity, decor: View, fromView: Boolean): WindowState = onMain {
+    private fun snapshot(
+        owner: Activity,
+        decor: View,
+        fromView: Boolean,
+        hasFixtureRows: ((View) -> Boolean)?,
+    ): WindowState = onMain {
         val target = instrumentation.targetContext.packageName
         check(owner.packageName == target && decor.context.packageName == target)
         check(!owner.isFinishing && !owner.isDestroyed)
@@ -284,10 +310,42 @@ internal class WindowCapture(
             check(context === owner) { "Popup Window does not belong to the retained fixture Activity." }
         }
         check(decor.isAttachedToWindow && decor.isShown && decor.windowVisibility == View.VISIBLE)
-        check(decor.hasWindowFocus()) { "Target window is not focused; capture aborted." }
         check(decor.width > 0 && decor.height > 0)
         val location = IntArray(2)
         decor.getLocationOnScreen(location)
+        val ownedDisplay: String?
+        val popupWindowType: Int?
+        if (hasFixtureRows == null) {
+            check(decor.hasWindowFocus()) { "Target window is not focused; capture aborted." }
+            ownedDisplay = IsolatedVisualDisplay.snapshot(owner, decor)
+            popupWindowType = null
+        } else {
+            VisualFixtureAdapter.assertIsolatedPackage(owner)
+            check(owner.applicationInfo.uid == android.os.Process.myUid())
+            check(fromView && !decor.hasWindowFocus())
+            val parent = owner.window.decorView
+            val display = checkNotNull(parent.display)
+            check(parent !== decor && decor.display?.displayId == display.displayId)
+            check(WindowInspector.getGlobalWindowViews().filter {
+                it.isAttachedToWindow && it.windowVisibility == View.VISIBLE && it.display?.displayId == display.displayId
+            }.all { it === parent || it === decor }) { "An unexpected window is present on the popup display." }
+            val params = decor.layoutParams as? WindowManager.LayoutParams
+                ?: error("Popup window has no WindowManager.LayoutParams.")
+            popupWindowType = params.type
+            check(popupWindowType == WindowManager.LayoutParams.TYPE_APPLICATION_PANEL ||
+                popupWindowType == WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL)
+            check((params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0)
+            val parentToken = checkNotNull(parent.applicationWindowToken)
+            check(parentToken == parent.windowToken && params.token == parentToken) {
+                "Popup WindowManager parent token differs from the retained Activity token."
+            }
+            ownedDisplay = checkNotNull(IsolatedVisualDisplay.snapshot(owner, parent))
+            val bounds = JSONObject(ownedDisplay)
+            check(location[0] >= 0 && location[1] >= 0 &&
+                location[0] + decor.width <= bounds.getInt("widthPx") &&
+                location[1] + decor.height <= bounds.getInt("heightPx"))
+            check(hasFixtureRows(decor)) { "Popup no longer contains exactly the synthetic recipient rows." }
+        }
         val config = owner.resources.configuration
         WindowState(
             checkNotNull(decor.windowToken), decor.width, decor.height, owner.javaClass.name,
@@ -295,7 +353,8 @@ internal class WindowCapture(
             config.locales.toLanguageTags(), config.uiMode and Configuration.UI_MODE_NIGHT_MASK,
             VisualFixtureAdapter.effectiveAppTheme(),
             java.util.TimeZone.getDefault().id,
-            IsolatedVisualDisplay.snapshot(owner, decor),
+            ownedDisplay,
+            popupWindowType,
         )
     }
 

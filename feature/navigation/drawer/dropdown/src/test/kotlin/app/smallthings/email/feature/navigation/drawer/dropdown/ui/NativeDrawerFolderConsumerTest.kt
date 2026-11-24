@@ -494,11 +494,16 @@ class NativeDrawerFolderConsumerTest {
     @Test fun `large counts do not squeeze a deep folder title or its expander at twice the font size`() {
         var node = tree("Deep selectable folder", listOf(tree("Leaf")), unread = 2000, starred = 200)
         repeat(14) { level -> node = tree("Parent $level", listOf(node)) }
-        withDrawer(listOf(node), fontScale = 2f) { f ->
+        withDrawer(listOf(node), scale = 0f, fontScale = 2f) { f ->
             f.drawer.render(f.state.copy(config = f.state.config.copy(expandAllFolder = true, showStarredCount = true)))
             layout(f.drawer, 210)
-            f.list.scrollToPosition(14)
-            layout(f.drawer, 210)
+            val manager = f.list.layoutManager as LinearLayoutManager
+            // The default opens root folders. Each deeper folder is expanded by its own control.
+            for (position in 1..14) {
+                manager.scrollToPositionWithOffset(position, 0)
+                layout(f.drawer, 210)
+                if (position < 14) (arrow(f.list, position).parent as View).performClick()
+            }
             val row = holder(f.list, 14)
             fun bounds(label: String): Rect {
                 val matches = arrayListOf<View>()

@@ -2,22 +2,19 @@ package app.smallthings.email.legacy.fragment
 
 import android.content.Context
 import android.content.DialogInterface
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeDeterminateLinearProgress
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeStandardIconButtonView
@@ -26,9 +23,7 @@ import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.text.view.ParagraphView
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** One native modal window. Fragment owners retain result and controller-listener ownership. */
@@ -38,6 +33,7 @@ class NativeLegacyDialogSheet private constructor(
     private val message: String?,
     private val confirmLabel: String?,
     private val cancelLabel: String?,
+    private val destructive: Boolean,
     private val maximum: Int?,
     private val unit: String?,
     private val onButton: ButtonAction?,
@@ -52,11 +48,12 @@ class NativeLegacyDialogSheet private constructor(
     private var actionRequested = false
     private var ownerResumed = false
     private var inputReady = false
-    private val closeGlyph = FrameLayout(anchor.context)
+    private val closeIcon = anchor.context.nativeSheetCloseIcon()
+    private val closeGlyph = closeIcon.view
     private var ownedSheet: NativeActionSheet? = null
     val dialog = NativeActionSheet(
         anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-        title.orEmpty(), ::requestAdmittedCancellation, closeIcon(anchor.context),
+        title.orEmpty(), ::requestAdmittedCancellation, closeIcon,
     ).also { ownedSheet = it }
     private val context = dialog.context
     private val main = Handler(Looper.getMainLooper())
@@ -94,12 +91,13 @@ class NativeLegacyDialogSheet private constructor(
             } },
         ))
         if (confirmLabel != null) add(NativeMaterialButtonView(
-            context, ui.appearance.buttons.filled, ui.textDensity, ui.fontResolver,
+            context, if (destructive) ui.appearance.buttons.destructive else ui.appearance.buttons.filled,
+            ui.textDensity, ui.fontResolver,
             onClick = { requestAction { onButton?.onClick(DialogInterface.BUTTON_POSITIVE) } },
         ))
     }
     private val actions = LegacySheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
-        if (buttons.isNotEmpty()) addView(LegacySheetActions(context, buttons),
+        if (buttons.isNotEmpty()) addView(ReverbSheetActionRow(context, buttons),
             FrameLayout.LayoutParams(-1, -2))
     }
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
@@ -227,28 +225,21 @@ class NativeLegacyDialogSheet private constructor(
     }
 
 
-    private fun closeIcon(context: Context): NativeActionSheetIcon {
-        val image = ImageView(context).apply { setImageResource(android.R.drawable.ic_menu_close_clear_cancel) }
-        val description = NativeActionDescriptionView(context, context.getString(android.R.string.cancel))
-        val glyph = closeGlyph.apply {
-            addView(image, FrameLayout.LayoutParams(-1, -1))
-            addView(description, FrameLayout.LayoutParams(-1, -1))
-        }
-        return NativeActionSheetIcon(glyph,
-            { cursor, node -> description.bindAccessibility(cursor) { node(glyph) } },
-            { ink -> image.imageTintList = ColorStateList.valueOf(ink) })
-    }
-
     companion object {
         @JvmStatic
         fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
             cancelLabel: String, onButton: ButtonAction, onCancel: Runnable): NativeLegacyDialogSheet =
-            NativeLegacyDialogSheet(anchor, title, message, confirmLabel, cancelLabel, null, null, onButton, onCancel)
+            confirmation(anchor, title, message, confirmLabel, cancelLabel, false, onButton, onCancel)
+
+        @JvmStatic
+        fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
+            cancelLabel: String, destructive: Boolean, onButton: ButtonAction, onCancel: Runnable): NativeLegacyDialogSheet =
+            NativeLegacyDialogSheet(anchor, title, message, confirmLabel, cancelLabel, destructive, null, null, onButton, onCancel)
 
         @JvmStatic
         fun progress(anchor: View, message: String?, maximum: Int, unit: String,
             onCancel: Runnable): NativeLegacyDialogSheet =
-            NativeLegacyDialogSheet(anchor, message, null, null, null, maximum, unit, null, onCancel)
+            NativeLegacyDialogSheet(anchor, message, null, null, null, false, maximum, unit, null, onCancel)
     }
 }
 
@@ -291,27 +282,5 @@ private class LegacySheetInteropFrame(
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         nativeInteropRequests.request(disallowIntercept)
         super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
-}
-
-/** Retain buttons across wide/stacked layouts and account for the real minimum touch targets. */
-private class LegacySheetActions(
-    context: Context,
-    private val buttons: List<NativeMaterialButtonView>,
-) : LinearLayout(context) {
-    init {
-        gravity = Gravity.END
-        buttons.forEach { addView(NativeButtonTouchTarget(it), LayoutParams(-2, -2)) }
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val required = buttons.sumOf {
-            max(it.preferredWidth(false), (it.minimumTouchTargetDp * resources.displayMetrics.density).roundToInt())
-        }
-        val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
-        orientation = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED || required <= available) {
-            HORIZONTAL
-        } else VERTICAL
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }

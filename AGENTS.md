@@ -21,6 +21,11 @@ User instructions take precedence over inherited upstream conventions.
   preserve familiar navigation, accessibility and working mail flows.
 - Keep product copy short. Do not add explanation banners, affiliation claims or
   promotional disclaimers.
+- Apply the shared SmallThingz native theme to every app-owned screen, dialog,
+  popup, sheet, picker, confirmation, error and loading state. Audit every call
+  site and theme its complete content: padding, typography, surfaces, state
+  colors, actions and scrolling. Record Android- and provider-owned surfaces
+  separately in the verification ledger.
 - Main settings expose former General submenus directly. Backup, import/export
   and account-specific settings remain. Get Help, Support and About are absent.
 - Do not add telemetry, analytics, donation prompts or upstream promotional links.

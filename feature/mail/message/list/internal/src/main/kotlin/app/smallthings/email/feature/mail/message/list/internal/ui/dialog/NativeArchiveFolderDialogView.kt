@@ -5,30 +5,34 @@ import android.content.res.Configuration
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
 import kotlinx.coroutines.CoroutineScope
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.message.list.internal.R
-import app.smallthings.email.feature.mail.message.list.internal.ui.component.listButton
 import app.smallthings.email.feature.mail.message.list.internal.ui.component.listDp
 import app.smallthings.email.feature.mail.message.list.internal.ui.component.listPalette
 import app.smallthings.email.feature.mail.message.list.internal.ui.component.listText
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Event
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.State
+import smallthingz.ui.components.NativeActionSheetAccessibility
+import smallthingz.ui.components.NativeChip
+import smallthingz.ui.components.NativeChoiceSemantics
+import smallthingz.ui.components.NativeChoiceStyle
+import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeMaterialSwitchView
+import smallthingz.ui.components.NativeToggleRow
 import smallthingz.ui.components.NativeExpansionContent
 import smallthingz.ui.components.NativeExpansionView
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextField
-import smallthingz.ui.components.NativeTextFieldStyle
 import smallthingz.ui.components.NativeTextStyle
 
 /** Native view over the existing archive state machine; motion never dispatches business events. */
@@ -37,6 +41,8 @@ internal class NativeArchiveFolderDialogView(
     private val motionScope: CoroutineScope,
     private val dispatch: (Event) -> Unit,
     initialFolderName: String = "",
+    private val semantics: NativeActionSheetAccessibility? = null,
+    private val updateTitle: (String) -> Unit = {},
 ) : LinearLayout(context), AutoCloseable {
     var draftFolderName: String = initialFolderName
         private set
@@ -45,50 +51,46 @@ internal class NativeArchiveFolderDialogView(
     private var closed = false
     private var actionGeneration = 0L
     private var actionType: Class<*>? = null
-    private var binding = false
-    private val title = context.listText("", 24f, 32f)
+    private var ui = context.reverbUiEnvironment()
     private val description = context.listText(context.getString(R.string.setup_archive_folder_dialog_configure_archive_folder))
     private val body = ArchivePaneMotion(context, motionScope)
-    private val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-    private val actionGap = space(16)
-    private val guardedButtons = mutableListOf<Pair<View, (State) -> Boolean>>()
-    private val doNotShow = CheckBox(context).apply {
-        text = context.getString(R.string.setup_archive_folder_dialog_dont_show_again)
-        textSize = 11f
-        setTextColor(context.listPalette().content)
-        minHeight = context.listDp(48)
-        setOnCheckedChangeListener { _, checked ->
-            if (!binding && admitted() && state is State.EmailCantBeArchived) dispatch(Event.OnDoNotShowDialogAgainChanged(checked))
-        }
-    }
+    val actions = FrameLayout(context)
+    private data class Action(val view: NativeMaterialButtonView, val label: String, val allowed: (State) -> Boolean)
+    private val guardedButtons = mutableListOf<Action>()
+    private val actionSemantics = mutableListOf<AutoCloseable>()
+    private val doNotShow = NativeToggleRow(context,
+        context.listText(context.getString(R.string.setup_archive_folder_dialog_dont_show_again)),
+        null, NativeMaterialSwitchView(context, ui.colors.switchPalette),
+        onChanged = { checked ->
+            if (admitted() && state is State.EmailCantBeArchived) dispatch(Event.OnDoNotShowDialogAgainChanged(checked))
+        })
 
     init {
         orientation = VERTICAL
-        setPadding(context.listDp(24), context.listDp(24), context.listDp(24), context.listDp(16))
-        minimumWidth = context.listDp(232)
-        addView(title, fullWidth())
-        addView(space(16))
         addView(description, fullWidth())
+        addView(doNotShow, fullWidth().apply { topMargin = context.listDp(12) })
         addView(body, fullWidth())
-        addView(actionGap)
-        addView(actions, fullWidth())
-        addView(doNotShow, fullWidth())
+    }
+
+    fun refreshAppearance() {
+        ui = context.reverbUiEnvironment()
+        description.applyPalette(ui.colors.pageControls)
+        state?.let(::render)
     }
 
     fun render(next: State) {
         if (closed) return
         state = next
         if (next is State.Closed) { close(); return }
-        title.text = context.getString(when (next) {
+        updateTitle(context.getString(when (next) {
             is State.EmailCantBeArchived -> R.string.setup_archive_folder_dialog_email_can_not_be_archived
             is State.ChooseArchiveFolder -> R.string.setup_archive_folder_dialog_set_archive_folder
             is State.CreateArchiveFolder -> R.string.setup_archive_folder_dialog_create_new_folder
             is State.Closed -> error("Closed state")
-        })
+        }))
         description.visibility = if (next is State.EmailCantBeArchived) VISIBLE else GONE
         doNotShow.visibility = if (next is State.EmailCantBeArchived) VISIBLE else GONE
-        binding = true
-        try { doNotShow.isChecked = next.isDoNotShowDialogAgainChecked } finally { binding = false }
+        bindToggle(next)
         val pane = body.show(next.javaClass, transitionState = next) {
             when (next) {
                 is State.ChooseArchiveFolder -> ChoosePane().let { it to { it.close() } }
@@ -101,14 +103,28 @@ internal class NativeArchiveFolderDialogView(
             pane is CreatePane && next is State.CreateArchiveFolder -> pane.bind(next)
         }
         if (actionType != next.javaClass) rebuildActions(next)
-        guardedButtons.forEach { (button, allowed) -> button.isEnabled = started && allowed(next) }
-        actionGap.layoutParams = LayoutParams(1, context.listDp(if (next is State.ChooseArchiveFolder) 16 else 24))
+        bindActions(next)
+    }
+
+    private fun bindToggle(next: State) {
+        doNotShow.bindToggle(next.isDoNotShowDialogAgainChecked, started, ui.textDensity.density,
+            ui.colors.ink, ui.colors.switchPalette)
+    }
+
+    private fun bindActions(next: State) {
+        guardedButtons.forEach { action ->
+            action.view.bindTypography(ui.textDensity, ui.fontResolver)
+            action.view.bind(action.label, started && action.allowed(next), ui.colors.buttonPalette)
+        }
     }
 
     private fun rebuildActions(next: State) {
         actionGeneration++
         actionType = next.javaClass
         actions.removeAllViews()
+        actionSemantics.forEach { it.close() }
+        actionSemantics.clear()
+        guardedButtons.forEach { it.view.close() }
         guardedButtons.clear()
         when (next) {
             is State.EmailCantBeArchived -> {
@@ -128,16 +144,23 @@ internal class NativeArchiveFolderDialogView(
             }
             is State.Closed -> Unit
         }
+        actions.addView(ReverbSheetActionRow(context, guardedButtons.map { it.view }), FrameLayout.LayoutParams(-1, -2))
     }
 
     private fun action(label: Int, allowed: (State) -> Boolean, event: (State) -> Event) {
         val generation = actionGeneration
-        val button = context.listButton(context.getString(label)) {
+        val style = if (guardedButtons.isEmpty()) ui.appearance.buttons.neutralText else ui.appearance.buttons.filled
+        val button = NativeMaterialButtonView(context, style, ui.textDensity, ui.fontResolver, onClick = {
             val current = state
             if (generation == actionGeneration && admitted() && current != null && allowed(current)) dispatch(event(current))
+        })
+        guardedButtons += Action(button, context.getString(label), allowed)
+        semantics?.let { owner ->
+            actionSemantics += button.mergedRowAccessibility.bindSourceGeometry(owner.geometry,
+                { view -> owner.sourceNode(view, if (view === button) button.minimumTouchTargetDp * ui.textDensity.density else 0f) }) {
+                !closed && owner.sourceNode(button).present
+            }
         }
-        guardedButtons += button to allowed
-        actions.addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 
     private fun admitted() = !closed && started && isAttachedToWindow
@@ -150,8 +173,7 @@ internal class NativeArchiveFolderDialogView(
             (state as? State.CreateArchiveFolder)?.let(pane::bind)
             if (!value) pane.settle()
         }
-        state?.let { current -> guardedButtons.forEach { (button, allowed) -> button.isEnabled = value && allowed(current) } }
-        doNotShow.isEnabled = value
+        state?.let { bindActions(it); bindToggle(it) }
     }
 
     private inner class ChoosePane : LinearLayout(context), AutoCloseable {
@@ -159,7 +181,7 @@ internal class NativeArchiveFolderDialogView(
         private var folders: List<RemoteFolder>? = null
         private var error: String? = null
         private var contentGeneration = 0L
-        private var rows: RadioGroup? = null
+        private var rows: LinearLayout? = null
         private var scroll: ScrollView? = null
         private var lastScroll = 0
         private var pendingScrollRestore: ScrollView? = null
@@ -169,7 +191,7 @@ internal class NativeArchiveFolderDialogView(
             scroll?.takeUnless { it === pendingScrollRestore }?.let { lastScroll = it.scrollY }
             val container = loading.show(next.isLoadingFolders) {
                 val pane = LinearLayout(context).apply { orientation = VERTICAL }
-                if (next.isLoadingFolders) pane.addView(ProgressBar(context), LayoutParams(context.listDp(48), context.listDp(48)).apply {
+                if (next.isLoadingFolders) pane.addView(NativeIndeterminateProgressView(context), LayoutParams(context.listDp(48), context.listDp(48)).apply {
                     gravity = Gravity.CENTER_HORIZONTAL; topMargin = context.listDp(24); bottomMargin = context.listDp(24)
                 })
                 pane to {}
@@ -182,6 +204,7 @@ internal class NativeArchiveFolderDialogView(
                 container.removeAllViews()
                 folders = next.folders
                 error = message
+                closeChoices()
                 rows = null
                 scroll = null
                 pendingScrollRestore = null
@@ -189,19 +212,22 @@ internal class NativeArchiveFolderDialogView(
                     container.addView(errorText(context.getString(R.string.setup_archive_folder_dialog_error_retrieve_folders)), fullWidth())
                     container.addView(context.listText(context.getString(R.string.setup_archive_folder_dialog_error_retrieve_folders_detailed_message, message)), fullWidth())
                 } else {
-                    val group = RadioGroup(context).apply { orientation = VERTICAL }
+                    val group = LinearLayout(context).apply { orientation = VERTICAL }
                     next.folders.forEach { folder ->
-                        group.addView(RadioButton(context).apply {
-                            tag = folder; id = View.generateViewId(); text = folder.name; textSize = 14f
-                            setTextColor(context.listPalette().content); minHeight = context.listDp(48)
-                            setOnClickListener {
+                        val choice = NativeChip(context, ui.colors.settingsControls,
+                            NativeChoiceStyle(minHeightDp = 48f, outlined = false), NativeChoiceSemantics.RADIO).apply {
+                            tag = folder
+                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                            onActivationRequest = {
                                 val current = state as? State.ChooseArchiveFolder
-                                if (admitted() && body.owns(this@ChoosePane) && loading.owns(container) &&
+                                val allowed = admitted() && body.owns(this@ChoosePane) && loading.owns(container) &&
                                     generation == contentGeneration && current != null && !current.isLoadingFolders &&
                                     current.errorMessage.isNullOrBlank() && folder in current.folders
-                                ) dispatch(Event.OnFolderSelected(folder))
+                                if (allowed) dispatch(Event.OnFolderSelected(folder))
+                                allowed
                             }
-                        }, fullWidth())
+                        }
+                        group.addView(choice, fullWidth())
                     }
                     rows = group
                     val restoreOffset = lastScroll
@@ -217,18 +243,31 @@ internal class NativeArchiveFolderDialogView(
                 }
             }
             rows?.let { group -> for (index in 0 until group.childCount) {
-                (group.getChildAt(index) as RadioButton).isChecked = group.getChildAt(index).tag == next.selectedFolder
+                val choice = group.getChildAt(index) as NativeChip
+                val folder = choice.tag as RemoteFolder
+                choice.applyPalette(ui.colors.settingsControls)
+                choice.bind(folder.name, folder == next.selectedFolder, started)
             } }
         }
         fun setStarted(value: Boolean) = loading.setStarted(value)
-        override fun close() { contentGeneration++; loading.close() }
+        private fun closeChoices() {
+            rows?.let { group -> for (index in 0 until group.childCount) (group.getChildAt(index) as NativeChip).close() }
+        }
+        override fun close() { contentGeneration++; closeChoices(); loading.close() }
     }
 
     private inner class CreatePane(initial: State.CreateArchiveFolder) : LinearLayout(context), AutoCloseable {
         private var syncing: String? = initial.syncingMessage
-        private val input = NativeTextField(context, context.listPalette(), NativeTextFieldStyle(
-            radiusDp = 4f, minHeightDp = 56f, textStyle = NativeTextStyle(16f, 24f),
-        )).apply {
+        private val input = object : NativeTextField(context, ui.colors.pageControls) {
+            override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(info)
+                val message = (state as? State.CreateArchiveFolder)?.errorMessage
+                if (!message.isNullOrBlank()) {
+                    info.isContentInvalid = true
+                    info.error = message
+                }
+            }
+        }.apply {
             id = R.id.native_archive_folder_name
             hint = context.getString(R.string.setup_archive_folder_dialog_create_new_folder)
             setSingleLine(true)
@@ -264,8 +303,8 @@ internal class NativeArchiveFolderDialogView(
                 input.setText(draftFolderName)
                 input.setSelection(start.coerceAtMost(draftFolderName.length), end.coerceAtMost(draftFolderName.length))
             }
+            input.applyPalette(ui.colors.pageControls)
             input.isEnabled = started && next.syncingMessage.isNullOrBlank()
-            input.error = next.errorMessage
             error.text = next.errorMessage.orEmpty()
             error.visibility = if (next.errorMessage.isNullOrBlank()) GONE else VISIBLE
             syncing = next.syncingMessage
@@ -298,8 +337,10 @@ internal class NativeArchiveFolderDialogView(
         if (closed) return
         closed = true; started = false; actionGeneration++
         body.close()
-        guardedButtons.forEach { it.first.isEnabled = false }
-        doNotShow.isEnabled = false
+        actionSemantics.forEach { it.close() }
+        actionSemantics.clear()
+        guardedButtons.forEach { it.view.close() }
+        doNotShow.close()
     }
 
     private fun errorText(message: String): NativeText =

@@ -6,14 +6,13 @@ import android.content.res.Configuration
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.SeekBar
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.notification.VibratePattern
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
@@ -27,7 +26,6 @@ import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import app.smallthings.email.legacy.ui.base.R as BaseR
 
 /** Owns only an uncommitted dialog draft; the preference fragment owns confirmation/persistence. */
@@ -53,33 +51,18 @@ internal class VibrationNativeSheet(
     private var disposed = false
     private var sliderTouchActive = false
     private val initial = anchor.context.reverbUiEnvironment()
-    private val closeGlyph = object : NativeActionDescriptionView(
-        anchor.context, anchor.context.getString(BaseR.string.cancel_action),
-    ) {
-        private val glyph = context.getDrawable(android.R.drawable.ic_menu_close_clear_cancel)!!.mutate()
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            glyph.setBounds(0, 0, width, height)
-            glyph.draw(canvas)
-        }
-        fun tint(color: Int) { glyph.setTint(color); invalidate() }
-    }
     val dialog = NativeActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title,
         onDismiss = onDismissRequest,
-        closeIcon = NativeActionSheetIcon(
-            closeGlyph,
-            { cursor, node -> closeGlyph.bindAccessibility(cursor) { node(closeGlyph) } },
-            closeGlyph::tint,
-        ),
+        closeIcon = anchor.context.nativeSheetCloseIcon(anchor.context.getString(BaseR.string.cancel_action)),
     )
     private val body = InteropFrame(dialog.context) { bindAppearance() }
     private val actions = InteropFrame(dialog.context) { bindAppearance() }
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
     private val actionsInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
     private val group = initial.appearance.groupSurfaces.settingsGroup.create(dialog.context)
-    private val buttonRow = LinearLayout(dialog.context).apply { orientation = LinearLayout.HORIZONTAL }
     private val toggleLabel = ParagraphView(
         dialog.context, initial.appearance.typography[NativeTypographyRole.BODY_LARGE],
         initial.textDensity, initial.fontResolver, initial.colors.ink,
@@ -109,7 +92,6 @@ internal class VibrationNativeSheet(
     init {
         require(entries.size == entryValues.size && entries.isNotEmpty())
         body.addView(group, FrameLayout.LayoutParams(-1, -2))
-        actions.addView(buttonRow, FrameLayout.LayoutParams(-1, -2))
         toggle.filterTouchesWhenObscured = true
         group.addRow(toggle, NativeGroupLayout.LayoutParams(-1, -2))
         group.addRow(patternHeading, NativeGroupLayout.LayoutParams(-1, -2))
@@ -167,6 +149,7 @@ internal class VibrationNativeSheet(
         group.addRow(slider, NativeGroupLayout.LayoutParams(-1, -2))
         addButton(BaseR.string.cancel_action, primary = false, action = DialogInterface.BUTTON_NEGATIVE)
         addButton(BaseR.string.okay_action, primary = true, action = DialogInterface.BUTTON_POSITIVE)
+        actions.addView(ReverbSheetActionRow(dialog.context, buttons), FrameLayout.LayoutParams(-1, -2))
         dialog.setContent(
             body, actions,
             listOf(
@@ -192,7 +175,6 @@ internal class VibrationNativeSheet(
             bind(context.getString(label), true, initial.colors.buttonPalette)
         }
         buttons += button
-        buttonRow.addView(NativeButtonTouchTarget(button), LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     private fun bindAppearance() {

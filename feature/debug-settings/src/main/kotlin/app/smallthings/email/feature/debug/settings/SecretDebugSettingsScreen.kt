@@ -29,6 +29,7 @@ import app.smallthings.email.core.ui.navigation.NativeRouteScope
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeButtonPalette
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.core.ui.theme.api.nativeSwitchPalette
@@ -45,6 +46,9 @@ import smallthingz.ui.components.NativeFloatingPanelSurface
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeChoice
+import smallthingz.ui.components.NativeChip
+import smallthingz.ui.components.NativeChoiceSemantics
+import smallthingz.ui.components.NativeChoiceStyle
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.components.NativeMaterialButtonView
@@ -367,19 +371,19 @@ private class NativeDebugSettingsScreen(
             it.id.toString().takeLast(4) + " - " + it.name } ?: loading, onClick = {
             val accounts = notificationViewModel.state.value.accounts
             choose(context.getString(R.string.debug_settings_notifications_common_notification_information),
-                accounts.map { it.name }) { index -> notificationViewModel.event(NotificationEvent.SelectAccount(accounts[index])) }
+                accounts.map { it.name }, accounts.indexOfFirst { it.id == state.selectedAccount?.id }) { index -> notificationViewModel.event(NotificationEvent.SelectAccount(accounts[index])) }
         })
         systemSelector.bind(title = state.selectedSystemNotificationType?.simpleName ?: loading, onClick = {
             val types = notificationViewModel.state.value.systemNotificationTypes
             choose(context.getString(R.string.debug_settings_notifications_system_notification),
-                types.map { it.simpleName.orEmpty() }) { index ->
+                types.map { it.simpleName.orEmpty() }, types.indexOfFirst { it == state.selectedSystemNotificationType }) { index ->
                 notificationViewModel.event(NotificationEvent.SelectNotificationType(types[index]))
             }
         })
         inAppSelector.bind(title = state.selectedInAppNotificationType?.simpleName ?: loading, onClick = {
             val types = notificationViewModel.state.value.inAppNotificationTypes
             choose(context.getString(R.string.debug_settings_notifications_in_app_notification),
-                types.map { it.simpleName.orEmpty() }) { index ->
+                types.map { it.simpleName.orEmpty() }, types.indexOfFirst { it == state.selectedInAppNotificationType }) { index ->
                 notificationViewModel.event(NotificationEvent.SelectNotificationType(types[index]))
             }
         })
@@ -430,32 +434,46 @@ private class NativeDebugSettingsScreen(
             return
         }
         showDialog(context.getString(R.string.debug_settings_feature_flag_unsaved_changes)) { content, dismiss ->
-            content.addView(NativeText(context, palette, NativeTextStyle(14f, 20f)).apply {
-                text = context.getString(R.string.debug_settings_feature_flag_unsaved_changes_content_text)
+            val recipe = ui.appearance.modals.floating
+            val message = context.getString(R.string.debug_settings_feature_flag_unsaved_changes_content_text)
+            content.addView(ParagraphView(content.context, ui.appearance.typography[recipe.summaryRole],
+                ui.textDensity, ui.fontResolver, ui.colors.onSurfaceVariant).apply {
+                setText(message)
+                contentDescription = message
             })
-            val actions = LinearLayout(context).apply { gravity = Gravity.END }
-            actions.addView(NativeButtonTouchTarget(button(R.string.debug_settings_feature_flag_unsaved_changes_leave_button, false) {
+            val leave = button(R.string.debug_settings_feature_flag_unsaved_changes_leave_button, false) {
                 dismiss(); onNavigateBack()
-            }))
-            actions.addView(NativeButtonTouchTarget(button(R.string.debug_settings_feature_flag_unsaved_changes_stay_button, false) { dismiss() }))
-            content.addView(actions)
+            }
+            val stay = button(R.string.debug_settings_feature_flag_unsaved_changes_stay_button, true) { dismiss() }
+            content.addView(ReverbSheetActionRow(content.context, listOf(leave, stay)), LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(ui.appearance.modals.sheet.actionsGapDp)
+            })
+            emptyList()
         }
     }
 
-    private fun choose(title: String, items: List<String>, onSelect: (Int) -> Unit) {
+    private fun choose(title: String, items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         if (items.isEmpty()) return
         showDialog(title) { content, dismiss ->
-            val choices = column()
-            items.forEachIndexed { index, label ->
-                choices.addView(NativeSettingsRow(context, palette).apply {
-                    bind(title = label, onClick = { dismiss(); onSelect(index) })
-                })
+            items.mapIndexed { index, label ->
+                NativeChip(content.context, palette, NativeChoiceStyle(minHeightDp = 48f, outlined = false),
+                    NativeChoiceSemantics.RADIO).apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    bind(label, index == selected)
+                    onActivationRequest = {
+                        if (dialog?.isShowing != true) false else {
+                            dismiss()
+                            onSelect(index)
+                            true
+                        }
+                    }
+                    content.addView(this, LinearLayout.LayoutParams(-1, -2))
+                }
             }
-            content.addView(choices)
         }
     }
 
-    private fun showDialog(title: String, build: (LinearLayout, () -> Unit) -> Unit) {
+    private fun showDialog(title: String, build: (LinearLayout, () -> Unit) -> List<AutoCloseable>) {
         if (dialog != null) return
         lateinit var window: NativeFloatingDialog
         window = NativeFloatingDialog(view, context.resources.displayMetrics.density, onDismiss = {
@@ -464,9 +482,14 @@ private class NativeDebugSettingsScreen(
         }) { dialogContext, _, dismiss ->
             val recipe = ui.appearance.modals.floating
             val content = LinearLayout(dialogContext).apply { orientation = LinearLayout.VERTICAL }
-            content.addView(NativeText(dialogContext, palette, NativeTextStyle(24f, 32f)).apply { text = title })
+            content.addView(ParagraphView(dialogContext, ui.appearance.typography[recipe.headlineRole],
+                ui.textDensity, ui.fontResolver, ui.colors.onSurface).apply {
+                setText(title)
+                isAccessibilityHeading = true
+                contentDescription = title
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(recipe.headingGapDp) })
             val firstDialogButton = buttons.size
-            build(content) { dismiss(); dialog = null }
+            val ownedInputs = build(content) { dismiss(); dialog = null }
             val ownedButtons = buttons.drop(firstDialogButton)
             val viewport = ScrollView(dialogContext).apply {
                 setPadding(dp(recipe.horizontalPaddingDp.toFloat()), dp(recipe.topPaddingDp.toFloat()),
@@ -479,7 +502,10 @@ private class NativeDebugSettingsScreen(
             NativeFloatingDialogContent(
                 panel,
                 bindWindowAccessibility = { it.contentDescription = title },
-                dispose = { ownedButtons.forEach { it.close(); buttons.remove(it) } },
+                dispose = {
+                    ownedInputs.forEach { it.close() }
+                    ownedButtons.forEach { it.close(); buttons.remove(it) }
+                },
             )
         }
         dialog = window

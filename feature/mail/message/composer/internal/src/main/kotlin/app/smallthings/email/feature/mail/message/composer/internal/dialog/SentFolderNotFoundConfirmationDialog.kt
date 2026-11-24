@@ -1,18 +1,15 @@
 package app.smallthings.email.feature.mail.message.composer.internal.dialog
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mail.message.composer.internal.R
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
@@ -22,7 +19,6 @@ import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
@@ -38,14 +34,17 @@ internal class SentFolderNotFoundConfirmationDialog(
     private var actionRequested = false
     private var ownerResumed = false
     private var inputReady = false
-    private var closeGlyph: View? = null
+    private val closeIcon = anchor.context.nativeSheetCloseIcon(
+        anchor.context.getString(R.string.sent_folder_not_found_dialog_cancel_action),
+    )
+    private val closeGlyph = closeIcon.view
     private var ownedSheet: NativeActionSheet? = null
     val dialog = NativeActionSheet(
         anchor,
         ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         anchor.context.getString(R.string.sent_folder_not_found_dialog_title),
         ::requestAdmittedDismissal,
-        closeIcon(anchor.context),
+        closeIcon,
     ).also { ownedSheet = it }
     private val context = dialog.context
     private val message = ParagraphView(
@@ -81,7 +80,7 @@ internal class SentFolderNotFoundConfirmationDialog(
         onClick = { requestAction(onSendAndDeleteClick) },
     )
     private val actions = ComposerSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
-        addView(ComposerSheetActions(context, cancel, send), FrameLayout.LayoutParams(-1, -2))
+        addView(ReverbSheetActionRow(context, listOf(cancel, send)), FrameLayout.LayoutParams(-1, -2))
     }
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
     private val actionsInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
@@ -137,7 +136,7 @@ internal class SentFolderNotFoundConfirmationDialog(
 
     // Pinned NativeStandardIconButtonView owns the supplied glyph inside its public ActionVisual.
     private fun closeControl(): NativeStandardIconButtonView? =
-        closeGlyph?.parent?.parent as? NativeStandardIconButtonView
+        closeGlyph.parent?.parent as? NativeStandardIconButtonView
 
     private fun cancelPendingNativeInput() {
         if (!inputReady) return
@@ -149,8 +148,7 @@ internal class SentFolderNotFoundConfirmationDialog(
     }
 
     private fun requestDirectDismissal() {
-        val glyph = closeGlyph ?: return
-        if (!interactiveWindow() || !glyph.isShown || glyph.windowVisibility != View.VISIBLE) return
+        if (!interactiveWindow() || !closeGlyph.isShown || closeGlyph.windowVisibility != View.VISIBLE) return
         requestAdmittedDismissal()
     }
 
@@ -181,19 +179,6 @@ internal class SentFolderNotFoundConfirmationDialog(
         send.close()
     }
 
-    private fun closeIcon(context: Context): NativeActionSheetIcon {
-        val image = ImageView(context).apply { setImageResource(android.R.drawable.ic_menu_close_clear_cancel) }
-        val description = NativeActionDescriptionView(context,
-            context.getString(R.string.sent_folder_not_found_dialog_cancel_action))
-        val glyph = FrameLayout(context).apply {
-            addView(image, FrameLayout.LayoutParams(-1, -1))
-            addView(description, FrameLayout.LayoutParams(-1, -1))
-        }
-        closeGlyph = glyph
-        return NativeActionSheetIcon(glyph,
-            { cursor, node -> description.bindAccessibility(cursor) { node(glyph) } },
-            { ink -> image.imageTintList = ColorStateList.valueOf(ink) })
-    }
 }
 
 /** Ordinary Android descendants participate in the sheet's shared pointer owner. */
@@ -235,29 +220,5 @@ private class ComposerSheetInteropFrame(
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         nativeInteropRequests.request(disallowIntercept)
         super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
-}
-
-/** Retain both controls while allowing long labels and accessibility fonts to stack. */
-private class ComposerSheetActions(
-    context: Context,
-    private val cancel: NativeMaterialButtonView,
-    private val send: NativeMaterialButtonView,
-) : LinearLayout(context) {
-    init {
-        gravity = Gravity.END
-        addView(NativeButtonTouchTarget(cancel), LayoutParams(-2, -2))
-        addView(NativeButtonTouchTarget(send), LayoutParams(-2, -2))
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val required = cancel.preferredWidth(false) + send.preferredWidth(false)
-        val width = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
-        orientation = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED || required <= width) {
-            HORIZONTAL
-        } else {
-            VERTICAL
-        }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
