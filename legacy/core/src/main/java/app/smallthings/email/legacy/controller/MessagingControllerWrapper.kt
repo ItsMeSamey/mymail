@@ -138,12 +138,12 @@ class MessagingControllerWrapper(
         messagingController.moveToDraftsFolder(id, folderId, messages)
     }
 
-    fun emptySpam(id: AccountId) {
-        messagingController.emptySpam(id, null)
+    fun emptySpam(id: AccountId, folderId: Long, folderServerId: String, mailboxScope: IncomingMailboxScope) {
+        messagingController.emptySpam(id, folderId, folderServerId, mailboxScope, null)
     }
 
-    fun emptyTrash(id: AccountId) {
-        messagingController.emptyTrash(id, null)
+    fun emptyTrash(id: AccountId, folderId: Long, folderServerId: String, mailboxScope: IncomingMailboxScope) {
+        messagingController.emptyTrash(id, folderId, folderServerId, mailboxScope, null)
     }
 
     fun synchronizeMailbox(id: AccountId, folderId: Long, notify: Boolean, listener: MessagingListener?) {

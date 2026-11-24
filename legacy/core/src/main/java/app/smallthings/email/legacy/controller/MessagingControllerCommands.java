@@ -96,8 +96,19 @@ public class MessagingControllerCommands {
     }
 
     public static class PendingEmptySpam extends PendingCommand {
-        public static PendingEmptySpam create() {
-            return new PendingEmptySpam();
+        public final long folderId;
+        public final String folderServerId;
+        public final IncomingMailboxScope mailboxScope;
+
+        public static PendingEmptySpam create(long folderId, String folderServerId, IncomingMailboxScope mailboxScope) {
+            requireNotNull(folderServerId);
+            return new PendingEmptySpam(folderId, folderServerId, mailboxScope);
+        }
+
+        private PendingEmptySpam(long folderId, String folderServerId, IncomingMailboxScope mailboxScope) {
+            this.folderId = folderId;
+            this.folderServerId = folderServerId;
+            this.mailboxScope = mailboxScope;
         }
 
         @Override
@@ -107,13 +118,24 @@ public class MessagingControllerCommands {
 
         @Override
         public void execute(MessagingController controller, AccountId accountId) throws MessagingException {
-            controller.processPendingEmptySpam(accountId);
+            controller.processPendingEmptySpam(accountId, folderId, folderServerId, mailboxScope);
         }
     }
 
     public static class PendingEmptyTrash extends PendingCommand {
-        public static PendingEmptyTrash create() {
-            return new PendingEmptyTrash();
+        public final long folderId;
+        public final String folderServerId;
+        public final IncomingMailboxScope mailboxScope;
+
+        public static PendingEmptyTrash create(long folderId, String folderServerId, IncomingMailboxScope mailboxScope) {
+            requireNotNull(folderServerId);
+            return new PendingEmptyTrash(folderId, folderServerId, mailboxScope);
+        }
+
+        private PendingEmptyTrash(long folderId, String folderServerId, IncomingMailboxScope mailboxScope) {
+            this.folderId = folderId;
+            this.folderServerId = folderServerId;
+            this.mailboxScope = mailboxScope;
         }
 
         @Override
@@ -123,7 +145,7 @@ public class MessagingControllerCommands {
 
         @Override
         public void execute(MessagingController controller, AccountId accountId) throws MessagingException {
-            controller.processPendingEmptyTrash(accountId);
+            controller.processPendingEmptyTrash(accountId, folderId, folderServerId, mailboxScope);
         }
     }
 

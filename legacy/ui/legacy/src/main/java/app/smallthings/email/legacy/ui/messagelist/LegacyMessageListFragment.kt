@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import app.smallthings.email.legacy.controller.IncomingMailboxScope
 import android.app.SearchManager
 import android.content.Context
 import android.content.res.Configuration
@@ -1123,6 +1124,17 @@ open class LegacyMessageListFragment :
             }
         }
 
+        if (dialogId == R.id.dialog_confirm_empty_spam || dialogId == R.id.dialog_confirm_empty_trash) {
+            val folder = currentFolder ?: return
+            val confirmedAccount = account ?: return
+            val accountId = confirmedAccount.id
+            dialogFragment.requireArguments().apply {
+                putSerializable(ARG_EMPTY_SCOPE, IncomingMailboxScope(confirmedAccount))
+                putString(ARG_EMPTY_ACCOUNT, accountId.toString())
+                putLong(ARG_EMPTY_FOLDER, folder.databaseId)
+                putString(ARG_EMPTY_SERVER_ID, folder.serverId)
+            }
+        }
         dialogFragment.setTargetFragment(this, dialogId)
         dialogFragment.show(parentFragmentManager, getDialogTag(dialogId))
     }
@@ -1775,6 +1787,27 @@ open class LegacyMessageListFragment :
         activeMessages = null
     }
 
+    override fun doPositiveClick(dialogId: Int, arguments: Bundle) {
+        if (dialogId != R.id.dialog_confirm_empty_spam && dialogId != R.id.dialog_confirm_empty_trash) {
+            doPositiveClick(dialogId)
+            return
+        }
+        val accountId = account?.id ?: return
+        val folder = currentFolder ?: return
+        val scope = arguments.getSerializable(ARG_EMPTY_SCOPE) as? IncomingMailboxScope ?: return
+        if (!scope.matches(account ?: return)) return
+        val serverId = arguments.getString(ARG_EMPTY_SERVER_ID) ?: return
+        if (arguments.getString(ARG_EMPTY_ACCOUNT) != accountId.toString() ||
+            arguments.getLong(ARG_EMPTY_FOLDER) != folder.databaseId ||
+            serverId != folder.serverId
+        ) return
+        if (dialogId == R.id.dialog_confirm_empty_spam) {
+            messagingController.emptySpam(accountId, folder.databaseId, serverId, scope)
+        } else {
+            messagingController.emptyTrash(accountId, folder.databaseId, serverId, scope)
+        }
+    }
+
     override fun doPositiveClick(dialogId: Int) {
         when (dialogId) {
             R.id.dialog_confirm_spam -> {
@@ -1792,13 +1825,6 @@ open class LegacyMessageListFragment :
                 markAllAsRead()
             }
 
-            R.id.dialog_confirm_empty_spam -> {
-                account?.id?.let { messagingController.emptySpam(it) }
-            }
-
-            R.id.dialog_confirm_empty_trash -> {
-                account?.id?.let { messagingController.emptyTrash(it) }
-            }
         }
     }
 
@@ -2754,6 +2780,10 @@ open class LegacyMessageListFragment :
         protected const val ARG_IS_THREAD_DISPLAY = "isThreadedDisplay"
 
         protected const val STATE_SELECTED_MESSAGES = "selectedMessages"
+        private const val ARG_EMPTY_SCOPE = "emptyMailboxScope"
+        private const val ARG_EMPTY_ACCOUNT = "emptyAccount"
+        private const val ARG_EMPTY_FOLDER = "emptyFolder"
+        private const val ARG_EMPTY_SERVER_ID = "emptyServerId"
         protected const val STATE_ACTIVE_MESSAGES = "activeMessages"
         protected const val STATE_ACTIVE_MESSAGE = "activeMessage"
         protected const val STATE_REMOTE_SEARCH_PERFORMED = "remoteSearchPerformed"
