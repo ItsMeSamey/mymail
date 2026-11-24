@@ -4,6 +4,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Authori
 import app.smallthings.email.compat.feature.account.edit.AccountEditExternalContract.AccountUpdaterFailure
 import app.smallthings.email.compat.feature.account.edit.AccountEditExternalContract.AccountUpdaterResult
 import assertk.all
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
@@ -23,6 +24,8 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import app.smallthings.email.legacy.backends.AccountAuthStateStorage
+import java.io.IOException
 import org.junit.Before
 import org.junit.Test
 
@@ -120,7 +123,7 @@ class AccountServerSettingsUpdaterTest {
     @Test
     fun `a refresh started before saving another client cannot overwrite or clear its tokens`() = runTest {
         val manager = FakeLegacyAccountManager(listOf(createAccount(ACCOUNT_ID).copy(oAuthState = "old-client")))
-        val storage = app.smallthings.email.legacy.backends.AccountAuthStateStorage(manager, ACCOUNT_ID)
+        val storage = AccountAuthStateStorage(manager, checkNotNull(manager.findById(ACCOUNT_ID)))
         val captured = storage.getAuthorizationState()
         AccountServerSettingsUpdater(manager).updateServerSettings(
             ACCOUNT_ID, true, INCOMING_SERVER_SETTINGS, AuthorizationState("new-client"),
@@ -134,7 +137,7 @@ class AccountServerSettingsUpdaterTest {
     @Test
     fun `refresh of the current client updates its tokens`() {
         val manager = FakeLegacyAccountManager(listOf(createAccount(ACCOUNT_ID).copy(oAuthState = "current-client")))
-        val storage = app.smallthings.email.legacy.backends.AccountAuthStateStorage(manager, ACCOUNT_ID)
+        val storage = AccountAuthStateStorage(manager, checkNotNull(manager.findById(ACCOUNT_ID)))
 
         assertThat(storage.updateAuthorizationStateIfUnchanged("current-client", "refreshed")).isEqualTo(true)
         assertThat(manager.findById(ACCOUNT_ID)?.oAuthState).isEqualTo("refreshed")
@@ -172,12 +175,57 @@ class AccountServerSettingsUpdaterTest {
                 return super.updateSync(accountId, transform)
             }
         }
-        val storage = app.smallthings.email.legacy.backends.AccountAuthStateStorage(manager, ACCOUNT_ID)
+        val storage = AccountAuthStateStorage(manager, checkNotNull(manager.findById(ACCOUNT_ID)))
         assertThat(storage.updateAuthorizationStateIfUnchanged("current", "current")).isEqualTo(true)
         assertThat(storage.updateAuthorizationStateIfUnchanged("stale", "stale")).isEqualTo(false)
         assertThat(manager.writes).isEqualTo(0)
-        val missing = app.smallthings.email.legacy.backends.AccountAuthStateStorage(FakeLegacyAccountManager(), ACCOUNT_ID)
+        val missing = AccountAuthStateStorage(FakeLegacyAccountManager(), createAccount(ACCOUNT_ID))
         assertThat(missing.updateAuthorizationStateIfUnchanged(null, null)).isEqualTo(false)
+    }
+
+    @Test
+    fun `a backend with changed incoming or outgoing settings cannot read the successor authorization`() {
+        for (isIncoming in listOf(true, false)) {
+            val old = createAccount(ACCOUNT_ID).copy(oAuthState = "original")
+            val manager = FakeLegacyAccountManager(listOf(old))
+            val storage = AccountAuthStateStorage(manager, old)
+            val changedSettings = if (isIncoming) {
+                old.copy(incomingServerSettings = old.incomingServerSettings.copy(host = "new.example.org"))
+            } else {
+                old.copy(outgoingServerSettings = old.outgoingServerSettings.copy(username = "different"))
+            }
+            val revised = changedSettings.copy(oAuthState = "successor")
+            manager.updateSync(ACCOUNT_ID) { revised }
+
+            assertFailure { storage.getAuthorizationState() }.isInstanceOf<IOException>()
+            assertFailure { storage.updateAuthorizationState(null) }.isInstanceOf<IOException>()
+            assertThat(storage.updateAuthorizationStateIfUnchanged("successor", "successor")).isEqualTo(false)
+            assertThat(storage.updateAuthorizationStateIfUnchanged("successor", null)).isEqualTo(false)
+            assertThat(AccountAuthStateStorage(manager, revised).getAuthorizationState()).isEqualTo("successor")
+        }
+    }
+
+    @Test
+    fun `a backend compares its captured OAuth settings even if the original map is mutated`() {
+        val settingsExtras = mutableMapOf<String, String?>("client" to "original")
+        val account = createAccount(ACCOUNT_ID).copy(
+            incomingServerSettings = INCOMING_SERVER_SETTINGS.copy(extra = settingsExtras),
+        )
+        val manager = FakeLegacyAccountManager(listOf(account))
+        val storage = AccountAuthStateStorage(manager, account)
+        settingsExtras["client"] = "replacement"
+
+        assertFailure { storage.getAuthorizationState() }.isInstanceOf<IOException>()
+        assertThat(storage.updateAuthorizationStateIfUnchanged(AUTHORIZATION_STATE.value, null)).isEqualTo(false)
+        assertThat(manager.findById(ACCOUNT_ID)?.oAuthState).isEqualTo(AUTHORIZATION_STATE.value)
+    }
+
+    @Test
+    fun `a removed account binding fails transiently before using authorization state`() {
+        val storage = AccountAuthStateStorage(FakeLegacyAccountManager(), createAccount(ACCOUNT_ID))
+
+        assertFailure { storage.getAuthorizationState() }.isInstanceOf<IOException>()
+        assertFailure { storage.updateAuthorizationState(null) }.isInstanceOf<IOException>()
     }
 
     private companion object {
