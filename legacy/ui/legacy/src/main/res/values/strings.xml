@@ -1122,4 +1122,12 @@ You can keep this message and use it as a backup for your secret key. If you wan
     <string name="global_settings_privacy_client_id_preset_email_desktop">Desktop</string>
     <string name="message_compose_draft_load_failed">Unable to load the complete draft.</string>
     <string name="folder_settings_save_failed">Couldn’t save folder settings</string>
+    <string name="compose_recovery_cleanup_pending">The message is queued. Draft cleanup is waiting for synchronization.</string>
+    <string name="compose_recovery_busy">Another editor is sending this draft.</string>
+    <string name="compose_recovery_title">Previous send attempt</string>
+    <string name="compose_recovery_queued">A message from this account was already queued. You can check its delivery status in Outbox.</string>
+    <string name="compose_recovery_prepared">A previous send attempt did not reach Outbox. End that attempt to continue editing. Changes that were never saved to a draft may be unavailable.</string>
+    <string name="compose_recovery_acknowledge">Acknowledge</string>
+    <string name="compose_recovery_retire">End attempt</string>
+    <string name="compose_recovery_unavailable">Could not check the previous send attempt. Try again.</string>
 </resources>

@@ -129,7 +129,10 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
 
         whenever(accounts.findById(accountId)).thenReturn(account)
         whenever(mail.getId(any())).thenReturn(42L)
-        whenever(mail.saveDraft(eq(accountId), any(), anyOrNull(), anyOrNull())).thenReturn(42L)
+        whenever(mail.prepareComposerSend(any(), any(), any(), anyOrNull(), anyOrNull())).thenAnswer {
+            app.smallthings.email.legacy.mailstore.ComposeAction(it.getArgument(1), it.getArgument(2), it.getArgument(3), "prepared")
+        }
+        whenever(mail.saveComposerDraft(eq(accountId), any(), anyOrNull(), anyOrNull(), any())).thenReturn(42L)
         whenever(factory.createForMessageCompose(any(), any(), any(), any())).thenAnswer {
             val activity = it.getArgument<MessageCompose>(0)
             val session = LoadSession(activity, it.getArgument(3))
@@ -255,7 +258,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         drainTasks()
 
         val saved = argumentCaptor<Message>()
-        verify(mail).saveDraft(eq(accountId), saved.capture(), eq(42L), isNull())
+        verify(mail).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), isNull(), any())
         val savedText = app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(saved.firstValue)
         assertEquals((fullText + "\nuser edit").replace("\n", "\r\n"), savedText)
         assertTrue(savedText.contains(tail))
@@ -347,7 +350,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         controller.pause()
         drainTasks()
         val saved = argumentCaptor<Message>()
-        verify(mail).saveDraft(eq(accountId), saved.capture(), eq(42L), isNull())
+        verify(mail).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), isNull(), any())
         assertTrue(app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(saved.firstValue)
             .contains(tail + "\r\nunsaved local edit"))
         controller.stop().destroy()
@@ -409,11 +412,11 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
 
         if (!completedBeforeRestore) completeBuild()
         drainTasks()
-        verify(mail).saveDraft(eq(accountId), same(result), eq(42L), isNull())
+        verify(mail).saveComposerDraft(eq(accountId), same(result), eq(42L), isNull(), any())
         assertEquals(1, sessions.size)
         controller.pause()
         drainTasks()
-        verify(mail, times(1)).saveDraft(any(), any(), anyOrNull(), anyOrNull())
+        verify(mail, times(1)).saveComposerDraft(any(), any(), anyOrNull(), anyOrNull(), any())
         verify(mail, never()).deleteDraft(any(), any())
         verify(mail, never()).deleteDraftSkippingTrashFolder(any(), any())
         controller.stop().destroy()
@@ -527,7 +530,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             val activity = controller.get()
             sessions.single().local(complete())
             sessions.single().decoded(viewInfo("draft with no Sent folder"))
-            whenever(mail.sendMessage(eq(accountId), any(), isNull(), isNull())).thenReturn(false, true)
+            whenever(mail.queueComposerSend(eq(accountId), any(), any(), any(), isNull())).thenReturn(false, true)
             val manager = activity.supportFragmentManager
             fun confirm(id: String?) {
                 manager.setFragmentResult(
@@ -541,18 +544,41 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             verify(sentWarning).show(accountId.toString(), manager)
             confirm(AccountIdFactory.create().toString())
             confirm(null)
-            verify(mail, never()).sendMessage(any(), any(), anyOrNull(), anyOrNull())
+            verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
             confirm(accountId.toString())
-            verify(mail).sendMessage(eq(accountId), any(), isNull(), isNull())
+            verify(mail).queueComposerSend(eq(accountId), any(), any(), any(), isNull())
             assertFalse(activity.isFinishing)
 
             activity.performSendAfterChecks()
             drainTasks()
             verify(sentWarning, times(2)).show(accountId.toString(), manager)
-            verify(mail).sendMessage(eq(accountId), any(), isNull(), isNull())
+            verify(mail).queueComposerSend(eq(accountId), any(), any(), any(), isNull())
             confirm(accountId.toString())
-            verify(mail, times(2)).sendMessage(eq(accountId), any(), isNull(), isNull())
+            verify(mail, times(2)).queueComposerSend(eq(accountId), any(), any(), any(), isNull())
             assertTrue(activity.isFinishing)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun coldComposerShowsOutstandingUnsavedAttemptAndDoesNotSendOnReopenOrBack() {
+        val action = app.smallthings.email.legacy.mailstore.ComposeAction("orphan", "earlier editor", null, "prepared")
+        whenever(mail.composerRecovery(eq(accountId), anyOrNull(), anyOrNull(), anyOrNull())).thenReturn(listOf(action))
+        val controller = start()
+        try {
+            sessions.single().local(complete())
+            sessions.single().decoded(viewInfo("restored draft"))
+            drainTasks()
+            val dialog = requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog())
+            assertTrue(dialog.isShowing)
+            dialog.onBackPressed()
+            controller.get().performSendAfterChecks()
+            drainTasks()
+            assertTrue(requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()).isShowing)
+            verify(mail, never()).prepareComposerSend(any(), any(), any(), anyOrNull(), anyOrNull())
+            verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
+            verify(mail, never()).retireComposerSend(any(), any(), any())
         } finally {
             controller.pause().stop().destroy()
         }
@@ -567,7 +593,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         body(activity).setText("existing draft with unsaved changes")
         org.robolectric.util.ReflectionHelpers.setField(activity, "relatedMessageReference", reference)
         org.robolectric.util.ReflectionHelpers.setField(activity, "relatedFlag", Flag.ANSWERED)
-        whenever(mail.sendMessage(eq(accountId), any(), isNull(), isNull())).thenReturn(false, true)
+        whenever(mail.queueComposerSend(eq(accountId), any(), any(), any(), isNull())).thenReturn(false, true)
 
         activity.performSendAfterChecks()
         drainTasks()
@@ -579,9 +605,9 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         activity.performSendAfterChecks()
         drainTasks()
         assertTrue(activity.isFinishing)
-        verify(mail, times(2)).sendMessage(eq(accountId), any(), isNull(), isNull())
+        verify(mail, times(2)).queueComposerSend(eq(accountId), any(), any(), any(), isNull())
         verify(mail).setFlag(accountId, reference.folderId, reference.uid, Flag.ANSWERED, true)
-        verify(mail).deleteDraftSkippingTrashFolder(accountId, 42L)
+        verify(mail).finishComposerSend(eq(accountId), any())
         controller.pause().stop().destroy()
     }
 
@@ -592,11 +618,15 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         sessions.single().local(complete())
         sessions.single().decoded(viewInfo("ready to send"))
         val result = viewInfo("ready to send").message as MimeMessage
-        whenever(mail.sendMessage(eq(accountId), same(result), isNull(), isNull())).thenReturn(true)
+        whenever(mail.queueComposerSend(eq(accountId), any(), any(), same(result), isNull())).thenReturn(true)
+        drainTasks()
         val scheduler = Robolectric.getBackgroundThreadScheduler()
         scheduler.pause()
         try {
             activity.performSendAfterChecks()
+            // Commit the durable prepare but leave MIME building on the paused worker.
+            assertTrue(scheduler.runOneTask())
+            Robolectric.flushForegroundThreadScheduler()
             // End the worker at the builder/result boundary, leaving the real Outbox worker queued across recreation.
             val builder = org.robolectric.util.ReflectionHelpers.getField<app.smallthings.email.legacy.message.MessageBuilder>(
                 activity, "currentMessageBuilder",
@@ -609,8 +639,8 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             controller.get().performSendAfterChecks()
             drainTasks()
             assertTrue(controller.get().isFinishing)
-            verify(mail).sendMessage(eq(accountId), same(result), isNull(), isNull())
-            verify(mail).deleteDraftSkippingTrashFolder(accountId, 42L)
+            verify(mail).queueComposerSend(eq(accountId), any(), any(), same(result), isNull())
+            verify(mail).finishComposerSend(eq(accountId), any())
         } finally {
             scheduler.unPause()
             controller.pause().stop().destroy()
@@ -624,8 +654,9 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         sessions.single().local(complete())
         sessions.single().decoded(viewInfo("edited in the original account"))
         val alternate = account.copy(id = AccountIdFactory.create())
-        whenever(mail.sendMessage(eq(accountId), any(), isNull(), isNull())).thenReturn(true)
+        whenever(mail.queueComposerSend(eq(accountId), any(), any(), any(), isNull())).thenReturn(true)
 
+        drainTasks()
         val scheduler = Robolectric.getBackgroundThreadScheduler()
         scheduler.pause()
         try {
@@ -646,9 +677,9 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             controller.get().performSendAfterChecks()
             drainTasks()
 
-            verify(mail).sendMessage(eq(accountId), any(), isNull(), isNull())
-            verify(mail, never()).sendMessage(eq(alternate.id), any(), anyOrNull(), anyOrNull())
-            verify(mail).deleteDraftSkippingTrashFolder(accountId, 42L)
+            verify(mail).queueComposerSend(eq(accountId), any(), any(), any(), isNull())
+            verify(mail, never()).queueComposerSend(eq(alternate.id), any(), any(), any(), anyOrNull())
+            verify(mail).finishComposerSend(eq(accountId), any())
             verify(mail, never()).deleteDraft(any(), any())
             assertTrue(controller.get().isFinishing)
         } finally {
@@ -664,7 +695,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         sessions.single().local(complete())
         sessions.single().decoded(viewInfo("original draft"))
         body(activity).append(" with edits")
-        whenever(mail.saveDraft(eq(accountId), any(), eq(42L), anyOrNull()))
+        whenever(mail.saveComposerDraft(eq(accountId), any(), eq(42L), anyOrNull(), any()))
             .thenReturn(null).thenThrow(IllegalStateException("storage unavailable")).thenReturn(61L)
 
         repeat(2) {
@@ -677,8 +708,8 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         activity.onOptionsItemSelected(menuItem(R.id.save))
         drainTasks()
         assertTrue(activity.isFinishing)
-        verify(mail, times(3)).saveDraft(eq(accountId), any(), eq(42L), anyOrNull())
-        verify(mail, never()).sendMessage(any(), any(), anyOrNull(), anyOrNull())
+        verify(mail, times(3)).saveComposerDraft(eq(accountId), any(), eq(42L), anyOrNull(), any())
+        verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
         controller.pause().stop().destroy()
     }
 
@@ -691,9 +722,10 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         val activity = controller.get()
         body(activity).setText("first draft")
         val first = viewInfo("first draft").message as MimeMessage
-        whenever(mail.saveDraft(eq(accountId), same(first), isNull(), isNull())).thenReturn(83L)
-        whenever(mail.sendMessage(eq(accountId), any(), isNull(), isNull())).thenReturn(true)
+        whenever(mail.saveComposerDraft(eq(accountId), same(first), isNull(), isNull(), any())).thenReturn(83L)
+        whenever(mail.queueComposerSend(eq(accountId), any(), any(), any(), isNull())).thenReturn(true)
 
+        drainTasks()
         val scheduler = Robolectric.getBackgroundThreadScheduler()
         scheduler.pause()
         try {
@@ -703,14 +735,14 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             controller.get().performSendAfterChecks()
             drainTasks()
             assertFalse(controller.get().isFinishing)
-            verify(mail, never()).sendMessage(any(), any(), anyOrNull(), anyOrNull())
-            verify(mail).saveDraft(eq(accountId), same(first), isNull(), isNull())
+            verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
+            verify(mail).saveComposerDraft(eq(accountId), same(first), isNull(), isNull(), any())
 
             controller.get().performSendAfterChecks()
             drainTasks()
             assertTrue(controller.get().isFinishing)
-            verify(mail).sendMessage(eq(accountId), any(), isNull(), isNull())
-            verify(mail).deleteDraftSkippingTrashFolder(accountId, 83L)
+            verify(mail).queueComposerSend(eq(accountId), any(), any(), any(), isNull())
+            verify(mail).finishComposerSend(eq(accountId), any())
         } finally {
             scheduler.unPause()
             controller.pause().stop().destroy()
@@ -725,7 +757,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         sessions.single().decoded(viewInfo("unchanged original"))
         val alternate = account.copy(id = AccountIdFactory.create())
         whenever(accounts.findById(alternate.id)).thenReturn(alternate)
-        whenever(mail.saveDraft(eq(alternate.id), any(), isNull(), anyOrNull())).thenReturn(null, 37L)
+        whenever(mail.saveComposerDraft(eq(alternate.id), any(), isNull(), anyOrNull(), any())).thenReturn(null, 37L)
 
         org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(
             activity, "onAccountChosen",
@@ -742,7 +774,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         controller.get().onOptionsItemSelected(menuItem(R.id.save))
         drainTasks()
         assertTrue(controller.get().isFinishing)
-        verify(mail, times(2)).saveDraft(eq(alternate.id), any(), isNull(), anyOrNull())
+        verify(mail, times(2)).saveComposerDraft(eq(alternate.id), any(), isNull(), anyOrNull(), any())
         verify(mail).deleteDraft(accountId, 42L)
         verify(mail, never()).deleteDraft(eq(alternate.id), any())
         controller.pause().stop().destroy()
@@ -752,10 +784,10 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
     private fun menuItem(id: Int): android.view.MenuItem = mock { on { itemId } doReturn id }
 
     private fun assertNoWrites() {
-        verify(mail, never()).saveDraft(any(), any(), anyOrNull(), anyOrNull())
+        verify(mail, never()).saveComposerDraft(any(), any(), anyOrNull(), anyOrNull(), any())
         verify(mail, never()).deleteDraft(any(), any())
         verify(mail, never()).deleteDraftSkippingTrashFolder(any(), any())
-        verify(mail, never()).sendMessage(any(), any(), anyOrNull(), anyOrNull())
+        verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
     }
 
     private fun drainTasks() {

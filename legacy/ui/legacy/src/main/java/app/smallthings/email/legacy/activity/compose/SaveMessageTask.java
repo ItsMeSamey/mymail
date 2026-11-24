@@ -16,6 +16,8 @@ public class SaveMessageTask extends AsyncTask<Void, Void, Long> {
     private final Message message;
     private final Long existingDraftId;
     private final String plaintextSubject;
+    private final String revision = java.util.UUID.randomUUID().toString();
+    public String getRevision() { return revision; }
     private Callback owner;
     private boolean completed;
     private Long result;
@@ -41,7 +43,7 @@ public class SaveMessageTask extends AsyncTask<Void, Void, Long> {
     @Override
     protected Long doInBackground(Void... params) {
         try {
-            return messagingController.saveDraft(accountId, message, existingDraftId, plaintextSubject);
+            return messagingController.saveComposerDraft(accountId, message, existingDraftId, plaintextSubject, revision);
         } catch (Exception e) {
             Log.e("SaveMessageTask", e, "Unable to save draft");
             return null;

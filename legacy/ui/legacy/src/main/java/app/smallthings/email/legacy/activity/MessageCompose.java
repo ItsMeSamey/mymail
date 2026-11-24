@@ -48,6 +48,9 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import app.smallthings.email.legacy.activity.compose.ComposeRecoveryDialog;
+import app.smallthings.email.legacy.mailstore.ComposeAction;
+import java.util.UUID;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.ActionBar;
 import androidx.core.content.IntentCompat;
@@ -317,6 +320,10 @@ public class MessageCompose extends BaseActivity implements
     private boolean navigateUp;
 
     private static final String FRAGMENT_QUEUEING_MESSAGE = "queueingMessage";
+    private String composerSession = UUID.randomUUID().toString();
+    private String composerAction;
+    private String draftRevision;
+    private ComposeRecoveryDialog recovery;
     private SendPreparation buildingSend;
     private SendMessageTask pendingSend;
     private SaveMessageTask pendingSave;
@@ -334,6 +341,11 @@ public class MessageCompose extends BaseActivity implements
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            composerSession = savedInstanceState.getString("composeSession", composerSession);
+            composerAction = savedInstanceState.getString("composeAction");
+            draftRevision = savedInstanceState.getString("composeDraftRevision");
+        }
         cameraCaptureHandler.restoreInstanceState(savedInstanceState);
 
         setLayout(R.layout.message_compose);
@@ -643,6 +655,10 @@ public class MessageCompose extends BaseActivity implements
         } else {
             currentMessageBuilder = (MessageBuilder) retained;
         }
+        recovery = new ComposeRecoveryDialog(this, messagingController, id -> {
+            if (id.equals(composerAction)) composerAction = null;
+            return Unit.INSTANCE;
+        });
         setupSentFolderNotFoundDialogResults();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -678,7 +694,8 @@ public class MessageCompose extends BaseActivity implements
                 return;
             }
             setProgressBarIndeterminateVisibility(true);
-            currentMessageBuilder.reattachCallback(this);
+            if (buildingSend != null && !buildingSend.started) buildingSend.attach(this);
+            else currentMessageBuilder.reattachCallback(this);
         }
 
         if (isFinishing() || !isDraftInitializationPending()) {
@@ -824,6 +841,10 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     protected void onDestroy() {
+        if (buildingSend != null) {
+            buildingSend.detach(this);
+            if (!isChangingConfigurations()) ComposeRecoveryDialog.relinquish(buildingSend.action);
+        }
         if (pendingSend != null) pendingSend.detach(this);
         if (pendingSave != null) pendingSave.detach(this);
         if (messageLoaderHelper != null) {
@@ -843,6 +864,7 @@ public class MessageCompose extends BaseActivity implements
     @Override
     public void onPause() {
         super.onPause();
+        if (recovery != null) recovery.close();
         cancelComposerUiInput();
         messagingController.removeListener(messagingListener);
 
@@ -868,6 +890,9 @@ public class MessageCompose extends BaseActivity implements
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putString("composeSession", composerSession);
+        outState.putString("composeAction", composerAction);
+        outState.putString("composeDraftRevision", draftRevision);
 
         if (account != null) outState.putString(STATE_COMPOSE_ACCOUNT, account.getId().toString());
         if (previousDraft != null) {
@@ -905,7 +930,8 @@ public class MessageCompose extends BaseActivity implements
             pendingSave.detach(this);
             return pendingSave;
         }
-        if (currentMessageBuilder != null) {
+        if (buildingSend != null) buildingSend.detach(this);
+        if (currentMessageBuilder != null && (buildingSend == null || buildingSend.started)) {
             currentMessageBuilder.detachCallback();
         }
         return buildingSend != null ? buildingSend : currentMessageBuilder;
@@ -1098,6 +1124,14 @@ public class MessageCompose extends BaseActivity implements
         if (hasPendingWrite()) return;
 
         if (confirmedAccountUuid != null && !account.getId().toString().equals(confirmedAccountUuid)) return;
+        AccountId expected = account.getId();
+        recovery.check(expected, composerAction, draftMessageId, composerSession, () -> account != null && expected.equals(account.getId()) &&
+                !hasPendingWrite() && !isFinishing(), () -> beginCheckedSend(confirmedAccountUuid));
+    }
+
+    private void beginCheckedSend(String confirmedAccountUuid) {
+        if (hasPendingWrite() || account == null || isDraftInitializationPending()) return;
+        if (confirmedAccountUuid != null && !account.getId().toString().equals(confirmedAccountUuid)) return;
 
         if (confirmedAccountUuid == null && account.isUploadSentMessages() && !account.hasSentFolder()) {
             sentFolderNotFoundDialogFragmentFactory.show(account.getId().toString(), getSupportFragmentManager());
@@ -1110,11 +1144,14 @@ public class MessageCompose extends BaseActivity implements
 
         currentMessageBuilder = createMessageBuilder(false);
         if (currentMessageBuilder != null) {
+            composerAction = UUID.randomUUID().toString();
             buildingSend = new SendPreparation(currentMessageBuilder, account.getId(), draftMessageId,
-                    relatedMessageReference, relatedFlag);
+                    relatedMessageReference, relatedFlag, composerSession, composerAction, draftRevision, messagingController);
             setProgressBarIndeterminateVisibility(true);
             showQueueProgress();
-            currentMessageBuilder.buildAsync(this);
+            ComposeRecoveryDialog.claim(composerAction);
+            buildingSend.attach(this);
+            buildingSend.execute();
         }
     }
 
@@ -1770,7 +1807,9 @@ public class MessageCompose extends BaseActivity implements
 
     private void processDraftMessage(MessageViewInfo messageViewInfo) {
         Message message = messageViewInfo.message;
+        draftRevision = null; // Decode supplied no transactional source revision.
         draftMessageId = messagingController.getId(message);
+        checkPreviousSend();
         subjectView.setText(messageViewInfo.subject);
 
         replyToPresenter.initFromDraftMessage(message);
@@ -1876,14 +1915,58 @@ public class MessageCompose extends BaseActivity implements
         }
     }
 
-    private static final class SendPreparation {
+    private static final class SendPreparation extends AsyncTask<Void, Void, Boolean> {
+        final String session;
+        final String action;
+        final String revision;
+        final MessagingController mail;
+        MessageCompose owner;
+        Boolean ready;
+        boolean started;
+
+        void attach(MessageCompose target) {
+            owner = target;
+            if (ready == null || started || target.buildingSend != this) return;
+            if (ready) {
+                started = true;
+                builder.buildAsync(target);
+            } else {
+                target.onMessageBuildCancel();
+                Toast.makeText(target, R.string.compose_recovery_unavailable, Toast.LENGTH_LONG).show();
+            }
+        }
+
+        void detach(MessageCompose previous) {
+            if (owner == previous) owner = null;
+        }
+
+        @Override protected Boolean doInBackground(Void... ignored) {
+            try {
+                ComposeAction prepared = mail.prepareComposerSend(account, action, session, draftId, revision);
+                return action.equals(prepared.getId()) && session.equals(prepared.getSession()) && "prepared".equals(prepared.getState());
+            } catch (Exception e) {
+                Log.w(TAG, e, "Could not prepare composer enqueue");
+                return false;
+            }
+        }
+
+        @Override protected void onPostExecute(Boolean result) {
+            ready = result;
+            if (owner != null) attach(owner);
+        }
+
         final MessageBuilder builder;
         final AccountId account;
         final Long draftId;
         final MessageReference source;
         final Flag flag;
 
-        SendPreparation(MessageBuilder builder, AccountId account, Long draftId, MessageReference source, Flag flag) {
+        SendPreparation(MessageBuilder builder, AccountId account, Long draftId, MessageReference source, Flag flag,
+                String session, String action, String revision, MessagingController mail) {
+            this.session = session;
+            this.action = action;
+            this.revision = revision;
+            this.mail = mail;
             this.builder = builder;
             this.account = account;
             this.draftId = draftId;
@@ -1908,6 +1991,7 @@ public class MessageCompose extends BaseActivity implements
 
         @Override
         protected void onPostExecute(Boolean result) {
+            ComposeRecoveryDialog.relinquish(action);
             accepted = result;
             if (owner != null) owner.onSendQueued(result);
         }
@@ -1915,6 +1999,8 @@ public class MessageCompose extends BaseActivity implements
 
         final MessagingController messagingController;
         final AccountId account;
+        final String session;
+        final String action;
         final Contacts contacts;
         final Message message;
         final Long draftId;
@@ -1922,9 +2008,11 @@ public class MessageCompose extends BaseActivity implements
         final MessageReference messageReference;
         final Flag flag;
 
-        SendMessageTask(MessagingController messagingController, AccountId accountId,
+        SendMessageTask(MessagingController messagingController, AccountId accountId, String session, String action,
                 Contacts contacts, Message message, Long draftId, String plaintextSubject,
                 MessageReference messageReference, Flag flag) {
+            this.session = session;
+            this.action = action;
             this.messagingController = messagingController;
             this.account = accountId;
             this.contacts = contacts;
@@ -1937,7 +2025,12 @@ public class MessageCompose extends BaseActivity implements
 
         @Override
         protected Boolean doInBackground(Void... params) {
-            if (!messagingController.sendMessage(account, message, plaintextSubject, null)) return false;
+            try {
+                if (!messagingController.queueComposerSend(account, action, session, message, plaintextSubject)) return false;
+            } catch (Exception e) {
+                Log.w(TAG, e, "Could not verify local composer enqueue");
+                return false;
+            }
             try {
                 contacts.markAsContacted(message.getRecipients(RecipientType.TO));
                 contacts.markAsContacted(message.getRecipients(RecipientType.CC));
@@ -1950,13 +2043,6 @@ public class MessageCompose extends BaseActivity implements
                 addFlagToReferencedMessage();
             } catch (Exception e) {
                 Log.w(TAG, e, "Unable to mark referenced message after queuing");
-            }
-            if (draftId != null) {
-                try {
-                    messagingController.deleteDraftSkippingTrashFolder(account, draftId);
-                } catch (Exception e) {
-                    Log.w(TAG, e, "Unable to remove draft after queuing");
-                }
             }
             return true;
         }
@@ -2062,8 +2148,8 @@ public class MessageCompose extends BaseActivity implements
             pendingSave.execute();
         } else {
             currentMessageBuilder = null;
-            if (buildingSend == null || pendingSend != null) return;
-            pendingSend = new SendMessageTask(messagingController, buildingSend.account, contacts, message,
+            if (buildingSend == null || !buildingSend.started || pendingSend != null) return;
+            pendingSend = new SendMessageTask(messagingController, buildingSend.account, buildingSend.session, buildingSend.action, contacts, message,
                     buildingSend.draftId, plaintextSubject, buildingSend.source, buildingSend.flag);
             buildingSend = null;
             pendingSend.attach(this);
@@ -2075,10 +2161,19 @@ public class MessageCompose extends BaseActivity implements
     @Override
     protected void onResumeFragments() {
         super.onResumeFragments();
+        checkPreviousSend();
         if (hasPendingWrite()) {
             showQueueProgress();
         } else {
             dismissQueueProgress();
+        }
+    }
+
+    private void checkPreviousSend() {
+        if (!hasPendingWrite() && recovery != null && account != null && !isFinishing()) {
+            AccountId expected = account.getId();
+            recovery.check(expected, composerAction, draftMessageId, composerSession, () -> account != null && expected.equals(account.getId()) &&
+                    !hasPendingWrite() && !isFinishing(), () -> {});
         }
     }
 
@@ -2104,6 +2199,7 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     public void onDraftSaved(Long savedId) {
+        if (savedId != null) draftRevision = pendingSave.getRevision();
         pendingSave.detach(this);
         pendingSave = null;
         dismissQueueProgress();
@@ -2134,12 +2230,22 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void onSendQueued(boolean accepted) {
+        final AccountId acceptedAccount = pendingSend.account;
+        final String acceptedAction = pendingSend.action;
         pendingSend.detach(this);
         pendingSend = null;
         dismissQueueProgress();
         setProgressBarIndeterminateVisibility(false);
         if (accepted) {
-            releasePreviousDraft();
+            AsyncTask.execute(() -> {
+                try {
+                    messagingController.finishComposerSend(acceptedAccount, acceptedAction);
+                } catch (Exception e) {
+                    Log.w(TAG, e, "Queued message source cleanup needs reconciliation");
+                }
+            });
+            // A different account's source has no revision proof in this transaction.
+            previousDraft = null;
             draftMessageId = null;
             changesMadeSinceLastSave = false;
             finish();
@@ -2149,9 +2255,21 @@ public class MessageCompose extends BaseActivity implements
         }
     }
 
+    private void retireBuild() {
+        SendPreparation failed = buildingSend;
+        if (failed != null) ComposeRecoveryDialog.relinquish(failed.action);
+        if (failed != null && Boolean.TRUE.equals(failed.ready)) {
+            AsyncTask.execute(() -> {
+                try { messagingController.retireComposerSend(failed.account, failed.action, failed.session); }
+                catch (Exception e) { Log.w(TAG, e, "Could not retire cancelled send attempt"); }
+            });
+        }
+    }
+
     @Override
     public void onMessageBuildCancel() {
         dismissEncryptedMessageProgressIndicator();
+        retireBuild();
         buildingSend = null;
         dismissQueueProgress();
         currentMessageBuilder = null;
@@ -2164,6 +2282,7 @@ public class MessageCompose extends BaseActivity implements
         Log.e(TAG, me, "Error sending message");
         Toast.makeText(MessageCompose.this,
                 getString(R.string.send_failed_reason, me.getLocalizedMessage()), Toast.LENGTH_LONG).show();
+        retireBuild();
         buildingSend = null;
         dismissQueueProgress();
         currentMessageBuilder = null;
