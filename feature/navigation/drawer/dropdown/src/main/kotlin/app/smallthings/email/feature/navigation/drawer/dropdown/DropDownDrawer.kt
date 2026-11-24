@@ -3,8 +3,6 @@ package app.smallthings.email.feature.navigation.drawer.dropdown
 import androidx.appcompat.app.AppCompatActivity
 import android.widget.FrameLayout
 import androidx.core.view.GravityCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -52,18 +50,6 @@ class DropDownDrawer(
 
     init {
         drawer.addDrawerListener(createDrawerListener())
-
-        // Forward insets to the retained native drawer content.
-        ViewCompat.setOnApplyWindowInsetsListener(drawer) { _, insets ->
-            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            val inset = if (ViewCompat.getLayoutDirection(drawer) == ViewCompat.LAYOUT_DIRECTION_RTL) cutout.right else cutout.left
-            val width = (360 * parent.resources.displayMetrics.density).toInt() + inset
-            if (drawerContent.layoutParams.width != width) {
-                drawerContent.layoutParams = drawerContent.layoutParams.apply { this.width = width }
-            }
-            drawerContent.dispatchApplyWindowInsets(insets.toWindowInsets())
-            insets
-        }
 
         val content = NativeDrawerView(parent, viewModel::event)
         drawerContent.addView(content, FrameLayout.LayoutParams(

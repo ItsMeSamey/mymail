@@ -29,6 +29,7 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
+import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
 import app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
 import app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceSheet
@@ -578,7 +579,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             isPersistent = false
             isVisible = false
             setTitle(R.string.special_folders_retry)
-            setIcon(R.drawable.ic_sync)
+            setIcon(Icons.Outlined.Sync)
             onClick { viewModel.retryFolders(accountId) }
         })
     }

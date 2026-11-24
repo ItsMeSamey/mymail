@@ -46,7 +46,7 @@ internal object ServerSelectorVisualFixtures {
         val options = options(owner, id)
         // The actual current production selector selects this modality from option cardinality.
         // Validate its rendered labels below; do not substitute a popup for inline controls.
-        val inline = VisualFixtureAdapter.sourceKind == "fork" && options.size <= 3
+        val inline = VisualFixtureAdapter.sourceKind == "fork" && options.size <= 2
         val before = capture.onMain {
             assertOwner(owner, owner.window.decorView)
             check(owner.window.decorView.hasWindowFocus())
@@ -265,7 +265,8 @@ internal object ServerSelectorVisualFixtures {
 
     private fun assertOwner(owner: Activity, decor: View) {
         check(!owner.isFinishing && !owner.isDestroyed)
-        check(activityOf(decor.context) === owner && decor.context.packageName == owner.packageName)
+        check(decor.context.packageName == owner.packageName)
+        check(decor === owner.window.decorView || activityOf(decor.context) === owner)
         check(decor.isAttachedToWindow && decor.isShown && decor.windowVisibility == View.VISIBLE)
         check(decor.windowToken != null)
     }

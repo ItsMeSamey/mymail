@@ -395,6 +395,7 @@ dependencies {
     androidTestImplementation(project(":feature:account:setup"))
     androidTestImplementation(project(":feature:account:server:settings"))
     androidTestImplementation(project(":feature:account:oauth"))
+    androidTestImplementation(project(":feature:onboarding:permissions"))
     androidTestImplementation(project(":feature:mail:message:list:api"))
     androidTestImplementation(project(":feature:mail:message:list:internal"))
     androidTestImplementation(project(":feature:mail:message:reader:api"))

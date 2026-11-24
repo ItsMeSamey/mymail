@@ -57,6 +57,7 @@ internal class NativeSetupScreen(
         private set
     val appearance get() = environment.appearance
     val palette get() = environment.colors.pageControls
+    private val backdrop = appearance.backdrops.attachPage(this, environment.colors)
     private val paletteBindings = mutableListOf<(ReverbUiEnvironment) -> Unit>()
     private val scopeJob = SupervisorJob()
     internal val uiScope = CoroutineScope(scopeJob + Dispatchers.Main.immediate)
@@ -85,7 +86,7 @@ internal class NativeSetupScreen(
         val header = NativeCenteredTopBarLayout(context, environment.textDensity.density,
             Space(context), heading, Space(context), appearance.toolbars)
         onEnvironmentChanged { ui ->
-            setBackgroundColor(ui.colors.background)
+            ui.appearance.backdrops.bindPage(backdrop, ui.colors)
             header.setBackgroundColor(ui.appearance.toolbars.backgroundColor(ui.colors))
             header.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
             heading.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],

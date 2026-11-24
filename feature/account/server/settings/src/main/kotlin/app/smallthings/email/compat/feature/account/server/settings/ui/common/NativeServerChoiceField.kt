@@ -51,6 +51,8 @@ internal class NativeServerChoiceField<T>(
     private var requestedEnabled = true
     private var requestedVisible = true
     private var currentOptions = emptyList<T>()
+    private var availableFieldWidth = Int.MAX_VALUE
+    private var showInline = true
     // The native segmented API uses strings. These IDs belong to values, never translated labels/positions.
     private val identities = mutableListOf<Pair<T, String>>()
     private var nextIdentity = 0L
@@ -62,7 +64,14 @@ internal class NativeServerChoiceField<T>(
 
     private val rowGroup = ui.appearance.groupSurfaces.settingsGroup.create(context)
     private val row = NativeSettingsRow(context, ui.colors.settingsControls)
-    private val segments = ui.appearance.settingsSelectors.createSegmentedControl(
+    // Server choices have adjacent text labels. Intrinsic measurement includes this gutter
+    // before the native control decides whether the translated choices fit on one row.
+    private val selectorStyle = ui.appearance.settingsSelectors.let { style ->
+        style.copy(segmented = style.segmented.copy(
+            choiceStyle = style.segmented.choiceStyle.copy(horizontalPaddingDp = 8f),
+        ))
+    }
+    private val segments = selectorStyle.createSegmentedControl(
         context, ui.colors.settingsControls, ui.textDensity.density, inputAllowed = ::canInteract,
     )
     private val segmentTarget = ReverbSegmentedTouchTarget(context, segments, ::canInteract)
@@ -91,7 +100,7 @@ internal class NativeServerChoiceField<T>(
     init {
         row.setAccessory(segmentTarget)
         segments.onSelectionRequest = selection@{ id ->
-            if (!canInteract()) return@selection false
+            if (!showInline || !canInteract()) return@selection false
             val entry = identities.firstOrNull { it.second == id } ?: return@selection false
             if (entry.first !in currentOptions) return@selection false
             onChanged(entry.first)
@@ -115,22 +124,32 @@ internal class NativeServerChoiceField<T>(
         currentOptions = options().distinct()
         isEnabled = enabled
         visibility = if (visible && currentOptions.isNotEmpty()) VISIBLE else GONE
-        val short = currentOptions.size <= 3
-        if (!enabled || visibility != VISIBLE || short) retirePopup()
-        rowGroup.visibility = if (short) VISIBLE else GONE
+        showInline = when (currentOptions.size) {
+            0, 1 -> true
+            2 -> {
+                segments.bind(
+                    currentOptions.map { NativeChoice(identity(it), display(it), enabled = enabled) },
+                    identity(selected()), ui.colors.settingsControls, ui.textDensity.density,
+                )
+                // Include each translated label's padding; a compact selector occupies one row.
+                val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                segments.measure(natural, natural)
+                segments.measuredWidth <= availableFieldWidth - paddingLeft - paddingRight -
+                    rowGroup.paddingLeft - rowGroup.paddingRight - row.paddingLeft - row.paddingRight
+            }
+            else -> false
+        }
+        if (!enabled || visibility != VISIBLE || showInline) retirePopup()
+        rowGroup.visibility = if (showInline) VISIBLE else GONE
         ui.appearance.groupSurfaces.settingsGroup.bind(rowGroup, ui.colors)
-        dropdown.visibility = if (short) GONE else VISIBLE
+        dropdown.visibility = if (showInline) GONE else VISIBLE
         row.applyPalette(ui.colors.settingsControls)
         row.isEnabled = enabled
-        if (short) {
+        if (showInline) {
             row.bind(title = label, value = if (currentOptions.size == 1) display(selected()) else null)
             segmentTarget.visibility = if (currentOptions.size > 1) VISIBLE else GONE
             segmentTarget.isEnabled = enabled
             segments.isEnabled = enabled
-            segments.bind(
-                currentOptions.map { NativeChoice(identity(it), display(it), enabled = enabled) },
-                identity(selected()), ui.colors.settingsControls, ui.textDensity.density,
-            )
         } else {
             dropdown.bindTypography(
                 ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
@@ -149,7 +168,7 @@ internal class NativeServerChoiceField<T>(
     private fun content() = NativeDropdownContent(label, selected(), currentOptions, display)
 
     private fun bindDropdown() {
-        if (closed || currentOptions.size <= 3) return
+        if (closed || showInline) return
         dropdown.bind(content(), expanded, dropdownColors())
         // NativeDropdown.bind owns its action binding; owner-disabled state is applied afterwards.
         dropdown.isEnabled = requestedEnabled
@@ -160,7 +179,7 @@ internal class NativeServerChoiceField<T>(
         isAttachedToWindow && isShown && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     private fun openPopup() {
-        if (!canInteract() || currentOptions.size <= 3) return
+        if (!canInteract() || showInline) return
         popup?.let {
             expanded = true
             bindDropdown()
@@ -216,6 +235,16 @@ internal class NativeServerChoiceField<T>(
         expanded = false
         try { session?.window?.close() } finally { session?.scope?.cancel() }
         bindDropdown()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED)
+            Int.MAX_VALUE else MeasureSpec.getSize(widthMeasureSpec)
+        if (width != availableFieldWidth) {
+            availableFieldWidth = width
+            if (currentOptions.size == 2) bind(requestedEnabled, requestedVisible)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     override fun onAttachedToWindow() {

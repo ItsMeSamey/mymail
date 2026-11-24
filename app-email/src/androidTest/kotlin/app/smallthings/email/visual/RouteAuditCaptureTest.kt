@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -64,10 +66,10 @@ class RouteAuditCaptureTest {
                     "route-headers" -> Intent(context, MessageSourceActivity::class.java)
                         .putExtra("reference", reference.toIdentityString()) to "show_headers_action"
                     "route-push-info" -> Intent(context, PushInfoActivity::class.java) to "push_info_title"
-                    "route-move", "route-copy" -> {
-                        val action = if (id == "route-move") ChooseFolderActivity.Action.MOVE else ChooseFolderActivity.Action.COPY
+                    "route-move", "route-copy", "route-folder-filter" -> {
+                        val action = if (id != "route-copy") ChooseFolderActivity.Action.MOVE else ChooseFolderActivity.Action.COPY
                         ChooseFolderActivity.buildLaunchIntent(context, action, account, session.inboxFolderId, messageReference = reference) to
-                            (if (id == "route-move") "choose_folder_move_title" else "choose_folder_copy_title")
+                            (if (id != "route-copy") "choose_folder_move_title" else "choose_folder_copy_title")
                     }
                     "route-incoming" -> launch(FeatureLauncherTarget.AccountEditIncomingSettings(account)) to "account_server_settings_incoming_top_bar_title"
                     "route-outgoing" -> launch(FeatureLauncherTarget.AccountEditOutgoingSettings(account)) to "account_server_settings_outgoing_top_bar_title"
@@ -80,7 +82,7 @@ class RouteAuditCaptureTest {
                     "route-special-folders" -> legacy("folders") to "account_settings_special_folders"
                     "route-openpgp" -> legacy("openpgp") to "account_settings_crypto"
                     "route-fonts" -> GeneralSettingsActivity.getIntent(context, "font_size") to "font_size_settings_title"
-                    "route-notification-actions" -> Intent(context, NotificationActionsSettingsActivity::class.java) to "notification_actions_settings_title"
+                    "route-notification-actions", "route-notification-reorder" -> Intent(context, NotificationActionsSettingsActivity::class.java) to "notification_actions_settings_title"
                     "route-identities" -> Intent(context, ManageIdentities::class.java)
                         .putExtra(ChooseIdentity.EXTRA_ACCOUNT, account.toString()) to "manage_identities_title"
                     "route-identity-edit" -> Intent(context, EditIdentity::class.java)
@@ -138,6 +140,8 @@ class RouteAuditCaptureTest {
                         instrumentation.sendStatus(0, Bundle().apply { putInt("routeVisibleTitleWidthPx", width) })
                     }
                     capture.onMain { decor.descendants.filterIsInstance<EditText>().forEach { it.isCursorVisible = false } }
+                    if (id == "route-folder-filter") exerciseFolderFilter(host, decor, capture)
+                    if (id == "route-notification-reorder") exerciseNotificationReorder(host, decor, capture)
                     capture.captureActivity(host, id)
                     val scrolled = capture.onMain {
                         val scroll = decor.descendants.filter { visible(it) && it.canScrollVertically(1) }
@@ -157,6 +161,82 @@ class RouteAuditCaptureTest {
                 }
             }
         } finally { session.close() }
+    }
+
+    private fun exerciseFolderFilter(host: Activity, decor: ViewGroup, capture: WindowCapture) {
+        val list = requireNotNull(host.findViewById<RecyclerView>(R.id.folderList))
+        await("populated local folders") { capture.onMain { (list.adapter?.itemCount ?: 0) > 0 } }
+        val count = capture.onMain { list.adapter!!.itemCount }
+        val action = awaitView("folder filter action", capture) {
+            decor.descendants.firstOrNull { visible(it) && (it.id == R.id.filter_folders || it.contentDescription == text("filter_folders_action")) }
+        }
+        capture.onMain { click(host, decor, action) }
+        val editor = awaitView("expanded folder filter editor", capture) {
+            decor.descendants.filterIsInstance<EditText>().firstOrNull { visible(it) && it.hint?.toString() == text("folder_list_filter_hint") }
+        } as EditText
+        capture.onMain {
+            IsolatedVisualDisplay.beforeLocalInput(host, decor)
+            editor.isCursorVisible = false
+            editor.setText("zzz-isolated-folder-no-match")
+        }
+        await("filtered empty feedback") { capture.onMain {
+            list.adapter?.itemCount == 0 && labels(decor).any { it.first == text("folder_list_no_matches") }
+        } }
+        capture.captureActivity(host, "folder-filter-no-match")
+        capture.onMain { editor.text.clear() }
+        await("restored local folders") { capture.onMain { list.adapter?.itemCount == count } }
+    }
+
+    private fun exerciseNotificationReorder(host: Activity, decor: ViewGroup, capture: WindowCapture) {
+        val list = requireNotNull(host.findViewById<RecyclerView>(android.R.id.list))
+        fun row(position: Int) = list.findViewHolderForAdapterPosition(position)?.itemView as? ViewGroup
+        fun title(position: Int) = row(position)?.descendants?.filterIsInstance<ParagraphView>()?.firstOrNull()?.getText()?.toString()
+        await("two visible reorder targets") { capture.onMain { title(0) != null && title(1) != null } }
+        val before = capture.onMain { listOf(title(0), title(1)) }
+        val drag = capture.onMain {
+            IsolatedVisualDisplay.beforeLocalInput(host, decor)
+            val first = checkNotNull(row(0))
+            val second = checkNotNull(row(1))
+            val handle = first.getChildAt(0)
+            val start = IntArray(2).also(handle::getLocationInWindow)
+            val next = IntArray(2).also(second::getLocationInWindow)
+            val offset = IntArray(2).also(decor::getLocationInWindow)
+            floatArrayOf(start[0] - offset[0] + handle.width * .5f,
+                start[1] - offset[1] + handle.height * .5f, next[1] - offset[1] + second.height * .7f)
+        }
+        val down = SystemClock.uptimeMillis()
+        fun dispatch(action: Int, fraction: Float) = capture.onMain {
+            IsolatedVisualDisplay.beforeLocalInput(host, decor)
+            val y = drag[1] + (drag[2] - drag[1]) * fraction
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, drag[0], y, 0)
+            try {
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                check(decor.dispatchTouchEvent(event))
+            } finally { event.recycle() }
+        }
+        dispatch(MotionEvent.ACTION_DOWN, 0f)
+        for (step in 1..12) {
+            SystemClock.sleep(16)
+            dispatch(MotionEvent.ACTION_MOVE, step / 12f)
+        }
+        dispatch(MotionEvent.ACTION_UP, 1f)
+        await("drag exchanged the first two notification actions") { capture.onMain { listOf(title(0), title(1)) == before.reversed() } }
+        val up = awaitView("keyboard Move up", capture) {
+            val label = host.getString(R.string.accessibility_move_item_up, before.first())
+            row(1)?.descendants?.firstOrNull { visible(it) && it.isEnabled && it.contentDescription?.toString()?.endsWith(label) == true }
+        }
+        try {
+            capture.captureActivity(host, "notification-actions-dragged")
+            capture.onMain {
+                IsolatedVisualDisplay.beforeLocalInput(host, decor)
+                check(up.requestFocusFromTouch())
+                check(up.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)))
+                check(up.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)))
+            }
+            await("keyboard restored original notification order") { capture.onMain { listOf(title(0), title(1)) == before } }
+        } finally {
+            capture.onMain { if (listOf(title(0), title(1)) == before.reversed()) click(host, decor, up) }
+        }
     }
 
     private fun text(name: String) = context.getString(context.resources.getIdentifier(name, "string", context.packageName).also { check(it != 0) })
