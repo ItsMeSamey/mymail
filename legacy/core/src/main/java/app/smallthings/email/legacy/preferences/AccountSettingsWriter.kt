@@ -27,8 +27,6 @@ import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.storage.StorageEditor
-import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
@@ -57,15 +55,15 @@ private const val TAG = "AccountSettingsWriter"
  */
 internal class AccountSettingsWriter(
     private val accountManager: LegacyAccountManager,
-    private val storageProvider: StorageProvider,
+    private val importedAccountPublisher: ImportedAccountPublisher,
     private val localFoldersCreator: SpecialLocalFoldersCreator,
     private val clock: Clock,
     private val generalSettingsManager: GeneralSettingsManager,
     serverSettingsDtoSerializer: ServerSettingsDtoSerializer,
     private val avatarImageRepository: AvatarImageRepository,
     private val context: Context,
+    private val activateServices: () -> Unit = { Core.setServicesEnabled(context) },
 ) {
-    private val folderSettingsWriter = FolderSettingsWriter(generalSettingsManager)
     private val serverSettingsWriter = ServerSettingsWriter(serverSettingsDtoSerializer, generalSettingsManager)
 
     /** Persist inherited privacy defaults before an import can replace application settings. */
@@ -85,17 +83,21 @@ internal class AccountSettingsWriter(
         val avatarImageUri = account.decodeAvatarImage(accountId)
         try {
             val importedAccount = createAccount(account, accountId, accountName, avatarImageUri)
-            // A failed folder-settings commit must not leave an account behind that a retry would duplicate.
-            writeFolders(accountId, account.folders)
-            accountManager.create(importedAccount)
-            localFoldersCreator.createSpecialLocalFolders(accountId)
-            Core.setServicesEnabled(context)
-
-            return originalAccount to writtenAccount
+            val preparedAccount = withContext(Dispatchers.IO) {
+                localFoldersCreator.prepareImportedAccount(importedAccount)
+            }
+            val pendingFolderSettings = FolderSettingsWriter.pendingSettings(accountId, account.folders)
+            // Once publication starts, let the preferences commit and cache update finish together.
+            withContext(NonCancellable) {
+                importedAccountPublisher.publishImportedAccount(preparedAccount, pendingFolderSettings)
+            }
         } catch (error: Exception) {
             discardUnpublishedAvatarImage(accountId, avatarImageUri)
             throw error
         }
+
+        activateImportedAccountServices()
+        return originalAccount to writtenAccount
     }
 
     private inline fun <reified T : Enum<T>> InternalSettingsMap.enum(key: String, default: T): T =
@@ -227,15 +229,18 @@ internal class AccountSettingsWriter(
         )
     }
 
-    private fun writeFolders(accountId: AccountId, folders: List<ValidatedSettings.Folder>) {
-        if (folders.isEmpty()) return
-        val editor = storageProvider.createStorageEditor()
-        for (folder in folders) {
-            folderSettingsWriter.write(editor, accountId.toString(), folder)
+    @Suppress("TooGenericExceptionCaught")
+    private fun activateImportedAccountServices() {
+        try {
+            activateServices()
+        } catch (_: Exception) {
+            // The account is already committed. Normal app startup can activate its services again.
+            logger.warn(TAG) { "Could not activate mail services after account import" }
         }
-        check(editor.commit()) { "Failed to save pending folder settings" }
     }
 
+    // Keep the backup UUID when it has no published account, including a retry using the same on-disk store.
+    // A published account is never overwritten by import.
     private fun getUniqueAccountId(accountId: AccountId): AccountId {
         val existingAccount = accountManager.findById(accountId)
         return if (existingAccount != null) {

@@ -187,6 +187,20 @@ public class LockableDatabase {
         }
     }
 
+    /** Closes this database handle without removing database or attachment files. */
+    void close() {
+        lockWrite();
+        try {
+            final SQLiteDatabase database = mDb;
+            mDb = null;
+            if (database != null) {
+                database.close();
+            }
+        } finally {
+            unlockWrite();
+        }
+    }
+
     private void openOrCreateDataspace() {
         lockWrite();
         try {

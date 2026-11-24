@@ -1,23 +1,15 @@
 package app.smallthings.email.legacy.preferences
 
-import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.storage.StorageEditor
+import app.smallthings.email.feature.account.AccountId
 
-internal class FolderSettingsWriter(private val generalSettingsManager: GeneralSettingsManager) {
-    fun write(editor: StorageEditor, accountUuid: String, folder: ValidatedSettings.Folder) {
-        // Convert folder settings to the string representation used in preference storage
-        val stringSettings = FolderSettingsDescriptions.convert(folder.settings)
-
-        // Write folder settings
-        val prefix = "$accountUuid.${folder.name}."
-        for ((folderKey, value) in stringSettings) {
-            val key = prefix + folderKey
-            editor.putStringWithLogging(
-                key,
-                value,
-                generalSettingsManager.getConfig().debugging.isDebugLoggingEnabled,
-                generalSettingsManager.getConfig().debugging.isSensitiveLoggingEnabled,
-            )
+internal object FolderSettingsWriter {
+    fun pendingSettings(accountId: AccountId, folders: List<ValidatedSettings.Folder>): Map<String, String?> =
+        buildMap {
+            for (folder in folders) {
+                val prefix = "$accountId.${folder.name}."
+                for ((key, value) in FolderSettingsDescriptions.convert(folder.settings)) {
+                    put(prefix + key, value)
+                }
+            }
         }
-    }
 }

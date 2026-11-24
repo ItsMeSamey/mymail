@@ -46,6 +46,19 @@ class DefaultLegacyAccountManagerTest {
     )
 
     @Test
+    fun `failed imported account save does not publish it to the account cache`() = runTest {
+        val account = createFakeAccount("Import").copy(isFinishedSetup = true)
+        assertThat(testSubject.findAll()).isEmpty()
+        accountStorage.onSave = { error("Synthetic commit failure") }
+
+        assertFailure { testSubject.publishImportedAccount(account, emptyMap()) }
+            .isInstanceOf<IllegalStateException>()
+        assertThat(testSubject.findById(account.id)).isNull()
+        assertThat(accountCache.findAll()).isEmpty()
+        assertThat(accountStorage.accounts).isEmpty()
+    }
+
+    @Test
     fun `findAll should return cached accounts after the initial load`() {
         val account1 = createFakeAccount("Account 1")
         accountStorage.accounts.add(account1)
@@ -444,10 +457,11 @@ class DefaultLegacyAccountManagerTest {
             return accounts.find { it.id == accountId }
         }
 
-        override fun save(account: LegacyAccount) {
+        override fun save(account: LegacyAccount, pendingFolderSettings: Map<String, String?>) {
+            val saved = onSave(account)
             savedAccounts.add(account)
             accounts.removeAll { it.id == account.id }
-            accounts.add(onSave(account))
+            accounts.add(saved)
         }
 
         override fun delete(accountId: AccountId) {

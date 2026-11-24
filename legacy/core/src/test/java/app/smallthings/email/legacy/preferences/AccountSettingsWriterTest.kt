@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.preferences
 
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import app.smallthings.email.compat.legacy.di.DI.get
 import assertk.assertFailure
 import assertk.assertThat
@@ -41,8 +43,12 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
+import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
+import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
@@ -54,7 +60,12 @@ import org.robolectric.annotation.SQLiteMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
     private val accountManagerModule = module {
-        single<SpecialLocalFoldersCreator> { mock() }
+        single<SpecialLocalFoldersCreator> {
+            mock<SpecialLocalFoldersCreator>().also { creator ->
+                whenever(creator.prepareImportedAccount(any())).thenAnswer { it.getArgument<LegacyAccount>(0) }
+            }
+        }
+        single<ImportedAccountPublisher> { publisherFor(get(), get()) }
         single<LegacyAccountManager> {
             CachingAccountManager(
                 FakeStorageBackedAccountManager(
@@ -132,7 +143,7 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         val accountId = AccountIdFactory.of(UUID.randomUUID().toString())
         val testSubject = AccountSettingsWriter(
             accountManager = accountManager,
-            storageProvider = FailingCommitStorageProvider(get<StorageProvider>()),
+            importedAccountPublisher = publisherFor(accountManager, FailingCommitStorageProvider(get())),
             localFoldersCreator = get(),
             clock = get(),
             generalSettingsManager = get(),
@@ -260,6 +271,100 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         assertThat(images.discarded).isEmpty()
     }
 
+    @Test
+    fun `unsupported existing database bytes are preserved and account preferences remain unpublished`() = runTest {
+        val manager = get<LegacyAccountManager>()
+        val id = AccountIdFactory.create()
+        val account = createValidatedAccount(id).copy(
+            folders = listOf(ValidatedSettings.Folder("INBOX", mapOf("syncEnabled" to true))),
+        )
+        val files = get<StorageFilesProviderFactory>().createStorageFilesProvider(id)
+        val databaseFile = files.getDatabaseFile()
+        check(databaseFile.parentFile?.isDirectory == true || databaseFile.parentFile?.mkdirs() == true)
+        SQLiteDatabase.openOrCreateDatabase(databaseFile, null).use { database ->
+            database.execSQL("CREATE TABLE sentinel (value TEXT)")
+            database.execSQL("INSERT INTO sentinel VALUES ('preserved')")
+            database.version = 93
+        }
+        val originalBytes = databaseFile.readBytes()
+        var publications = 0
+        val writer = avatarWriter(
+            manager,
+            RecordingImportedAvatarRepository(),
+            publisher = ImportedAccountPublisher { _, _ -> publications++ },
+            localFoldersCreator = realLocalFoldersCreator(manager),
+        )
+
+        assertFailure { writer.write(account) }.isInstanceOf<SQLiteException>()
+
+        assertThat(databaseFile.readBytes().contentEquals(originalBytes)).isEqualTo(true)
+        assertThat(publications).isEqualTo(0)
+        assertThat(manager.findAll()).isEmpty()
+        assertThat(get<StorageProvider>().storage.getAll().keys.any { it.startsWith("$id.") }).isEqualTo(false)
+        assertThat(get<LocalStoreProvider>().existingInstance(id)).isNull()
+    }
+
+    @Test
+    fun `retry after failed publication reuses the intended POP account and local role folders`() = runTest {
+        val manager = get<LegacyAccountManager>()
+        val id = AccountIdFactory.create()
+        val validated = createValidatedAccount(id)
+        val account = validated.copy(incoming = validated.incoming.copy(type = "pop3"))
+        val attempts = mutableListOf<LegacyAccount>()
+        val publisher = publisherFor(manager, get())
+        val writer = avatarWriter(
+            manager,
+            RecordingImportedAvatarRepository(),
+            publisher = ImportedAccountPublisher { prepared, pending ->
+                attempts += prepared
+                if (attempts.size == 1) error("Synthetic publication failure")
+                publisher.publishImportedAccount(prepared, pending)
+            },
+            localFoldersCreator = realLocalFoldersCreator(manager),
+        )
+
+        assertFailure { writer.write(account) }.isInstanceOf<IllegalStateException>()
+        assertThat(manager.findAll()).isEmpty()
+        assertThat(get<LocalStoreProvider>().existingInstance(id)).isNull()
+
+        val result = writer.write(account)
+
+        fun roles(saved: LegacyAccount) = listOf(saved.draftsFolderId, saved.sentFolderId, saved.trashFolderId)
+        assertThat(result.second.uuid).isEqualTo(id.toString())
+        assertThat(attempts.map { it.id }).isEqualTo(listOf(id, id))
+        assertThat(roles(attempts[0]).all { it != null && it > 0 }).isEqualTo(true)
+        assertThat(roles(attempts[1])).isEqualTo(roles(attempts[0]))
+        assertThat(manager.findAll().map { it.id }).isEqualTo(listOf(id))
+        val store = get<LocalStoreProvider>().getInstance(id)
+        val folderCount = store.database.execute(false) { database ->
+            database.rawQuery("SELECT COUNT(*) FROM folders WHERE local_only = 1", null).use {
+                check(it.moveToFirst())
+                it.getInt(0)
+            }
+        }
+        assertThat(folderCount).isEqualTo(4)
+    }
+
+    @Test
+    fun `mail service activation failure retains the published import result and preferences`() = runTest {
+        val manager = get<LegacyAccountManager>()
+        val id = AccountIdFactory.create()
+        val account = createValidatedAccount(id).copy(
+            folders = listOf(ValidatedSettings.Folder("INBOX", mapOf("syncEnabled" to true))),
+        )
+        val writer = avatarWriter(
+            manager,
+            RecordingImportedAvatarRepository(),
+            activateServices = { error("Synthetic activation failure") },
+        )
+
+        val result = writer.write(account)
+
+        assertThat(result.second.uuid).isEqualTo(id.toString())
+        assertThat(manager.findAll().map { it.id }).isEqualTo(listOf(id))
+        assertThat(get<StorageProvider>().storage.getStringOrNull("$id.INBOX.syncEnabled")).isEqualTo("true")
+    }
+
     private fun imageAccount(id: AccountId): ValidatedSettings.Account {
         val account = createValidatedAccount(id)
         return account.copy(
@@ -272,16 +377,32 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         manager: LegacyAccountManager,
         images: AvatarImageRepository,
         storage: StorageProvider = get(),
+        publisher: ImportedAccountPublisher = publisherFor(manager, storage),
+        localFoldersCreator: SpecialLocalFoldersCreator = get(),
+        activateServices: () -> Unit = {},
     ) = AccountSettingsWriter(
         accountManager = manager,
-        storageProvider = storage,
-        localFoldersCreator = get(),
+        importedAccountPublisher = publisher,
+        localFoldersCreator = localFoldersCreator,
         clock = get(),
         generalSettingsManager = get(),
         serverSettingsDtoSerializer = get(),
         avatarImageRepository = images,
         context = get(),
+        activateServices = activateServices,
     )
+
+    private fun publisherFor(manager: LegacyAccountManager, storage: StorageProvider) =
+        ImportedAccountPublisher { account, pending ->
+            // The production data source commits both sets of values in one editor.
+            val editor = storage.createStorageEditor()
+            pending.forEach { (key, value) -> editor.putString(key, value) }
+            check(editor.commit()) { "Synthetic publication failure" }
+            manager.create(account)
+        }
+
+    private fun realLocalFoldersCreator(manager: LegacyAccountManager) =
+        SpecialLocalFoldersCreator(manager, get<LocalStoreProvider>(), get())
 
     private fun createValidatedAccount(accountId: AccountId): ValidatedSettings.Account {
         val serverSettings = mapOf<String, Any?>(

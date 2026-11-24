@@ -3,6 +3,7 @@ package app.smallthings.email.app.common.account.data
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -12,6 +13,7 @@ import app.smallthings.email.core.android.account.AccountDefaultsProvider.Compan
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.legacy.preferences.ImportedAccountPublisher
 
 @Suppress("TooManyFunctions")
 internal class DefaultLegacyAccountManager(
@@ -20,7 +22,7 @@ internal class DefaultLegacyAccountManager(
     private val accountDisplayOrderManager: AccountDisplayOrderManager,
     private val accountFolderUpdater: AccountFolderUpdater,
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : LegacyAccountManager {
+) : LegacyAccountManager, ImportedAccountPublisher {
 
     override fun observeAll(): Flow<List<LegacyAccount>> = observeLoadedAccounts()
         .map { accounts -> accounts.filter { it.isFinishedSetup } }
@@ -77,6 +79,18 @@ internal class DefaultLegacyAccountManager(
         }
     }
 
+    override suspend fun publishImportedAccount(
+        account: LegacyAccount,
+        pendingFolderSettings: Map<String, String?>,
+    ) {
+        withContext(backgroundDispatcher + NonCancellable) {
+            saveAccount(account.id, pendingFolderSettings) { existingAccount ->
+                require(existingAccount == null) { "Imported account already exists" }
+                account
+            }
+        }
+    }
+
     override suspend fun update(
         accountId: AccountId,
         transform: (LegacyAccount) -> LegacyAccount,
@@ -95,6 +109,7 @@ internal class DefaultLegacyAccountManager(
      */
     private fun saveAccount(
         accountId: AccountId,
+        pendingFolderSettings: Map<String, String?> = emptyMap(),
         createAccount: (LegacyAccount?) -> LegacyAccount?,
     ): LegacyAccount? {
         val (savedAccount, isDisplayCountChanged) = synchronized(accountLock) {
@@ -104,7 +119,7 @@ internal class DefaultLegacyAccountManager(
             require(account.id == accountId) { "Account ID must not change: $accountId -> ${account.id}" }
 
             val assignedAccount = ensureAssignedAccountNumber(account)
-            accountStorage.save(assignedAccount)
+            accountStorage.save(assignedAccount, pendingFolderSettings)
             // Cache what was stored, not what was passed in, so the in-memory account matches storage
             val storedAccount = checkNotNull(accountStorage.getById(assignedAccount.id)) {
                 "Account ${assignedAccount.id} was not found right after saving it"

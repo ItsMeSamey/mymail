@@ -49,9 +49,10 @@ internal class LegacyAccountLocalDataSource(
     }
 
     @Synchronized
-    override fun save(account: LegacyAccount) {
+    override fun save(account: LegacyAccount, pendingFolderSettings: Map<String, String?>) {
         val editor = storageProvider.createStorageEditor()
         accountStorageHandler.save(account, storageProvider.storage, editor)
+        pendingFolderSettings.forEach { (key, value) -> editor.putString(key, value) }
         check(editor.commit()) { "Failed to save account settings" }
     }
 

@@ -195,7 +195,7 @@ val preferencesModule = module {
         @OptIn(ExperimentalTime::class)
         AccountSettingsWriter(
             accountManager = get(),
-            storageProvider = get(),
+            importedAccountPublisher = get(),
             localFoldersCreator = get(),
             clock = get(),
             serverSettingsDtoSerializer = get(),
