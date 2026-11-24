@@ -1,4 +1,19 @@
-# Consistent screens, dialogs and Compose
+# Shared Email dropdowns and composer fields
+
+The optimized FOSS debug app from `5475cae35052` is installed on CM as
+**0.1.0/code 4**. The in-place update preserved the signer, UID, original
+first-install record, data directory identities and foreground focus.
+
+The pinned SmallThingz library adds an Email section. Browsing a list is
+reversible. Choosing an option applies it, and Back or outside dismissal keeps
+the previous value. Folder choices preserve an unavailable stored value until
+the user selects a replacement. Compose From resolves the account and identity
+again before it changes a draft. The app also uses the library's joined Subject
+and recipient fields and its recipient row styling. All 34 focused host cases
+passed. The 20 physical Email runs at 224 and 360 dp included the full sender
+addresses and the filled Subject editor. [Verification record](shared-email-dropdowns.md)
+
+## Previous screen, dialog and Compose consistency
 
 The optimized build from `9bd8a698c7671e2bae5eceba512c1aff0daca4e4` is installed
 on CM, still **0.1.0/code 4**. Its signer, UID, first-install record and app data
