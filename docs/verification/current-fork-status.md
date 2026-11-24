@@ -1,5 +1,34 @@
 # Current fork status
 
+Email remains **0.1.0**, version code **4**. The optimized build from
+Candidate 10, `9bd8a698c7671e2bae5eceba512c1aff0daca4e4`, tree
+`73b5023bfbead911f23a9cc3a5b93934eab7de2a`, is installed on CM. The signed
+APK is **13,247,533 bytes**. The update preserved the signer, UID,
+first-install timestamp and app data directory identities. The app was not
+launched for QA.
+
+Compose uses native joined Subject and recipient fields and a clean body edge.
+The drawer and reader adapt to narrow viewports. Settings use consistent folder,
+identity, and dialog controls, with retry feedback for Special Folders and
+sender validation before Save. Notification actions hand drag input to the
+list's drag helper. Setup, validation and import use shared native
+page, toolbar and status components. Shared modal styling now reaches reader
+context actions, recipient popups, archive setup, destructive confirmations,
+credential and certificate prompts, and dialog close controls and footers.
+
+The physical review covered Compose fields and recipient popups, the reader’s
+native link menu, archive setup, quote editing, account/avatar confirmations
+and synthetic certificate and credential sheets. Account Name, Compose and
+Archive setup passed at 224 and 360dp on the isolated build. The QA packages
+were removed from DC and its existing accessibility inversion was preserved.
+The final Account Name host checks passed, including draft and selection
+restoration. For exact revisions,
+artifacts and unexercised states,
+see the [UI consistency verification](ui-consistency-audit.md) and
+[modal theme coverage](ui-modal-coverage.md).
+
+## Previous account settings, folders and Agent access
+
 Email remains **0.1.0**, version code **4**. The installed optimized FOSS
 debug app was built from `85a216f64d29`. Its signed APK is **13,218,863 bytes**.
 CM received an in-place update with its signer, UID, original first-install

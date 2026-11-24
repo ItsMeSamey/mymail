@@ -1,0 +1,91 @@
+Source file	Matched lines	Reviewed ownership
+app-common/src/main/kotlin/app/smallthings/email/app/common/core/ui/AppCommonCoreUiModule.kt	1	Dependency injection, settings keys and events that do not open a window
+core/preference/api/src/commonMain/kotlin/app/smallthings/email/core/preference/display/miscSettings/DisplayMiscSettingsPreferenceManager.kt	1	Dependency injection, settings keys and events that do not open a window
+core/ui/setting/impl-dialog/src/main/kotlin/app/smallthings/email/core/ui/setting/dialog/DialogSettingViewProvider.kt	9	Shared themed sheet actions and settings editor windows
+core/ui/theme/api/src/main/kotlin/app/smallthings/email/core/ui/theme/api/ReverbSheetActions.kt	3	Shared themed sheet actions and settings editor windows
+feature/account/edit/src/main/kotlin/app/smallthings/email/compat/feature/account/edit/ui/server/settings/save/NativeSaveStateContent.kt	1	Inline motion or lifecycle helper that does not open a window
+feature/account/server/certificate/src/main/kotlin/app/smallthings/email/compat/feature/account/server/certificate/ui/ServerCertificateErrorScreen.kt	12	Certificate warning and advanced details in the shared sheet
+feature/account/server/settings/src/main/kotlin/app/smallthings/email/compat/feature/account/server/settings/ui/common/NativeServerChoiceField.kt	18	Native setup or server field dropdown
+feature/account/server/validation/src/main/kotlin/app/smallthings/email/compat/feature/account/server/validation/ui/ValidationItemTransition.kt	1	Inline motion or lifecycle helper that does not open a window
+feature/account/settings/impl/src/main/kotlin/app/smallthings/email/feature/account/settings/impl/ui/general/DefaultAccountAvatarEditor.kt	1	Avatar action sheets
+feature/account/settings/impl/src/main/kotlin/app/smallthings/email/feature/account/settings/impl/ui/general/components/AccountAvatarEditorSheet.kt	6	Avatar action sheets
+feature/account/setup/src/main/kotlin/app/smallthings/email/compat/feature/account/setup/ui/NativeSetupChoiceField.kt	18	Native setup or server field dropdown
+feature/account/setup/src/main/kotlin/app/smallthings/email/compat/feature/account/setup/ui/NativeSetupStateContent.kt	1	Inline motion or lifecycle helper that does not open a window
+feature/account/setup/src/main/kotlin/app/smallthings/email/compat/feature/account/setup/ui/autodiscovery/NativeDiscoveryReveal.kt	1	Inline motion or lifecycle helper that does not open a window
+feature/debug-settings/src/main/kotlin/app/smallthings/email/feature/debug/settings/SecretDebugSettingsScreen.kt	7	Debug radio-choice and unsaved-flag windows
+feature/mail/message/composer/internal/src/main/kotlin/app/smallthings/email/feature/mail/message/composer/internal/dialog/SentFolderNotFoundConfirmationDialog.kt	9	Compose missing Sent folder sheet
+feature/mail/message/composer/internal/src/main/kotlin/app/smallthings/email/feature/mail/message/composer/internal/dialog/SentFolderNotFoundConfirmationDialogFragment.kt	4	Compose missing Sent folder sheet
+feature/mail/message/list/api/src/main/kotlin/app/smallthings/email/feature/mail/message/list/ui/dialog/SetupArchiveFolderDialogContract.kt	1	Dependency injection, settings keys and events that do not open a window
+feature/mail/message/list/internal/src/main/kotlin/app/smallthings/email/feature/mail/message/list/internal/FeatureMessageListModule.kt	1	Dependency injection, settings keys and events that do not open a window
+feature/mail/message/list/internal/src/main/kotlin/app/smallthings/email/feature/mail/message/list/internal/ui/dialog/NativeArchiveFolderDialogView.kt	3	Archive setup sheet
+feature/mail/message/list/internal/src/main/kotlin/app/smallthings/email/feature/mail/message/list/internal/ui/dialog/SetupArchiveFolderDialogFragment.kt	14	Archive setup sheet
+feature/mail/message/list/internal/src/main/kotlin/app/smallthings/email/feature/mail/message/list/internal/ui/dialog/SetupArchiveFolderDialogViewModel.kt	3	Dependency injection, settings keys and events that do not open a window
+feature/mail/message/reader/api/src/androidMain/kotlin/app/smallthings/email/feature/mail/message/reader/api/ui/component/organism/NativeReaderStyles.kt	5	Message reader action sheet
+feature/mail/message/reader/api/src/commonMain/kotlin/app/smallthings/email/feature/mail/message/reader/api/ui/MessageReaderViewContract.kt	1	Dependency injection, settings keys and events that do not open a window
+feature/mail/message/reader/impl/src/androidMain/kotlin/app/smallthings/email/feature/mail/message/reader/impl/ui/molecule/DefaultMessageReaderBottomSheet.kt	1	Message reader action sheet
+feature/mail/message/reader/impl/src/commonMain/kotlin/app/smallthings/email/feature/mail/message/reader/impl/ui/MessageReaderViewModel.kt	2	Dependency injection, settings keys and events that do not open a window
+feature/mcp/impl/src/main/kotlin/app/smallthings/email/feature/mcp/ui/McpConsentActivity.kt	3	MCP policy, consent, review or recovery sheets
+feature/mcp/impl/src/main/kotlin/app/smallthings/email/feature/mcp/ui/McpNativeSheet.kt	6	MCP policy, consent, review or recovery sheets
+feature/mcp/impl/src/main/kotlin/app/smallthings/email/feature/mcp/ui/McpOperationReviewSheet.kt	2	MCP policy, consent, review or recovery sheets
+feature/mcp/impl/src/main/kotlin/app/smallthings/email/feature/mcp/ui/McpRecoverySheet.kt	2	MCP policy, consent, review or recovery sheets
+feature/mcp/impl/src/main/kotlin/app/smallthings/email/feature/mcp/ui/McpSettingsActivity.kt	2	MCP policy, consent, review or recovery sheets
+feature/migration/qrcode/src/main/kotlin/app/smallthings/email/compat/feature/migration/qrcode/ui/QrCodeScannerActivity.kt	2	QR permission rationale and external OS permission request
+feature/navigation/drawer/dropdown/src/main/kotlin/app/smallthings/email/feature/navigation/drawer/dropdown/ui/NativeDrawerView.kt	1	Inline motion or lifecycle helper that does not open a window
+feature/notification/api/src/androidMain/kotlin/app/smallthings/email/feature/notification/api/ui/NativeInAppNotificationScaffold.kt	1	In-app notification errors sheet and entry
+feature/notification/api/src/androidMain/kotlin/app/smallthings/email/feature/notification/api/ui/dialog/NativeErrorNotificationsSheet.kt	5	In-app notification errors sheet and entry
+feature/notification/impl/src/androidMain/kotlin/app/smallthings/email/feature/notification/impl/ui/dialog/ErrorNotificationsDialogFragment.kt	4	In-app notification errors sheet and entry
+feature/onboarding/permissions/src/main/kotlin/app/smallthings/email/compat/feature/onboarding/permissions/ui/NativePermissionActions.kt	1	Inline motion or lifecycle helper that does not open a window
+feature/settings/import/src/main/kotlin/app/smallthings/email/compat/feature/settings/import/ui/PasswordPromptDialogFragment.kt	9	Backup password sheet
+feature/settings/import/src/main/kotlin/app/smallthings/email/compat/feature/settings/import/ui/SettingsImportViewModel.kt	2	Dependency injection, settings keys and events that do not open a window
+legacy/ui/base/src/main/java/app/smallthings/email/legacy/ui/base/toolbar/NativeMailMenu.kt	1	Native menu with Android menu data or actions
+legacy/ui/base/src/main/java/app/smallthings/email/legacy/ui/base/toolbar/NativeMailToolbar.kt	3	Native menu with Android menu data or actions
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/ManageIdentities.kt	1	Identity management native options and edit entry
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/MessageCompose.java	30	Compose native identity and draft windows, native attachment menu backed by platform menu data
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/compose/AttachmentPresenter.java	8	Compose attachment/document request, native waiting window and external Android picker
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/compose/NativeCryptoDialogFragment.kt	2	Compose native crypto sheets and associated presenter
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/compose/PgpEnabledErrorDialog.java	3	Compose native crypto sheets and associated presenter
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/compose/PgpEncryptDescriptionDialog.java	3	Compose native crypto sheets and associated presenter
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/compose/PgpInlineDialog.java	4	Compose native crypto sheets and associated presenter
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/compose/PgpSignOnlyDialog.java	4	Compose native crypto sheets and associated presenter
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/compose/RecipientMvpView.kt	4	Dependency injection, settings keys and events that do not open a window
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/compose/RecipientPresenter.kt	11	Compose native crypto sheets and associated presenter
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/fragment/AttachmentDownloadDialogFragment.java	4	Reader attachment sheets, download progress and external destination or viewer
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/fragment/ConfirmationDialogFragment.java	10	Mail confirmations, native base sheet, folder settings, inbox or notification entry
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/fragment/NativeLegacyDialogSheet.kt	10	Mail confirmations, native base sheet, folder settings, inbox or notification entry
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/fragment/ProgressDialogFragment.kt	3	Compose attachment/document request, native waiting window and external Android picker
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/compose/NativeComposerMenu.kt	1	Native menu with Android menu data or actions
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/compose/NativeComposerPromptSheet.kt	7	Compose prompt sheet
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/compose/NativeComposerToolbar.kt	3	Native menu with Android menu data or actions
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/compose/NativeManagedComposerDialogBuilder.kt	4	Compose native identity and draft windows, native attachment menu backed by platform menu data
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/compose/NativeRecipientPopupChrome.kt	1	Native-styled recipient completion or alternate popup with Android positioning and keyboard handling
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/managefolders/FolderSettingsFragment.kt	3	Mail confirmations, native base sheet, folder settings, inbox or notification entry
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/managefolders/FolderSettingsViewModel.kt	1	Dependency injection, settings keys and events that do not open a window
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messagedetails/MessageDetailsFragment.kt	4	Reader details sheet
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messagedetails/MessageDetailsSheet.kt	5	Reader details sheet
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messagelist/LegacyMessageListFragment.kt	11	Mail confirmations, native base sheet, folder settings, inbox or notification entry
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/AttachmentController.kt	1	Reader attachment sheets, download progress and external destination or viewer
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/AttachmentDisplayController.kt	1	Reader attachment sheets, download progress and external destination or viewer
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/AttachmentListModalBottomSheet.kt	2	Reader attachment sheets, download progress and external destination or viewer
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageContainerView.kt	1	Reader native WebView context menu, inline crypto state, sheets, account crypto navigation
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageCryptoPresenter.java	2	Reader native WebView context menu, inline crypto state, sheets, account crypto navigation
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageViewFragment.kt	20	Reader native WebView context menu, inline crypto state, sheets, account crypto navigation
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/NativeReaderMenu.kt	3	Native menu with Android menu data or actions
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/notification/DeleteConfirmationActivity.kt	2	Mail confirmations, native base sheet, folder settings, inbox or notification entry
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/AccountCryptoPrompt.kt	4	Account crypto preference and native provider/operation sheets
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/AccountNameDialogFragment.kt	13	Native account-name editor
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/AccountSelectionSpinner.kt	11	Account picker shared dropdown
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/AccountSettingsFragment.kt	11	Account preference dialog dispatch and native list/editor branches
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/AutocryptPreferEncryptDialogFragment.kt	3	Account crypto preference and native provider/operation sheets
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/AutocryptPreferEncryptPreference.kt	2	Account crypto preference and native provider/operation sheets
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/OpenPgpAppSelectDialog.java	5	Account crypto preference and native provider/operation sheets
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/VibrationDialogFragment.kt	4	Account vibration preference and shared settings sheet
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/VibrationNativeSheet.kt	6	Account vibration preference and shared settings sheet
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/account/VibrationPreference.kt	1	Account vibration preference and shared settings sheet
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/general/GeneralSettingsFragment.kt	7	General preferences, native dropdown, choices and time editor
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/general/ReverbPreferenceDropdown.kt	1	General preferences, native dropdown, choices and time editor
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/general/ReverbPreferenceSheet.kt	7	General preferences, native dropdown, choices and time editor
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/general/ReverbPreferences.kt	1	General preferences, native dropdown, choices and time editor
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/settings/general/ReverbTimePreference.kt	1	General preferences, native dropdown, choices and time editor
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/view/HighlightDialogFragment.java	3	Legacy dialog base/accessor used by native subclasses
+legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/view/RecipientSelectView.java	9	Native-styled recipient completion or alternate popup with Android positioning and keyboard handling
+library/token-auto-complete/src/main/java/com/tokenautocomplete/TokenCompleteTextView.java	1	Native-styled recipient completion or alternate popup with Android positioning and keyboard handling
