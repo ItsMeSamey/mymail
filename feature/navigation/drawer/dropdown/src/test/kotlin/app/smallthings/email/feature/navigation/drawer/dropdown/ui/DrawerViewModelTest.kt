@@ -520,6 +520,17 @@ internal class DrawerViewModelTest {
         }
     }
 
+    @Test
+    fun `manage folders opens the selected mailbox and ignores a stale row`() = runMviTest {
+        val initial = State(accounts = listOf(MAIL_DISPLAY_ACCOUNT).toImmutableList(), selectedAccountId = MAIL_DISPLAY_ACCOUNT.id)
+        val subject = createTestSubject(initialState = initial, displayAccountsFlow = flow { emit(listOf(MAIL_DISPLAY_ACCOUNT)) })
+        val turbines = turbinesWithInitialStateCheck(subject, initial)
+        subject.event(Event.OnManageFoldersClick(AccountIdFactory.create()))
+        turbines.effectTurbine.expectNoEvents()
+        subject.event(Event.OnManageFoldersClick(MAIL_DISPLAY_ACCOUNT.id))
+        turbines.assertThatAndEffectTurbineConsumed { isEqualTo(Effect.OpenManageFolders(MAIL_DISPLAY_ACCOUNT.id)) }
+    }
+
     private fun createTestSubject(
         initialState: State = State(),
         folderTreeDispatcher: CoroutineDispatcher = mainDispatcher.testDispatcher,

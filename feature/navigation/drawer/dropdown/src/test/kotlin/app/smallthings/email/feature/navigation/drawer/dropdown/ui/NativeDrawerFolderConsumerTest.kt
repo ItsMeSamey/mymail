@@ -17,6 +17,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -29,6 +30,7 @@ import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import org.junit.Assert.*
@@ -57,6 +59,31 @@ class NativeDrawerFolderConsumerTest {
         unreadMessageCount = 0, starredMessageCount = 0, hasError = false,
     )
     private val initial = DrawerContract.State(accounts = persistentListOf(account), selectedAccountId = account.id)
+
+    @Test fun `manage folders targets the displayed mailbox and is absent from picker and unified panes`() {
+        withDrawer(listOf(tree("root")), scale = 0f) { f ->
+            val other = account.copy(id = AccountIdFactory.create())
+            val unified = UnifiedDisplayAccount(0, 0, false)
+            val state = f.state.copy(accounts = persistentListOf(account, other, unified))
+            val label = f.drawer.context.getString(
+                app.smallthings.email.feature.navigation.drawer.dropdown.R.string.navigation_drawer_dropdown_action_manage_folders,
+            )
+            fun button() = f.drawer.descendants.singleOrNull { it.contentDescription == label }
+            f.drawer.render(state)
+            val first = requireNotNull(button())
+            first.performClick()
+            assertEquals(DrawerContract.Event.OnManageFoldersClick(account.id), f.events.single())
+            f.drawer.render(state.copy(selectedAccountId = other.id))
+            first.performClick()
+            requireNotNull(button()).performClick()
+            assertEquals(listOf(DrawerContract.Event.OnManageFoldersClick(account.id),
+                DrawerContract.Event.OnManageFoldersClick(other.id)), f.events)
+            f.drawer.render(state.copy(showAccountSelection = true))
+            assertNull(button())
+            f.drawer.render(state.copy(selectedAccountId = unified.id))
+            assertNull(button())
+        }
+    }
 
     @Test fun `two arrow clicks before layout resolve current logical toggle`() {
         withDrawer(listOf(tree("root", listOf(tree("child"))))) { f ->
