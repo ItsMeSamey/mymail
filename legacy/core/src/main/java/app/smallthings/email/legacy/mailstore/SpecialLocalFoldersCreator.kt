@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.mailstore
 
 import android.database.sqlite.SQLiteDatabase
-import app.smallthings.email.compat.legacy.mailstore.toDatabaseFolderType
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mailstore.folder.OutboxFolderStorage
 import app.smallthings.email.core.android.account.LegacyAccount

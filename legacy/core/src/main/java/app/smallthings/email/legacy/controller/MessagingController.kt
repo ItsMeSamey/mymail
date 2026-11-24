@@ -1457,7 +1457,7 @@ class MessagingController internal constructor(
             val savedId = checkNotNull(saveDraft(accountId, message, draftId, subject)) { "Draft was not saved" }
             localStoreProvider.getInstance(accountId).database.execute(true) { db ->
                 db.execSQL("INSERT OR REPLACE INTO compose_draft_revision(draft_id,root,revision) SELECT id,message_part_id,? FROM messages WHERE id = ?",
-                    arrayOf(revision, savedId))
+                    arrayOf<Any>(revision, savedId))
             }
             savedId
         }
