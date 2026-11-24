@@ -508,7 +508,8 @@ class IncomingServerSettingsViewModelTest {
         subject.event(Event.OnNextClicked)
         turbines.awaitStateItem()
 
-        assertThat(repository.getState().authorizationState?.value).isEqualTo(null)
+        assertThat(repository.getState().authorizationState)
+            .isEqualTo(app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState(null))
         assertThat(saved.authorizationState?.value).isEqualTo("saved-token-state")
         assertThatAndMviTurbinesConsumed(turbines.awaitEffectItem(), turbines) { isEqualTo(Effect.NavigateNext) }
     }
