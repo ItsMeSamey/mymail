@@ -7,6 +7,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import androidx.core.content.FileProvider
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -46,8 +49,34 @@ class AvatarSaveBehaviorTest {
             } else click(host, decor, name)
             return popup(host) as ViewGroup
         }
-        fun close(sheet: ViewGroup, key: String) {
-            click(host, sheet, string(key))
+        fun close(sheet: ViewGroup, key: String, captureId: String? = null) {
+            val actionName = string(key)
+            var swipes = 0
+            while (capture.onMain { label(sheet, actionName) == null } && swipes < 8) {
+                val down = SystemClock.uptimeMillis()
+                for (step in 0..12) {
+                    val action = when (step) {
+                        0 -> MotionEvent.ACTION_DOWN
+                        12 -> MotionEvent.ACTION_UP
+                        else -> MotionEvent.ACTION_MOVE
+                    }
+                    capture.onMain {
+                        IsolatedVisualDisplay.beforeLocalInput(host, sheet)
+                        val y = sheet.height * (0.78f - 0.4f * step / 12f)
+                        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, sheet.width * 0.5f, y, 0)
+                        try {
+                            e.source = InputDevice.SOURCE_TOUCHSCREEN
+                            check(sheet.dispatchTouchEvent(e))
+                        } finally { e.recycle() }
+                    }
+                    if (step != 12) SystemClock.sleep(16)
+                }
+                swipes++
+                instrumentation.waitForIdleSync()
+            }
+            check(capture.onMain { label(sheet, actionName) != null }) { "Avatar action unreachable after sheet scrolling" }
+            if (captureId != null) capture.captureViewWindow(host, sheet, captureId)
+            click(host, sheet, actionName)
             until("closed profile editor") { capture.onMain { !sheet.isAttachedToWindow && host.window.decorView.hasWindowFocus() } }
         }
         fun reopen() {
@@ -70,12 +99,20 @@ class AvatarSaveBehaviorTest {
             } }.first()
         }
         click(host, colorSheet, swatch)
-        close(colorSheet, save)
+        close(colorSheet, save, "avatar-color-save-visible")
         until("saved account color") { profile().color == Color.parseColor(swatch) }
         reopen()
         val checkedColor = open(color)
         until("active swatch") { capture.onMain { label(checkedColor, swatch)?.isSelected == true } }
-        close(checkedColor, cancel)
+        val alternate = capture.onMain {
+            checkedColor.descendants.first { v ->
+                visible(v) && v.contentDescription?.toString()?.matches(Regex("#[A-F0-9]{6}")) == true &&
+                    v.contentDescription.toString() != swatch
+            }.contentDescription.toString()
+        }
+        click(host, checkedColor, alternate)
+        close(checkedColor, cancel, "avatar-color-cancel-visible")
+        check(profile().color == Color.parseColor(swatch))
 
         val monogram = open(pencil)
         capture.onMain {
@@ -91,12 +128,14 @@ class AvatarSaveBehaviorTest {
 
         val icon = mode("account_settings_avatar_mode_icon")
         click(host, icon, "Star")
-        close(icon, save)
+        close(icon, save, "avatar-icon-save-visible")
         until("saved star icon") { profile().avatar.let { it.avatarType == AvatarTypeDto.ICON && it.avatarIconName == "star" } }
         reopen()
         val checkedIcon = open(pencil)
         until("selected star icon") { capture.onMain { label(checkedIcon, "Star")?.isSelected == true } }
-        close(checkedIcon, cancel)
+        click(host, checkedIcon, "Person")
+        close(checkedIcon, cancel, "avatar-icon-cancel-visible")
+        check(profile().avatar.avatarIconName == "star")
 
         val image = mode("account_settings_avatar_mode_image")
         val directory = File(context.cacheDir, "captureImage")
