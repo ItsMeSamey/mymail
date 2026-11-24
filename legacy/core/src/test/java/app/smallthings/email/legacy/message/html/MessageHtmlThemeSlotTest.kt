@@ -24,6 +24,28 @@ class MessageHtmlThemeSlotTest {
     )
 
     @Test
+    fun `blocked reader policy precedes authored style and image content`() {
+        val authored = "<style>div { background-image: url(https://probe.invalid/image) }</style>"
+        val local = "<img src=\"cid:attached-image\">"
+        val original = "<!doctype html><html><head>$authored</head><body>$local</body></html>"
+        val projected = requireNotNull(MessageHtmlThemeSlot.projectReader(original, "canvas", false) { "" })
+        val policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"img-src cid: data:\">"
+        assertTrue(projected.contains("<head>$policy<style>canvas</style>$authored"))
+        assertTrue(projected.contains(local))
+
+        val allowed = requireNotNull(MessageHtmlThemeSlot.projectReader(original, "canvas", true) { "" })
+        assertEquals(allowed, projected.replace(policy, ""))
+        assertFalse(allowed.contains(policy))
+    }
+
+    @Test
+    fun `unrecognized reader shell cannot affirm image policy`() {
+        val invalid = "<html><body><head></head><img src=\"https://probe.invalid/image\"></body></html>"
+        assertEquals(null, MessageHtmlThemeSlot.projectReader(invalid, "canvas", false) { "" })
+        assertEquals(null, MessageHtmlThemeSlot.projectReader(invalid, "canvas", true) { "" })
+    }
+
+    @Test
     fun `reader canvas precedes authored styles and only generated plain text gets its extra defaults`() {
         val body = """<body style="background:#fff;padding:24px"><p>Author</p></body>"""
         val html = "<html><head><style>body {margin:12px}</style></head>$body</html>"
