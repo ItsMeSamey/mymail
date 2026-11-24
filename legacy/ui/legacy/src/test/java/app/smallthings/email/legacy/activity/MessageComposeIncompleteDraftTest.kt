@@ -24,6 +24,7 @@ import app.smallthings.email.feature.notification.api.sender.NotificationSender
 import app.smallthings.email.legacy.controller.push.PushController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import android.os.AsyncTask
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
@@ -54,6 +55,7 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.test.R as TestR
 import java.io.IOException
+import java.util.concurrent.Executor
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.After
@@ -64,6 +66,7 @@ import org.koin.dsl.module
 import org.mockito.kotlin.*
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
@@ -524,6 +527,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
 
     @Test
     fun sentFolderConfirmationAppliesOnlyToOneAttemptForItsAccount() {
+        scheduleRecoveryOnTestWorker()
         whenever(accounts.findById(accountId)).thenReturn(account.copy(isUploadSentMessages = true, sentFolderId = null))
         val controller = start()
         try {
@@ -563,6 +567,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
 
     @Test
     fun coldComposerShowsOutstandingUnsavedAttemptAndDoesNotSendOnReopenOrBack() {
+        scheduleRecoveryOnTestWorker()
         val action = app.smallthings.email.legacy.mailstore.ComposeAction("orphan", "earlier editor", null, "prepared")
         whenever(mail.composerRecovery(eq(accountId), anyOrNull(), anyOrNull(), anyOrNull())).thenReturn(listOf(action))
         val controller = start()
@@ -605,6 +610,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
 
     @Test
     fun failedOutboxWriteKeepsEditedDraftAndDoesNotMarkItReplied() {
+        scheduleRecoveryOnTestWorker()
         val controller = start()
         val activity = controller.get()
         sessions.single().local(complete())
@@ -734,6 +740,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
 
     @Test
     fun pendingInitialSaveSurvivesRotationAndSendUsesAcknowledgedDraftId() {
+        scheduleRecoveryOnTestWorker()
         val context = ApplicationProvider.getApplicationContext<Application>()
         val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_COMPOSE)
             .putExtra(MessageCompose.EXTRA_ACCOUNT, accountId.toString())
@@ -755,11 +762,13 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             drainTasks()
             assertFalse(controller.get().isFinishing)
             verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
-            verify(mail).saveComposerDraft(eq(accountId), same(first), isNull(), isNull(), any())
+            val savedRevision = argumentCaptor<String>()
+            verify(mail).saveComposerDraft(eq(accountId), same(first), isNull(), isNull(), savedRevision.capture())
 
             controller.get().performSendAfterChecks()
             drainTasks()
             assertTrue(controller.get().isFinishing)
+            verify(mail).prepareComposerSend(eq(accountId), any(), any(), eq(83L), eq(savedRevision.firstValue))
             verify(mail).queueComposerSend(eq(accountId), any(), any(), any(), isNull())
             verify(mail).finishComposerSend(eq(accountId), any())
         } finally {
@@ -807,6 +816,21 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         verify(mail, never()).deleteDraft(any(), any())
         verify(mail, never()).deleteDraftSkippingTrashFolder(any(), any())
         verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
+    }
+
+    private var originalAsyncTaskExecutor: Executor? = null
+
+    // SDK 28 uses this executor for static AsyncTask.execute(Runnable). Robolectric's legacy
+    // shadow sends instance AsyncTasks to its background scheduler but leaves the static overload real.
+    private fun scheduleRecoveryOnTestWorker() {
+        originalAsyncTaskExecutor = ReflectionHelpers.getStaticField(AsyncTask::class.java, "sDefaultExecutor")
+        val scheduler = Robolectric.getBackgroundThreadScheduler()
+        ReflectionHelpers.setStaticField(AsyncTask::class.java, "sDefaultExecutor", Executor { scheduler.post(it) })
+    }
+
+    @After
+    fun restoreAsyncTaskExecutor() {
+        originalAsyncTaskExecutor?.let { ReflectionHelpers.setStaticField(AsyncTask::class.java, "sDefaultExecutor", it) }
     }
 
     private fun drainTasks() {
