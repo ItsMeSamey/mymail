@@ -72,13 +72,18 @@ class ReaderLinkPopupCaptureTest {
                     ViewCompat.requestApplyInsets(frame)
                     val reader = checkNotNull(frame.findViewById<MessageWebView>(R.id.message_content))
                     content.assertSafe()
-                    reader.loadDataWithBaseURL(null, DOCUMENT, "text/html", "UTF-8", null)
                     reader
                 }
 
                 val ownerDecor = activity.window.decorView
-                await("reader WebView") {
+                await("fresh owned reader document") {
                     capture.onMain { checkNotNull(session).isReady() && ownerDecor.hasWindowFocus() && web.isShown }
+                }
+                capture.onMain { checkNotNull(session).loadLocalLinkDocument(DOCUMENT) }
+                await("local link document at about:blank") {
+                    capture.onMain {
+                        checkNotNull(session).isReady() && web.url == "about:blank" && ownerDecor.hasWindowFocus() && web.isShown
+                    }
                 }
                 val previous = capture.onMain { WindowInspector.getGlobalWindowViews().toSet() }
                 val down = SystemClock.uptimeMillis()
