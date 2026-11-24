@@ -40,6 +40,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Di
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.PLACEHOLDER_FOLDER_ID_PREFIX
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.common.labelForCount
@@ -591,8 +592,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         private var recycler: RecyclerView? = null
         private var folderScope: CoroutineScope? = null
         private var folderFrames: AttachedFrameLoop? = null
-        private val spacerIds = mutableMapOf<String, Long>()
-        private var nextSpacerId = 1L shl 33
+        private val syntheticRowIds = mutableMapOf<NativeDrawerFolderProjection.Identity, Long>()
+        private var nextSyntheticRowId = 1L shl 33
         private var scrollEpoch = 0L
         private val scrollObserver = object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
@@ -879,8 +880,11 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         override fun getItemCount() = projection.frame.count
         override fun getItemId(position: Int): Long {
             val identity = projection.frame[position].identity
-            return if (identity.spacer) spacerIds.getOrPut(identity.key) { nextSpacerId++ }
-                else identity.key.hashCode().toLong()
+            return if (identity.spacer || identity.key.startsWith(PLACEHOLDER_FOLDER_ID_PREFIX)) {
+                syntheticRowIds.getOrPut(identity) { nextSyntheticRowId++ }
+            } else {
+                identity.key.hashCode().toLong()
+            }
         }
         override fun getItemViewType(position: Int) = if (projection.frame[position].identity.spacer) 1 else 0
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =

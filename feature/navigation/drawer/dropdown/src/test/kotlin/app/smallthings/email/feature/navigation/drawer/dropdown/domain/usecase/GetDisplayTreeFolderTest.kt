@@ -247,7 +247,7 @@ class GetDisplayTreeFolderTest {
                 DisplayTreeFolder(
                     displayFolder = MailDisplayFolder(
                         accountId = ACCOUNT_ID,
-                        folder = Folder(id = -2, name = "valid1", type = FolderType.REGULAR, isLocalOnly = false),
+                        folder = Folder(id = -1, name = "valid1", type = FolderType.REGULAR, isLocalOnly = false),
                         isInTopGroup = true,
                         unreadMessageCount = 0,
                         starredMessageCount = 0,
@@ -262,7 +262,7 @@ class GetDisplayTreeFolderTest {
                             displayFolder = MailDisplayFolder(
                                 accountId = ACCOUNT_ID,
                                 folder = Folder(
-                                    id = -3L,
+                                    id = -1L,
                                     name = "valid1/(Unnamed)",
                                     type = FolderType.REGULAR,
                                     isLocalOnly = false,
@@ -408,7 +408,7 @@ class GetDisplayTreeFolderTest {
                         createDisplayTreeFolder(
                             displayFolder = createDisplayAccountFolder(
                                 accountId = ACCOUNT_ID,
-                                folderId = -2L,
+                                folderId = -1L,
                                 folderName = "level1/level2",
                                 unreadMessageCount = 0,
                                 starredMessageCount = 0,
@@ -438,6 +438,24 @@ class GetDisplayTreeFolderTest {
         )
 
         assertThat(result).isEqualTo(expected)
+    }
+
+    @Test
+    fun `placeholder identities follow the same account and path across count and ordering changes`() {
+        val first = createDisplayAccountFolder(1L, "Aa/inbox", 1, 0)
+        val second = createDisplayAccountFolder(2L, "BB/inbox", 2, 0)
+        val build = GetDisplayTreeFolder(TestLogger())
+        fun parentIds(folders: List<MailDisplayFolder>) = build(folders, 2).children.associate {
+            it.displayName to requireNotNull(it.displayFolder).folderId
+        }
+
+        val initial = parentIds(listOf(first, second))
+        val refreshed = parentIds(listOf(second, first.copy(unreadMessageCount = 10)))
+
+        assertThat(refreshed).isEqualTo(initial)
+        assertThat(initial.values.toSet().size).isEqualTo(2)
+        val otherAccount = parentIds(listOf(first.copy(accountId = AccountIdFactory.create())))
+        assertThat(otherAccount["Aa"] == initial["Aa"]).isEqualTo(false)
     }
 
     private companion object {

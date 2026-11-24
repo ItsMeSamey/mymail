@@ -4,6 +4,8 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.mail.folder.api.FolderPathDelimiter
 
+internal const val PLACEHOLDER_FOLDER_ID_PREFIX = "placeholder:"
+
 internal data class MailDisplayFolder(
     override val accountId: AccountId,
     val folder: Folder,
@@ -13,7 +15,11 @@ internal data class MailDisplayFolder(
     override val pathDelimiter: FolderPathDelimiter,
     val isPlaceholder: Boolean = false,
 ) : DisplayFolder {
-    override val folderId: String = createMailDisplayAccountFolderId(accountId, folder.id)
+    override val folderId: String = if (isPlaceholder) {
+        "$PLACEHOLDER_FOLDER_ID_PREFIX${accountId}:${folder.name}"
+    } else {
+        createMailDisplayAccountFolderId(accountId, folder.id)
+    }
 }
 
 fun createMailDisplayAccountFolderId(accountId: AccountId, folderId: Long): String {
