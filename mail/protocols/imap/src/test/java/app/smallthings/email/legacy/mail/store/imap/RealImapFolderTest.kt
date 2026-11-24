@@ -318,7 +318,7 @@ class RealImapFolderTest {
         assertFailure {
             sourceFolder.copyMessages(messages, destinationFolder)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Source' is not open.")
+            .hasMessage("IMAP folder is not open.")
     }
 
     @Test
@@ -344,7 +344,7 @@ class RealImapFolderTest {
         assertFailure {
             sourceFolder.moveMessages(messages, destinationFolder)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Source' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -360,7 +360,7 @@ class RealImapFolderTest {
         assertFailure {
             sourceFolder.moveMessages(messages, destinationFolder)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' needs to be opened for read-write access.")
+            .hasMessage("IMAP folder needs to be opened for read-write access.")
     }
 
     @Test
@@ -549,7 +549,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.unreadMessageCount
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'FolderName' is not open.")
+            .hasMessage("IMAP folder is not open.")
     }
 
     @Test
@@ -585,7 +585,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.flaggedMessageCount
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'FolderName' is not open.")
+            .hasMessage("IMAP folder is not open.")
     }
 
     @Test
@@ -719,7 +719,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.getMessages(1, 5, null, null)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'FolderName' is not open.")
+            .hasMessage("IMAP folder is not open.")
     }
 
     @Test
@@ -729,7 +729,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.getMessages(setOf(1L, 2L, 5L), false, null)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'FolderName' is not open.")
+            .hasMessage("IMAP folder is not open.")
     }
 
     @Test
@@ -766,7 +766,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.getMessagesFromUids(listOf("11", "22", "25"))
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'FolderName' is not open.")
+            .hasMessage("IMAP folder is not open.")
     }
 
     @Test
@@ -789,7 +789,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.areMoreMessagesAvailable(10, Date())
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'FolderName' is not open.")
+            .hasMessage("IMAP folder is not open.")
     }
 
     @Test
@@ -866,7 +866,7 @@ class RealImapFolderTest {
                 maxDownloadSize = MAX_DOWNLOAD_SIZE,
             )
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1149,7 +1149,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.fetchPart(message = message, part = part, bodyFactory = mock(), maxDownloadSize = 4096)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1209,7 +1209,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.appendMessages(messages)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1224,7 +1224,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.appendMessages(messages)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' needs to be opened for read-write access.")
+            .hasMessage("IMAP folder needs to be opened for read-write access.")
     }
 
     @Test
@@ -1383,7 +1383,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.deleteMessages(messages)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1398,7 +1398,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.deleteMessages(messages)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' needs to be opened for read-write access.")
+            .hasMessage("IMAP folder needs to be opened for read-write access.")
     }
 
     @Test
@@ -1443,7 +1443,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.deleteAllMessages()
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1457,7 +1457,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.deleteAllMessages()
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' needs to be opened for read-write access.")
+            .hasMessage("IMAP folder needs to be opened for read-write access.")
     }
 
     @Test
@@ -1493,7 +1493,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.expunge()
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1507,7 +1507,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.expunge()
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' needs to be opened for read-write access.")
+            .hasMessage("IMAP folder needs to be opened for read-write access.")
     }
 
     @Test
@@ -1528,7 +1528,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.expungeUids(listOf("1"))
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1542,7 +1542,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.expungeUids(listOf("1"))
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' needs to be opened for read-write access.")
+            .hasMessage("IMAP folder needs to be opened for read-write access.")
     }
 
     @Test
@@ -1576,7 +1576,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.setFlagsForAllMessages(setOf(Flag.SEEN), true)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1590,7 +1590,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.setFlagsForAllMessages(setOf(Flag.SEEN), true)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' needs to be opened for read-write access.")
+            .hasMessage("IMAP folder needs to be opened for read-write access.")
     }
 
     @Test
@@ -1612,7 +1612,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.setFlags(messages, setOf(Flag.SEEN), true)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
@@ -1627,7 +1627,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.setFlags(messages, setOf(Flag.SEEN), true)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' needs to be opened for read-write access.")
+            .hasMessage("IMAP folder needs to be opened for read-write access.")
     }
 
     @Test
@@ -1649,7 +1649,7 @@ class RealImapFolderTest {
         assertFailure {
             folder.search("query", setOf(Flag.SEEN), emptySet(), true)
         }.isInstanceOf<IllegalStateException>()
-            .hasMessage("Folder 'Folder' is not open.")
+            .hasMessage("IMAP folder is not open.")
 
         verifyNoMoreInteractions(imapConnection)
     }
