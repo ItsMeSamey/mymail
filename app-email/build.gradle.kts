@@ -9,13 +9,8 @@ val testCoverageEnabled = providers
     .gradleProperty("testCoverageEnabled")
     .isPresent
 
-// Opt-in for a smaller existing debug app.
+// Opt-in for a smaller existing debug app; normal debug and visual builds stay unminified.
 val optimizeDebug = providers.gradleProperty("optimizeDebug")
-    .map(String::toBooleanStrict)
-    .orElse(false)
-    .get()
-
-val optimizeVisual = providers.gradleProperty("optimizeVisual")
     .map(String::toBooleanStrict)
     .orElse(false)
     .get()
@@ -28,10 +23,6 @@ val unsignedDebug = providers.gradleProperty("unsignedDebug")
 
 require(!optimizeDebug || !testCoverageEnabled) {
     "optimizeDebug cannot be combined with testCoverageEnabled"
-}
-
-require(!optimizeVisual || (!testCoverageEnabled && !unsignedDebug)) {
-    "optimizeVisual requires signed visual fixtures without test coverage"
 }
 
 android {
@@ -353,26 +344,15 @@ android {
     }
     buildTypes.create("visual") {
         initWith(buildTypes.getByName("debug"))
-        // Timing runs use the same shrinking settings as the installed debug app.
-        isMinifyEnabled = optimizeVisual
-        isShrinkResources = optimizeVisual
-        if (optimizeVisual && !optimizeDebug) {
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
-        }
+        // Visual fixtures remain unminified even when the debug opt-in is enabled.
+        isMinifyEnabled = false
+        isShrinkResources = false
         applicationIdSuffix = ".visual"
         matchingFallbacks += listOf("debug")
         manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email.visual.disabled"
     }
 }
 androidComponents {
-    if (optimizeVisual) {
-        onVariants(selector().withBuildType("visual")) { variant ->
-            variant.packaging.dex.useLegacyPackaging.set(true)
-        }
-    }
     beforeVariants(selector().all()) { builder ->
         val isolated = builder.buildType == "visual" &&
             builder.productFlavors.any { it.first == "app" && it.second == "foss" }
