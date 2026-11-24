@@ -47,7 +47,6 @@ internal class GeneralSettingsBuilder(
         val settings = mutableListOf<Setting>()
 
         settings += profile(
-            name = state.name.value,
             color = (state.color.value ?: 0),
             avatar = state.avatar ?: Avatar.Icon(
                 accountId = accountId,
@@ -84,18 +83,15 @@ internal class GeneralSettingsBuilder(
     }
 
     private fun profile(
-        name: String,
         color: Int,
         avatar: Avatar,
     ): Setting = SettingDecoration.Custom(
         id = GeneralSettingId.PROFILE,
         bindUi = { existingView, context ->
-            bindGeneralSettingsProfileView(existingView, context, name, null, color, avatar)
+            bindGeneralSettingsProfileView(existingView, context, color, avatar)
         },
     ) { context ->
         GeneralSettingsProfileView(
-            name = name,
-            email = null,
             color = color,
             avatar = avatar,
             context = context,

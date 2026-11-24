@@ -10,7 +10,7 @@
     <fragment
         android:id="@+id/manageFoldersScreen"
         android:name="app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment"
-        android:label="@string/account_setup_visibility_and_syncing"
+        android:label="@string/account_settings_manage_folders"
         tools:layout="@layout/fragment_manage_folders"
         >
 

@@ -10,13 +10,11 @@ interface ReadingMailSettingsContract {
     data class State(
         val subtitle: String? = null,
         val showPictures: SelectOption,
-        val isMarkMessageAsReadOnView: Boolean = false,
     )
 
     sealed interface Event {
         data object OnBackPressed : Event
         data class OnShowPicturesChange(val showPictures: SelectOption) : Event
-        data class OnIsMarkMessageAsReadOnViewToggle(val isMarkMessageAsReadOnView: Boolean) : Event
     }
 
     sealed interface Effect {

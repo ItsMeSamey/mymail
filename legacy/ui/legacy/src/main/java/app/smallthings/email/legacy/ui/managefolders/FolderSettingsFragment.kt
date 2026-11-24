@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.managefolders
 
+import android.animation.ValueAnimator
+import android.os.Build
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuInflater
@@ -10,19 +12,21 @@ import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.findNavController
 import androidx.preference.Preference
-import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
-import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
-import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
-import app.smallthings.email.legacy.ui.R
-import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
-import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroupAdapter
 import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
+import androidx.recyclerview.widget.SimpleItemAnimator
+import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
+import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
+import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import app.smallthings.email.legacy.ui.base.R as BaseR
@@ -30,6 +34,10 @@ import app.smallthings.email.legacy.ui.base.R as BaseR
 class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFragmentListener {
     private val viewModel: FolderSettingsViewModel by viewModel()
     private val folderNameFormatter: FolderNameFormatter by inject()
+    private val accountId by lazy {
+        AccountIdFactory.of(requireNotNull(requireArguments().getString(EXTRA_ACCOUNT)))
+    }
+    private val folderId by lazy { requireArguments().getLong(EXTRA_FOLDER_ID) }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         // Set empty preferences resource while data is being loaded
@@ -38,6 +46,14 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val ui = view.context.reverbUiEnvironment()
+        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        setDivider(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
+            listView.itemAnimator = null
+        } else {
+            (listView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        }
 
         val menuHost: MenuHost = requireActivity()
         menuHost.addMenuProvider(
@@ -63,11 +79,6 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
             Lifecycle.State.RESUMED,
         )
 
-        val arguments = arguments ?: error("Arguments missing")
-        val accountIdRaw = arguments.getString(EXTRA_ACCOUNT) ?: error("Missing argument '$EXTRA_ACCOUNT'")
-        val accountId = AccountIdFactory.of(accountIdRaw)
-        val folderId = arguments.getLong(EXTRA_FOLDER_ID)
-
         viewModel.getFolderSettingsLiveData(accountId, folderId)
             .observeNotNull(viewLifecycleOwner) { folderSettingsResult ->
                 when (folderSettingsResult) {
@@ -76,7 +87,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
                 }
             }
 
-        viewModel.getActionEvents().observeNotNull(this) { handleActionEvents(it) }
+        viewModel.getActionEvents().observeNotNull(viewLifecycleOwner) { handleActionEvents(it) }
     }
 
     // AndroidX owns the preference data model; each row renders retained native controls.
@@ -124,6 +135,9 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
     }
 
     private fun showClearFolderConfirmationDialog() {
+        val manager = parentFragmentManager
+        if (manager.isStateSaved || manager.findFragmentByTag(TAG_CLEAR_FOLDER_CONFIRMATION) != null) return
+
         val dialogFragment = ConfirmationDialogFragment.newInstance(
             DIALOG_CLEAR_FOLDER,
             getString(R.string.dialog_confirm_clear_local_folder_title),
@@ -132,7 +146,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
             getString(BaseR.string.cancel_action),
         )
         dialogFragment.setTargetFragment(this, REQUEST_CLEAR_FOLDER)
-        dialogFragment.show(requireFragmentManager(), TAG_CLEAR_FOLDER_CONFIRMATION)
+        dialogFragment.show(manager, TAG_CLEAR_FOLDER_CONFIRMATION)
     }
 
     private fun setPreferenceVisibility(folderSettings: FolderSettingsData) {
@@ -146,7 +160,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
     override fun doPositiveClick(dialogId: Int) {
         when (dialogId) {
             DIALOG_CLEAR_FOLDER -> {
-                viewModel.onClearFolderConfirmation()
+                viewModel.onClearFolderConfirmation(accountId, folderId)
             }
         }
     }

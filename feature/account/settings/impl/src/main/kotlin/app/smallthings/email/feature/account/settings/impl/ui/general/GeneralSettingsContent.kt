@@ -1,18 +1,23 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general
 
-import app.smallthings.email.core.ui.setting.Setting
+import android.content.Context
+import android.view.View
+import android.widget.FrameLayout
+import kotlinx.collections.immutable.toImmutableList
+import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
-import app.smallthings.email.core.ui.setting.SettingValue.SegmentedButton.SegmentedButtonOption
 import app.smallthings.email.core.ui.setting.SettingViewProvider
+import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.settings.R
+import app.smallthings.email.feature.account.settings.api.AvatarEditorTarget
+import app.smallthings.email.feature.account.settings.impl.ui.bindWithSettingTransition
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract.Event
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract.SettingsBuilder
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract.State
-import android.content.Context
-import app.smallthings.email.feature.account.settings.impl.ui.bindWithSettingTransition
-import android.view.View
+import smallthingz.ui.components.NativeChoice
 
 internal fun GeneralSettingsContent(
     context: Context,
@@ -22,83 +27,91 @@ internal fun GeneralSettingsContent(
     provider: SettingViewProvider,
     builder: SettingsBuilder,
     existingView: View? = null,
+    onOpenAvatarEditor: (AvatarEditorTarget) -> Unit = {},
 ): View = bindWithSettingTransition(existingView, state.avatar?.javaClass ?: Unit) {
+    val settings = builder.build(accountId = accountId, state = state, onEvent = onEvent).map { setting ->
+        when {
+            setting.id == GeneralSettingId.AVATAR_OPTIONS && setting is SettingValue.SegmentedButton<*> ->
+                avatarTypeSelection(setting, onOpenAvatarEditor)
+            setting.id == GeneralSettingId.AVATAR_MONOGRAM && setting is SettingValue.Text ->
+                SettingValue.ActionText(
+                    id = setting.id,
+                    title = setting.title,
+                    value = setting.value,
+                    onClick = { onOpenAvatarEditor(AvatarEditorTarget.MONOGRAM) },
+                )
+            setting.id == GeneralSettingId.AVATAR_ICON && setting is SettingValue.IconList ->
+                SettingValue.ActionText(
+                    id = setting.id,
+                    title = setting.title,
+                    icon = setting.value.icon,
+                    value = "",
+                    onClick = { onOpenAvatarEditor(AvatarEditorTarget.ICON) },
+                )
+            else -> setting
+        }
+    }.toImmutableList()
     provider.bindView(
         existingView = existingView,
         context = context,
         title = context.getString(R.string.account_settings_general_avatar_title),
         subtitle = state.subtitle,
-        settings = builder.build(accountId = accountId, state = state, onEvent = onEvent),
-        onSettingValueChange = { setting -> handleSettingChange(accountId, setting, onEvent) },
+        settings = settings,
+        onSettingValueChange = { setting ->
+            if (setting is SettingValue.Color && setting.id == GeneralSettingId.COLOR) {
+                onEvent(Event.OnColorChange(setting.value))
+            }
+        },
         onBack = { onEvent(Event.OnBackPressed) },
     )
 }
 
-private fun handleSettingChange(
-    accountId: AccountId,
-    setting: Setting,
-    onEvent: (Event) -> Unit,
-) {
-    when (setting) {
-        is SettingValue.Text -> handleTextChange(accountId, setting, onEvent)
-        is SettingValue.Color -> handleColorChange(setting, onEvent)
-        is SettingValue.SegmentedButton<*> -> handleSegmentedChange(setting, onEvent)
-        is SettingValue.IconList -> handleIconListChange(accountId, setting, onEvent)
-        else -> Unit
+private fun avatarTypeSelection(
+    setting: SettingValue.SegmentedButton<*>,
+    onOpenAvatarEditor: (AvatarEditorTarget) -> Unit,
+): SettingDecoration.Custom = SettingDecoration.Custom(
+    id = setting.id,
+    bindUi = { view, context ->
+        view is AvatarTypeSelection && view.context === context && view.bind(setting, onOpenAvatarEditor)
+    },
+) { context -> AvatarTypeSelection(context).apply { bind(setting, onOpenAvatarEditor) } }
+
+/** Keeps the peer choices on their own line so long labels can wrap. */
+private class AvatarTypeSelection(context: Context) : FrameLayout(context), AutoCloseable {
+    private val initial = context.reverbUiEnvironment()
+    private val selector = initial.appearance.settingsSelectors.createSegmentedControl(
+        context, initial.colors.settingsControls, initial.textDensity.density,
+    )
+    private val target = ReverbSegmentedTouchTarget(context, selector)
+
+    init {
+        addView(target, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
-}
 
-private fun handleTextChange(accountId: AccountId, setting: SettingValue.Text, onEvent: (Event) -> Unit) {
-    when (setting.id) {
-        GeneralSettingId.AVATAR_MONOGRAM -> onEvent(Event.OnAvatarChange(Avatar.Monogram(accountId, setting.value)))
-        else -> Unit
-    }
-}
-
-private fun handleColorChange(setting: SettingValue.Color, onEvent: (Event) -> Unit) {
-    if (setting.id == GeneralSettingId.COLOR) {
-        onEvent(Event.OnColorChange(setting.value))
-    }
-}
-
-private fun handleSegmentedChange(setting: SettingValue.SegmentedButton<*>, onEvent: (Event) -> Unit) {
-    when (setting.id) {
-        GeneralSettingId.AVATAR_OPTIONS -> {
-            @Suppress("UNCHECKED_CAST")
-            val avatarOption = setting.value as SegmentedButtonOption<Avatar>
-            onEvent(Event.OnAvatarChange(avatarOption.value))
-        }
-
-        GeneralSettingId.AVATAR_ICON -> {
-            @Suppress("UNCHECKED_CAST")
-            val iconOption = setting.value as SegmentedButtonOption<Avatar>
-            onEvent(Event.OnAvatarChange(iconOption.value))
-        }
-
-        else -> Unit
-    }
-}
-
-private fun handleIconListChange(
-    accountId: AccountId,
-    setting: SettingValue.IconList,
-    onEvent: (Event) -> Unit,
-) {
-    when (setting.id) {
-        GeneralSettingId.AVATAR_ICON -> {
-            val iconOption = setting.icons.firstOrNull { it == setting.value }
-            if (iconOption != null) {
-                onEvent(
-                    Event.OnAvatarChange(
-                        Avatar.Icon(
-                            accountId = accountId,
-                            name = iconOption.id,
-                        ),
-                    ),
-                )
+    fun bind(setting: SettingValue.SegmentedButton<*>, onOpen: (AvatarEditorTarget) -> Unit): Boolean {
+        val ui = context.reverbUiEnvironment()
+        val targets = setting.options.mapNotNull { option ->
+            val mode = when (option.value) {
+                is Avatar.Monogram -> AvatarEditorTarget.MONOGRAM
+                is Avatar.Icon -> AvatarEditorTarget.ICON
+                is Avatar.Image -> AvatarEditorTarget.IMAGE
+                else -> null
             }
+            mode?.let { option to it }
+        }.sortedBy { it.second.ordinal }
+        selector.onSelectionRequest = { id ->
+            val mode = targets.firstOrNull { it.first.id == id }?.second
+            mode?.let(onOpen)
+            mode != null
         }
-
-        else -> Unit
+        selector.bind(
+            targets.map { NativeChoice(it.first.id, it.first.title()) },
+            setting.value.id,
+            ui.colors.settingsControls,
+            ui.textDensity.density,
+        )
+        return true
     }
+
+    override fun close() = target.close()
 }

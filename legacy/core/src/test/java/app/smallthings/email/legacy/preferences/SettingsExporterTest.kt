@@ -166,6 +166,22 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun exportPreferences_writesTrueForLegacyMarkReadOnViewAndPreservesMarkReadOnDelete() = runTest {
+        val id = saveAccount(avatarType = AvatarTypeDto.MONOGRAM)
+        storageProvider.createStorageEditor()
+            .putString("$id.markMessageAsReadOnView", "false")
+            .putString("$id.markMessageAsReadOnDelete", "false")
+            .commit()
+
+        val document = exportPreferences(false, setOf(id))
+        val values = document.rootElement.getChild("accounts").getChild("account").getChild("settings")
+            .getChildren("value").associate { it.getAttributeValue("key") to it.text }
+
+        assertThat(values["markMessageAsReadOnView"]).isEqualTo("true")
+        assertThat(values["markMessageAsReadOnDelete"]).isEqualTo("false")
+    }
+
+    @Test
     fun exportPreferences_omitsAvatarImageForMonogramAvatar() = runTest {
         val accountUuid = saveAccount(avatarType = AvatarTypeDto.MONOGRAM, avatarMonogram = "XX")
 

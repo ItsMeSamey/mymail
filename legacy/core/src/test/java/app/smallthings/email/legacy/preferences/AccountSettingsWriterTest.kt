@@ -94,6 +94,22 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun `import normalizes mark as read on open while preserving mark as read on delete`() = runTest {
+        val id = AccountIdFactory.create()
+        val legacySettings = mapOf("markMessageAsReadOnView" to "false", "markMessageAsReadOnDelete" to "false")
+        val account = createValidatedAccount(id).copy(
+            settings = AccountSettingsDescriptions.validate(Settings.VERSION, legacySettings, true),
+        )
+
+        get<AccountSettingsWriter>().write(account)
+
+        val imported = requireNotNull(get<LegacyAccountManager>().findById(id))
+        assertThat(imported.isMarkMessageAsReadOnView).isEqualTo(true)
+        assertThat(imported.isMarkMessageAsReadOnDelete).isEqualTo(false)
+        assertThat(get<StorageProvider>().storage.getStringOrNull("$id.markMessageAsReadOnView")).isEqualTo("true")
+    }
+
+    @Test
     fun `write leaves the account number to the account manager`() = runTest {
         // Arrange
         val accountManager = get<LegacyAccountManager>() as CachingAccountManager

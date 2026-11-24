@@ -383,6 +383,7 @@ class MessageViewFragment :
         super.setMenuVisibility(menuVisible)
 
         if (menuVisible) {
+            markMessageAsOpened()
             messageLoaderHelper.resumeCryptoOperationIfNecessary()
         } else {
             // When the menu is hidden, the message associated with this fragment is no longer active. If the user
@@ -979,7 +980,11 @@ class MessageViewFragment :
         val message = checkNotNull(this.message)
 
         val newState = !message.isSet(flag)
-        messagingController.setFlag(account.id, message.folder.databaseId, listOf(message), flag, newState)
+        if (flag == Flag.SEEN) {
+            messagingController.setMessageRead(account.id, message, newState)
+        } else {
+            messagingController.setFlag(account.id, message.folder.databaseId, listOf(message), flag, newState)
+        }
 
         messageTopView.setHeaders(message, account, true)
 
@@ -1137,13 +1142,12 @@ class MessageViewFragment :
         messageTopView.refreshAttachmentThumbnail(attachment)
     }
 
-    private fun markMessageAsOpened() {
+    internal fun markMessageAsOpened() {
         val message = message ?: return
-
-        if (!wasMessageMarkedAsOpened) {
-            messagingController.markMessageAsOpened(account.id, message)
-            wasMessageMarkedAsOpened = true
-        }
+        if (!isActive || !isResumed || wasMessageMarkedAsOpened) return
+        if ((parentFragment as? MessageViewContainerFragment)?.isActive != true) return
+        messagingController.markMessageAsOpened(account.id, message)
+        wasMessageMarkedAsOpened = true
     }
 
     private val messageCryptoMvpView: MessageCryptoMvpView = object : MessageCryptoMvpView {
@@ -1186,10 +1190,7 @@ class MessageViewFragment :
             messageTopView.setToLoadingState()
             showProgressThreshold = null
 
-            // Only mark the message as opened when the fragment is resumed, i.e. when this is the active message.
-            if (isResumed) {
-                markMessageAsOpened()
-            }
+            markMessageAsOpened()
         }
 
         override fun onMessageDataLoadFailed() {

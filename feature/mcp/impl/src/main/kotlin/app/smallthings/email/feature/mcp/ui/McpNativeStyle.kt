@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.View
+import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
@@ -41,6 +42,7 @@ internal class McpNativeStyle(
         fun ink(env: ReverbUiEnvironment) = if (secondary) env.colors.onSurfaceVariant else env.colors.onSurface
         return ParagraphView(context, style(initial), initial.textDensity, initial.fontResolver, ink(initial)).also { view ->
             view.setText(value)
+            if (heading) ViewCompat.setAccessibilityHeading(view, true)
             bindings[view] = { env ->
                 view.setTypography(style(env), env.textDensity, env.fontResolver)
                 view.animateTextColor(ink(env))
@@ -54,10 +56,10 @@ internal class McpNativeStyle(
             environment.appearance.groupSurfaces.settingsGroup.bind(group, environment.colors)
         }
 
-    fun row(title: String, detail: String? = null, onClick: (() -> Unit)? = null): NativeSettingsRow =
+    fun row(title: String, detail: String? = null): NativeSettingsRow =
         NativeSettingsRow(context, environment.colors.settingsControls).also { row ->
             row.filterTouchesWhenObscured = true
-            row.bind(title, detail = detail, onClick = onClick?.let { action -> { if (row.mcpInputAllowed()) action() } })
+            row.bind(title, detail = detail)
             bindings[row] = { row.applyPalette(it.colors.settingsControls) }
         }
 
@@ -87,7 +89,10 @@ internal class McpNativeStyle(
             env.textDensity, env.fontResolver, onClick = { if (button.mcpInputAllowed()) onClick() })
         button.filterTouchesWhenObscured = true
         val control = McpButton(button, NativeButtonTouchTarget(button), label)
-        bindings[button] = { button.bind(control.label, control.enabled, it.colors.buttonPalette) }
+        bindings[button] = {
+            button.bindTypography(it.textDensity, it.fontResolver)
+            button.bind(control.label, control.enabled, it.colors.buttonPalette)
+        }
         button.bind(label, true, env.colors.buttonPalette)
         controls += button
         return control
@@ -96,7 +101,7 @@ internal class McpNativeStyle(
     fun own(control: AutoCloseable) { controls += control }
 
     fun bind(next: ReverbUiEnvironment) {
-        if (closed) return
+        if (closed || environment === next) return
         environment = next
         bindings.values.toList().forEach { it(next) }
     }
@@ -173,6 +178,10 @@ internal fun NativeGroupLayout.addMcpRow(view: android.view.View, divider: Boole
     addRow(view, NativeGroupLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         dividerTop = divider
     })
+}
+
+internal fun NativeSettingsRow.bindMcpAction(title: String, detail: String?, value: String? = null, onClick: () -> Unit) {
+    bind(title, detail = detail, value = value, onClick = { if (mcpInputAllowed()) onClick() })
 }
 
 private fun View.mcpInputAllowed(): Boolean = isAttachedToWindow && isShown && isEnabled && hasWindowFocus() &&

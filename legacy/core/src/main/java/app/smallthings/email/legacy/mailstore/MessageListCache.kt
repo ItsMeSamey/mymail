@@ -15,14 +15,16 @@ typealias FlagValue = Boolean
  * Cache to bridge the time needed to write (user-initiated) changes to the database.
  */
 class MessageListCache private constructor(private val accountId: AccountId) {
-    private val messageCache = mutableMapOf<MessageId, MutableMap<Flag, FlagValue>>()
+    private class PendingFlag(val value: Boolean)
+
+    private val messageCache = mutableMapOf<MessageId, MutableMap<Flag, PendingFlag>>()
     private val threadCache = mutableMapOf<ThreadId, MutableMap<Flag, FlagValue>>()
     private val hiddenMessageCache = mutableMapOf<MessageId, FolderId>()
 
     fun getFlagForMessage(messageId: Long, flag: Flag): Boolean? {
         synchronized(messageCache) {
             val columnMap = messageCache[messageId]
-            return columnMap?.get(flag)
+            return columnMap?.get(flag)?.value
         }
     }
 
@@ -33,15 +35,18 @@ class MessageListCache private constructor(private val accountId: AccountId) {
         }
     }
 
-    fun setFlagForMessages(messageIds: List<Long>, flag: Flag, value: Boolean) {
+    /** Returns a completion callback that only releases this write's own optimistic values. */
+    fun setFlagForMessages(messageIds: List<Long>, flag: Flag, value: Boolean): () -> Unit {
+        val pending = PendingFlag(value)
         synchronized(messageCache) {
             for (messageId in messageIds) {
                 val columnMap = messageCache.getOrPut(messageId) { mutableMapOf() }
-                columnMap[flag] = value
+                columnMap[flag] = pending
             }
         }
 
         notifyChange()
+        return { removeFlagForMessages(messageIds, flag, pending) }
     }
 
     fun setValueForThreads(threadRootIds: List<Long>, flag: Flag, value: Boolean) {
@@ -55,11 +60,11 @@ class MessageListCache private constructor(private val accountId: AccountId) {
         notifyChange()
     }
 
-    fun removeFlagForMessages(messageIds: List<Long>, flag: Flag) {
+    private fun removeFlagForMessages(messageIds: List<Long>, flag: Flag, pending: PendingFlag) {
         synchronized(messageCache) {
             for (messageId in messageIds) {
-                val columnMap = messageCache[messageId]
-                if (columnMap != null) {
+                val columnMap = messageCache[messageId] ?: continue
+                if (columnMap[flag] === pending) {
                     columnMap.remove(flag)
                     if (columnMap.isEmpty()) {
                         messageCache.remove(messageId)

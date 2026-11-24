@@ -211,6 +211,7 @@ private class NativeSettingScreen(
             }
         }
         val placements = mutableListOf<View>()
+        val customPlacements = mutableSetOf<View>()
         val groupedRows = linkedMapOf<String, MutableList<FrameLayout>>()
         var groupKey: String? = null
         settings.forEach { setting ->
@@ -240,6 +241,7 @@ private class NativeSettingScreen(
             } else {
                 groupKey = null
                 placements.add(container)
+                if (setting is SettingDecoration.Custom) customPlacements.add(container)
             }
         }
         groupedRows.forEach { (key, members) ->
@@ -267,18 +269,24 @@ private class NativeSettingScreen(
             if (child !in placements) items.removeView(child)
         }
         placements.forEachIndexed { index, child ->
+            val inset = child is NativeGroupLayout || child in customPlacements
+            val side = if (inset) {
+                (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
+            } else 0
+            val gap = if (inset) context.settingDp(4) else 0
+            val params = (child.layoutParams as? LayoutParams) ?: LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT,
+            )
+            val insetsChanged = params.marginStart != side || params.marginEnd != side ||
+                params.topMargin != gap || params.bottomMargin != gap
+            params.marginStart = side
+            params.marginEnd = side
+            params.topMargin = gap
+            params.bottomMargin = gap
             if (items.indexOfChild(child) != index) {
                 (child.parent as? ViewGroup)?.removeView(child)
-                val params = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    if (child is NativeGroupLayout) {
-                        marginStart = context.settingDp(16)
-                        marginEnd = context.settingDp(16)
-                        topMargin = context.settingDp(4)
-                        bottomMargin = context.settingDp(4)
-                    }
-                }
                 items.addView(child, index, params)
-            }
+            } else if (insetsChanged) child.layoutParams = params
         }
     }
 

@@ -284,7 +284,6 @@ class LegacyAccountStorageHandler(
                 AccountDefaultsProvider.DEFAULT_REMOTE_SEARCH_NUM_RESULTS,
             ),
             isUploadSentMessages = storage.getBoolean(keyGen.create("uploadSentMessages"), true),
-            isMarkMessageAsReadOnView = storage.getBoolean(keyGen.create("markMessageAsReadOnView"), true),
             isMarkMessageAsReadOnDelete = storage.getBoolean(keyGen.create("markMessageAsReadOnDelete"), true),
             isAlwaysShowCcBcc = storage.getBoolean(keyGen.create("alwaysShowCcBcc"), false),
             lastSyncTime = storage.getLong(keyGen.create("lastSyncTime"), 0L),
@@ -438,7 +437,7 @@ class LegacyAccountStorageHandler(
             editor.putBoolean(keyGen.create("remoteSearchFullText"), isRemoteSearchFullText)
             editor.putInt(keyGen.create("remoteSearchNumResults"), remoteSearchNumResults)
             editor.putBoolean(keyGen.create("uploadSentMessages"), isUploadSentMessages)
-            editor.putBoolean(keyGen.create("markMessageAsReadOnView"), isMarkMessageAsReadOnView)
+            editor.putBoolean(keyGen.create("markMessageAsReadOnView"), true)
             editor.putBoolean(keyGen.create("markMessageAsReadOnDelete"), isMarkMessageAsReadOnDelete)
             editor.putBoolean(keyGen.create("alwaysShowCcBcc"), isAlwaysShowCcBcc)
 

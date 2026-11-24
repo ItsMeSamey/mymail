@@ -43,14 +43,12 @@ class ReadingMailSettingsViewModelTest {
     private fun defaultState() = ReadingMailSettingsContract.State(
         subtitle = null,
         showPictures = SelectOption(ShowPictures.NEVER.name) { "never" },
-        isMarkMessageAsReadOnView = false,
     )
 
     /** Dummy LegacyAccount builder for tests */
     private fun dummyLegacyAccount(
         accountId: AccountId,
         showPictures: ShowPictures = ShowPictures.NEVER,
-        isMarkReadOnView: Boolean = false,
     ) = LegacyAccount(
         id = accountId,
         name = "Demo",
@@ -94,7 +92,6 @@ class ReadingMailSettingsViewModelTest {
             clientCertificateAlias = null,
         ),
         showPictures = showPictures,
-        isMarkMessageAsReadOnView = isMarkReadOnView,
     )
 
     /** Simple StringsResourceManager for tests */
@@ -185,28 +182,6 @@ class ReadingMailSettingsViewModelTest {
     }
 
     @Test
-    fun `should update mark message as read on view and state`() = runTest {
-        val accountId = AccountIdFactory.create()
-        var lastCommand: AccountSettingsDomainContract.UpdateReadMessageSettingsCommand? = null
-
-        val vm = createViewModel(
-            accountId,
-            updateReadMailSettings = { _, command ->
-                lastCommand = command
-                Outcome.success(Unit)
-            },
-        )
-
-        vm.event(ReadingMailSettingsContract.Event.OnIsMarkMessageAsReadOnViewToggle(true))
-        advanceUntilIdle()
-
-        assertThat(lastCommand).isEqualTo(
-            AccountSettingsDomainContract.UpdateReadMessageSettingsCommand.UpdateIsMarkMessageAsReadOnView(true),
-        )
-        assertThat(vm.state.value.isMarkMessageAsReadOnView).isEqualTo(true)
-    }
-
-    @Test
     fun `should update subtitle when account name is loaded`() = runTest {
         val accountId = AccountIdFactory.create()
 
@@ -230,22 +205,5 @@ class ReadingMailSettingsViewModelTest {
         advanceUntilIdle()
 
         assertThat(vmWithSubtitle.state.value.subtitle).isEqualTo("My Account Name")
-    }
-
-    @Test
-    fun `should rollback mark message as read on view if update fails`() = runTest {
-        val accountId = AccountIdFactory.create()
-
-        val vm = createViewModel(
-            accountId,
-            updateReadMailSettings = { _, _ ->
-                Outcome.failure(AccountSettingsDomainContract.AccountSettingError.StorageError("fail"))
-            },
-        )
-
-        vm.event(ReadingMailSettingsContract.Event.OnIsMarkMessageAsReadOnViewToggle(true))
-        advanceUntilIdle()
-
-        assertThat(vm.state.value.isMarkMessageAsReadOnView).isEqualTo(false)
     }
 }

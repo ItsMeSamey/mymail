@@ -221,7 +221,6 @@ internal class AccountSettingsWriter(
             isRemoteSearchFullText = bool("remoteSearchFullText"),
             remoteSearchNumResults = int("remoteSearchNumResults"),
             isUploadSentMessages = bool("uploadSentMessages"),
-            isMarkMessageAsReadOnView = bool("markMessageAsReadOnView"),
             isMarkMessageAsReadOnDelete = bool("markMessageAsReadOnDelete"),
             isAlwaysShowCcBcc = bool("alwaysShowCcBcc"),
             folderPathDelimiter = string("folderPathDelimiter") ?: "/",

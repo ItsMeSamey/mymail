@@ -4,6 +4,7 @@ import kotlinx.collections.immutable.ImmutableList
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigation
+import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.settings.impl.DefaultAccountSettingsNavigation
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.UseCase
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.GetAccountName
@@ -22,6 +23,7 @@ import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.Fetch
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsOptionsMapper
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsViewModel
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsBuilder
+import app.smallthings.email.feature.account.settings.impl.ui.general.DefaultAccountAvatarEditor
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsValidator
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsViewModel
@@ -43,7 +45,15 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val featureAccountSettingsModule = module {
-    single<AccountSettingsNavigation> { DefaultAccountSettingsNavigation() }
+    single<AccountSettingsNavigation> { DefaultAccountSettingsNavigation(get()) }
+    factory<AccountAvatarEditor> {
+        DefaultAccountAvatarEditor(
+            accountColors = get<ImmutableList<Int>>(named("AccountColors")),
+            monogramCreator = get(),
+            validator = get(),
+            iconCatalog = get(),
+        )
+    }
 
     factory<UseCase.GetAccountName> {
         GetAccountName(

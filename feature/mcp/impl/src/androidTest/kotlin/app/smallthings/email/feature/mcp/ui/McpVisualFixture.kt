@@ -11,7 +11,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.activity.enableEdgeToEdge
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,10 +22,7 @@ import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mcp.impl.R
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
-import smallthingz.ui.components.NativeCenteredTopBarLayout
-import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.components.NativeSegmentedControl
-import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
@@ -57,7 +53,7 @@ internal class McpVisualFixture private constructor(
     private lateinit var root: LinearLayout
     private lateinit var scroll: ScrollView
     private var page: View? = null
-    private var back: NativeTopBarAction? = null
+    private var toolbar: McpSettingsToolbar? = null
     private var reviewOwner: McpOperationReviewSheet? = null
     private var nativeSheet: McpNativeSheet? = null
     private val inputBlocks = mutableListOf<AutoCloseable>()
@@ -81,18 +77,11 @@ internal class McpVisualFixture private constructor(
             isFocusableInTouchMode = true
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
-        val title = ParagraphView(host, environment.appearance.typography[NativeTypographyRole.TITLE_LARGE],
-            environment.textDensity, environment.fontResolver, environment.colors.onSurface).apply {
-            setText(host.getString(if (isSend) app.smallthings.email.feature.mcp.api.R.string.mcp_agent_access
-                else R.string.mcp_connections))
-        }
-        val navigation = NativeTopBarAction(host, environment.textDensity.density, { null },
-            host.getString(R.string.mcp_back), initialTint = environment.colors.onSurface).apply {
-            setGlyph(requireNotNull(ContextCompat.getDrawable(host, R.drawable.mcp_arrow_back)), environment.colors.onSurface)
-            bindAction(environment.textDensity.density, true, environment.colors.onSurface, environment.colors.onSurface) {}
-        }
-        back = navigation
-        root.addView(NativeCenteredTopBarLayout(host, environment.textDensity.density, navigation, title, View(host)),
+        val header = McpSettingsToolbar(host, environment) {}
+        header.bind(environment, host.getString(if (isSend) app.smallthings.email.feature.mcp.api.R.string.mcp_agent_access
+            else R.string.mcp_connection_settings), backEnabled = true)
+        toolbar = header
+        root.addView(header.view,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val body = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
@@ -138,6 +127,9 @@ internal class McpVisualFixture private constructor(
     fun preparePositionOrPreview() {
         requireMain()
         check(activityReady())
+        val header = checkNotNull(toolbar).view
+        check(header.titleView.width > 0 && header.titleView.height > 0)
+        check(header.titleView.height <= header.height)
         if (layoutId == POLICY_BOTTOM) {
             scroll.scrollTo(0, scroll.getChildAt(0).height)
         }
@@ -257,7 +249,7 @@ internal class McpVisualFixture private constructor(
         inputBlocks.clear()
         try { reviewOwner?.close() } finally {
             try { (page as? AutoCloseable)?.close() } finally {
-                back?.cancelInput()
+                toolbar?.cancelInput()
                 models.clear()
                 if (!host.isDestroyed) host.setContentView(FrameLayout(host))
             }

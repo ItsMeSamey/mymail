@@ -7,10 +7,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
 import android.view.View
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import androidx.core.net.toUri
+import androidx.core.view.MenuProvider
+import androidx.lifecycle.Lifecycle
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -51,6 +56,7 @@ import app.smallthings.email.core.common.provider.AppNameProvider
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.mapper.AvatarDataMapper
+import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.settings.api.BackgroundAccountRemover
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
@@ -75,6 +81,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
     private val accountManager: LegacyAccountManager by inject()
     private val avatarDataMapper: AvatarDataMapper by inject()
+    private val avatarEditor: AccountAvatarEditor by inject()
 
     private lateinit var dataStore: AccountSettingsDataStore
 
@@ -241,6 +248,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     }
 
     override fun onDestroyView() {
+        findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = null
         choiceSheet?.close()
         choiceSheet = null
         super.onDestroyView()
@@ -272,10 +280,31 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             (listView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         }
         if (preferenceScreen.key == PREFERENCE_MAIN) {
+            addAccountMenu()
+            findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = avatarEditor.attach(
+                anchor = view,
+                lifecycleOwner = viewLifecycleOwner,
+                viewModelStoreOwner = this,
+                accountId = accountId,
+            )
             viewModel.getAccount(accountId).observe(viewLifecycleOwner) { account ->
                 if (account != null) bindAccountAvatar(account)
             }
         }
+    }
+
+    private fun addAccountMenu() {
+        requireActivity().addMenuProvider(object : MenuProvider {
+            override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                menuInflater.inflate(R.menu.account_settings_option, menu)
+            }
+
+            override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
+                if (menuItem.itemId != R.id.delete_account) return false
+                onDeleteAccount()
+                return true
+            }
+        }, viewLifecycleOwner, Lifecycle.State.RESUMED)
     }
 
     override fun onResume() {
@@ -301,12 +330,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
     private fun initializeMainPreferences(account: LegacyAccount) {
         bindAccountAvatar(account)
-        findPreference<Preference>(PREFERENCE_GENERAL)?.onClick {
-            FeatureLauncherActivity.launch(
-                context = requireActivity(),
-                target = FeatureLauncherTarget.AccountSettings(accountId),
-            )
-        }
         findPreference<Preference>(PREFERENCE_FOLDERS)?.onClick { showSettingsScreen(PREFERENCE_FOLDERS) }
         findPreference<Preference>(PREFERENCE_NOTIFICATION_STYLE)?.onClick {
             showSettingsScreen(PREFERENCE_NOTIFICATION_STYLE)
@@ -327,7 +350,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 target = FeatureLauncherTarget.AccountSendingMailSettings(accountId),
             )
         }
-        findPreference<Preference>(PREFERENCE_REMOVE_ACCOUNT)?.onClick { onDeleteAccount() }
     }
 
     private fun showSettingsScreen(key: String) {
@@ -636,7 +658,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         private const val PREFERENCE_FETCHING_MAIL = "fetching_mail"
         private const val PREFERENCE_SENDING_MAIL = "composing"
         private const val PREFERENCE_MANAGE_FOLDERS = "manage_folders"
-        private const val PREFERENCE_REMOVE_ACCOUNT = "remove_account"
         private const val PREFERENCE_NOTIFY_NEW_MAIL = "account_notify"
         private const val PREFERENCE_NOTIFY_SELF = "account_notify_self"
         private const val PREFERENCE_NOTIFY_CONTACTS_ONLY = "account_notify_contacts_mail_only"

@@ -1,7 +1,6 @@
 package app.smallthings.email.feature.account.settings.impl.ui.readingMail
 
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toImmutableList
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.core.ui.setting.Setting
@@ -16,12 +15,7 @@ class ReadingMailSettingsBuilder(
     override fun build(
         state: ReadingMailSettingsContract.State,
         onEvent: (ReadingMailSettingsContract.Event) -> Unit,
-    ): Settings {
-        val settings = mutableListOf<Setting>()
-        settings += alwaysShowImage(value = state.showPictures)
-        settings += markedAsReadOnView(value = state.isMarkMessageAsReadOnView)
-        return settings.toImmutableList()
-    }
+    ): Settings = persistentListOf(alwaysShowImage(value = state.showPictures))
 
     private val selectOptions = persistentListOf(
         SelectOption(ShowPictures.NEVER.name) {
@@ -43,12 +37,5 @@ class ReadingMailSettingsBuilder(
         displayValueAsSecondaryText = true,
         value = value,
         options = selectOptions,
-    )
-
-    private fun markedAsReadOnView(value: Boolean): Setting = SettingValue.Switch(
-        id = ReadingMailSettingId.MARKED_AS_READ_ON_VIEW,
-        title = { resources.stringResource(R.string.account_settings_mark_message_as_read_on_view_label) },
-        description = { resources.stringResource(R.string.account_settings_mark_message_as_read_on_view_summary) },
-        value = value,
     )
 }

@@ -62,6 +62,14 @@ when their logical owner retires.
 
 ## Settings and forms
 
+Account settings starts with a centered avatar, a color action on the left,
+a bare edit action on the right and avatar-type choices underneath. Editors
+keep a draft until Save; cancellation must preserve the existing image/profile.
+Use the same outer gutter for custom settings content and grouped rows.
+Native sheets already own their content insets; do not double those insets.
+Keep Sending mail with the mail controls and Encryption inside Privacy.
+Account removal belongs in the root toolbar with its confirmation retained.
+
 Use `appearance.groupSurfaces.settingsGroup.create(context)` for related rows
 and `recipe.bind(group, colors)` for palette changes. Use actual
 `NativeSettingsRow` and `NativeToggleRow`; their choice of surface, accessory,

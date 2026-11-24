@@ -31,9 +31,5 @@ private fun handleSettingChange(
     setting: Setting,
     onEvent: (Event) -> Unit,
 ) {
-    when (setting) {
-        is SettingValue.Switch -> onEvent(Event.OnIsMarkMessageAsReadOnViewToggle(setting.value))
-        is SettingValue.Select -> onEvent(Event.OnShowPicturesChange(setting.value))
-        else -> Unit
-    }
+    if (setting is SettingValue.Select) onEvent(Event.OnShowPicturesChange(setting.value))
 }

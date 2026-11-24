@@ -22,6 +22,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.smallthings.email.legacy.activity.MessageHomeActivity
+import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.legacy.ui.settings.SettingsListFragment
@@ -31,6 +33,7 @@ import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 import smallthingz.ui.text.view.ParagraphView
 
 /** Explicit opt-in: true production home in the dedicated offline visual application only. */
@@ -66,6 +69,12 @@ class HomeOverviewCaptureTest {
     fun measureReaderOpen() = captureOwnedAccountFixture(
         allowedFixtures = setOf("home-reader-timing"),
         requiredScope = "isolated-demo-reader-timing",
+    )
+
+    @Test
+    fun verifyOpenedMessageReadState() = captureOwnedAccountFixture(
+        allowedFixtures = setOf("home-open-mark-read"),
+        requiredScope = "isolated-demo-mark-read",
     )
 
     @Test
@@ -180,7 +189,17 @@ class HomeOverviewCaptureTest {
                     }
                 }
             }
-            if (fixture == "home-open-message") {
+            if (fixture == "home-open-mark-read") {
+                check(home is MessageHomeActivity && IsolatedVisualDisplay.isActive())
+                val folder = GlobalContext.get().get<LocalStoreProvider>().getInstance(session.accountId).getFolder("inbox")
+                fun read(uid: String) = checkNotNull(folder.getMessage(uid)).isSet(Flag.SEEN)
+                val selected = "07-localpart-exceeds-length-limit"
+                val adjacent = "06-inline-image-attachment"
+                check(!read(selected) && !read(adjacent))
+                verifyOpenMessageFromInbox(home, session, capture)
+                await("Opening the selected message did not mark it read.") { read(selected) }
+                check(!read(adjacent)) { "Prefetch marked an unopened neighboring message read." }
+            } else if (fixture == "home-open-message") {
                 check(home is MessageHomeActivity)
                 verifyOpenMessageFromInbox(home, session, capture)
             }

@@ -56,33 +56,6 @@ internal class ReadingMailSettingsViewModel(
                     )
                 }
             }
-
-            is Event.OnIsMarkMessageAsReadOnViewToggle -> {
-                viewModelScope.launch {
-                    updateReadMailSettings(
-                        accountId = accountId,
-                        command = AccountSettingsDomainContract.UpdateReadMessageSettingsCommand
-                            .UpdateIsMarkMessageAsReadOnView(
-                                event.isMarkMessageAsReadOnView,
-                            ),
-                    ).handle(
-                        onSuccess = {
-                            updateState { state ->
-                                state.copy(
-                                    isMarkMessageAsReadOnView = event.isMarkMessageAsReadOnView,
-                                )
-                            }
-                        },
-                        onFailure = {
-                            handleError(it)
-                        },
-                    )
-                }
-
-                updateState { state ->
-                    state.copy(isMarkMessageAsReadOnView = event.isMarkMessageAsReadOnView)
-                }
-            }
         }
     }
 
@@ -135,12 +108,7 @@ internal class ReadingMailSettingsViewModel(
                         }
                     }
 
-                    updateState { state ->
-                        state.copy(
-                            showPictures = showPictures,
-                            isMarkMessageAsReadOnView = it.isMarkMessageAsReadOnView,
-                        )
-                    }
+                    updateState { state -> state.copy(showPictures = showPictures) }
                 },
                 onFailure = {
                     handleError(it)

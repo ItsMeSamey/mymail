@@ -19,7 +19,7 @@
         />
 
     <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
-        android:title="@string/account_settings_reading_mail"
+        android:title="@string/account_settings_mail"
         >
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
@@ -30,18 +30,18 @@
             app:useSimpleSummaryProvider="true"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
-            android:key="mark_message_as_read_on_view"
-            android:title="@string/account_settings_mark_message_as_read_on_view_label"
-            android:summary="@string/account_settings_mark_message_as_read_on_view_summary"
-            />
-
         <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
             android:key="account_remote_search_num_results"
             android:title="@string/account_settings_remote_search_num_label"
             android:entries="@array/remote_search_num_results_entries"
             android:entryValues="@array/remote_search_num_results_values"
             app:useSimpleSummaryProvider="true"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
+            android:key="composing"
+            android:title="@string/account_settings_composition"
+            android:icon="@drawable/ic_edit"
             />
 
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
@@ -65,6 +65,7 @@
         <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
             android:key="folders"
             android:title="@string/account_settings_special_folders"
+            android:icon="@drawable/ic_folder_special"
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
@@ -75,12 +76,6 @@
 
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
-        android:icon="@drawable/ic_edit"
-        android:key="composing"
-        android:title="@string/account_settings_composition"
-        />
-
     <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
         android:key="account_privacy"
         android:title="@string/privacy_preferences"
@@ -89,6 +84,7 @@
         <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
             android:key="account_client_identity"
             android:title="@string/global_settings_privacy_client_id_preset_title"
+            android:icon="@drawable/ic_person"
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbSwitchPreference
@@ -105,21 +101,10 @@
             android:title="@string/global_settings_privacy_hide_timezone"
             />
 
-    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
-
-    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
-        android:icon="@drawable/ic_lock"
-        android:key="openpgp"
-        android:title="@string/account_settings_crypto"
-        />
-
-    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
-        android:title="@string/account_settings_account_actions"
-        >
-
         <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
-            android:key="remove_account"
-            android:title="@string/remove_account_action"
+            android:key="openpgp"
+            android:title="@string/account_settings_crypto"
+            android:icon="@drawable/ic_lock"
             />
 
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>

@@ -83,7 +83,6 @@ internal interface AccountSettingsDomainContract {
 
     sealed interface UpdateReadMessageSettingsCommand {
         data class UpdateShowPictures(val value: String) : UpdateReadMessageSettingsCommand
-        data class UpdateIsMarkMessageAsReadOnView(val value: Boolean) : UpdateReadMessageSettingsCommand
     }
 
     sealed interface UpdateSearchSettingsCommand {

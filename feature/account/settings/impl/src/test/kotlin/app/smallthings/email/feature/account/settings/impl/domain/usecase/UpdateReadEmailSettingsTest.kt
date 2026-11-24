@@ -4,7 +4,6 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
-import assertk.assertions.isTrue
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -46,42 +45,10 @@ internal class UpdateReadEmailSettingsTest {
         val result = testSubject(
             accountId,
             AccountSettingsDomainContract.UpdateReadMessageSettingsCommand
-                .UpdateIsMarkMessageAsReadOnView(true),
+                .UpdateShowPictures(ShowPictures.ALWAYS.name),
         )
 
         assertThat(result).isInstanceOf(Outcome.Failure::class)
-    }
-
-    @Test
-    fun `should update mark as read on view`() = runTest {
-        val accountId = AccountIdFactory.create()
-
-        var updatedAccount: LegacyAccount? = null
-
-        val existing = createLegacyAccount(accountId)
-
-        val repository = object : LegacyAccountRepository {
-            override fun observeById(id: AccountId) =
-                flowOf(existing)
-
-            override suspend fun update(
-                accountId: AccountId,
-                transform: (LegacyAccount) -> LegacyAccount,
-            ): LegacyAccount? =
-                observeById(accountId).firstOrNull()?.let(transform)?.also { updatedAccount = it }
-        }
-
-        val testSubject = UpdateReadEmailSettings(repository)
-
-        val result = testSubject(
-            accountId,
-            AccountSettingsDomainContract.UpdateReadMessageSettingsCommand
-                .UpdateIsMarkMessageAsReadOnView(true),
-        )
-
-        assertThat(result).isInstanceOf(Outcome.Success::class)
-        assertThat(updatedAccount).isNotNull()
-        assertThat(updatedAccount!!.isMarkMessageAsReadOnView).isTrue()
     }
 
     @Test

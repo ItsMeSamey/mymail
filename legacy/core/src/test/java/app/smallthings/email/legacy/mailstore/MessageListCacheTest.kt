@@ -91,12 +91,24 @@ class MessageListCacheTest {
 
     @Test
     fun `getFlagForMessage() returns null when removed`() {
-        cache.setFlagForMessages(listOf(1L), Flag.FLAGGED, false)
-        cache.removeFlagForMessages(listOf(1L), Flag.FLAGGED)
+        val complete = cache.setFlagForMessages(listOf(1L), Flag.FLAGGED, false)
+        complete()
 
         val result = cache.getFlagForMessage(1L, Flag.FLAGGED)
 
         assertThat(result).isNull()
+    }
+
+    @Test
+    fun `finishing older group write keeps a newer write to the same flag and value`() {
+        val earlier = cache.setFlagForMessages(listOf(1L, 2L), Flag.SEEN, true)
+        val later = cache.setFlagForMessages(listOf(1L), Flag.SEEN, true)
+
+        earlier()
+        assertThat(cache.getFlagForMessage(1L, Flag.SEEN)).isNotNull().isTrue()
+        assertThat(cache.getFlagForMessage(2L, Flag.SEEN)).isNull()
+        later()
+        assertThat(cache.getFlagForMessage(1L, Flag.SEEN)).isNull()
     }
 
     @Test
