@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
 import app.smallthings.email.legacy.logging.Log
@@ -55,7 +56,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 import smallthingz.ui.components.NativeMaterialButtonView
 
 /** Real Container/native cards; unrelated HTML/text widgets are inert, with no account or network. */
-@Config(sdk = [28])
+@Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)

@@ -8,8 +8,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.CheckBox
-import android.widget.RadioButton
 import kotlinx.collections.immutable.persistentListOf
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
@@ -17,6 +15,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract
 import app.smallthings.email.legacy.ui.R
 import org.junit.After
@@ -30,12 +29,17 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeText
+import smallthingz.ui.components.NativeChip
+import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeToggleRow
 import java.time.Duration
 
 @Config(sdk = [28])
 @LooperMode(LooperMode.Mode.PAUSED)
 class SignatureVisibilityTest : RobolectricTest() {
+    @get:org.junit.Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     private lateinit var controller: ActivityController<Activity>
     private lateinit var root: FrameLayout
     private val owner = TestOwner()
@@ -52,7 +56,15 @@ class SignatureVisibilityTest : RobolectricTest() {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         controller = Robolectric.buildActivity(Activity::class.java)
         controller.get().setTheme(R.style.Theme_Legacy_Test)
-        controller.setup().visible().windowFocusChanged(true)
+        try {
+            ShadowChoreographer.setPaused(false)
+            controller.setup().visible().windowFocusChanged(true)
+        } finally {
+            ShadowChoreographer.setPaused(true)
+        }
+        val decor = controller.get().window.decorView
+        assertTrue(decor.isAttachedToWindow && decor.hasWindowFocus())
+        assertEquals(View.VISIBLE, decor.windowVisibility)
         root = FrameLayout(controller.get())
         root.setViewTreeLifecycleOwner(owner)
         owner.registry.currentState = Lifecycle.State.STARTED
@@ -233,13 +245,18 @@ class SignatureVisibilityTest : RobolectricTest() {
         assertTrue(editor.requestFocus())
         content.bind(state)
         assertTrue(editor.hasFocus())
-        val clear = descendants(content).filterIsInstance<NativeText>()
-            .single { it.text.toString() == controller.get().getString(R.string.account_settings_signature_clear_label) }
-        val html = descendants(content).filterIsInstance<CheckBox>().last()
+        val clear = descendants(content).filterIsInstance<NativeMaterialButtonView>()
+            .single { it.label.getText().toString() == controller.get().getString(R.string.account_settings_signature_clear_label) }
+        val html = descendants(content).filterIsInstance<NativeToggleRow>().last()
+        val below = descendants(content).filterIsInstance<NativeChip>().last()
+        html.performClick()
+        assertTrue(events.contains(AccountSetupCompositionContract.Event.OnFormatSignatureAsHtmlCheck(true)))
+        below.performClick()
+        assertTrue(events.contains(AccountSetupCompositionContract.Event.SignatureLocationChange(1 to "Below")))
         events.clear()
         content.bind(state.copy(useSignature = false))
         clear.performClick()
-        html.isChecked = !html.isChecked
+        html.performClick()
         assertTrue(events.isEmpty())
         content.bind(state)
         assertSame(editor, descendants(content).filterIsInstance<NativeLabeledTextField>().single().editor)
@@ -247,14 +264,14 @@ class SignatureVisibilityTest : RobolectricTest() {
         assertEquals(2, editor.selectionStart)
         content.bind(state.copy(useSignature = false))
         editor.setText("ignored hidden edit")
-        descendants(content).filterIsInstance<RadioButton>().last().isChecked = true
+        below.performClick()
         assertTrue(events.isEmpty())
         content.bind(state.copy(signature = ""))
         clear.performClick()
         assertTrue(events.isEmpty())
         content.close()
         clear.performClick()
-        html.isChecked = !html.isChecked
+        html.performClick()
         assertTrue(events.isEmpty())
     }
 

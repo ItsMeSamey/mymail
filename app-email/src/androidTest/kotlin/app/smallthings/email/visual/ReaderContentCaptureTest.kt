@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ReaderContentCaptureTest {
     @Test
-    fun captureActualReaderContent() {
+    fun captureActualReaderContent(): Unit = IsolatedVisualDisplay.runIfRequested {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("visualCapture") == "true")
@@ -44,7 +44,7 @@ class ReaderContentCaptureTest {
                 check(views(ready.view).filterIsInstance<EditText>().all { it.text.isNullOrEmpty() })
             }
         }
-        val activity = instrumentation.startActivitySync(Intent().apply {
+        val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
             component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.VisualFixtureActivity")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }) as FragmentActivity

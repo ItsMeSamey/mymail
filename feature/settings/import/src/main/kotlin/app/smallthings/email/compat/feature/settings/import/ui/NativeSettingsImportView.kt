@@ -253,7 +253,6 @@ internal class NativeSettingsImportView(
             }
             result.bind(title, detail = detail?.let(context::getString),
                 onClick = if (item.enabled && listEnabled) ::activate else null)
-            result.isEnabled = item.enabled && listEnabled
         }
         override fun close() {
             toggle.close()

@@ -15,6 +15,7 @@ dependencies {
     implementation(projects.core.ui.theme.api)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    testImplementation(projects.core.android.testing)
     testImplementation(libs.robolectric)
 }
 

@@ -25,6 +25,7 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
 import smallthingz.ui.components.NativeLabeledTextField
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeCenteredTopBarLayout
@@ -41,19 +42,17 @@ class AccountSetupComposition : BaseActivity() {
     private lateinit var senderEmail: NativeLabeledTextField
     private lateinit var bccEmail: NativeLabeledTextField
     private lateinit var saveButton: NativeMaterialButtonView
-    private var saveEnabled = true
+    private lateinit var ui: ReverbUiEnvironment
     private var bindAppearance: (() -> Unit)? = null
     private var binding = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        var ui = reverbUiEnvironment()
+        ui = reverbUiEnvironment()
         val appearance = ui.appearance
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val backdrop = appearance.backdrops.attachPage(root, ui.colors)
         val backButton = NativeToolbarBackAction(this, ui, getString(androidx.appcompat.R.string.abc_action_bar_up_description))
-        val saveLabel = getString(R.string.edit_identity_save)
-        saveEnabled = savedInstanceState?.getBoolean(SAVE_ENABLED, true) ?: true
         saveButton = NativeMaterialButtonView(this, appearance.buttons.neutralText,
             ui.textDensity, ui.fontResolver, onClick = { viewModel.event(Event.SavePressed) })
         val title = ParagraphView(this, appearance.typography[appearance.toolbars.centeredTitleRole],
@@ -84,6 +83,7 @@ class AccountSetupComposition : BaseActivity() {
         )
         val emailType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         senderEmail = addField(R.string.account_settings_email_label, emailType, { Event.SenderEmailChange(it) })
+        senderEmail.editor.setOnFocusChangeListener { _, _ -> bindSenderError(viewModel.state.value) }
         bccEmail = addField(R.string.account_settings_always_bcc_label, emailType, { Event.BccEmailChange(it) })
         val addresses = appearance.joinedFields.createGroup(this, ui.colors, senderName, senderEmail, bccEmail)
         content.addView(addresses.view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(section.bodyGapDp) })
@@ -99,7 +99,7 @@ class AccountSetupComposition : BaseActivity() {
             title.setTextColor(appearance.toolbars.contentColor(ui.colors))
             backButton.bind(ui) { viewModel.event(Event.BackPressed) }
             saveButton.bindTypography(ui.textDensity, ui.fontResolver)
-            saveButton.bind(saveLabel, saveEnabled, ui.colors.buttonPalette)
+            bindSaveAction(viewModel.state.value.isSenderEmailValid)
             signature.bindAppearance()
         }
         bindAppearance?.invoke()
@@ -126,10 +126,6 @@ class AccountSetupComposition : BaseActivity() {
                 launch {
                     viewModel.collectEffects { effect ->
                         when (effect) {
-                            is Effect.ToggleSaveButtonEnabled -> {
-                                saveEnabled = effect.isEnabled
-                                saveButton.bind(saveLabel, saveEnabled, ui.colors.buttonPalette)
-                            }
                             Effect.DoneUpdatingAccount, Effect.Back -> {
                                 if (!isFinishing) finish()
                             }
@@ -157,6 +153,8 @@ class AccountSetupComposition : BaseActivity() {
         try {
             updateText(senderName, state.senderName)
             updateText(senderEmail, state.senderEmail)
+            bindSenderError(state)
+            bindSaveAction(state.isSenderEmailValid)
             updateText(bccEmail, state.bccEmail)
             signature.bind(state)
         } finally {
@@ -173,9 +171,16 @@ class AccountSetupComposition : BaseActivity() {
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean(SAVE_ENABLED, saveEnabled)
-        super.onSaveInstanceState(outState)
+    private fun bindSaveAction(enabled: Boolean) {
+        saveButton.bind(getString(R.string.edit_identity_save), enabled, ui.colors.buttonPalette)
+    }
+
+    private fun bindSenderError(state: AccountSetupCompositionContract.State) {
+        senderEmail.setError(when {
+            state.isSenderEmailValid || senderEmail.editor.hasFocus() -> null
+            state.senderEmail.isBlank() -> getString(R.string.identity_email_required)
+            else -> getString(R.string.identity_email_invalid)
+        })
     }
 
     override fun onDestroy() {
@@ -189,7 +194,6 @@ class AccountSetupComposition : BaseActivity() {
 
     companion object {
         private const val EXTRA_ACCOUNT = "account"
-        private const val SAVE_ENABLED = "saveEnabled"
 
         fun actionEditCompositionSettings(context: Activity, accountId: String) {
             context.startActivity(

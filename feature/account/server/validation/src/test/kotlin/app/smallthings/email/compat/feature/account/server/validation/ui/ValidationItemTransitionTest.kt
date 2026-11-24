@@ -16,6 +16,7 @@ import android.widget.ImageView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,6 +40,9 @@ import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 @Config(sdk = [28])
 @LooperMode(LooperMode.Mode.PAUSED)
 class ValidationItemTransitionTest {
+    @get:org.junit.Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     private lateinit var controller: ActivityController<Activity>
     private lateinit var viewport: FrameLayout
     private lateinit var host: ValidationItemTransition
@@ -62,7 +66,15 @@ class ValidationItemTransitionTest {
         setScale(1f)
         // Focus an empty window before mounting any frame-producing control.
         controller = Robolectric.buildActivity(Activity::class.java)
-        controller.setup().visible().windowFocusChanged(true)
+        try {
+            ShadowChoreographer.setPaused(false)
+            controller.setup().visible().windowFocusChanged(true)
+        } finally {
+            ShadowChoreographer.setPaused(true)
+        }
+        val decor = controller.get().window.decorView
+        assertTrue(decor.isAttachedToWindow && decor.hasWindowFocus())
+        assertEquals(View.VISIBLE, decor.windowVisibility)
         owner = TestOwner()
         owner.registry.currentState = Lifecycle.State.STARTED
         viewport = FrameLayout(controller.get()).apply { clipChildren = true }

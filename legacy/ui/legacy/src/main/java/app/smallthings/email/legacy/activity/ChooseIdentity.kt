@@ -75,7 +75,12 @@ open class ChooseIdentity : BaseListActivity() {
         rowAdapter.setNotifyOnChange(false)
         rowAdapter.clear()
         rowAdapter.addAll(identities.mapIndexed { index, identity ->
-            IdentityItem(index, identity, identityFormatter.getDisplayName(identity))
+            val label = identityFormatter.getDisplayName(identity)
+            val email = identity.email?.takeIf(String::isNotBlank)
+            val title = identity.description?.takeIf(String::isNotBlank)
+                ?: identity.name?.takeIf { email != null && it.isNotBlank() }
+                ?: label
+            IdentityItem(index, identity, label, title, email?.takeUnless { it == title })
         })
         rowAdapter.filter.filter(filter)
     }
@@ -99,8 +104,14 @@ open class ChooseIdentity : BaseListActivity() {
         return true
     }
 
-    private data class IdentityItem(val index: Int, val identity: Identity, val label: String) {
-        override fun toString(): String = label
+    private data class IdentityItem(
+        val index: Int,
+        val identity: Identity,
+        val filterLabel: String,
+        val title: String,
+        val detail: String?,
+    ) {
+        override fun toString(): String = filterLabel
     }
 
     private inner class IdentityRows : ArrayAdapter<IdentityItem>(this@ChooseIdentity, 0) {
@@ -108,7 +119,7 @@ open class ChooseIdentity : BaseListActivity() {
             val container = convertView as? IdentityRow ?: IdentityRow(parent)
             val item = requireNotNull(getItem(position))
             bindNativeSettingsPanel(container, first = position == 0, last = position == count - 1)
-            container.row.bind(title = item.label, onClick = {
+            container.row.bind(title = item.title, detail = item.detail, onClick = {
                 if (!isFinishing && identities.getOrNull(item.index) == item.identity) {
                     onIdentityClick(item.index, item.identity)
                 }

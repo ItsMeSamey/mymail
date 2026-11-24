@@ -69,6 +69,8 @@ class RouteAuditCaptureTest {
                         ChooseFolderActivity.buildLaunchIntent(context, action, account, session.inboxFolderId, messageReference = reference) to
                             (if (id == "route-move") "choose_folder_move_title" else "choose_folder_copy_title")
                     }
+                    "route-incoming" -> launch(FeatureLauncherTarget.AccountEditIncomingSettings(account)) to "account_server_settings_incoming_top_bar_title"
+                    "route-outgoing" -> launch(FeatureLauncherTarget.AccountEditOutgoingSettings(account)) to "account_server_settings_outgoing_top_bar_title"
                     "route-reading" -> launch(FeatureLauncherTarget.AccountReadingMailSettings(account)) to "account_settings_reading_mail"
                     "route-sync" -> launch(FeatureLauncherTarget.AccountSyncAndNotifications(account)) to "account_settings_notificaction_and_sync"
                     "route-fetching" -> launch(FeatureLauncherTarget.AccountFetchingMailSettings(account)) to "account_settings_fetching_mail"

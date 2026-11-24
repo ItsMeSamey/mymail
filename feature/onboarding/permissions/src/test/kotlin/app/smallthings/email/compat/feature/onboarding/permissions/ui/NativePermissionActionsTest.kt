@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.State
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,6 +21,9 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [28])
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativePermissionActionsTest {
+    @get:org.junit.Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     @Test
     fun `initial binding snaps and same target does not restart a fade`() {
         val motion = PermissionActionMotion()
@@ -122,6 +126,8 @@ class NativePermissionActionsTest {
             activity.setContentView(content.view)
             content.bind(State(isLoading = false, isNextButtonVisible = false))
             layout(content.view)
+            assertTrue(content.view.isAttachedToWindow && content.view.hasWindowFocus())
+            assertEquals(View.VISIBLE, content.view.windowVisibility)
             val next = content.view.findViewWithTag<View>(OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_NEXT)
             val skip = content.view.findViewWithTag<View>(OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_SKIP)
             skip.performClick()
@@ -172,6 +178,8 @@ class NativePermissionActionsTest {
             activity.setContentView(root)
             content.bind(State(isLoading = false, isNextButtonVisible = true))
             layout(root)
+            assertTrue(content.view.isAttachedToWindow && content.view.hasWindowFocus())
+            assertEquals(View.VISIBLE, content.view.windowVisibility)
             val next = content.view.findViewWithTag<View>(OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_NEXT)
             next.performClick()
             assertEquals(1, clicks)

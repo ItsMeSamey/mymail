@@ -61,7 +61,7 @@ class HomeOverviewCaptureTest {
 
     @Test
     fun verifyOpenMessageFromInbox() = captureOwnedAccountFixture(
-        allowedFixtures = setOf("home-open-message"),
+        allowedFixtures = setOf("home-open-message", "home-message-details"),
         requiredScope = "isolated-demo-open-message",
     )
 
@@ -199,9 +199,36 @@ class HomeOverviewCaptureTest {
                 verifyOpenMessageFromInbox(home, session, capture)
                 await("Opening the selected message did not mark it read.") { read(selected) }
                 check(!read(adjacent)) { "Prefetch marked an unopened neighboring message read." }
-            } else if (fixture == "home-open-message") {
+            } else if (fixture == "home-open-message" || fixture == "home-message-details") {
                 check(home is MessageHomeActivity)
                 verifyOpenMessageFromInbox(home, session, capture)
+                if (fixture == "home-message-details") {
+                    val panel = capture.onMain {
+                        (home.window.decorView as android.view.ViewGroup).descendants.single { v ->
+                            v.id == R.id.participants_container && v.isShown && v.getGlobalVisibleRect(android.graphics.Rect())
+                        }
+                    }
+                    capture.onMain {
+                        IsolatedVisualDisplay.beforeLocalInput(home, home.window.decorView)
+                        check(panel.performClick())
+                    }
+                    var sheet: androidx.fragment.app.DialogFragment? = null
+                    await("Owned message details sheet") {
+                        capture.onMain {
+                            fun children(f: androidx.fragment.app.Fragment): List<androidx.fragment.app.Fragment> =
+                                listOf(f) + f.childFragmentManager.fragments.filter { it.isAdded }.flatMap(::children)
+                            sheet = home.supportFragmentManager.fragments.filter { it.isAdded }.flatMap(::children)
+                                .filterIsInstance<androidx.fragment.app.DialogFragment>().singleOrNull {
+                                    it.tag == "message_details" && it.activity === home && it.dialog?.window?.decorView?.hasWindowFocus() == true
+                                }
+                            sheet != null
+                        }
+                    }
+                    val retained = checkNotNull(sheet)
+                    capture.captureDialog(home, capture.onMain { retained.requireDialog() }, "reader-message-details")
+                    capture.onMain { retained.dismiss() }
+                    await("Back to reader") { capture.onMain { home.window.decorView.hasWindowFocus() } }
+                }
             }
             if (fixture == "home-reader-timing") {
                 check(home is MessageHomeActivity && IsolatedVisualDisplay.isActive())

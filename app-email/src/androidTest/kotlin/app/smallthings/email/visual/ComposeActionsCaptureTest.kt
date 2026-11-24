@@ -1,0 +1,198 @@
+package app.smallthings.email.visual
+
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.legacy.activity.MessageCompose
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.view.RecipientSelectView
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import smallthingz.ui.text.view.ParagraphView
+
+@RunWith(AndroidJUnit4::class)
+class ComposeActionsCaptureTest {
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val context = ins.targetContext
+
+    @Test
+    fun captureComposerAction() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualCapture") == "true")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(args.getString("visualFixtureScope") == "isolated-demo-composer-actions")
+        check(!args.getString("visualSourceRevision").isNullOrBlank())
+        val id = checkNotNull(args.getString("visualFixture"))
+        val action = when (id) {
+            "compose-reply" -> MessageCompose.ACTION_REPLY
+            "compose-reply-all" -> MessageCompose.ACTION_REPLY_ALL
+            "compose-forward" -> MessageCompose.ACTION_FORWARD
+            "compose-attachment" -> MessageCompose.ACTION_FORWARD_AS_ATTACHMENT
+            "compose-recipients", "compose-draft-dialog" -> MessageCompose.ACTION_COMPOSE
+            else -> error("Unsupported composer fixture")
+        }
+        VisualFixtureAdapter.assertIsolatedPackage(context)
+        val session = HomeOverviewVisualFixtures.seed(context)
+        val pm = context.packageManager
+        val component = ComponentName(context, MessageCompose::class.java)
+        val initial = pm.getComponentEnabledSetting(component)
+        try {
+            val info = pm.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
+            check(!info.exported && info.applicationInfo.uid == android.os.Process.myUid())
+            pm.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            IsolatedVisualDisplay.runIfRequested {
+                val intent = Intent(context, MessageCompose::class.java).setAction(action)
+                    .putExtra(MessageCompose.EXTRA_ACCOUNT, session.accountId.toString()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (action != MessageCompose.ACTION_COMPOSE) {
+                    val sourceUid = if (id == "compose-reply-all") "02-many-recipients" else "07-localpart-exceeds-length-limit"
+                    val ref = MessageReference(session.accountId, session.inboxFolderId, sourceUid)
+                    intent.putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, ref.toIdentityString())
+                }
+                val host = IsolatedVisualDisplay.startActivity(intent) as MessageCompose
+                val decor = host.window.decorView as ViewGroup
+                val capture = WindowCapture(ins, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
+                try {
+                    val subject = awaitValue("Subject") { capture.onMain { host.findViewById<EditText>(R.id.subject)?.takeIf { it.isLaidOut && decor.hasWindowFocus() } } }
+                    val body = capture.onMain { host.findViewById<EditText>(R.id.message_content) }
+                    capture.onMain {
+                        decor.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                        decor.descendants.filterIsInstance<EditText>().forEach { it.isCursorVisible = false }
+                    }
+                    when (id) {
+                        "compose-recipients", "compose-draft-dialog" -> {
+                            capture.onMain {
+                                IsolatedVisualDisplay.beforeLocalInput(host, decor)
+                                check(subject.requestFocus())
+                                val longSubject = "Quarterly review, revised dates and ownership for the upcoming offline milestone ".repeat(3)
+                                subject.setText(longSubject)
+                                subject.setSelection(longSubject.length)
+                                subject.bringPointIntoView(longSubject.length)
+                            }
+                            awaitValue("single-line Subject end selection") { capture.onMain {
+                                subject.takeIf { it.lineCount == 1 && it.selectionStart == it.length() && it.scrollX > 0 }
+                            } }
+                            capture.onMain {
+                                subject.setSelection(0)
+                                subject.bringPointIntoView(0)
+                            }
+                            awaitValue("Subject selection returned to the start") { capture.onMain {
+                                subject.takeIf { it.selectionStart == 0 && it.scrollX == 0 }
+                            } }
+                            capture.onMain {
+                                subject.onEditorAction(EditorInfo.IME_ACTION_NEXT)
+                                check(body.hasFocus()) { "Subject Next did not move focus to the body" }
+                                body.setText("Unsent synthetic draft.")
+                            }
+                            if (id == "compose-recipients") {
+                                capture.onMain {
+                                    val expand = host.findViewById<View>(R.id.recipient_expander)
+                                    click(host, decor, expand)
+                                }
+                                for ((fieldId, value) in listOf(R.id.to to "to@example.invalid", R.id.cc to "cc@example.invalid", R.id.bcc to "bcc@example.invalid")) {
+                                    val editor = awaitValue("recipient editor") { capture.onMain {
+                                        host.findViewById<RecipientSelectView>(fieldId)?.takeIf { it.isShown && it.width > 0 }
+                                    } }
+                                    capture.onMain {
+                                        IsolatedVisualDisplay.beforeLocalInput(host, decor)
+                                        check(editor.requestFocus())
+                                        val connection = checkNotNull(editor.onCreateInputConnection(EditorInfo()))
+                                        try { check(connection.commitText(value, 1)) } finally { connection.closeConnection() }
+                                        editor.performCompletion()
+                                        check(editor.objects.size == 1) { "Synthetic recipient failed to tokenize" }
+                                    }
+                                }
+                                capture.onMain { body.requestFocus() }
+                            }
+                            capture.captureActivity(host, id)
+                            val overflow = awaitValue("more options") { capture.onMain {
+                                val more = host.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description)
+                                decor.descendants.firstOrNull { shown(it) && (it.contentDescription == more || it.tooltipText == more) }
+                            } }
+                            capture.onMain { click(host, decor, overflow) }
+                            val menu = secondary(host, capture)
+                            capture.captureViewWindow(host, menu, "compose-overflow")
+                            dismiss(host, menu, capture)
+                            if (id == "compose-draft-dialog") {
+                                capture.onMain { host.onBackPressedDispatcher.onBackPressed() }
+                                val dialog = secondary(host, capture)
+                                capture.captureViewWindow(host, dialog, "compose-unsaved-draft")
+                                dismiss(host, dialog, capture)
+                                check(capture.onMain { body.text.toString() == "Unsent synthetic draft." })
+                            }
+                        }
+                        else -> {
+                            val prefix = if (action == MessageCompose.ACTION_REPLY || action == MessageCompose.ACTION_REPLY_ALL) "Re:" else "Fwd:"
+                            awaitValue("prefilled $prefix Subject") { capture.onMain {
+                                subject.takeIf { it.text.toString().startsWith(prefix, ignoreCase = true) }
+                            } }
+                            if (id == "compose-attachment") {
+                                val name = awaitValue("loaded forwarded attachment") { capture.onMain {
+                                    host.findViewById<View>(R.id.attachment_name)?.takeIf { v ->
+                                        val label = when (v) { is TextView -> v.text; is ParagraphView -> v.getText(); else -> null }
+                                        v.isShown && v.width > 0 && !label.isNullOrBlank()
+                                    }
+                                } }
+                                capture.onMain { name.requestRectangleOnScreen(Rect(0, 0, name.width, name.height), true) }
+                                SystemClock.sleep(650)
+                            }
+                            capture.captureActivity(host, id)
+                        }
+                    }
+                } finally {
+                    closeSyntheticComposer(host, capture, session)
+                }
+            }
+        } finally {
+            try { session.close() } finally { pm.setComponentEnabledSetting(component, initial, PackageManager.DONT_KILL_APP) }
+        }
+    }
+
+    private fun secondary(host: MessageCompose, capture: WindowCapture) = awaitValue("owned secondary window") {
+        capture.onMain {
+            val decor = host.window.decorView
+            WindowInspector.getGlobalWindowViews().singleOrNull { v ->
+                v !== decor && v.display?.displayId == decor.display?.displayId && v.context.packageName == context.packageName &&
+                    v.hasWindowFocus() && shown(v)
+            }
+        }
+    }
+
+    private fun dismiss(host: MessageCompose, decor: View, capture: WindowCapture) {
+        capture.onMain {
+            IsolatedVisualDisplay.beforeLocalInput(host, decor)
+            decor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            decor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
+        awaitValue("return to composer") { capture.onMain { host.takeIf { !decor.isAttachedToWindow && it.window.decorView.hasWindowFocus() } } }
+    }
+
+    private fun click(host: MessageCompose, decor: View, target: View) {
+        IsolatedVisualDisplay.beforeLocalInput(host, decor)
+        val button = generateSequence(target) { it.parent as? View }.first { it.isEnabled && it.isClickable }
+        check(button.rootView === decor && shown(button) && button.performClick())
+    }
+
+    private fun shown(view: View) = view.isShown && view.width > 0 && view.height > 0 && view.getGlobalVisibleRect(Rect())
+    private fun <T : Any> awaitValue(description: String, find: () -> T?): T {
+        val end = SystemClock.uptimeMillis() + 10_000
+        do {
+            find()?.let { return it }
+            SystemClock.sleep(40)
+        } while (SystemClock.uptimeMillis() < end)
+        error("Timed out waiting for $description")
+    }
+}

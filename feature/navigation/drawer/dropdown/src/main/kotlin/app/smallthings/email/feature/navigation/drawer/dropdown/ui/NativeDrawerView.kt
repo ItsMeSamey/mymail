@@ -123,6 +123,10 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
         val footer = LinearLayout(context)
         var footerState: FooterState? = null
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            if (!retired) rows.resize(MeasureSpec.getSize(widthMeasureSpec))
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             rows.attachFolderMotion(nativeMotionScope())
@@ -180,12 +184,13 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         id = DrawerApiR.id.navigation_drawer_native_content
         orientation = VERTICAL
         setBackgroundColor(palette.surface)
-        header.addView(headerBody, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        header.minimumHeight = dp(80)
+        header.addView(headerBody, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         header.addView(expandIcon, LayoutParams(dp(24), dp(24)))
         headerBody.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) headerMotion.finish()
         }
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(80)))
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(divider())
         contentHost.addView(contentPane, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(contentHost, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -366,7 +371,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             next.subtitle?.let {
                 labels.addView(text(it, 14f, 400, 20f, muted = true).apply { maxLines = 1 })
             }
-            addView(labels, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            addView(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         }
         fun retire() {
             if (retired) return
@@ -438,7 +443,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             prior?.retire()
             val next = HeaderPane().apply { bind(account, selection) }
             headerPane = next
-            headerBody.addView(next, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            headerBody.addView(next, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
             // Upstream animates selected account identity. Selector-title branch changes are immediate.
             if (prior != null && pose != null && headerSelection == false && !selection &&
                 headerAccountId != accountId) {
@@ -514,9 +519,9 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         footer.setPadding(0, dp(if (compact) 16 else 8), 0, dp(if (compact) 16 else 8))
         fun action(label: Int, image: Int, loading: Boolean = false, event: DrawerContract.Event) {
             val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                orientation = HORIZONTAL; gravity = if (compact) Gravity.CENTER else Gravity.CENTER_VERTICAL
                 minimumHeight = dp(48)
-                setPaddingRelative(dp(28), 0, dp(24), 0)
+                if (!compact) setPaddingRelative(dp(28), 0, dp(24), 0)
                 background = controls.background(radius = 18)
                 contentDescription = context.getString(label)
                 isEnabled = !loading
@@ -527,7 +532,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             } else icon(image), LayoutParams(dp(24), dp(24)))
             if (!compact) row.addView(text(context.getString(label), 14f, 500, 20f),
                 LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(16) })
-            footer.addView(row, if (compact) LayoutParams(0, dp(48), 1f) else LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+            footer.addView(row, if (compact) LayoutParams(0, dp(48), 1f) else LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         if (state.showAccountSelection || unified) {
             action(R.string.navigation_drawer_dropdown_action_sync_all_accounts, Icons.Outlined.Sync, state.isLoading,
@@ -579,9 +584,80 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         val ancestors: List<String>,
     )
 
+    private data class RowSize(val height: Int, val start: Int, val end: Int, val iconGap: Int, val badgeBelow: Boolean)
+    private data class MeasuredRow(val item: DrawerRow, val size: RowSize)
+
+    private fun DrawerRow.sameGeometry(other: DrawerRow) =
+        label == other.label && secondary == other.secondary && (account == null) == (other.account == null) &&
+            depth == other.depth && unread == other.unread && starred == other.starred && error == other.error &&
+            (expanded == null) == (other.expanded == null)
+
+    /** Use the same label metrics as the bound row before the folder animation allocates its height. */
+    private inner class RowMeasurements {
+        private val accountTitle = text("", 16f, 700, 24f).apply { maxLines = 2 }
+        private val folderTitle = text("", 14f, 500, 20f).apply { maxLines = 2 }
+        private val subtitle = text("", 14f, 400, 20f).apply { maxLines = 1 }
+        private val unread = text("", 14f, 500, 20f)
+        private val starred = text("", 12f, 500, 16f)
+        private val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+        fun measure(item: DrawerRow, width: Int): RowSize {
+            val account = item.account != null
+            val iconSize = dp(if (account) 48 else 24)
+            val expander = if (item.expanded != null) dp(48) else 0
+            val badge = if (item.error) dp(24) else {
+                val star = if (item.starred > 0) dp(28) + countWidth(starred, item.starred) else 0
+                star + countWidth(unread, item.unread)
+            }
+            val minimumLabel = minOf(width / 3, dp(88))
+            val badgeBelow = badge > 0 && width - iconSize - expander - badge < minimumLabel
+            val available = (width - iconSize - expander - if (badgeBelow) 0 else badge).coerceAtLeast(0)
+            // Leave a readable label before spending spare width on indentation and outer gutters.
+            val spare = minOf(available - minimumLabel, if (badgeBelow) width - badge else width).coerceAtLeast(0)
+            val gap = minOf(dp(16), spare / 3)
+            val side = minOf(dp(28), (spare - gap) / 2)
+            val start = minOf(dp(28) + dp(16) * item.depth, spare - side - gap)
+            val textWidth = MeasureSpec.makeMeasureSpec((available - gap - side - start).coerceAtLeast(1), MeasureSpec.EXACTLY)
+            val title = if (account) accountTitle else folderTitle
+            title.text = item.label
+            title.measure(textWidth, unbounded)
+            val detailHeight = item.secondary?.let {
+                subtitle.text = it
+                subtitle.measure(textWidth, unbounded)
+                subtitle.measuredHeight
+            } ?: 0
+            val badgeHeight = when {
+                !badgeBelow -> 0
+                item.error -> dp(24)
+                else -> maxOf(if (item.unread > 0) unread.measuredHeight else 0,
+                    if (item.starred > 0) maxOf(dp(16), starred.measuredHeight) else 0)
+            }
+            val titleBand = maxOf(iconSize, expander, title.measuredHeight + detailHeight)
+            return RowSize(maxOf(dp(if (account) 64 else 56), titleBand + badgeHeight), start, side, gap, badgeBelow)
+        }
+
+        private fun countWidth(probe: NativeText, count: Int): Int {
+            if (count <= 0) return 0
+            probe.text = labelForCount(count, resources)
+            probe.measure(unbounded, unbounded)
+            return probe.measuredWidth
+        }
+    }
+
+    private val rowMeasurements by lazy { RowMeasurements() }
+
     private inner class DrawerAdapter : RecyclerView.Adapter<RowHolder>() {
+        private var rowWidth = dp(320)
+        private var measuredWidth = 0
+
+        fun resize(width: Int) {
+            if (width <= 0 || width == rowWidth) return
+            rowWidth = width
+            if (items.isNotEmpty()) submit(items.values.toList())
+        }
+
         private var items = emptyMap<String, DrawerRow>()
-        private var boundItems = emptyMap<String, DrawerRow>()
+        private var boundItems = emptyMap<String, MeasuredRow>()
         private var pendingRows: List<DrawerRow>? = null
         private var pendingAnimate = false
         private var publishing = false
@@ -750,9 +826,16 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             val anchor = captureFolderAnchor()
             publishing = true
             try {
-                boundItems = next.associateBy { it.key }
+                boundItems = next.associate { row ->
+                    val old = boundItems[row.key]
+                    val size = if (measuredWidth == rowWidth && old != null && old.item.sameGeometry(row)) {
+                        old.size
+                    } else rowMeasurements.measure(row, rowWidth)
+                    row.key to MeasuredRow(row, size)
+                }
+                measuredWidth = rowWidth
                 projection.update(
-                    next.map { NativeDrawerFolderProjection.Entry(it.key, it.depth, dp(if (it.account != null) 64 else 56)) },
+                    boundItems.values.map { NativeDrawerFolderProjection.Entry(it.item.key, it.item.depth, it.size.height) },
                     animate = animateFolders && canAnimateNativeRows() && recycler?.isShown == true,
                     scale = folderScope?.coroutineContext?.get(MotionDurationScale)?.scaleFactor ?: 1f,
                 )
@@ -865,7 +948,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             }
         }
 
-        fun hasFolderRows(): Boolean = boundItems.values.any { it.account == null }
+        fun hasFolderRows(): Boolean = boundItems.values.any { it.item.account == null }
 
         fun activate(key: String, expand: Boolean = false) {
             pendingSavedFolderAnchor = null
@@ -1075,7 +1158,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             }
         }
 
-        fun bind(item: DrawerRow) {
+        fun bind(measured: MeasuredRow) {
+            val item = measured.item
             val actionGeneration = ++bindGeneration
             val pose = if (boundKey == item.key) retainedPose ?: pendingPose ?: arrowMotion?.snapshot() else null
             finishArrowMotion()
@@ -1088,8 +1172,14 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             for (index in row.childCount - 1 downTo 0) {
                 if (row.getChildAt(index) !== retainedBadge) row.removeViewAt(index)
             }
-            row.layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(if (item.account != null) 64 else 56))
-            row.setPaddingRelative(dp(28 + item.depth * 16), 0, dp(28), 0)
+            val size = measured.size
+            row.orientation = if (size.badgeBelow) VERTICAL else HORIZONTAL
+            val line = if (size.badgeBelow) LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                appendRowChild(this, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            } else row
+            row.setPaddingRelative(size.start, 0, size.end, 0)
             if (row.background == null) row.background = controls.background(radius = 18)
             row.isSelected = item.selected
             row.setOnClickListener { if (acceptsBoundAction(item.key, actionGeneration, row)) owner.activate(item.key) }
@@ -1098,14 +1188,14 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                 avatar(it, surfaceColor = if (item.selected) palette.selection else palette.surface)
             } ?: icon(item.icon, tint = if (item.selected) colors.onSecondaryContainer else palette.muted),
                 LayoutParams(dp(if (item.account != null) 48 else 24), dp(if (item.account != null) 48 else 24))
-                    .apply { marginEnd = dp(16) })
+                    .apply { marginEnd = size.iconGap }, line)
             val labels = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
             labels.addView(text(item.label, if (item.account != null) 16f else 14f, if (item.account != null) 700 else 500,
                 if (item.account != null) 24f else 20f, selected = item.selected).apply { maxLines = 2 })
             item.secondary?.let {
                 labels.addView(text(it, 14f, 400, 20f, selected = item.selected, muted = true).apply { maxLines = 1 })
             }
-            appendRowChild(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            appendRowChild(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f), line)
             item.expanded?.let { expanded ->
                 val arrow = icon(Icons.Outlined.ExpandMore)
                 appendRowChild(FrameLayout(context).apply {
@@ -1116,7 +1206,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                     isSelected = expanded
                     setOnClickListener { if (acceptsBoundAction(item.key, actionGeneration, this)) owner.activate(item.key, expand = true) }
                     gateAccessibility(this, item.key, actionGeneration)
-                }, LayoutParams(dp(40), dp(48)))
+                }, LayoutParams(dp(48), dp(48)), line)
                 arrowMotion = NativeDrawerChevronMotion(arrow).also {
                     if (pose != null && !row.isAttachedToWindow) {
                         arrow.rotation = pose.value
@@ -1126,13 +1216,19 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                 }
             }
             if (item.account != null) bindBadge(item)
-            else renderBadgeContent(row, item, item.error)
+            else {
+                val badgeRow = if (size.badgeBelow) LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    row.addView(this, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                } else row
+                renderBadgeContent(badgeRow, item, item.error)
+            }
             refreshGeometry()
         }
-        private fun appendRowChild(view: View, params: LayoutParams) {
-            val retained = badgeHost?.takeIf { it.parent === row }
-            val index = retained?.let(row::indexOfChild) ?: row.childCount
-            row.addView(view, index, params)
+        private fun appendRowChild(view: View, params: LayoutParams, parent: LinearLayout = row) {
+            val retained = badgeHost?.takeIf { it.parent === parent }
+            val index = retained?.let(parent::indexOfChild) ?: parent.childCount
+            parent.addView(view, index, params)
         }
 
         private fun renderBadgeContent(target: LinearLayout, item: DrawerRow, error: Boolean) {

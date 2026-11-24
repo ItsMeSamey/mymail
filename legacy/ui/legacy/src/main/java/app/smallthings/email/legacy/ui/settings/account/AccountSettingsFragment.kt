@@ -16,6 +16,8 @@ import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import androidx.core.net.toUri
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -28,6 +30,7 @@ import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+import app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
 import app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceSheet
 import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
@@ -60,6 +63,7 @@ import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.settings.api.BackgroundAccountRemover
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.core.parameter.parametersOf
@@ -266,13 +270,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
         setDivider(null)
         showMissingProviderNotice(view)
-        choiceKey?.let { key ->
-            view.post {
-                if (view.isAttachedToWindow && choiceSheet == null) {
-                    findPreference<ListPreference>(key)?.let(::showChoiceSheet)
-                }
-            }
-        }
+        restoreChoiceSheet(view)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
             listView.itemAnimator = null
@@ -289,6 +287,17 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             )
             viewModel.getAccount(accountId).observe(viewLifecycleOwner) { account ->
                 if (account != null) bindAccountAvatar(account)
+            }
+        }
+        if (preferenceScreen.key == PREFERENCE_FOLDERS) observeFolders(view)
+    }
+
+    private fun restoreChoiceSheet(view: View) {
+        choiceKey?.let { key ->
+            view.post {
+                if (view.isAttachedToWindow && choiceSheet == null) {
+                    findPreference<ListPreference>(key)?.let(::showChoiceSheet)
+                }
             }
         }
     }
@@ -563,18 +572,38 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             findPreference<Preference>(PREFERENCE_TRASH_FOLDER).remove()
         }
 
-        loadFolders(accountId)
+        preferenceScreen.addPreference(ReverbActionPreference(requireContext()).apply {
+            key = PREFERENCE_RETRY_FOLDERS
+            order = -1
+            isPersistent = false
+            isVisible = false
+            setTitle(R.string.special_folders_retry)
+            setIcon(R.drawable.ic_sync)
+            onClick { viewModel.retryFolders(accountId) }
+        })
     }
 
-    private fun loadFolders(accountId: AccountId) {
-        viewModel.getFolders(accountId).observe(this@AccountSettingsFragment) { remoteFolderInfo ->
-            if (remoteFolderInfo != null) {
-                setFolders(PREFERENCE_AUTO_SELECT_FOLDER, remoteFolderInfo.folders)
-                setFolders(PREFERENCE_ARCHIVE_FOLDER, remoteFolderInfo, FolderType.ARCHIVE)
-                setFolders(PREFERENCE_DRAFTS_FOLDER, remoteFolderInfo, FolderType.DRAFTS)
-                setFolders(PREFERENCE_SENT_FOLDER, remoteFolderInfo, FolderType.SENT)
-                setFolders(PREFERENCE_SPAM_FOLDER, remoteFolderInfo, FolderType.SPAM)
-                setFolders(PREFERENCE_TRASH_FOLDER, remoteFolderInfo, FolderType.TRASH)
+    private fun observeFolders(view: View) {
+        val state = viewModel.getFolders(accountId)
+        val owner = viewLifecycleOwner
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                state.collect { loadState ->
+                    val failed = loadState == RemoteFolderLoadState.Failed
+                    findPreference<Preference>(PREFERENCE_RETRY_FOLDERS)?.isVisible = failed
+                    findPreference<FolderListPreference>(PREFERENCE_AUTO_SELECT_FOLDER)?.setFolderLoadFailed(failed)
+                    for ((key, type) in SPECIAL_FOLDER_PREFERENCES) {
+                        val preference = findPreference<FolderListPreference>(key) ?: continue
+                        preference.setFolderLoadFailed(failed)
+                        if (loadState is RemoteFolderLoadState.Loaded) {
+                            setFolders(key, loadState.info, type)
+                        }
+                    }
+                    if (loadState is RemoteFolderLoadState.Loaded) {
+                        setFolders(PREFERENCE_AUTO_SELECT_FOLDER, loadState.info.folders)
+                        restoreChoiceSheet(view)
+                    }
+                }
             }
         }
     }
@@ -666,12 +695,20 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         private const val PREFERENCE_OPENPGP_KEY = "openpgp_key"
         private const val PREFERENCE_AUTOCRYPT_TRANSFER = "autocrypt_transfer"
         private const val PREFERENCE_AUTO_SELECT_FOLDER = "auto_select_folder"
+        private const val PREFERENCE_RETRY_FOLDERS = "retry_special_folders"
         private const val PREFERENCE_SUBSCRIBED_FOLDERS_ONLY = "subscribed_folders_only"
         private const val PREFERENCE_ARCHIVE_FOLDER = "archive_folder"
         private const val PREFERENCE_DRAFTS_FOLDER = "drafts_folder"
         private const val PREFERENCE_SENT_FOLDER = "sent_folder"
         private const val PREFERENCE_SPAM_FOLDER = "spam_folder"
         private const val PREFERENCE_TRASH_FOLDER = "trash_folder"
+        private val SPECIAL_FOLDER_PREFERENCES = mapOf(
+            PREFERENCE_ARCHIVE_FOLDER to FolderType.ARCHIVE,
+            PREFERENCE_DRAFTS_FOLDER to FolderType.DRAFTS,
+            PREFERENCE_SENT_FOLDER to FolderType.SENT,
+            PREFERENCE_SPAM_FOLDER to FolderType.SPAM,
+            PREFERENCE_TRASH_FOLDER to FolderType.TRASH,
+        )
         private const val PREFERENCE_NOTIFICATION_SOUND = "account_ringtone"
         private const val PREFERENCE_NOTIFICATION_LIGHT = "notification_light"
         private const val PREFERENCE_NOTIFICATION_VIBRATION = "account_combined_vibration"

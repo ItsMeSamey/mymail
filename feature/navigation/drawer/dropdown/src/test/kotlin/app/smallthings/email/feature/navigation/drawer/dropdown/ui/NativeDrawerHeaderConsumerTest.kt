@@ -2,10 +2,12 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.res.Configuration
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.ContextThemeWrapper
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.recyclerview.widget.RecyclerView
@@ -39,6 +41,38 @@ class NativeDrawerHeaderConsumerTest {
     private val first = account("First")
     private val second = account("Second")
     private val initial = DrawerContract.State(accounts = persistentListOf(first, second), selectedAccountId = first.id)
+
+    @Test fun `narrow drawer with large type shows the account heading address and compact actions`() = withClock {
+        val config = Configuration().apply { fontScale = 2f; screenWidthDp = 210 }
+        withDrawer(width = 210, config = config) { drawer, _ ->
+            val account = first.copy(name = "Long account heading for this mailbox", email = "synthetic@example.invalid")
+            val state = initial.copy(accounts = persistentListOf(account))
+            fun layout() {
+                drawer.measure(View.MeasureSpec.makeMeasureSpec(210, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+                drawer.layout(0, 0, 210, 800)
+            }
+            drawer.render(state)
+            layout()
+            val header = drawer.getChildAt(0)
+            assertTrue("two title lines and an address must expand the header", header.height > 80)
+            drawer.render(state.copy(showAccountSelection = true))
+            layout()
+            val list = drawer.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
+            val row = requireNotNull(list.findViewHolderForAdapterPosition(0)).itemView
+            assertTrue("the list must allocate the account row's actual text height", row.height > 64)
+            val pane = list.parent as ViewGroup
+            val footer = pane.getChildAt(pane.childCount - 1) as ViewGroup
+            assertEquals(3, footer.childCount)
+            for (position in 0 until footer.childCount) {
+                val target = footer.getChildAt(position) as ViewGroup
+                val glyph = target.getChildAt(0)
+                assertTrue(target.width >= 48 && target.height >= 48)
+                assertTrue(glyph.left >= target.paddingLeft && glyph.right <= target.width - target.paddingRight)
+                assertEquals((target.width - glyph.width) / 2, glyph.left)
+            }
+        }
+    }
 
     @Test fun `actual account replacement animates and revokes retained avatar callbacks`() = withClock {
         withDrawer { drawer, events ->
@@ -230,7 +264,11 @@ class NativeDrawerHeaderConsumerTest {
 
     private fun body(drawer: NativeDrawerView) = (drawer.getChildAt(0) as ViewGroup).getChildAt(0) as FrameLayout
 
-    private fun withDrawer(block: (NativeDrawerView, MutableList<DrawerContract.Event>) -> Unit) {
+    private fun withDrawer(
+        width: Int = 320,
+        config: Configuration? = null,
+        block: (NativeDrawerView, MutableList<DrawerContract.Event>) -> Unit,
+    ) {
         Robolectric.buildActivity(Activity::class.java).use { controller ->
             // Complete ordinary window startup while there are no native motion actors.
             val bootstrapPaused = ShadowChoreographer.isPaused()
@@ -246,16 +284,19 @@ class NativeDrawerHeaderConsumerTest {
             assertEquals("Activity window must be visible", View.VISIBLE, decor.windowVisibility)
             assertTrue("Activity window must have real focus", decor.hasWindowFocus())
             val events = mutableListOf<DrawerContract.Event>()
-            val drawer = NativeDrawerView(controller.get(), events::add)
-            controller.get().setContentView(drawer, ViewGroup.LayoutParams(320, 800))
+            val context = config?.let {
+                ContextThemeWrapper(controller.get(), 0).apply { applyOverrideConfiguration(it) }
+            } ?: controller.get()
+            val drawer = NativeDrawerView(context, events::add)
+            controller.get().setContentView(drawer, ViewGroup.LayoutParams(width, 800))
             assertTrue("Drawer must attach before focus dispatch", drawer.isAttachedToWindow)
             controller.windowFocusChanged(true)
             assertTrue("Drawer and ancestors must be shown", drawer.isShown)
             assertEquals("Drawer window must be visible", View.VISIBLE, drawer.windowVisibility)
             assertTrue("Drawer must have real window focus", drawer.hasWindowFocus())
             drawer.render(initial)
-            drawer.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
-            drawer.layout(0, 0, 320, 800)
+            drawer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+            drawer.layout(0, 0, width, 800)
             assertTrue(drawer.isAttachedToWindow && drawer.hasWindowFocus())
             assertTrue(body(drawer).width > 0)
             block(drawer, events)

@@ -70,10 +70,11 @@ class IdentitySettingsRegressionTest {
                     (list.adapter as Filterable).filter.filter("Second")
                 }
                 val filtered = await(capture, "filtered second identity") {
-                    rows(list).singleOrNull()?.takeIf { it.contentDescription == second.description }
+                    rows(list).singleOrNull()?.takeIf { it.titleView.text.toString() == second.description }
                 }
                 capture.onMain {
                     IsolatedVisualDisplay.beforeLocalInput(host, decor)
+                    check(filtered.detailView.text.toString() == second.email)
                     check(filtered.performLongClick())
                 }
 
@@ -90,7 +91,7 @@ class IdentitySettingsRegressionTest {
                 val moved = await(capture, "second identity at the top after refresh") {
                     val visibleRows = rows(list)
                     visibleRows.firstOrNull()?.takeIf {
-                        decor.hasWindowFocus() && visibleRows.size == 2 && it.contentDescription == second.description
+                        decor.hasWindowFocus() && visibleRows.size == 2 && it.titleView.text.toString() == second.description
                     }
                 }
                 check(manager.findById(accountId)?.identities == listOf(second, first))
