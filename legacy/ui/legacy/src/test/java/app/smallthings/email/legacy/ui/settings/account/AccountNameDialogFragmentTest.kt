@@ -12,6 +12,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.R as BaseR
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import smallthingz.ui.components.NativeActionSheet
@@ -43,6 +45,8 @@ import smallthingz.ui.components.NativeMaterialButtonView
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class AccountNameDialogFragmentTest {
     private lateinit var controller: ActivityController<ThemedActivity>
+    private lateinit var previousFrameDelay: Duration
+    private var previouslyPaused = false
     private val activity get() = controller.get()
     private val fragments get() = activity.supportFragmentManager
     private val target get() = fragments.findFragmentByTag(TARGET) as Target
@@ -51,12 +55,24 @@ class AccountNameDialogFragmentTest {
     fun setUp() {
         controller = Robolectric.buildActivity(ThemedActivity::class.java)
         controller.setup().visible().windowFocusChanged(true)
+        // Recreation drains callbacks due now. Schedule animation frames at later timestamps.
+        previouslyPaused = ShadowChoreographer.isPaused()
+        previousFrameDelay = ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         fragments.beginTransaction().add(Target(), TARGET).commitNow()
     }
 
     @After
     fun tearDown() {
-        controller.pause().stop().destroy()
+        try {
+            if (::controller.isInitialized) controller.pause().stop().destroy()
+        } finally {
+            if (::previousFrameDelay.isInitialized) {
+                ShadowChoreographer.setFrameDelay(previousFrameDelay)
+                ShadowChoreographer.setPaused(previouslyPaused)
+            }
+        }
     }
 
     @Test
