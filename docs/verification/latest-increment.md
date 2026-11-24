@@ -1,4 +1,21 @@
-# Menu, search and reader follow-up
+# Account settings, folders and Agent access
+
+The installed optimized FOSS debug app is `85a216f64d29`, version
+**0.1.0/code 4**. It centers the account avatar and its editing controls,
+fixes editor gutters, groups Mail and Privacy settings, and repairs Manage
+Folders and Agent access. Opening the active email marks it read without
+marking adjacent preloads or overriding a later manual unread action.
+
+The candidate passed 203 focused JVM cases and an overlapping 13-case avatar
+follow-up. Actual settings routes and cancellation checks passed on DC's
+physical ADB device. Its accessibility inversion prevented true light-palette
+captures; the setting was preserved. The signed update installed on CM with
+the original signer, UID, version and data directories retained.
+
+See [the full account settings record](account-settings-avatar-access.md) for
+artifact identities, physical evidence, retained failures and coverage limits.
+
+## Previous menu, search and reader follow-up
 
 The installed optimized FOSS debug app is `1c82d8d92249`, version
 **0.1.0/code 4**. It includes consistent menu icons, inline toolbar search
@@ -9,7 +26,7 @@ physical ADB device; CM received the signed update for user review.
 See [the complete follow-up record](menu-search-reader.md) for the 18-opening
 comparison, physical UI results, exact artifacts, retained failures and limits.
 
-## Mail navigation and settings increment
+## Previous mail navigation and settings increment
 
 Email remains **0.1.0**, version code **4**. The installed app was built from
 `df2d255ac4685a0f12fa8dda5971a768bc288061` (tree
