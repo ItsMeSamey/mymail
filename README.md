@@ -29,26 +29,26 @@ stay on CM.
 
 ## Status and verification
 
-Current source `0c48b9bc` adds reviewed AndroidTest capture corrections to the
-`058929ec` search-focus and Back-test fixes. Compilation and the eight-case
-toolbar rerun are pending. The latest completed build,
-`54f10a7e`, produced all five APKs and passed full release lint with zero
-errors, 4,088 warnings and two hints. Its 13 focused tests finished
-11 passed/two failed; the affected eight toolbar cases await rerun.
+The built application revision is `b41b3dbd`; subsequent changes are limited to
+dependency baselines and documentation. All five APK assemblies passed across
+the QA/main phases, and full release lint finished with zero errors, 4,087
+warnings and two hints. Version remains **0.1.0/code 4**.
 
-The signed release candidate is **7,627,183 bytes** and optimized debug is
-**13,148,056 bytes**. The personal app still runs `08e6098`, version
-**0.1.0/code 4**, at 13,160,344 signed bytes.
+The signed release is **7,619,047 bytes** (7.62 MB); optimized debug is
+**13,144,044 bytes** (13.14 MB). The debug update is installed on CM with the
+same package, signer and UID, without clearing data. Its exact signed APK passed
+the existing Java/nested-Bundle compatibility proof. All eight QA packages
+were removed.
 
-Isolated MCP preview, Home and light/dark theme-selector captures passed and
-received visual review. Settings and motion checks encountered capture-harness
-failures and remain incomplete. The visual QA pair remains installed and was last observed stopped;
-fresh device reconciliation is pending. Live Google completion, full UI parity and performance gains
-are not established.
+The final Interaction capture passed and root/council accepted its two native
+dropdown rows. Earlier main Settings, Display, Google, Home and mailbox captures
+retain their original revision labels. These are bounded static checks;
+complete UI/animation coverage and live Google completion remain unverified.
+Play Services authorization requires a verified Google registration matching
+this app's package and signing certificate; browser OAuth remains available.
 
-See [current fork status](docs/verification/current-fork-status.md) for evidence
-and [settings changes](docs/verification/settings-simplification.md) for the
-complete removal/relocation list.
+See [current fork status](docs/verification/current-fork-status.md) and the
+[complete settings-removal ledger](docs/verification/settings-simplification.md).
 
 - [Visual comparison record](docs/VISUAL_PARITY.md)
 - [Upstream bug ledger](docs/UPSTREAM_BUGS.md)
