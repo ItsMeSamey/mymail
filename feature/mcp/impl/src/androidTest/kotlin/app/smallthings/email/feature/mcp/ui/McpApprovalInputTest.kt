@@ -32,11 +32,11 @@ class McpApprovalInputTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         val baseline = Configuration(app.resources.configuration)
         val displays = app.getSystemService(android.hardware.display.DisplayManager::class.java)
-        fun primaryMetrics() = android.util.DisplayMetrics().also { metrics ->
-            @Suppress("DEPRECATION")
-            checkNotNull(displays.getDisplay(android.view.Display.DEFAULT_DISPLAY)).getRealMetrics(metrics)
+        fun primaryModeSize(): Pair<Int, Int> {
+            val mode = checkNotNull(displays.getDisplay(android.view.Display.DEFAULT_DISPLAY)).mode
+            return mode.physicalWidth to mode.physicalHeight
         }
-        val primaryBefore = primaryMetrics()
+        val primaryBefore = primaryModeSize()
         withSheet { fixture ->
             var x = 0f
             var y = 0f
@@ -68,7 +68,7 @@ class McpApprovalInputTest {
         assertEquals(baseline.uiMode, after.uiMode)
         assertEquals(baseline.locales, after.locales)
         assertEquals(baseline.layoutDirection, after.layoutDirection)
-        assertEquals(primaryBefore, primaryMetrics())
+        assertEquals(primaryBefore, primaryModeSize())
     }
 
 

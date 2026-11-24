@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeCenteredTopBarLayout
@@ -30,6 +31,7 @@ import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.style.TextOverflow
 import smallthingz.ui.text.view.ParagraphView
 import java.util.function.LongSupplier
+import kotlin.math.roundToInt
 
 /**
  * Native presentation of the existing AppCompat Toolbar/Menu model.
@@ -78,8 +80,10 @@ class NativeComposerToolbar @JvmOverloads constructor(
         setContentInsetsAbsolute(0, 0)
         setContentInsetsRelative(0, 0)
         setTitleMargin(0, 0, 0, 0)
-        val content = NativeCenteredTopBarLayout(
-            context, ui.textDensity.density, back, heading, actions, ui.appearance.toolbars,
+        val content = NarrowComposerTopBarLayout(
+            context, back, heading, actions,
+            environment = { ui },
+            hasHeading = { !title.isNullOrEmpty() || !subtitle.isNullOrEmpty() },
         )
         nativeContent = content
         // findViewById(add_attachment) must select the visible native action, not the hidden
@@ -329,5 +333,66 @@ class NativeComposerToolbar @JvmOverloads constructor(
         listOf(back, attach, send, overflow).forEach {
             it.bindAction(ui.textDensity.density, false, ui.colors.ink, ui.colors.ink) {}
         }
+    }
+}
+
+/** Keep the native toolbar slots and give the title its own line when the actions fill the window. */
+private class NarrowComposerTopBarLayout(
+    context: Context,
+    navigation: View,
+    private val heading: LinearLayout,
+    actions: View,
+    private val environment: () -> ReverbUiEnvironment,
+    private val hasHeading: () -> Boolean,
+) : NativeCenteredTopBarLayout(
+    context, environment().textDensity.density, navigation, heading, actions, environment().appearance.toolbars,
+) {
+    private var wrapsHeading = false
+    private var actionRowHeight = 0
+    private var actionInset = 0
+    private var headingInset = 0
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val ui = environment()
+        val style = ui.appearance.toolbars
+        fun dp(value: Float) = (value * ui.textDensity.density).roundToInt()
+
+        actionInset = dp(style.centeredPaddingDp)
+        headingInset = dp(style.centeredTitleStartDp)
+        val inlineWidth = (measuredWidth - navigationView.measuredWidth - actionView.measuredWidth - 4 * actionInset)
+            .coerceAtLeast(0)
+        val fullHeadingWidth = (measuredWidth - 2 * headingInset).coerceAtLeast(0)
+        wrapsHeading = hasHeading() && (0 until heading.childCount).any { index ->
+            val label = heading.getChildAt(index) as ParagraphView
+            label.visibility != GONE &&
+                (inlineWidth == 0 || label.currentParagraph?.didExceedMaxLines != false) &&
+                label.maxIntrinsicTextWidth().coerceAtMost(fullHeadingWidth) > inlineWidth
+        }
+        if (!wrapsHeading) return
+
+        actionRowHeight = maxOf(dp(style.centeredHeightDp), navigationView.measuredHeight, actionView.measuredHeight)
+        titleView.measure(
+            MeasureSpec.makeMeasureSpec(fullHeadingWidth, MeasureSpec.AT_MOST),
+            getChildMeasureSpec(heightMeasureSpec, actionRowHeight + actionInset, LayoutParams.WRAP_CONTENT),
+        )
+        setMeasuredDimension(measuredWidth,
+            resolveSize(actionRowHeight + titleView.measuredHeight + actionInset, heightMeasureSpec))
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (!wrapsHeading) {
+            super.onLayout(changed, left, top, right, bottom)
+            return
+        }
+        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        place(navigationView, actionInset, (actionRowHeight - navigationView.measuredHeight) / 2, rtl)
+        place(actionView, actionInset, (actionRowHeight - actionView.measuredHeight) / 2, !rtl)
+        place(titleView, headingInset, actionRowHeight, rtl)
+    }
+
+    private fun place(view: View, inset: Int, top: Int, alignRight: Boolean) {
+        val left = if (alignRight) width - inset - view.measuredWidth else inset
+        view.layout(left, top, left + view.measuredWidth, top + view.measuredHeight)
     }
 }

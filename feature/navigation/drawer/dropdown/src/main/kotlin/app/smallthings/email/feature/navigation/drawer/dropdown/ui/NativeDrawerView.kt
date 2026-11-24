@@ -594,12 +594,17 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
     /** Use the same label metrics as the bound row before the folder animation allocates its height. */
     private inner class RowMeasurements {
-        private val accountTitle = text("", 16f, 700, 24f).apply { maxLines = 2 }
-        private val folderTitle = text("", 14f, 500, 20f).apply { maxLines = 2 }
-        private val subtitle = text("", 14f, 400, 20f).apply { maxLines = 1 }
-        private val unread = text("", 14f, 500, 20f)
-        private val starred = text("", 12f, 500, 16f)
+        private val accountTitle = probe(16f, 700, 24f).apply { maxLines = 2 }
+        private val folderTitle = probe(14f, 500, 20f).apply { maxLines = 2 }
+        private val subtitle = probe(14f, 400, 20f).apply { maxLines = 1 }
+        private val unread = probe(14f, 500, 20f)
+        private val starred = probe(12f, 500, 16f)
         private val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+        private fun probe(size: Float, weight: Int, line: Float) = text("", size, weight, line).apply {
+            // TextView consults layoutParams when setText replaces a previously measured layout.
+            layoutParams = ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+        }
 
         fun measure(item: DrawerRow, width: Int): RowSize {
             val account = item.account != null

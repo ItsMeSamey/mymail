@@ -36,6 +36,7 @@ dependencies {
     implementation(libs.zxing)
 
     testImplementation(projects.core.android.testing)
+    testImplementation(libs.robolectric)
 }
 
 codeCoverage {

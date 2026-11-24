@@ -595,8 +595,16 @@ class NativeDrawerFolderConsumerTest {
     }
 
     private fun withDrawer(nodes: List<DisplayTreeFolder>, scale: Float = 1f, fontScale: Float? = null, block: (Fixture) -> Unit) {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Activity::class.java).use { controller ->
+            val bootstrapPaused = ShadowChoreographer.isPaused()
+            try {
+                ShadowChoreographer.setPaused(false)
+                controller.setup().visible().windowFocusChanged(true)
+            } finally {
+                ShadowChoreographer.setPaused(bootstrapPaused)
+            }
             val context = controller.get()
+            assertTrue("Activity must focus its visible decor before motion starts", context.window.decorView.hasWindowFocus())
             val resolver = context.contentResolver
             val scaleKey = Settings.Global.ANIMATOR_DURATION_SCALE
             val originalSetting = Settings.Global.getString(resolver, scaleKey)
@@ -624,8 +632,6 @@ class NativeDrawerFolderConsumerTest {
                 drawer = active
                 active.setViewTreeLifecycleOwner(owner)
                 context.setContentView(active, ViewGroup.LayoutParams(320, 800))
-                // Paused vsync needs one real traversal before focus; no tree motion exists yet.
-                idle(16)
                 assertTrue("drawer must attach before focus dispatch", active.isAttachedToWindow)
                 controller.windowFocusChanged(true)
                 active.onVisibilityAggregated(true)

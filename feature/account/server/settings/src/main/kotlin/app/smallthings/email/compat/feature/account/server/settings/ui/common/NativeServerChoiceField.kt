@@ -240,10 +240,11 @@ internal class NativeServerChoiceField<T>(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED)
             Int.MAX_VALUE else MeasureSpec.getSize(widthMeasureSpec)
-        if (width != availableFieldWidth) {
-            availableFieldWidth = width
-            if (currentOptions.size == 2) bind(requestedEnabled, requestedVisible)
-        }
+        val pairResized = currentOptions.size == 2 && width != availableFieldWidth
+        availableFieldWidth = width
+        // RTL resolution can invoke callbacks while getPaddingLeft() is still resolving this
+        // view's relative padding. Refresh popup metrics and fit only after that resolution.
+        if (pairResized || metrics() != popupMetrics) bind(requestedEnabled, requestedVisible)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -275,12 +276,6 @@ internal class NativeServerChoiceField<T>(
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         bind(requestedEnabled, requestedVisible)
-    }
-
-    override fun onRtlPropertiesChanged(layoutDirection: Int) {
-        super.onRtlPropertiesChanged(layoutDirection)
-        // Android may dispatch this during View construction, before child initialization.
-        if (isAttachedToWindow) bind(requestedEnabled, requestedVisible)
     }
 
     override fun close() {

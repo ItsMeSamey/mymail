@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.ui.toolbar
 
 import android.annotation.SuppressLint
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.view.Menu
 import android.view.MenuItem
@@ -19,6 +21,7 @@ import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -33,6 +36,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
+import smallthingz.ui.components.NativeCenteredTopBarLayout
+import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -212,10 +217,49 @@ class NativeMenuApiContractTest {
         }
     }
 
-    private fun layout(view: View) {
+    @Test
+    fun narrowComposerKeepsTheTitleAndActionsReadableWithoutReplacingThem() {
+        toolbar.title = "Compose"
+        toolbar.navigationIcon = ColorDrawable(Color.WHITE)
+        val menu = toolbar.menu
+        menu.add(Menu.NONE, R.id.add_attachment, Menu.NONE, "Attach")
+        menu.add(Menu.NONE, R.id.send, Menu.NONE, "Send")
+        menu.add(Menu.NONE, 903, Menu.NONE, "More")
+        toolbar.bindMenu(menu)
+        val content = toolbar.getChildAt(0) as NativeCenteredTopBarLayout
+        val heading = content.titleView
+        val actions = content.actionView
+        val attachment = toolbar.findViewById<View>(R.id.add_attachment)
+        val send = toolbar.findViewById<View>(R.id.send)
+        fun dp(value: Int) = (value * toolbar.resources.displayMetrics.density).roundToInt()
+
+        layout(toolbar, dp(360))
+        val regularHeight = toolbar.height
+        assertTrue(heading.top < actions.bottom)
+
+        layout(toolbar, dp(224))
+        assertTrue(heading.top >= actions.bottom)
+        assertTrue(toolbar.height > regularHeight && heading.bottom <= toolbar.height)
+        assertTrue(heading.width >= dp(72))
+        assertTrue(content.navigationView.right <= actions.left)
+        assertTrue(attachment.width >= dp(48) && send.width >= dp(48))
+        assertTrue(actions.width >= dp(3 * 48))
+        assertSame(attachment, toolbar.findViewById<View>(R.id.add_attachment))
+        assertSame(send, toolbar.findViewById<View>(R.id.send))
+
+        layout(toolbar, dp(360))
+        assertTrue(heading.top < actions.bottom)
+        org.junit.Assert.assertEquals(regularHeight, toolbar.height)
+
+        toolbar.title = "Forward a copy to everyone with an attachment"
+        layout(toolbar, dp(320))
+        assertTrue(heading.top >= actions.bottom)
+    }
+
+    private fun layout(view: View, width: Int = 640) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         view.measure(
-            View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST),
         )
         view.layout(0, 0, view.measuredWidth, view.measuredHeight)

@@ -32,9 +32,17 @@ class NativeServerChoiceFieldTest {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         val activity = controller.get()
         val choices = listOf("IMAP", "POP3")
+        val info = activity.applicationInfo
+        val previousFlags = info.flags
+        val previousTargetSdk = info.targetSdkVersion
+        info.flags = previousFlags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+        info.targetSdkVersion = 28
         val field = NativeServerChoiceField(activity, activity, "Protocol", { choices }, { choices.last() }, { it }, {})
         try {
             val density = activity.resources.displayMetrics.density
+            activity.setContentView(field)
+            assertThat(field.isAttachedToWindow).isTrue()
+            field.setPaddingRelative((4 * density).toInt(), 0, (8 * density).toInt(), 0)
             field.measure(
                 View.MeasureSpec.makeMeasureSpec((328 * density).toInt(), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
@@ -51,13 +59,23 @@ class NativeServerChoiceFieldTest {
                 assertThat(chip.width >= chip.paint.measureText(choices[index]).toInt() +
                     chip.paddingStart + chip.paddingEnd).isTrue()
             }
+            field.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            field.measure(
+                View.MeasureSpec.makeMeasureSpec((328 * density).toInt(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            assertThat(field.paddingLeft).isEqualTo((8 * density).toInt())
+            assertThat(dropdown.visibility).isEqualTo(View.GONE)
             field.measure(
                 View.MeasureSpec.makeMeasureSpec((90 * density).toInt(), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
             assertThat(dropdown.visibility).isEqualTo(View.VISIBLE)
         } finally {
+            info.flags = previousFlags
+            info.targetSdkVersion = previousTargetSdk
             field.close()
+            activity.setContentView(FrameLayout(activity))
             controller.pause().stop().destroy()
         }
     }

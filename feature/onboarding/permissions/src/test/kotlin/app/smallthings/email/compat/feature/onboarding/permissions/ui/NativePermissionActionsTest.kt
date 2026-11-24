@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.feature.onboarding.permissions.ui
 
 import android.view.KeyEvent
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -14,8 +15,11 @@ import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -188,7 +192,22 @@ class NativePermissionActionsTest {
             next.performClick()
             assertEquals(1, clicks)
             assertTrue(outside.requestFocus())
-            controller.start().resume().visible()
+            // The window already exists. Restore its lifecycle and drive only the frames needed
+            // to present it, instead of draining all callbacks from active native controls.
+            val wasPaused = ShadowChoreographer.isPaused()
+            try {
+                ShadowChoreographer.setPaused(true)
+                controller.start().resume()
+                var frames = 0
+                while ((!next.isShown || next.windowVisibility != View.VISIBLE) && frames < 8) {
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+                    frames++
+                }
+                assertTrue(next.isAttachedToWindow && next.isShown)
+                assertEquals(View.VISIBLE, next.windowVisibility)
+            } finally {
+                ShadowChoreographer.setPaused(wasPaused)
+            }
             assertTrue(outside.hasFocus())
             next.performClick()
             assertEquals(2, clicks)
