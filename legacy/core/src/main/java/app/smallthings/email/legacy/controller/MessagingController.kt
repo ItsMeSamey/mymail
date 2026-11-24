@@ -375,7 +375,7 @@ class MessagingController internal constructor(
         accountId: AccountId, folderId: Long, query: String?, requiredFlags: Set<Flag>?,
         forbiddenFlags: Set<Flag>?, listener: MessagingListener?,
     ): Future<*>? {
-        logger.info(TAG) { "searchRemoteMessages (acct = $accountId, folderId = $folderId, query = $query)" }
+        logger.info(TAG) { "Starting remote message search" }
 
         return threadPool.submit {
             searchRemoteMessagesSynchronous(
@@ -400,6 +400,7 @@ class MessagingController internal constructor(
 
         var extraResults: List<String> = ArrayList()
         try {
+            if (account == null) throw MessagingException("Account not found")
             val localStore = localStoreProvider.getInstance(accountId)
 
             val localFolder = localStore.getFolder(folderId)
@@ -412,7 +413,7 @@ class MessagingController internal constructor(
 
             val backend = getBackend(accountId)
 
-            val performFullTextSearch = account!!.isRemoteSearchFullText
+            val performFullTextSearch = account.isRemoteSearchFullText
             var messageServerIds: List<String> = backend.search(
                 folderServerId, query, requiredFlags, forbiddenFlags,
                 performFullTextSearch,
@@ -437,14 +438,14 @@ class MessagingController internal constructor(
             loadSearchResultsSynchronous(accountId, messageServerIds, localFolder)
         } catch (e: Exception) {
             if (Thread.currentThread().isInterrupted) {
-                logger.info(TAG, e) { "Caught exception on aborted remote search; safe to ignore." }
+                logger.info(TAG) { "Remote search was interrupted" }
             } else {
-                logger.error(TAG, e) { "Could not complete remote search" }
+                // Server exceptions can contain the submitted query or account data.
+                logger.error(TAG) { "Could not complete remote search" }
                 listener?.remoteSearchFailed(null, e.message)
-                logger.error(TAG, e) { "Remote search failed for account $accountId, folder $folderId" }
             }
         } finally {
-            listener?.remoteSearchFinished(folderId, 0, account!!.remoteSearchNumResults, extraResults)
+            listener?.remoteSearchFinished(folderId, 0, account?.remoteSearchNumResults ?: 0, extraResults)
         }
     }
 
