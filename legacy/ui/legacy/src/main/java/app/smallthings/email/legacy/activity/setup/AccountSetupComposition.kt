@@ -4,9 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
-import android.view.Gravity
+import android.content.res.Configuration
 import android.view.ViewGroup
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.activity.OnBackPressedCallback
@@ -25,13 +24,12 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
 import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeLabeledTextFieldStyle
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextFieldStyle
-import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.components.NativeTextStyle
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
-import app.smallthings.email.core.ui.theme.api.nativeBackIcon
+import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeButtonTouchTarget
+import smallthingz.ui.components.NativeCenteredTopBarLayout
+import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.text.view.ParagraphView
 
 class AccountSetupComposition : BaseActivity() {
     private val viewModel: AccountSetupCompositionViewModel by viewModel {
@@ -42,84 +40,43 @@ class AccountSetupComposition : BaseActivity() {
     private lateinit var senderName: NativeLabeledTextField
     private lateinit var senderEmail: NativeLabeledTextField
     private lateinit var bccEmail: NativeLabeledTextField
-    private lateinit var saveButton: NativeText
+    private lateinit var saveButton: NativeMaterialButtonView
+    private var saveEnabled = true
+    private var bindAppearance: (() -> Unit)? = null
     private var binding = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val colors = nativeColorScheme()
-        val fieldStyle = NativeLabeledTextFieldStyle(
-            errorColor = colors.error,
-            editorStyle = NativeTextFieldStyle(
-                radiusDp = 4f,
-                minHeightDp = 56f,
-                verticalPaddingDp = 16f,
-                textStyle = NativeTextStyle(16f, 24f, letterSpacingSp = .5f),
-            ),
-            containerColor = colors.surface,
-        )
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colors.surface)
+        var ui = reverbUiEnvironment()
+        val appearance = ui.appearance
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val backdrop = appearance.backdrops.attachPage(root, ui.colors)
+        val backButton = NativeToolbarBackAction(this, ui, getString(androidx.appcompat.R.string.abc_action_bar_up_description))
+        val saveLabel = getString(R.string.edit_identity_save)
+        saveEnabled = savedInstanceState?.getBoolean(SAVE_ENABLED, true) ?: true
+        saveButton = NativeMaterialButtonView(this, appearance.buttons.neutralText,
+            ui.textDensity, ui.fontResolver, onClick = { viewModel.event(Event.SavePressed) })
+        val title = ParagraphView(this, appearance.typography[appearance.toolbars.centeredTitleRole],
+            ui.textDensity, ui.fontResolver, appearance.toolbars.contentColor(ui.colors)).apply {
+            setText(getString(R.string.account_settings_composition_label))
+            isAccessibilityHeading = true
         }
-        val backButton = ImageButton(this).apply {
-            setImageDrawable(nativeBackIcon())
-            imageTintList = android.content.res.ColorStateList.valueOf(colors.ink)
-            contentDescription = getString(androidx.appcompat.R.string.abc_action_bar_up_description)
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            minimumWidth = dp(48)
-            minimumHeight = dp(48)
-            setOnClickListener { viewModel.event(Event.BackPressed) }
-        }
-        saveButton = NativeText(
-            this, colors.pageControls, NativeTextStyle(14f, 20f, weight = 500), NativeTextRole.ACCENT,
-        ).apply {
-            text = getString(R.string.edit_identity_save)
-            gravity = Gravity.CENTER
-            minHeight = dp(48)
-            setPadding(dp(12), 0, dp(12), 0)
-            isFocusable = true
-            isEnabled = savedInstanceState?.getBoolean(SAVE_ENABLED, true) ?: true
-            setOnClickListener { viewModel.event(Event.SavePressed) }
-        }
-        val title = NativeText(this, colors.pageControls, NativeTextStyle(22f, 28f)).apply {
-            text = getString(R.string.account_settings_composition_label)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        val toolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, dp(4), 0)
-            addView(backButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-            addView(
-                title,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = dp(12)
-                    marginEnd = dp(12)
-                },
-            )
-            addView(saveButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
-        }
-        root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)))
+        val toolbar = NativeCenteredTopBarLayout(this, ui.textDensity.density, backButton, title,
+            NativeButtonTouchTarget(saveButton), appearance.toolbars)
+        root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val section = appearance.settingsSelectors.recordingSection
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(32))
+            setPaddingRelative(dp(section.sideInsetDp), dp(section.bodyGapDp), dp(section.sideInsetDp), dp(section.sideInsetDp))
         }
-        fun addField(label: Int, type: Int, event: (String) -> Event): NativeLabeledTextField {
-            return NativeLabeledTextField(this, colors.pageControls, getString(label), fieldStyle).also { field ->
+        fun addField(label: Int, type: Int, event: (String) -> Event): NativeLabeledTextField =
+            appearance.joinedFields.createField(this, ui.colors, getString(label)).also { field ->
                 field.editor.apply {
                     inputType = type
                     setSingleLine(true)
                     doAfterTextChanged { if (!binding) viewModel.event(event(it?.toString().orEmpty())) }
                 }
-                content.addView(
-                    field,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                        .apply { setMargins(dp(16), dp(8), dp(16), dp(8)) },
-                )
             }
-        }
         senderName = addField(
             R.string.account_settings_name_label,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
@@ -128,15 +85,31 @@ class AccountSetupComposition : BaseActivity() {
         val emailType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         senderEmail = addField(R.string.account_settings_email_label, emailType, { Event.SenderEmailChange(it) })
         bccEmail = addField(R.string.account_settings_always_bcc_label, emailType, { Event.BccEmailChange(it) })
+        val addresses = appearance.joinedFields.createGroup(this, ui.colors, senderName, senderEmail, bccEmail)
+        content.addView(addresses.view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(section.bodyGapDp) })
         signature = SignatureContent(this, viewModel::event)
         content.addView(signature)
+        bindAppearance = {
+            ui = reverbUiEnvironment()
+            appearance.backdrops.bindPage(backdrop, ui.colors)
+            addresses.bindPalette(ui.colors)
+            toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
+            toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
+            title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
+            title.setTextColor(appearance.toolbars.contentColor(ui.colors))
+            backButton.bind(ui) { viewModel.event(Event.BackPressed) }
+            saveButton.bindTypography(ui.textDensity, ui.fontResolver)
+            saveButton.bind(saveLabel, saveEnabled, ui.colors.buttonPalette)
+            signature.bindAppearance()
+        }
+        bindAppearance?.invoke()
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(content)
         }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
             insets
@@ -153,7 +126,10 @@ class AccountSetupComposition : BaseActivity() {
                 launch {
                     viewModel.collectEffects { effect ->
                         when (effect) {
-                            is Effect.ToggleSaveButtonEnabled -> saveButton.isEnabled = effect.isEnabled
+                            is Effect.ToggleSaveButtonEnabled -> {
+                                saveEnabled = effect.isEnabled
+                                saveButton.bind(saveLabel, saveEnabled, ui.colors.buttonPalette)
+                            }
                             Effect.DoneUpdatingAccount, Effect.Back -> {
                                 if (!isFinishing) finish()
                             }
@@ -166,8 +142,14 @@ class AccountSetupComposition : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        bindAppearance?.invoke()
         // This ViewModel survives recreation; refresh themed HTML without reloading unsaved edits.
         viewModel.event(Event.AppearanceChanged)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        bindAppearance?.invoke()
     }
 
     private fun render(state: AccountSetupCompositionContract.State) {
@@ -185,17 +167,20 @@ class AccountSetupComposition : BaseActivity() {
     private fun updateText(field: NativeLabeledTextField, value: String) {
         if (field.editor.text.toString() != value) {
             val selection = field.editor.selectionStart.coerceAtLeast(0)
+            val end = field.editor.selectionEnd.coerceAtLeast(0)
             field.editor.setText(value)
-            field.editor.setSelection(selection.coerceAtMost(value.length))
+            field.editor.setSelection(selection.coerceAtMost(value.length), end.coerceAtMost(value.length))
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean(SAVE_ENABLED, saveButton.isEnabled)
+        outState.putBoolean(SAVE_ENABLED, saveEnabled)
         super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
+        bindAppearance = null
+        if (::saveButton.isInitialized) saveButton.close()
         if (::signature.isInitialized) signature.close()
         super.onDestroy()
     }

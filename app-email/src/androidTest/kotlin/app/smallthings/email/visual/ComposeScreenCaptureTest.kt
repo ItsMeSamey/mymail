@@ -1,6 +1,8 @@
 package app.smallthings.email.visual
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
@@ -35,7 +37,14 @@ class ComposeScreenCaptureTest {
         val context = instrumentation.targetContext
         VisualFixtureAdapter.assertIsolatedPackage(context)
         val session = HomeOverviewVisualFixtures.seed(context)
+        val component = ComponentName(context, MessageCompose::class.java)
+        val pm = context.packageManager
+        val initial = pm.getComponentEnabledSetting(component)
         try {
+            val info = pm.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
+            check(!info.exported && info.applicationInfo.uid == android.os.Process.myUid())
+            // Demo seeding bypasses AccountCreator, which normally enables the composer.
+            pm.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
             IsolatedVisualDisplay.runIfRequested {
                 val intent = Intent(context, MessageCompose::class.java)
                     .setAction(MessageCompose.ACTION_COMPOSE)
@@ -110,7 +119,9 @@ class ComposeScreenCaptureTest {
                 frame("compose-filled")
             }
         } finally {
-            session.close()
+            try { session.close() } finally {
+                pm.setComponentEnabledSetting(component, initial, PackageManager.DONT_KILL_APP)
+            }
         }
     }
 

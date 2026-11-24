@@ -33,15 +33,34 @@
             tools:listitem="@layout/accounts_item"
             />
 
-        <app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+        <FrameLayout
             android:id="@android:id/empty"
-            style="?android:attr/progressBarStyleLarge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_vertical|center_horizontal"
-            android:indeterminate="true"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:visibility="gone"
-            />
+            >
+            <app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+                android:id="@+id/account_picker_progress"
+                style="?android:attr/progressBarStyleLarge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:indeterminate="true"
+                />
+            <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+                android:id="@+id/account_picker_empty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:padding="16dp"
+                android:text="@string/account_picker_empty"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:accessibilityLiveRegion="polite"
+                android:visibility="gone"
+                />
+        </FrameLayout>
 
     </FrameLayout>
 

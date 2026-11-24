@@ -19,7 +19,7 @@ internal data class FolderListItem(
 )
 
 internal class FolderListAdapter(
-    private val openFolder: (Long) -> Unit,
+    private val openFolder: (FolderListItem) -> Unit,
 ) : ListAdapter<FolderListItem, FolderListAdapter.ViewHolder>(FolderDiff) {
     init {
         setHasStableIds(true)
@@ -43,7 +43,7 @@ internal class FolderListAdapter(
         holder.bind(getItem(position)) {
             val currentPosition = holder.bindingAdapterPosition
             if (currentPosition != RecyclerView.NO_POSITION) {
-                openFolder(getItem(currentPosition).folderId)
+                openFolder(getItem(currentPosition))
             }
         }
     }
@@ -82,12 +82,21 @@ internal class FolderListAdapter(
     }
 }
 
+internal fun FolderListAdapter.submitFilteredFolders(
+    folders: List<FolderListItem>,
+    query: String,
+    onListReady: (List<FolderListItem>) -> Unit,
+) {
+    val filtered = filterFolderRows(folders, query)
+    submitList(filtered) { onListReady(filtered) }
+}
+
 internal fun filterFolderRows(
     folders: List<FolderListItem>,
     query: String,
     locale: Locale = Locale.getDefault(),
 ): List<FolderListItem> {
-    val filtered = if (query.isEmpty()) {
+    val filtered = if (query.isBlank()) {
         folders
     } else {
         val terms = query.split(' ').filter(String::isNotEmpty).map { it.lowercase(locale) }

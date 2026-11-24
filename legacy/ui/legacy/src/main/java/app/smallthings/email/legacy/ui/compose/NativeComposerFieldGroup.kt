@@ -2,24 +2,27 @@ package app.smallthings.email.legacy.ui.compose
 
 import android.content.Context
 import android.content.res.Configuration
+import android.text.InputType
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.components.NativeLabeledTextField
 
 /**
  * Reverb chrome around existing composer controls.
  *
- * Inflation moves the original rows once, before presenters attach their listeners. Editor
- * instances, IDs, layout parameters, spans, IME options and autocomplete anchors stay intact.
- * Palette/configuration changes only repaint this retained tree.
+ * The recipient rows and Subject share one surface. Inflate it before presenters take ownership
+ * of the editors, then bind palette changes to the same views.
  */
 class NativeComposerFieldGroup @JvmOverloads constructor(
     context: Context,
@@ -27,6 +30,7 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
 ) : LinearLayout(context, attrs) {
     private var contentColumn: LinearLayout? = null
     private var nativeGroup: NativeGroupLayout? = null
+    private lateinit var subject: NativeLabeledTextField
 
     override fun onFinishInflate() {
         super.onFinishInflate()
@@ -34,9 +38,7 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         val originalChildren = (0 until childCount).map(::getChildAt)
         val originalLayout = originalChildren.map { it.layoutParams }
         val content = LinearLayout(context).apply {
-            orientation = this@NativeComposerFieldGroup.orientation
-            gravity = this@NativeComposerFieldGroup.gravity
-            isBaselineAligned = this@NativeComposerFieldGroup.isBaselineAligned
+            orientation = VERTICAL
         }
         // This runs before attachment: no editor/input connection or popup is retired here.
         removeAllViews()
@@ -44,14 +46,62 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
             content.addView(child, originalLayout[index])
         }
         val ui = context.reverbUiEnvironment()
+        subject = createSubject(ui)
+        content.addView(subject, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = resources.getDimensionPixelSize(R.dimen.message_compose_subject_top)
+        })
         val group = ui.appearance.groupSurfaces.settingsGroup.create(context).apply {
             addRow(content, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        orientation = VERTICAL
         addView(group, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         contentColumn = content
         nativeGroup = group
         bindPalette()
+    }
+
+    private fun createSubject(ui: ReverbUiEnvironment): NativeLabeledTextField {
+        val label = context.getText(R.string.message_compose_subject_hint)
+        val fieldStyle = ui.appearance.joinedFields.fieldStyle
+        val editorStyle = fieldStyle.editorStyle
+        val defaultText = editorStyle.textStyle
+        val userFontSize = LegacyMail.fontSizes.messageComposeInput.toFloat()
+        val textStyle = if (userFontSize > 0f) {
+            defaultText.copy(
+                sizeSp = userFontSize,
+                lineHeightSp = defaultText.lineHeightSp?.let { it * userFontSize / defaultText.sizeSp },
+            )
+        } else {
+            defaultText
+        }
+        val density = ui.textDensity.density
+        val field = NativeLabeledTextField(
+            context,
+            ui.colors.settingsControls,
+            label,
+            fieldStyle.copy(
+                errorColor = ui.colors.error,
+                minimumWidthDp = 0f,
+                outlineWidthDp = 0f,
+                focusedOutlineWidthDp = 0f,
+                editorStyle = editorStyle.copy(
+                    horizontalPaddingDp = resources.getDimension(R.dimen.message_compose_gutter) / density,
+                    verticalPaddingDp = resources.getDimension(R.dimen.message_compose_editor_padding) / density,
+                    minHeightDp = 48f,
+                    textStyle = textStyle,
+                ),
+            ),
+        )
+        field.editor.apply {
+            id = R.id.subject
+            hint = label
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT or
+                InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_NEXT or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            nextFocusForwardId = R.id.message_content
+        }
+        return field
     }
 
     override fun onAttachedToWindow() {
@@ -68,7 +118,6 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         val group = nativeGroup ?: return
         val content = contentColumn ?: return
         val ui = context.reverbUiEnvironment()
-        background = ui.appearance.backdrops.pageBackground(ui.colors)
         val recipe = ui.appearance.groupSurfaces.settingsGroup
         // Plain retained TextViews change ink immediately, so their underlay must change atomically too.
         group.setPaletteImmediately(recipe.fillColor(ui.colors), recipe.borderColor(ui.colors))
@@ -78,6 +127,7 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
     private fun bindTextAndDividers(view: View, ui: ReverbUiEnvironment) {
         val colors = ui.colors
         when {
+            view === subject -> subject.applyPalette(colors.settingsControls)
             view is EditText -> view.bindNativeComposerPalette(ui)
             view is TextView -> {
                 val content = view.id == R.id.identity

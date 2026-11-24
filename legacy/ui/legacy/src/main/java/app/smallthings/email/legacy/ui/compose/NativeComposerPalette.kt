@@ -15,15 +15,6 @@ internal fun EditText.bindNativeComposerPalette(ui: ReverbUiEnvironment) {
     setLinkTextColor(controls.foregroundStates(normal = palette.accent, selected = palette.accent))
     highlightColor = palette.selection
 
-    // Retain the original editor background and padding; repaint its existing stateful chrome.
-    backgroundTintList = ColorStateList(
-        arrayOf(
-            intArrayOf(-android.R.attr.state_enabled),
-            intArrayOf(android.R.attr.state_focused),
-            intArrayOf(),
-        ),
-        intArrayOf(palette.outline, palette.accent, palette.outline),
-    )
     // Same public chrome API used by pinned NativeControls.tintEditorChrome. API 28 keeps its
     // construction-theme cursor/handles, whose host colorAccent is mapped to native primary.
     if (Build.VERSION.SDK_INT >= 29) {

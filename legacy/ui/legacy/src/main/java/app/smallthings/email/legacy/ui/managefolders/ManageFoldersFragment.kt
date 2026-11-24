@@ -7,6 +7,7 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.MenuHost
 import androidx.core.view.MenuProvider
@@ -25,9 +26,11 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import app.smallthings.email.legacy.ui.settings.addNativeSettingsEmptyState
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
+import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
 class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
@@ -38,9 +41,10 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
 
     private lateinit var accountId: AccountId
     private val folders by lazy { viewModel.getFolders(accountId) }
-    private val folderListAdapter = FolderListAdapter(::openFolderSettings)
+    private val folderListAdapter = FolderListAdapter { folder -> openFolderSettings(folder.folderId) }
     private var folderList: RecyclerView? = null
-    private var folderItems = emptyList<FolderListItem>()
+    private var folderItems: List<FolderListItem>? = null
+    private var emptyState: ParagraphView? = null
     private var folderQuery = ""
     private var searchExpanded = false
     private var searchMenuItem: MenuItem? = null
@@ -65,6 +69,7 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
         val ui = view.context.reverbUiEnvironment()
         val topPadding = (ui.appearance.settingsSelectors.retentionSection.stackedGapDp * ui.textDensity.density)
             .roundToInt()
+        emptyState = (view as ViewGroup).addNativeSettingsEmptyState()
         folderList = view.findViewById<RecyclerView>(R.id.folderList).apply {
             updatePadding(top = topPadding)
             adapter = folderListAdapter
@@ -121,6 +126,7 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
         clearSearchView()
         folderList?.adapter = null
         folderList = null
+        emptyState = null
         super.onDestroyView()
     }
 
@@ -198,7 +204,15 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
     }
 
     private fun updateFolderList() {
-        folderListAdapter.submitList(filterFolderRows(folderItems, folderQuery))
+        val items = folderItems ?: return
+        val status = emptyState ?: return
+        folderListAdapter.submitFilteredFolders(items, folderQuery) { visibleRows ->
+            if (emptyState === status) {
+                val message = if (items.isEmpty()) R.string.folder_list_empty else R.string.folder_list_no_matches
+                status.setText(status.context.getString(message))
+                status.visibility = if (visibleRows.isEmpty()) View.VISIBLE else View.GONE
+            }
+        }
     }
 
     companion object {

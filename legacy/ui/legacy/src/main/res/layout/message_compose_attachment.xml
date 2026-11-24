@@ -5,9 +5,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/AttachmentCard"
     android:layout_height="wrap_content"
-    android:layout_marginStart="12dp"
-    android:layout_marginEnd="12dp"
-    android:layout_marginBottom="12dp"
+    android:layout_marginBottom="@dimen/message_compose_gutter"
     android:orientation="vertical"
     >
 
@@ -50,11 +48,12 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
             android:layout_marginTop="8dp"
+            android:layout_marginEnd="8dp"
             android:ellipsize="start"
             android:singleLine="true"
             android:textAppearance="?attr/textAppearanceBodyMedium"
             app:layout_constraintBottom_toTopOf="@+id/attachment_size"
-            app:layout_constraintEnd_toStartOf="@id/barrier_button"
+            app:layout_constraintEnd_toStartOf="@id/progressBar"
             app:layout_constraintHorizontal_bias="0.0"
             app:layout_constraintStart_toEndOf="@+id/attachment_type"
             app:layout_constraintTop_toBottomOf="@+id/attachment_preview"
@@ -66,12 +65,14 @@
             android:id="@+id/attachment_size"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
             android:layout_marginBottom="8dp"
+            android:ellipsize="end"
             android:singleLine="true"
             android:textColor="?attr/colorSecondary"
             android:textAppearance="?attr/textAppearanceBodySmall"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@+id/barrier_button"
+            app:layout_constraintEnd_toStartOf="@id/progressBar"
             app:layout_constraintHorizontal_bias="0.0"
             app:layout_constraintStart_toStartOf="@+id/attachment_name"
             app:layout_constraintTop_toBottomOf="@+id/attachment_name"
@@ -79,22 +80,14 @@
             tools:text="99 KB"
             />
 
-        <androidx.constraintlayout.widget.Barrier
-            android:id="@+id/barrier_button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:barrierDirection="left"
-            />
-
         <app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
             android:id="@+id/progressBar"
             style="?android:attr/progressBarStyleSmall"
             android:layout_width="32dp"
             android:layout_height="32dp"
-            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@+id/attachment_delete"
-            app:layout_constraintStart_toEndOf="@id/barrier_button"
             app:layout_constraintTop_toBottomOf="@+id/attachment_preview"
             />
 
@@ -103,11 +96,11 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
+            android:layout_marginEnd="8dp"
             android:layout_marginBottom="8dp"
             android:contentDescription="@string/remove_attachment_action"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toEndOf="@+id/progressBar"
             app:layout_constraintTop_toBottomOf="@+id/attachment_preview"
             />
 

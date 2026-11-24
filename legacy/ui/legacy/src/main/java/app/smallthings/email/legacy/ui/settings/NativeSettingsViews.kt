@@ -11,6 +11,23 @@ import smallthingz.ui.components.NativeGroupEdges
 import android.widget.TextView
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeSettingsRow
+import smallthingz.ui.text.NativeTypographyRole
+import smallthingz.ui.text.view.ParagraphView
+import kotlin.math.roundToInt
+
+internal fun ViewGroup.addNativeSettingsEmptyState(): ParagraphView {
+    val ui = context.reverbUiEnvironment()
+    val spacing = ui.appearance.settingsSelectors.retentionSection
+    val side = (spacing.sideInsetDp * ui.textDensity.density).roundToInt()
+    val gap = (spacing.stackedGapDp * ui.textDensity.density).roundToInt()
+    return ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
+        ui.textDensity, ui.fontResolver, ui.colors.muted).apply {
+        setPaddingRelative(side, gap, side, gap)
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        visibility = View.GONE
+        addView(this, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+}
 
 internal fun createNativeSettingsActionRow(container: ViewGroup): NativeSettingsRow {
     val native = ReverbSettingsActionContainer(container.context)

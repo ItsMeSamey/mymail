@@ -21,10 +21,11 @@ import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.core.ui.setting.Settings
-import app.smallthings.email.core.ui.theme.api.nativeBackIcon
+import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.nativeExpandMoreIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeCenteredTopBarLayout
+import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.components.NativeChip
 import smallthingz.ui.components.NativeChoiceStyle
 import smallthingz.ui.components.NativeChoiceSemantics
@@ -49,7 +50,6 @@ import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.geometry.Size
-import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
@@ -102,13 +102,7 @@ private class NativeSettingScreen(
     private val labelPresentations = java.util.WeakHashMap<ParagraphView, Pair<NativeTypographyRole, Boolean>>()
     private val palette get() = ui.colors.settingsControls
     private val backdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
-    private lateinit var toolbar: NativeCenteredTopBarLayout
-    private val backButton = NativeMaterialButtonView(context, ui.appearance.buttons.raisedIcon,
-        ui.textDensity, ui.fontResolver, onClick = { this.onBack() }).apply {
-        contentDescription = context.getString(R.string.core_ui_setting_dialog_navigate_back)
-        setLeadingIcon(context.nativeBackIcon())
-        bind("", true, ui.colors.buttonPalette)
-    }
+    private val backButton = NativeToolbarBackAction(context, ui, context.getString(R.string.core_ui_setting_dialog_navigate_back))
     private var activeDialog: NativeActionSheet? = null
     private var disposeEditor: (() -> Unit)? = null
     private var bindEditorPalette: (() -> Unit)? = null
@@ -116,7 +110,7 @@ private class NativeSettingScreen(
         private set
     private var activeSettingId: String? = null
     private var draftValue: String? = null
-    private val titleView = label("", 22f)
+    private val titleView = label("", 22f).apply { isAccessibilityHeading = true }
     private val subtitleView = label("", 14f, muted = true)
     private val heading = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -124,6 +118,9 @@ private class NativeSettingScreen(
         addView(subtitleView)
     }
     private val actionRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density, backButton, heading, actionRow)
+    private val toolbarBackground = NativeToolbarBackground(toolbar, ui.appearance.toolbars,
+        ui.appearance.toolbars.backgroundColor(ui.colors))
     private val items = LinearLayout(context).apply { orientation = VERTICAL }
     private class BoundContent(val view: View, val bind: (Setting) -> Unit)
     private class BoundRow(val kind: Class<*>, val container: FrameLayout, val content: BoundContent)
@@ -133,8 +130,6 @@ private class NativeSettingScreen(
     init {
         id = R.id.core_ui_setting_dialog_screen
         orientation = VERTICAL
-        val navigation = NativeButtonTouchTarget(backButton)
-        toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density, navigation, heading, actionRow)
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val responsive = object : FrameLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -185,10 +180,9 @@ private class NativeSettingScreen(
         this.onBack = onBack
         ui = context.reverbUiEnvironment()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbar.background = NoiseDrawable(ui.appearance.toolbars.backgroundColor(ui.colors), ui.appearance.toolbars.grainSeed)
+        toolbarBackground.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
         toolbar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
-        backButton.bindTypography(ui.textDensity, ui.fontResolver)
-        backButton.bind("", true, ui.colors.buttonPalette)
+        backButton.bind(ui, onBack = onBack)
         activeDialog?.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         bindEditorPalette?.invoke()
         titleView.applyPalette(ui.colors.pageControls)
@@ -336,7 +330,7 @@ private class NativeSettingScreen(
 
     override fun onDetachedFromWindow() {
         retired = true
-        backButton.close()
+        backButton.cancelInput()
         rows.values.forEach { retireContent(it.content.view) }
         disposeEditor?.invoke()
         disposeEditor = null

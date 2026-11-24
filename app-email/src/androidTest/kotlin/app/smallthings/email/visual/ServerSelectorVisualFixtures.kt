@@ -102,7 +102,7 @@ internal object ServerSelectorVisualFixtures {
             }
             val deadline = SystemClock.uptimeMillis() + 5_000
             do {
-                val labels = withActiveRoot(owner, capture, ::visibleLabels)
+                val labels = withActiveRoot(owner, capture, decor, ::visibleLabels)
                 val hasLabel = captureKind == CaptureKind.OWNED_WINDOW || selectorLabel in labels
                 if (hasLabel && labels.containsAll(expectedOptions)) {
                     capture.onMain { assertOwner(owner, decor); check(decor.hasWindowFocus()) }
@@ -121,6 +121,7 @@ internal object ServerSelectorVisualFixtures {
                 assertOwner(owner, decor)
                 check(decor.hasWindowFocus()) { "Focus changed; no dismissal input was dispatched." }
                 // Deliver only to this retained root. Never issue global Back or input injection.
+                IsolatedVisualDisplay.beforeLocalInput(owner, decor)
                 val down = decor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
                 val up = decor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
                 check(down || up) { "Owned selector did not accept Back; caller must finish its host." }
@@ -155,7 +156,7 @@ internal object ServerSelectorVisualFixtures {
                     visit(root) { node ->
                         if (node.isVisibleToUser && (matchesLabel(node.text, label) ||
                             matchesLabel(node.contentDescription, label) || matchesLabel(node.hintText, label))
-                        ) clickNearest(node, owner.packageName) else false
+                        ) clickNearest(node, owner) else false
                     }
                 }
             }
@@ -179,7 +180,10 @@ internal object ServerSelectorVisualFixtures {
                         }
                         false
                     }
-                    best?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+                    best?.let {
+                        IsolatedVisualDisplay.beforeSemanticInput(owner, owner.window.decorView, it)
+                        it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    } == true
                 } finally {
                     best?.recycle()
                 }
@@ -207,14 +211,15 @@ internal object ServerSelectorVisualFixtures {
     private fun matchesLabel(value: CharSequence?, label: String): Boolean =
         value?.toString()?.lineSequence()?.any { it.trim() == label } == true
 
-    private fun clickNearest(node: AccessibilityNodeInfo, expectedPackage: String): Boolean {
+    private fun clickNearest(node: AccessibilityNodeInfo, owner: FragmentActivity): Boolean {
         var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
         try {
             repeat(6) {
                 val item = current ?: return false
-                check(item.packageName?.toString() == expectedPackage)
+                check(item.packageName?.toString() == owner.packageName)
                 if (item.isEnabled && item.isClickable &&
                     item.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) {
+                    IsolatedVisualDisplay.beforeSemanticInput(owner, owner.window.decorView, item)
                     return item.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 }
                 current = item.parent
@@ -229,9 +234,12 @@ internal object ServerSelectorVisualFixtures {
     private fun <T> withActiveRoot(
         owner: FragmentActivity,
         capture: WindowCapture,
+        decor: View = owner.window.decorView,
         block: (AccessibilityNodeInfo) -> T,
     ): T {
-        val root = checkNotNull(capture.automation.rootInActiveWindow)
+        val root = checkNotNull(if (IsolatedVisualDisplay.isActive()) {
+            IsolatedVisualDisplay.ownedRoot(capture.automation, owner, decor)
+        } else capture.automation.rootInActiveWindow)
         try {
             check(root.packageName?.toString() == owner.packageName) {
                 "Foreground changed; no external accessibility tree is traversed."

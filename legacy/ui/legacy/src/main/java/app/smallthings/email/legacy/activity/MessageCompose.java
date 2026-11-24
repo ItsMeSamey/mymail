@@ -596,7 +596,6 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         replyToView.setFontSizes(LegacyMail.getFontSizes(), fontSize);
         recipientMvpView.setFontSizes(LegacyMail.getFontSizes(), fontSize);
         quotedMessageMvpView.setFontSizes(LegacyMail.getFontSizes(), fontSize);
-        LegacyMail.getFontSizes().setViewTextSize(subjectView, fontSize);
         if(generalSettingsManager.getConfig().getDisplay().getVisualSettings().isUseMessageViewFixedWidthFont())
             messageContentView.setTypeface(Typeface.MONOSPACE);
         LegacyMail.getFontSizes().setViewTextSize(messageContentView, fontSize);

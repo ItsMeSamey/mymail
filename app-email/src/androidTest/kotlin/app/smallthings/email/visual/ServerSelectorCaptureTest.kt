@@ -25,7 +25,7 @@ class ServerSelectorCaptureTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun captureActualSelectorWindow() {
+    fun captureActualSelectorWindow(): Unit = IsolatedVisualDisplay.runIfRequested {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("visualCapture") == "true")
         assumeTrue("Exact popup Window-from-View capture requires API34.", Build.VERSION.SDK_INT >= 34)
@@ -35,18 +35,21 @@ class ServerSelectorCaptureTest {
         check(id in ServerSelectorVisualFixtures.ids)
         VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
         var session: ServerSelectorVisualFixtures.Session? = null
+        lateinit var activity: FragmentActivity
         lateinit var capture: WindowCapture
         capture = WindowCapture(instrumentation) {
             VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
             session?.assertReady()
-            val root = checkNotNull(capture.automation.rootInActiveWindow)
+            val root = checkNotNull(if (IsolatedVisualDisplay.isActive()) {
+                IsolatedVisualDisplay.ownedRoot(capture.automation, activity, session?.decor ?: activity.window.decorView)
+            } else capture.automation.rootInActiveWindow)
             check(root.packageName?.toString() == VisualFixtureAdapter.expectedPackage)
             check(nodes(root).filter { it.isVisibleToUser && it.isEditable }.all {
                 it.isShowingHintText || it.text.isNullOrEmpty() ||
                     it.text.toString() in ServerVisualFixtures.permittedEditableValues
             }) { "Unexpected editable content; capture aborted." }
         }
-        val activity = instrumentation.startActivitySync(Intent().apply {
+        activity = IsolatedVisualDisplay.startActivity(Intent().apply {
             component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.VisualFixtureActivity")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }) as FragmentActivity

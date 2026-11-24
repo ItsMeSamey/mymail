@@ -3,11 +3,9 @@ package app.smallthings.email.legacy.activity
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
-import android.view.View
 import android.widget.EditText
 import androidx.core.content.IntentCompat
 import androidx.core.os.BundleCompat
-import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import app.smallthings.email.legacy.EmailAddressValidator
@@ -17,6 +15,7 @@ import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.feature.account.AccountIdFactory
 import org.koin.android.ext.android.inject
 
@@ -36,10 +35,10 @@ class EditIdentity : BaseActivity() {
     private lateinit var signatureUse: NativeIdentityToggle
     private lateinit var signature: EditText
     private lateinit var signatureIsHtml: NativeIdentityToggle
-    private lateinit var signatureLayout: View
 
     private lateinit var nativeEditor: NativeIdentityEditor
     private var hasLoadedSignature = false
+    private var emailEdited = false
 
     private var identityIndex: Int = 0
     private var isSaveActionEnabled = false
@@ -47,10 +46,10 @@ class EditIdentity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setLayout(R.layout.edit_identity)
-        setTitle(R.string.edit_identity_title)
         supportActionBar!!.setDisplayHomeAsUpEnabled(true)
 
         identityIndex = intent.getIntExtra(EXTRA_IDENTITY_INDEX, -1)
+        setTitle(if (identityIndex == -1) R.string.new_identity_action else R.string.edit_identity_title)
         val accountUuid = intent.getStringExtra(EXTRA_ACCOUNT) ?: error("Missing account UUID")
         account = accountManager.findById(AccountIdFactory.of(accountUuid))
             ?: error("Couldn't find account")
@@ -77,13 +76,6 @@ class EditIdentity : BaseActivity() {
         signatureUse = findViewById(R.id.signature_use)
         signature = findViewById(R.id.signature)
         signatureIsHtml = findViewById(R.id.signature_is_html)
-        signatureLayout = findViewById(R.id.signature_layout)
-        legacyIdentitySignatureWebViewConfigurator.configureWebView(
-            scope = lifecycleScope,
-            lifecycle = lifecycle,
-            webview = findViewById(R.id.signature_html_preview),
-            signatureEditText = signature,
-        )
 
         val draft = savedInstanceState?.getBundle(STATE_EDITOR_DRAFT)
         description.setText(draft?.getString("description") ?: identity.description)
@@ -94,63 +86,96 @@ class EditIdentity : BaseActivity() {
         signatureUse.isChecked = draft?.getBoolean("signatureUse") ?: identity.signatureUse
         signatureIsHtml.isChecked = draft?.getBoolean("signatureIsHtml") ?: identity.signatureIsHtml
         hasLoadedSignature = draft?.getBoolean("hasLoadedSignature") ?: identity.signatureUse
+        emailEdited = draft?.getBoolean("emailEdited") == true
         signature.setText(draft?.getString("signature") ?: if (identity.signatureUse) identity.signature else "")
-        signatureLayout.isVisible = signatureUse.isChecked
+        val updateSignaturePreview = legacyIdentitySignatureWebViewConfigurator.configureWebView(
+            scope = lifecycleScope,
+            lifecycle = lifecycle,
+            webview = nativeEditor.preview,
+        )
+        fun bindSignature() {
+            val showPreview = nativeEditor.bindSignatureVisibility()
+            updateSignaturePreview(signature.text.toString().takeIf { showPreview })
+        }
         signatureUse.setOnCheckedChangeListener { _, isChecked ->
-            signatureLayout.isVisible = isChecked
             if (isChecked && !hasLoadedSignature) {
                 signature.setText(identity.signature)
                 hasLoadedSignature = true
             }
+            bindSignature()
         }
+        signatureIsHtml.setOnCheckedChangeListener { _, _ -> bindSignature() }
+        signature.doAfterTextChanged { bindSignature() }
+        bindSignature()
 
         setTextChangedListeners()
         validateFields()
     }
 
     private fun setTextChangedListeners() {
-        email.doAfterTextChanged { validateFields() }
+        email.doAfterTextChanged {
+            emailEdited = true
+            validateFields()
+        }
         replyTo.doAfterTextChanged { validateFields() }
+        email.setOnFocusChangeListener { _, _ -> validateFields() }
+        replyTo.setOnFocusChangeListener { _, _ -> validateFields() }
     }
 
     private fun validateFields() {
-        val valid = isValidEmailAddress(email) && isValidEmailAddressOrEmpty(replyTo)
+        val validEmail = isValidEmailAddress(email)
+        val validReplyTo = replyTo.text.isBlank() || isValidEmailAddress(replyTo)
+        val emailError = when {
+            validEmail || email.hasFocus() || !emailEdited && email.text.isBlank() -> null
+            email.text.isBlank() -> getString(R.string.identity_email_required)
+            else -> getString(R.string.identity_email_invalid)
+        }
+        val replyToError = getString(R.string.identity_email_invalid)
+            .takeIf { !validReplyTo && !replyTo.hasFocus() }
+        nativeEditor.bindAddressErrors(emailError, replyToError)
 
-        isSaveActionEnabled = valid
-        invalidateOptionsMenu()
+        val saveEnabled = validEmail && validReplyTo
+        if (isSaveActionEnabled != saveEnabled) {
+            isSaveActionEnabled = saveEnabled
+            invalidateOptionsMenu()
+        }
     }
 
     private fun isValidEmailAddress(textView: EditText): Boolean {
         return emailAddressValidator.isValidAddressOnly(textView.text.trim())
     }
 
-    private fun isValidEmailAddressOrEmpty(textView: EditText): Boolean {
-        return textView.text.isBlank() || isValidEmailAddress(textView)
-    }
-
     private fun saveIdentity() {
-        identity = identity.copy(
+        val editedIdentity = identity.copy(
             description = description.text.toString().takeUnless { it.isBlank() },
             email = email.text.toString().trim(),
             name = name.text.toString().takeUnless { it.isBlank() },
             signatureUse = signatureUse.isChecked,
-            signature = signature.text.toString(),
+            signature = if (hasLoadedSignature) signature.text.toString() else identity.signature,
             signatureIsHtml = signatureIsHtml.isChecked,
             replyTo = replyTo.text.toString().trim().takeUnless { it.isBlank() },
         )
 
-        val editedIdentity = identity
-        accountManager.updateSync(account.id) { latestAccount ->
+        var applied = false
+        val stored = accountManager.updateSync(account.id) { latestAccount ->
+            if (identityIndex != -1 && latestAccount.identities.getOrNull(identityIndex) != identity) {
+                return@updateSync latestAccount
+            }
             val identities = latestAccount.identities.toMutableList()
             if (identityIndex == -1) {
                 identities.add(editedIdentity)
             } else {
                 identities[identityIndex] = editedIdentity
             }
+            applied = true
             latestAccount.copy(identities = identities)
         }
 
-        finish()
+        if (stored == null || applied) {
+            finish()
+        } else {
+            NativeNotice.make(nativeEditor, R.string.identity_edit_stale, NativeNotice.LENGTH_LONG).show()
+        }
     }
 
     public override fun onSaveInstanceState(outState: Bundle) {
@@ -165,6 +190,7 @@ class EditIdentity : BaseActivity() {
             putBoolean("signatureUse", signatureUse.isChecked)
             putBoolean("signatureIsHtml", signatureIsHtml.isChecked)
             putBoolean("hasLoadedSignature", hasLoadedSignature)
+            putBoolean("emailEdited", emailEdited)
         })
     }
 
@@ -188,8 +214,7 @@ class EditIdentity : BaseActivity() {
             finish()
             return true
         } else if (item.itemId == R.id.edit_identity_save) {
-            saveIdentity()
-            finish()
+            if (isSaveActionEnabled) saveIdentity()
             return true
         }
         return super.onOptionsItemSelected(item)

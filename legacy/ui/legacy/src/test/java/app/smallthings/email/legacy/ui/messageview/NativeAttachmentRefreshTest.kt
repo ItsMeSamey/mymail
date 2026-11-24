@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -38,6 +39,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.same
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -146,6 +148,37 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val download = descendants(card).filterIsInstance<NativeMaterialButtonView>().single()
         assertTrue(download.performClick())
         verify(callback).onSaveAttachment(same(original))
+    }
+
+    @Test
+    fun `reader loading and locked content clear prior body actions`() {
+        val top = MessageTopView(activity, null)
+        val frame = LinearLayout(activity)
+        val animator = ToolableViewAnimator(activity).apply { repeat(3) { addView(View(activity)) } }
+        val showPictures = View(activity)
+        val downloadRemainder = View(activity)
+        ReflectionHelpers.setField(top, "layoutInflater", LayoutInflater.from(activity))
+        ReflectionHelpers.setField(top, "containerView", frame)
+        ReflectionHelpers.setField(top, "viewAnimator", animator)
+        ReflectionHelpers.setField(top, "progressBar", ProgressBar(activity))
+        ReflectionHelpers.setField(top, "downloadRemainderButton", downloadRemainder)
+        ReflectionHelpers.setField(top, "extraHeaderContainer", showPictures)
+        top.messageHeaderView = mock()
+
+        showPictures.visibility = View.VISIBLE
+        top.setToLoadingState()
+        assertEquals(View.GONE, showPictures.visibility)
+        assertEquals(0, animator.displayedChild)
+        verify(top.messageHeaderView).hideAttachmentSummary()
+
+        showPictures.visibility = View.VISIBLE
+        val locked = MessageViewInfo.createForMetadataOnly(mock(), true)
+        top.showCryptoProviderNotConfigured(locked)
+        assertEquals(View.GONE, showPictures.visibility)
+        assertEquals(View.VISIBLE, downloadRemainder.visibility)
+        assertEquals(2, animator.displayedChild)
+        assertNotNull(frame.findViewById<View>(R.id.crypto_settings))
+        verify(top.messageHeaderView, times(2)).hideAttachmentSummary()
     }
 
     @Test

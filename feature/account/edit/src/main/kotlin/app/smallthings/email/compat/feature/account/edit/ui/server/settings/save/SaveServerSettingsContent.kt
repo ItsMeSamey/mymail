@@ -1,22 +1,24 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 
 import android.content.Context
-import android.graphics.Typeface
+import android.content.res.Configuration
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.compat.feature.account.edit.R
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeText
+import kotlin.math.roundToInt
 
 /** Retained loading/error content. Updating state does not recreate the screen or restart saving. */
 internal class SaveServerSettingsContent(context: Context, lifecycleOwner: LifecycleOwner) : FrameLayout(context) {
-    private val message = TextView(context).apply {
+    private var ui = context.reverbUiEnvironment()
+    private var failed = false
+    private val message = NativeText(context, ui.colors.pageControls, ui.appearance.statusContent.text).apply {
         gravity = Gravity.CENTER
-        textSize = 16f
-        setTypeface(typeface, Typeface.BOLD)
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val progress = NativeIndeterminateProgressView(context).apply { bindOwner(lifecycleOwner) }
@@ -24,11 +26,11 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
     private val stateContent: NativeSaveStateContent
 
     init {
-        val density = resources.displayMetrics.density
+        val density = ui.textDensity.density
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            val padding = (24 * density).toInt()
+            val padding = (ui.appearance.statusContent.paddingDp * density).roundToInt()
             setPadding(padding, padding, padding, padding)
             addView(message, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(progress, LinearLayout.LayoutParams((40 * density).toInt(), (40 * density).toInt()).apply {
@@ -42,6 +44,8 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
 
     fun bind(state: SaveServerSettingsContract.State) {
         stateContent.begin(saveStatusContentKey(state))
+        failed = !state.isLoading && state.error != null
+        bindMessage()
         message.setText(
             when {
                 state.isLoading -> R.string.account_edit_save_server_settings_loading_message
@@ -51,5 +55,17 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
         )
         progress.visibility = if (state.isLoading || state.error == null) View.VISIBLE else View.GONE
         stateContent.rendered()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ui = context.reverbUiEnvironment()
+        bindMessage()
+    }
+
+    private fun bindMessage() {
+        message.applyStyle(ui.appearance.statusContent.text)
+        message.applyPalette(ui.colors.pageControls)
+        message.setTextColor(if (failed) ui.colors.error else ui.colors.pageControls.content)
     }
 }

@@ -17,6 +17,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeCircularProgress
+import smallthingz.ui.components.NativeFeedbackTone
+import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
@@ -63,6 +65,11 @@ internal class NativeSettingsImportView(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val adapter = ItemsAdapter()
+    private val feedbackRecipe = appearance.groupSurfaces.feedback
+    private val feedback = feedbackRecipe.create(context).apply {
+        setPaddingRelative(dp(16), dp(12), dp(16), dp(12))
+        addRow(status, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
     private val list = RecyclerView(context).apply {
         id = R.id.settings_import_list
         layoutManager = LinearLayoutManager(context)
@@ -90,7 +97,7 @@ internal class NativeSettingsImportView(
         addView(LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(feedback, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(LinearLayout(context).apply {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 addView(importing, LayoutParams(dp(32), dp(32)))
@@ -125,9 +132,16 @@ internal class NativeSettingsImportView(
             StatusText.IMPORT_FAILURE -> R.string.settings_import_failure
             StatusText.HIDDEN -> null
         }
-        status.isVisible = message != null
+        feedback.isVisible = message != null
+        val tone = when (model.statusText) {
+            StatusText.IMPORT_READ_FAILURE, StatusText.IMPORT_PARTIAL_FAILURE, StatusText.IMPORT_FAILURE -> NativeFeedbackTone.ERROR
+            StatusText.IMPORT_SUCCESS -> NativeFeedbackTone.SUCCESS
+            else -> NativeFeedbackTone.INFO
+        }
+        status.animateTextColor(feedbackRecipe.bind(feedback, ui.colors, tone))
         status.setText(message?.let(context::getString).orEmpty())
-        list.isVisible = model.isSettingsListVisible
+        // Keep footer actions anchored when there are no selection rows yet.
+        list.visibility = if (model.isSettingsListVisible) VISIBLE else INVISIBLE
         list.isEnabled = model.isSettingsListEnabled
         listEnabled = model.isSettingsListEnabled
         rows = model.settingsList.toList()
@@ -140,7 +154,6 @@ internal class NativeSettingsImportView(
         ui = context.reverbUiEnvironment()
         appearance.backdrops.bindPage(backdrop, ui.colors)
         status.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
-        status.animateTextColor(ui.colors.onSurface)
         loading.setColor(ui.colors.primary)
         importing.setColor(ui.colors.primary)
         listOf(pick, scan, apply, finish).forEach { it.bindTypography(ui.textDensity, ui.fontResolver) }
@@ -192,7 +205,8 @@ internal class NativeSettingsImportView(
         }
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
             ItemHolder().also { retainedHolders += it }
-        override fun onBindViewHolder(holder: ItemHolder, position: Int) = holder.bind(rows[position])
+        override fun onBindViewHolder(holder: ItemHolder, position: Int) =
+            holder.bind(rows[position], NativeGroupEdges(position == 0, position == rows.lastIndex))
     }
 
     private inner class ItemHolder : RecyclerView.ViewHolder(appearance.groupSurfaces.settingsGroup.create(context)), AutoCloseable {
@@ -204,9 +218,7 @@ internal class NativeSettingsImportView(
             })
         private val result = NativeSettingsRow(context, ui.colors.settingsControls)
         init {
-            group.layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
+            group.layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
             group.addRow(toggle, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             group.addRow(result, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
@@ -216,12 +228,13 @@ internal class NativeSettingsImportView(
                 selectItem(position)
             }
         }
-        fun bind(item: SettingsListItem) {
+        fun bind(item: SettingsListItem, edges: NativeGroupEdges) {
             val title = when (item) {
                 is SettingsListItem.GeneralSettings -> context.getString(R.string.settings_import_general_settings_item)
                 is SettingsListItem.Account -> item.displayName
             }
             appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
+            group.setJoinedEdges(edges)
             label.setText(title)
             label.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
             label.animateTextColor(ui.colors.settingsControls.content)
