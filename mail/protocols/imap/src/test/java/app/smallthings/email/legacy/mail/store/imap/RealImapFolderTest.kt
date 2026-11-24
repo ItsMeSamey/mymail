@@ -1273,6 +1273,85 @@ class RealImapFolderTest {
     }
 
     @Test
+    fun draftIdentityLookupAcceptsOnlyExplicitEmptySearchOrAnExactHeader() {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        folder.open(OpenMode.READ_WRITE)
+        val identity = "<revision@example.org>"
+
+        setupUidSearchResponses("* SEARCH", "1 OK SEARCH completed")
+        assertThat(folder.getUniqueUidFromMessageId(identity)).isNull()
+
+        setupUidSearchResponses("* SEARCH 23", "1 OK SEARCH completed")
+        val command = "UID FETCH 23 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"
+        val rawHeader = "Message-ID: $identity\r\n\r\n"
+        whenever(imapConnection.executeSimpleCommand(command)).thenReturn(createImapResponseList(
+            "* 1 FETCH (UID 23 BODY[HEADER.FIELDS (MESSAGE-ID)] {" + rawHeader.length + "}\r\n$rawHeader)",
+            "2 OK FETCH completed",
+        ))
+
+        assertThat(folder.getUniqueUidFromMessageId(identity)).isEqualTo("23")
+    }
+
+    @Test
+    fun draftIdentityLookupRejectsMissingMalformedAndAmbiguousSearchResponses() {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        folder.open(OpenMode.READ_WRITE)
+
+        for (response in listOf("* 4 EXISTS", "* SEARCH 23 invalid 24", "* SEARCH 23 24", "* SEARCH 0")) {
+            setupUidSearchResponses(response, "1 OK SEARCH completed")
+            assertFailure { folder.getUniqueUidFromMessageId("<revision@example.org>") }
+                .isInstanceOf<MessagingException>()
+        }
+    }
+
+    @Test
+    fun draftIdentityLookupRejectsSubstringAndDuplicateHeaderMatches() {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        folder.open(OpenMode.READ_WRITE)
+        val identity = "<revision@example.org>"
+        val command = "UID FETCH 23 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"
+        setupUidSearchResponses("* SEARCH 23", "1 OK SEARCH completed")
+
+        for (header in listOf("$identity extra", "$identity\r\nMessage-ID: $identity")) {
+            val rawHeader = "Message-ID: $header\r\n\r\n"
+            whenever(imapConnection.executeSimpleCommand(command)).thenReturn(createImapResponseList(
+                "* 1 FETCH (UID 23 BODY[HEADER.FIELDS (MESSAGE-ID)] {" + rawHeader.length + "}\r\n$rawHeader)",
+                "2 OK FETCH completed",
+            ))
+
+            assertFailure { folder.getUniqueUidFromMessageId(identity) }.isInstanceOf<MessagingException>()
+        }
+    }
+
+    @Test
+    fun draftCleanupRequiresMatchingUidAndStillSelectedConnectedSession() {
+        imapStoreConfig.expungeImmediately = false
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        folder.open(OpenMode.READ_WRITE)
+        val identity = "<revision@example.org>"
+        setupUidSearchResponses("* SEARCH 23", "1 OK SEARCH completed")
+        val command = "UID FETCH 23 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"
+        val rawHeader = "Message-ID: $identity\r\n\r\n"
+        whenever(imapConnection.executeSimpleCommand(command)).thenReturn(createImapResponseList(
+            "* 1 FETCH (UID 23 BODY[HEADER.FIELDS (MESSAGE-ID)] {" + rawHeader.length + "}\r\n$rawHeader)",
+            "2 OK FETCH completed",
+        ))
+        whenever(imapConnection.isConnected).thenReturn(false)
+        assertFailure { folder.deleteDraftIfIdentityMatches(identity, "23") }.isInstanceOf<MessagingException>()
+        whenever(imapConnection.isConnected).thenReturn(true)
+        assertFailure { folder.deleteDraftIfIdentityMatches(identity, "24") }.isInstanceOf<MessagingException>()
+        verify(imapConnection, never()).executeCommandWithIdSet(eq("UID STORE"), anyString(), anySet())
+
+        folder.deleteDraftIfIdentityMatches(identity, "23")
+
+        assertCommandWithIdsIssued("UID STORE 23 +FLAGS.SILENT (\\Deleted)")
+    }
+
+    @Test
     fun getUidFromMessageId_withMessageIdHeader_shouldIssueUidSearchCommand() {
         val folder = createFolder("Folder")
         prepareImapFolderForOpen(OpenMode.READ_WRITE)

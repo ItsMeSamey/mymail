@@ -114,6 +114,15 @@ class DemoBackend(
         throw UnsupportedOperationException("not implemented")
     }
 
+    // The demo transport produces synthetic UIDs without persisting a remote mailbox.
+    override fun deleteDraftIfIdentityMatches(folderServerId: String, messageId: String, expectedUid: String) = Unit
+
+    override fun findDraftByMessageId(folderServerId: String, messageId: String): String? = null
+
+    override fun confirmDraftUpload(folderServerId: String, messageId: String, reportedUid: String?): String? {
+        return reportedUid
+    }
+
     override fun uploadMessage(folderServerId: String, message: Message): String {
         return createNewServerId()
     }

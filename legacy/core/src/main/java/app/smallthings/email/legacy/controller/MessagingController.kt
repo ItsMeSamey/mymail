@@ -2,6 +2,7 @@
 
 package app.smallthings.email.legacy.controller
 
+import android.database.sqlite.SQLiteException
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
@@ -738,18 +739,14 @@ class MessagingController internal constructor(
     @Throws(MessagingException::class)
     fun processPendingCommandsSynchronous(accountId: AccountId) {
         val localStore = localStoreProvider.getInstance(accountId)
-        val commands = localStore.pendingCommands
-
         var processingCommand: PendingCommand? = null
         try {
-            for (command in commands) {
-                processingCommand = command
-                processPendingCommand(localStore, command, accountId)
-
-                // TODO: When removing a pending command due to an error the local changes should be reverted. Pending
-                //  commands that depend on this command should be canceled and local changes be reverted. In most cases
-                //  the user should be notified about the failure as well.
-            }
+            do {
+                val queueRewritten = localStore.pendingCommands.any { command ->
+                    processingCommand = command
+                    processPendingCommand(localStore, command, accountId)
+                }
+            } while (queueRewritten)
         } catch (me: MessagingException) {
             notifyUserIfCertificateProblem(accountId, me, true)
             logger.error(TAG, me) { "Could not process command '$processingCommand'" }
@@ -758,7 +755,7 @@ class MessagingController internal constructor(
     }
 
     @Throws(MessagingException::class)
-    private fun processPendingCommand(localStore: LocalStore, command: PendingCommand, accountId: AccountId) {
+    private fun processPendingCommand(localStore: LocalStore, command: PendingCommand, accountId: AccountId): Boolean {
         val commandName = command.commandName
         logger.debug(TAG) { "Processing pending command '$commandName'" }
 
@@ -768,7 +765,11 @@ class MessagingController internal constructor(
          * other command processes. This maintains the order of the commands.
          */
         try {
-            command.execute(this, accountId)
+            if (command is PendingReplace) {
+                if (processPendingReplace(command, accountId)) return true
+            } else {
+                command.execute(this, accountId)
+            }
 
             localStore.removePendingCommand(command)
 
@@ -792,6 +793,7 @@ class MessagingController internal constructor(
                 throw AssertionError("Unexpected exception while processing pending command", e)
             }
         }
+        return false
     }
 
     /**
@@ -815,6 +817,11 @@ class MessagingController internal constructor(
             // TODO: A message without a local UID should never happen. Throw in debug builds.
             return
         }
+
+        val reconciledDraft = preservePendingDraftOnStorageFailure {
+            draftOperations.reconcileSupersededAppend(localStore, localFolder, localMessage, accountId, command)
+        }
+        if (reconciledDraft) return
 
         val backend = getBackend(accountId)
 
@@ -871,8 +878,19 @@ class MessagingController internal constructor(
         }
     }
 
-    fun processPendingReplace(pendingReplace: PendingReplace, accountId: AccountId) {
-        draftOperations.processPendingReplace(pendingReplace, accountId)
+    fun processPendingReplace(pendingReplace: PendingReplace, accountId: AccountId): Boolean {
+        return preservePendingDraftOnStorageFailure {
+            draftOperations.processPendingReplace(pendingReplace, accountId)
+        }
+    }
+
+    private inline fun <T> preservePendingDraftOnStorageFailure(action: () -> T): T {
+        return try {
+            action()
+        } catch (_: SQLiteException) {
+            // Pending-command processing normally drops unexpected exceptions. Keep draft replay durable.
+            throw MessagingException("Pending draft storage operation failed")
+        }
     }
 
     private fun queueMoveOrCopy(

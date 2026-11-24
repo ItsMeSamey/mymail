@@ -33,6 +33,16 @@ interface ImapFolder {
     fun getUidFromMessageId(messageId: String): String?
 
     @Throws(MessagingException::class)
+    fun deleteDraftIfIdentityMatches(messageId: String, expectedUid: String) {
+        throw MessagingException("Guarded draft deletion is unsupported")
+    }
+
+    @Throws(MessagingException::class)
+    fun getUniqueUidFromMessageId(messageId: String): String? {
+        throw MessagingException("Draft identity lookup is unsupported")
+    }
+
+    @Throws(MessagingException::class)
     fun getMessages(
         start: Int,
         end: Int,

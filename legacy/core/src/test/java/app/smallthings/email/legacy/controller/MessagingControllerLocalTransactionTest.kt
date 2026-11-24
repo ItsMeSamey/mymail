@@ -34,6 +34,10 @@ import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.backend.api.Backend
+import app.smallthings.email.legacy.mailstore.AndroidStorageFilesProviderFactory
+import app.smallthings.email.legacy.mail.Message
+import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingReplace
+import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingAppend
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.internet.AddressHeaderBuilder
@@ -79,6 +83,10 @@ import org.mockito.kotlin.*
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
+    private companion object {
+        const val DRAFT_SERVER_FOLDER = "synthetic-remote-drafts"
+    }
+
     private lateinit var controller: MessagingController
     private val saveData: SaveMessageDataCreator by inject()
     private lateinit var outboxManager: DefaultOutboxFolderManager
@@ -903,6 +911,484 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
 
     private fun dropFaultTrigger(name: String) {
         localStore.database.execute(true) { it.execSQL("DROP TRIGGER outbox_test_$name") }
+    }
+
+    @Test
+    fun draftReplacementRecoversAcceptedAppendBeforeLocalUidWrite() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val new = draftReplacement(folder, "new", old, legacyPayload = true)
+        val localUid = requireNotNull(store.getMessageServerId(new))
+        val mailbox = fakeDraftMailbox("old" to "41")
+        val listener = mock<MessagingListener>()
+        controller.addListener(listener)
+        var appendCalls = 0
+        whenever(backend.uploadMessage(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
+            appendCalls++
+            val message = it.getArgument<Message>(1)
+            assertEquals(draftIdentity("new"), message.messageId)
+            assertEquals(localUid, message.uid)
+            mailbox[draftIdentity("new")] = "42"
+            message.uid = "42" // Real IMAP updates the supplied Message when APPENDUID is available.
+            throw MessagingException("synthetic disconnection after append")
+        }
+
+        expectPendingDraftFailure()
+        assertEquals(localUid, store.getMessageServerId(new))
+        assertEquals("41", mailbox[draftIdentity("old")])
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+        doAnswer {
+            assertEquals("42", store.getMessageServerId(new))
+            mailbox.remove(draftIdentity("old"))
+            null
+        }.whenever(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("old"), "41")
+
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals(1, appendCalls)
+        assertEquals("42", store.getMessageServerId(new))
+        assertEquals(0L, count("pending_commands"))
+        verify(listener).messageUidChanged(accountId, folder, localUid, "42")
+        verify(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("old"), "41")
+    }
+
+    @Test
+    fun supersededDraftCleanupDebtSurvivesLatestAppendFailure() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val middle = draftReplacement(folder, "middle", old)
+        val newest = draftReplacement(folder, "newest", middle)
+        val mailbox = fakeDraftMailbox("old" to "41")
+        var latestAttempts = 0
+        whenever(backend.uploadMessage(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
+            val message = it.getArgument<Message>(1)
+            assertEquals(draftIdentity("newest"), message.messageId)
+            assertEquals("41", mailbox[draftIdentity("old")])
+            latestAttempts++
+            if (latestAttempts == 1) throw MessagingException("synthetic failure before append")
+            mailbox[draftIdentity("newest")] = "43"
+            "43"
+        }
+
+        expectPendingDraftFailure()
+        val retained = localStore.pendingCommands.single() as PendingReplace
+        assertEquals(newest, retained.uploadMessageId)
+        assertEquals(old, retained.deleteMessageId)
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals(2, latestAttempts)
+        assertEquals("43", store.getMessageServerId(newest))
+        assertEquals(0L, count("pending_commands"))
+        verify(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("old"), "41")
+    }
+
+    @Test
+    fun replayDoesNotAppendAgainWhenPreviousRemoteDeleteFails() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val new = draftReplacement(folder, "new", old)
+        val mailbox = fakeDraftMailbox("old" to "41")
+        whenever(backend.uploadMessage(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
+            mailbox[draftIdentity("new")] = "42"
+            "42"
+        }
+        var attempts = 0
+        doAnswer {
+            assertEquals("42", store.getMessageServerId(new))
+            attempts++
+            if (attempts == 1) throw MessagingException("synthetic remote delete failure")
+            mailbox.remove(draftIdentity("old"))
+            null
+        }.whenever(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("old"), "41")
+
+        expectPendingDraftFailure()
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals(2, attempts)
+        verify(backend).uploadMessage(eq(DRAFT_SERVER_FOLDER), any())
+        assertEquals(0L, count("pending_commands"))
+    }
+
+    @Test
+    fun prepatchSupersededAppendReconcilesItsAcceptedRemoteDraft() {
+        val folder = remoteDrafts()
+        val first = localDraft(folder, "first")
+        val firstUid = requireNotNull(store.getMessageServerId(first))
+        localStore.addPendingCommand(PendingAppend.create(folder, firstUid))
+        val newest = draftReplacement(folder, "newest", first)
+        localStore.getFolder(folder).getMessage(first)!!.delete() // prepatch tombstone cleared the payload
+        val mailbox = fakeDraftMailbox("first" to "41")
+        whenever(backend.uploadMessage(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
+            val message = it.getArgument<Message>(1)
+            assertEquals(draftIdentity("newest"), message.messageId)
+            mailbox[draftIdentity("newest")] = "43"
+            "43"
+        }
+
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals("43", store.getMessageServerId(newest))
+        assertEquals(0L, count("pending_commands"))
+        verify(backend).uploadMessage(eq(DRAFT_SERVER_FOLDER), any())
+        verify(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("first"), "41")
+    }
+
+    @Test
+    fun unconfirmedDraftUploadRetainsLocalDraftAndRemotePredecessor() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val new = draftReplacement(folder, "new", old)
+        val localUid = store.getMessageServerId(new)
+        val mailbox = fakeDraftMailbox("old" to "41")
+
+        expectPendingDraftFailure()
+        expectPendingDraftFailure()
+
+        assertEquals(localUid, store.getMessageServerId(new))
+        assertEquals("41", mailbox[draftIdentity("old")])
+        assertEquals(1L, count("pending_commands"))
+        verify(backend).uploadMessage(eq(DRAFT_SERVER_FOLDER), any())
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+
+        mailbox[draftIdentity("new")] = "42"
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals("42", store.getMessageServerId(new))
+        assertEquals(0L, count("pending_commands"))
+        verify(backend).uploadMessage(eq(DRAFT_SERVER_FOLDER), any())
+        verify(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("old"), "41")
+    }
+
+    @Test
+    fun supersededDraftWithoutDurableSuccessorDoesNotUploadOrDelete() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val middle = draftReplacement(folder, "middle", old)
+        localStore.getFolder(folder).getMessage(middle)!!.markDraftSuperseded()
+        fakeDraftMailbox("old" to "41")
+
+        expectPendingDraftFailure()
+
+        assertEquals(1L, count("pending_commands"))
+        verify(backend, never()).uploadMessage(any(), any())
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+    }
+
+    @Test
+    fun sqliteTransferFailureRetainsBothDraftReplacementCommands() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val middle = draftReplacement(folder, "middle", old)
+        val newest = draftReplacement(folder, "newest", middle)
+        val mailbox = fakeDraftMailbox("old" to "41")
+        localStore.database.execute(true) {
+            it.execSQL("CREATE TRIGGER fail_draft_debt_transfer BEFORE UPDATE ON pending_commands " +
+                "BEGIN SELECT RAISE(FAIL, 'synthetic debt transfer failure'); END")
+        }
+        try {
+            expectPendingDraftFailure()
+            assertEquals(2L, count("pending_commands"))
+            verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+            assertNoTransport()
+        } finally {
+            localStore.database.execute(true) { it.execSQL("DROP TRIGGER fail_draft_debt_transfer") }
+        }
+        whenever(backend.uploadMessage(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
+            val message = it.getArgument<Message>(1)
+            assertEquals(draftIdentity("newest"), message.messageId)
+            mailbox[draftIdentity("newest")] = "43"
+            "43"
+        }
+
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals("43", store.getMessageServerId(newest))
+        assertEquals(0L, count("pending_commands"))
+        verify(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("old"), "41")
+    }
+
+    @Test
+    fun sqliteUidWriteFailureRetainsDraftReplayAndDoesNotAppendTwice() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val new = draftReplacement(folder, "new", old)
+        val localUid = store.getMessageServerId(new)
+        val mailbox = fakeDraftMailbox("old" to "41")
+        whenever(backend.uploadMessage(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
+            mailbox[draftIdentity("new")] = "42"
+            "42"
+        }
+        localStore.database.execute(true) {
+            it.execSQL("CREATE TRIGGER fail_draft_uid_write BEFORE UPDATE OF uid ON messages " +
+                "BEGIN SELECT RAISE(FAIL, 'synthetic UID update failure'); END")
+        }
+        try {
+            expectPendingDraftFailure()
+            assertEquals(1L, count("pending_commands"))
+            assertEquals(localUid, store.getMessageServerId(new))
+            verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+        } finally {
+            localStore.database.execute(true) { it.execSQL("DROP TRIGGER fail_draft_uid_write") }
+        }
+
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals(0L, count("pending_commands"))
+        assertEquals("42", store.getMessageServerId(new))
+        verify(backend).uploadMessage(eq(DRAFT_SERVER_FOLDER), any())
+        verify(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("old"), "41")
+    }
+
+    @Test
+    fun downloadedDraftUidCannotBeAssignedToASecondLocalRowDuringReplay() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val new = draftReplacement(folder, "new", old)
+        val localUid = store.getMessageServerId(new)
+        fakeDraftMailbox("old" to "41", "new" to "42")
+        val downloaded = remoteDraft(folder, "new", "42")
+
+        expectPendingDraftFailure()
+
+        assertEquals(localUid, store.getMessageServerId(new))
+        assertEquals("42", store.getMessageServerId(downloaded))
+        assertEquals(1L, count("pending_commands"))
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+        assertNoTransport()
+    }
+
+    @Test
+    fun replacementDoesNotBindRemoteUidToChangedLocalRowAfterSearch() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val new = draftReplacement(folder, "new", old)
+        val uid = requireNotNull(store.getMessageServerId(new))
+        val unrelatedUid = uid + "-unrelated"
+        fakeDraftMailbox("old" to "41")
+        whenever(backend.findDraftByMessageId(DRAFT_SERVER_FOLDER, draftIdentity("new"))).thenAnswer {
+            // Simulate the same numeric row ID now referring to a different local revision.
+            localStore.database.execute(true) {
+                it.execSQL("UPDATE messages SET uid = ?, message_id = ? WHERE id = ?",
+                    arrayOf(unrelatedUid, draftIdentity("unrelated"), new))
+            }
+            "42"
+        }
+
+        controller.processPendingCommandsSynchronous(accountId)
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals(unrelatedUid, store.getMessageServerId(new))
+        assertEquals(0L, count("pending_commands"))
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+        assertNoTransport()
+    }
+
+    @Test
+    fun boundReplacementDoesNotRetargetReusedRowBeforeFirstReplay() {
+        val folder = remoteDrafts()
+        val old = remoteDraft(folder, "old", "41")
+        val new = draftReplacement(folder, "new", old)
+        val queued = localStore.pendingCommands.single() as PendingReplace
+        val uid = requireNotNull(store.getMessageServerId(new))
+        assertEquals(uid, queued.uploadLocalUid)
+        assertEquals(draftIdentity("new"), queued.uploadMessageIdentity)
+        assertEquals(draftIdentity("old"), queued.deleteMessageIdentity)
+        val unrelatedUid = uid + "-unrelated"
+        localStore.database.execute(true) {
+            it.execSQL("UPDATE messages SET uid = ?, message_id = ? WHERE id = ?",
+                arrayOf(unrelatedUid, draftIdentity("unrelated"), new))
+        }
+
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals(unrelatedUid, store.getMessageServerId(new))
+        assertEquals(0L, count("pending_commands"))
+        verify(backend, never()).findDraftByMessageId(any(), any())
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+        assertNoTransport()
+    }
+
+    @Test
+    fun discardingAnOfflineDraftToTrashDoesNotBlockThePendingQueue() {
+        val folder = remoteDrafts()
+        val trash = localStore.createLocalFolder("Synthetic Trash", FolderType.TRASH)
+        account = account.copy(trashFolderId = trash)
+        val old = remoteDraft(folder, "old", "41")
+        val discarded = draftReplacement(folder, "discarded", old)
+        val discardedUid = requireNotNull(store.getMessageServerId(discarded))
+        val mailbox = fakeDraftMailbox("old" to "41")
+        controller.runLocalMessageTransaction(accountId) {
+            controller.applyLocalMessageAction(accountId, folder, discardedUid, MessagingController.LocalMessageAction.TRASH)
+        }
+        val placeholder = localStore.getFolder(folder).getMessage(discarded)!!
+        assertTrue(placeholder.isSet(Flag.DELETED))
+        assertTrue(placeholder.messagePartId <= 0)
+
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertEquals(0L, count("pending_commands"))
+        assertEquals("41", mailbox[draftIdentity("old")])
+        verify(backend, never()).findDraftByMessageId(any(), any())
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+        assertNoTransport()
+        assertEquals(listOf("discarded"), store.getMessages(
+            "messages.folder_id = ?", arrayOf(trash.toString()), "messages.id",
+        ) { it.subject })
+    }
+
+    @Test
+    fun failedDraftReplacementQueueInsertRetainsPreviousDraftAndAttachmentFile() {
+        val folder = remoteDrafts()
+        val previous = remoteDraft(folder, "old", "41")
+        val message = localStore.getFolder(folder).getMessage(previous)!!
+        val file = AndroidStorageFilesProviderFactory(RuntimeEnvironment.getApplication())
+            .createStorageFilesProvider(accountId).getAttachmentDirectory()
+            .resolve(message.messagePartId.toString())
+        file.parentFile!!.mkdirs()
+        file.writeText("synthetic attachment bytes")
+        localStore.database.execute(true) {
+            it.execSQL("UPDATE message_parts SET data_location = 2 WHERE id = ?", arrayOf(message.messagePartId))
+            it.execSQL("CREATE TRIGGER fail_draft_pending_insert BEFORE INSERT ON pending_commands " +
+                "BEGIN SELECT RAISE(FAIL, 'synthetic draft pending command failure'); END")
+        }
+        whenever(backend.supportsUpload).thenReturn(true)
+        try {
+            try {
+                controller.saveDraft(accountId, draftMessage("new"), previous, "new")
+                fail("Saving a replacement without its pending command must fail")
+            } catch (e: IllegalStateException) {
+                assertEquals("Unable to enqueue pending command", e.message)
+            }
+            assertEquals("old", messageSubject(previous))
+            assertEquals("synthetic attachment bytes", file.readText())
+            assertEquals(0L, count("pending_commands"))
+            assertNoTransport()
+        } finally {
+            localStore.database.execute(true) { it.execSQL("DROP TRIGGER fail_draft_pending_insert") }
+        }
+    }
+
+    @Test
+    fun draftSupersessionDuringAnInFlightAppendRetainsItsCleanupDependency() {
+        val folder = remoteDrafts()
+        val first = localDraft(folder, "first")
+        localStore.addPendingCommand(PendingReplace.create(
+            folder, first, 0L, store.getMessageServerId(first), draftIdentity("first"), null,
+        ))
+        val mailbox = fakeDraftMailbox()
+        val enteredAppend = CountDownLatch(1)
+        val finishAppend = CountDownLatch(1)
+        whenever(backend.uploadMessage(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
+            val message = it.getArgument<Message>(1)
+            val identity = requireNotNull(message.messageId)
+            val uid = when (identity) {
+                draftIdentity("first") -> {
+                    enteredAppend.countDown()
+                    check(finishAppend.await(10, TimeUnit.SECONDS))
+                    "41"
+                }
+                draftIdentity("newest") -> "42"
+                else -> error("unexpected draft revision")
+            }
+            mailbox[identity] = uid
+            uid
+        }
+
+        val running = workers.submit { controller.processPendingCommandsSynchronous(accountId) }
+        try {
+            assertTrue(enteredAppend.await(10, TimeUnit.SECONDS))
+            val newest = draftReplacement(folder, "newest", first)
+            finishAppend.countDown()
+            running.get(10, TimeUnit.SECONDS)
+            assertEquals("41", store.getMessageServerId(first))
+
+            controller.processPendingCommandsSynchronous(accountId)
+
+            assertEquals("42", store.getMessageServerId(newest))
+            assertEquals(0L, count("pending_commands"))
+            verify(backend).deleteDraftIfIdentityMatches(DRAFT_SERVER_FOLDER, draftIdentity("first"), "41")
+        } finally {
+            finishAppend.countDown()
+            if (!running.isDone) running.cancel(true)
+        }
+    }
+
+    private fun remoteDrafts(): Long {
+        val folder = store.createFolders(listOf(CreateFolderInfo(
+            serverId = DRAFT_SERVER_FOLDER,
+            name = "Synthetic remote Drafts",
+            type = FolderType.DRAFTS,
+            settings = FolderSettings(25, true, false, false, false, false),
+        ))).single()
+        account = account.copy(draftsFolderId = folder)
+        return folder
+    }
+
+    private fun remoteDraft(folder: Long, subject: String, uid: String): Long {
+        val mail = draftMessage(subject)
+        store.saveRemoteMessage(folder, uid, saveData.createSaveMessageData(mail, MessageDownloadState.FULL, subject))
+        return localStore.getFolder(folder).getMessage(uid)!!.databaseId
+    }
+
+    private fun localDraft(folder: Long, subject: String): Long {
+        val mail = draftMessage(subject)
+        return store.saveLocalMessage(folder, saveData.createSaveMessageData(mail, MessageDownloadState.FULL, subject))
+    }
+
+    private fun draftReplacement(
+        folder: Long,
+        subject: String,
+        previous: Long,
+        legacyPayload: Boolean = false,
+    ): Long {
+        val replacement = localDraft(folder, subject)
+        val predecessor = localStore.getFolder(folder).getMessage(previous)!!
+        predecessor.markDraftSuperseded()
+        val command = if (legacyPayload) {
+            val data = "{\"folderId\":" + folder + ",\"uploadMessageId\":" + replacement +
+                ",\"deleteMessageId\":" + previous + "}"
+            (PendingCommandSerializer.getInstance().unserialize(0L, "replace", data) as PendingReplace).also {
+                assertNull(it.uploadLocalUid)
+                assertNull(it.uploadMessageIdentity)
+                assertNull(it.deleteMessageIdentity)
+            }
+        } else {
+            PendingReplace.create(
+                folder, replacement, previous, store.getMessageServerId(replacement), draftIdentity(subject),
+                predecessor.messageId,
+            )
+        }
+        localStore.addPendingCommand(command)
+        return replacement
+    }
+
+    private fun fakeDraftMailbox(vararg drafts: Pair<String, String>): MutableMap<String, String> {
+        val mailbox = drafts.associate { (subject, uid) -> draftIdentity(subject) to uid }.toMutableMap()
+        whenever(backend.findDraftByMessageId(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
+            mailbox[it.getArgument<String>(1)]
+        }
+        whenever(backend.confirmDraftUpload(eq(DRAFT_SERVER_FOLDER), any(), anyOrNull())).thenAnswer {
+            mailbox[it.getArgument<String>(1)]
+        }
+        return mailbox
+    }
+
+    private fun expectPendingDraftFailure() {
+        try {
+            controller.processPendingCommandsSynchronous(accountId)
+            fail("Pending draft should remain retryable")
+        } catch (_: MessagingException) {
+            // This error is expected to leave the pending intent durable.
+        }
+    }
+
+    private fun draftIdentity(subject: String): String = "<$subject@example.test>"
+
+    private fun draftMessage(subject: String): MimeMessage = mail(subject).apply {
+        setMessageId(draftIdentity(subject))
+        setFlag(Flag.DRAFT, true)
     }
 
     private fun createController(notificationController: NotificationController): MessagingController =

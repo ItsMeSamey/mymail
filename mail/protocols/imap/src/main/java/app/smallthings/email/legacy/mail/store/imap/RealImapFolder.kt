@@ -1109,6 +1109,64 @@ internal class RealImapFolder(
         return message.getHeader("Message-ID").firstOrNull()
     }
 
+    @Synchronized
+    @Throws(MessagingException::class)
+    override fun deleteDraftIfIdentityMatches(messageId: String, expectedUid: String) {
+        checkOpenWithWriteAccess()
+        val selected = checkNotNull(connection)
+        val selectedGeneration = selected.connectionGeneration
+        val selectedUidValidity = uidValidity
+
+        val foundUid = getUniqueUidFromMessageId(messageId) ?: return
+        if (foundUid != expectedUid) throw MessagingException("Previous draft UID changed")
+        if (connection !== selected || !selected.isConnected || selected.connectionGeneration != selectedGeneration ||
+            uidValidity != selectedUidValidity
+        ) {
+            throw MessagingException("Draft folder session changed before deletion")
+        }
+
+        // A closed RealImapConnection cannot reopen; neither deleteMessages nor its UID commands reselect a folder.
+        deleteMessages(listOf(getMessage(foundUid)))
+    }
+
+    @Throws(MessagingException::class)
+    override fun getUniqueUidFromMessageId(messageId: String): String? {
+        try {
+            val command = "UID SEARCH HEADER MESSAGE-ID " + ImapUtility.encodeString(messageId)
+            val search = executeSimpleCommand(command).filter {
+                !it.isTagged && it.isNotEmpty() && ImapResponseParser.equalsIgnoreCase(it[0], Responses.SEARCH)
+            }.singleOrNull() ?: throw MessagingException("Incomplete draft identity search response")
+
+            val matches = search.drop(1).map {
+                val uid = (it as? String)?.toLongOrNull()
+                if (uid == null || uid !in 1..0xffffffffL || uid.toString() != it) {
+                    throw MessagingException("Invalid UID in draft identity search response")
+                }
+                uid.toString()
+            }.distinct()
+            if (matches.isEmpty()) return null
+            val uid = matches.singleOrNull() ?: throw MessagingException("Ambiguous draft identity search response")
+
+            val response = executeSimpleCommand("UID FETCH " + uid + " (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+            val headers = response.asSequence()
+                .filter { !it.isTagged && it.size >= 3 && ImapResponseParser.equalsIgnoreCase(it[1], "FETCH") }
+                .mapNotNull { it[2] as? ImapList }
+                .filter { it.getKeyedValue("UID") == uid && it.containsKey("BODY") }
+                .map { it.getOrNull(it.getKeyIndex("BODY") + 2) as? String }
+                .toList()
+                .singleOrNull() ?: throw MessagingException("Missing draft identity header response")
+
+            val message = getMessage(uid)
+            message.parse(headers.byteInputStream())
+            if (message.getHeader("Message-ID").singleOrNull()?.trim() != messageId) {
+                throw MessagingException("Draft identity header did not match")
+            }
+            return uid
+        } catch (e: IOException) {
+            throw ioExceptionHandler(connection, e)
+        }
+    }
+
     @Throws(MessagingException::class)
     override fun getUidFromMessageId(messageId: String): String? {
         if (LegacyMailLib.isDebug()) {

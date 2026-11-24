@@ -84,6 +84,27 @@ interface Backend {
     @Throws(MessagingException::class)
     fun findByMessageId(folderServerId: String, messageId: String): String?
 
+    /** Returns a UID only for an exact, unambiguous draft revision. A null return proves no match. */
+    @Throws(MessagingException::class)
+    fun findDraftByMessageId(folderServerId: String, messageId: String): String? {
+        throw MessagingException("Draft identity lookup is unsupported")
+    }
+
+    /** Deletes this revision only while its exact identity still resolves to the expected UID. */
+    @Throws(MessagingException::class)
+    fun deleteDraftIfIdentityMatches(folderServerId: String, messageId: String, expectedUid: String) {
+        throw MessagingException("Guarded draft deletion is unsupported")
+    }
+
+    @Throws(MessagingException::class)
+    fun confirmDraftUpload(folderServerId: String, messageId: String, reportedUid: String?): String? {
+        val confirmedUid = findDraftByMessageId(folderServerId, messageId)
+        if (confirmedUid != null && reportedUid != null && confirmedUid != reportedUid) {
+            throw MessagingException("Uploaded draft identity could not be confirmed")
+        }
+        return confirmedUid
+    }
+
     @Throws(MessagingException::class)
     fun uploadMessage(folderServerId: String, message: Message): String?
 
