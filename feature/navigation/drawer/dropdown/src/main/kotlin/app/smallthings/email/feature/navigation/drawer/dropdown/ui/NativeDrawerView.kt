@@ -625,9 +625,10 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                 val star = if (item.starred > 0) dp(28) + countWidth(starred, item.starred) else 0
                 star + countWidth(unread, item.unread)
             }
-            val minimumLabel = minOf(width / 3, dp(88))
-            val badgeBelow = badge > 0 && width - iconSize - expander - badge < minimumLabel
-            val available = (width - iconSize - expander - if (badgeBelow) 0 else badge).coerceAtLeast(0)
+            val titleCapacity = (width - iconSize - expander).coerceAtLeast(0)
+            val minimumLabel = (width / 3).coerceIn(dp(64), dp(88)).coerceAtMost(titleCapacity)
+            val badgeBelow = badge > 0 && titleCapacity - badge < minimumLabel
+            val available = (titleCapacity - if (badgeBelow) 0 else badge).coerceAtLeast(0)
             // Leave a readable label before spending spare width on indentation and outer gutters.
             val spare = minOf(available - minimumLabel, if (badgeBelow) width - badge else width).coerceAtLeast(0)
             val gap = minOf(dp(16), spare / 3)
