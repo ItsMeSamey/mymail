@@ -28,10 +28,12 @@ internal class AccountPushController(
     @Volatile
     private var backendPusher: BackendPusher? = null
 
-    fun start() {
+    fun start(): Boolean {
+        val backend = backendManager.getActiveBackendOrNull(accountId)?.takeIf { it.isPushCapable } ?: return false
         logger.verbose(TAG) { "Starting push controller for account $accountId" }
-        startBackendPusher()
+        backendPusher = backend.createPusher(backendPusherCallback).also { it.start() }
         startListeningForPushFolders()
+        return true
     }
 
     fun stop() {
@@ -43,13 +45,6 @@ internal class AccountPushController(
     fun reconnect() {
         logger.verbose(TAG) { "Reconnecting push controller for account $accountId" }
         backendPusher?.reconnect()
-    }
-
-    private fun startBackendPusher() {
-        val backend = backendManager.getBackend(accountId)
-        backendPusher = backend.createPusher(backendPusherCallback).also { backendPusher ->
-            backendPusher.start()
-        }
     }
 
     private fun stopBackendPusher() {
