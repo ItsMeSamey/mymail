@@ -110,7 +110,7 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
             object : RecipientSelectView.TokenListener<Recipient> {
                 override fun onTokenAdded(recipient: Recipient) = presenter.onBccTokenAdded()
 
-                override fun onTokenRemoved(recipient: Recipient) = presenter.onBccTokenRemoved()
+                override fun onTokenRemoved(recipient: Recipient) = presenter.onBccTokenRemoved(recipient)
 
                 override fun onTokenChanged(recipient: Recipient) = presenter.onBccTokenChanged()
 

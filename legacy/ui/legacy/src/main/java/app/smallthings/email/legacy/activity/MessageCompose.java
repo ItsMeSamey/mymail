@@ -683,6 +683,7 @@ public class MessageCompose extends BaseActivity implements
         if (isFinishing()) {
             return;
         }
+        recipientPresenter.startAlwaysBccLookup();
 
         if (pendingSend != null) {
             pendingSend.attach(this);
@@ -842,6 +843,7 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     protected void onDestroy() {
+        if (recipientPresenter != null) recipientPresenter.closeAlwaysBccLookup();
         if (buildingSend != null) {
             buildingSend.detach(this);
             if (!isChangingConfigurations()) ComposeRecoveryDialog.relinquish(buildingSend.action);
