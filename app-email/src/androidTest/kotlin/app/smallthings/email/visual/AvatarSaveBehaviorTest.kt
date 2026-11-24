@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.core.content.FileProvider
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -98,20 +99,28 @@ class AvatarSaveBehaviorTest {
         close(checkedIcon, cancel)
 
         val image = mode("account_settings_avatar_mode_image")
-        val input = File.createTempFile("fixture-avatar-", ".png", context.cacheDir)
+        val directory = File(context.cacheDir, "captureImage")
+        check(directory.isDirectory || directory.mkdir())
+        val input = File.createTempFile("fixture-avatar-", ".png", directory)
         try {
             val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
             try {
                 bitmap.eraseColor(Color.MAGENTA)
                 input.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             } finally { bitmap.recycle() }
+            val authority = context.packageName + ".activity"
+            val sourceProvider = checkNotNull(context.packageManager.resolveContentProvider(authority, 0))
+            check(!sourceProvider.exported && sourceProvider.applicationInfo.uid == android.os.Process.myUid())
+            val source = FileProvider.getUriForFile(context, authority, input)
+            check(source.scheme == "content" && source.authority == authority && context.contentResolver.getType(source) == "image/png")
+            check(context.contentResolver.openInputStream(source)?.use { it.readBytes() }?.contentEquals(input.readBytes()) == true)
             var intercepted = false
             val monitor = object : Instrumentation.ActivityMonitor() {
                 override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
                     check(intent.action == Intent.ACTION_OPEN_DOCUMENT)
                     check(intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.toSet() == setOf("image/jpeg", "image/png"))
                     intercepted = true
-                    return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(input)))
+                    return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(source))
                 }
             }
             instrumentation.addMonitor(monitor)
