@@ -14,6 +14,7 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.bumptech.glide.request.target.DrawableImageViewTarget
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
@@ -21,7 +22,9 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowPausedLooper
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
@@ -670,6 +673,7 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeMultilinePreview_shouldGrowRowWithoutOverlappingHeaderOrActions() {
         for (fontScale in listOf(1f, 1.4f)) {
             val scaledContext = ContextThemeWrapper(activity, R.style.Theme_Legacy_Test).apply {
@@ -1029,17 +1033,27 @@ class MessageListAdapterTest : RobolectricTest() {
         activity.setContentView(root)
         activityController.start().resume().visible()
         val looper = shadowOf(Looper.getMainLooper()) as ShadowPausedLooper
+        val previousFrameDelay = ShadowChoreographer.getFrameDelay()
+        val previouslyPaused = ShadowChoreographer.isPaused()
         try {
             repeat(32) { if (!root.isAttachedToWindow) looper.runOneTask() }
             assertTrue(root.isAttachedToWindow)
             activityController.windowFocusChanged(true)
             repeat(32) { if (!root.hasWindowFocus()) looper.runOneTask() }
             assertTrue(root.hasWindowFocus())
+            // A palette transition requests another frame until frame time advances.
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            ShadowChoreographer.setPaused(true)
             root.measureRow(320, View.LAYOUT_DIRECTION_LTR)
             block()
         } finally {
-            activity.setContentView(View(activity))
-            activityController.pause().stop().destroy()
+            try {
+                activity.setContentView(View(activity))
+                activityController.pause().stop().destroy()
+            } finally {
+                ShadowChoreographer.setFrameDelay(previousFrameDelay)
+                ShadowChoreographer.setPaused(previouslyPaused)
+            }
         }
     }
 
