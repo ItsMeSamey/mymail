@@ -30,6 +30,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeToggleRow
 import smallthingz.ui.text.view.ParagraphView
 
@@ -220,17 +221,57 @@ class AccountControlsInteractionTest {
                     val preview = control(decor, previewLabel)
                     val colorAction = control(decor, color)
                     val editAction = control(decor, edit)
-                    val mode = control(decor, icon)
+                    val monogram = resourceLabel("account_settings_avatar_mode_monogram")
+                    val type = resourceLabel("account_settings_avatar_type")
+                    val compact = args.getString("visualDisplayWidthPx") == "448"
+                    val mode = control(decor, if (compact) type else icon)
+                    fun chooseMode(name: String, captureOptions: Boolean = false) {
+                        val trigger = control(decor, type)
+                        capture.onMain { tap(host, decor, trigger) }
+                        val pane = await("avatar type popup") { capture.onMain {
+                            (decor as ViewGroup).descendants.filterIsInstance<ViewGroup>().singleOrNull {
+                                it.isShown && it.accessibilityPaneTitle?.toString() == type && it.isLaidOut
+                            }
+                        } }
+                        fun option(name: String) = await("selectable avatar type $name") { capture.onMain {
+                            pane.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull {
+                                it.isShown && it.isEnabled && it.isFocusable &&
+                                    it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
+                                    it.createAccessibilityNodeInfo()?.contentDescription?.toString() == name &&
+                                    it.getLocalVisibleRect(Rect())
+                            }
+                        } }
+                        val current = option(monogram)
+                        check(capture.onMain { current.isSelected })
+                        val choices = listOf(current, option(icon), option(image))
+                        if (captureOptions) captureSettled("account-avatar-type-options")
+                        capture.onMain { tap(host, decor, choices[listOf(monogram, icon, image).indexOf(name)]) }
+                        await("avatar type popup retired") { capture.onMain { true.takeIf { !pane.isAttachedToWindow } } }
+                    }
                     capture.onMain {
                         val avatar = visibleBounds(preview)
                         check(kotlin.math.abs(avatar.exactCenterX() - decor.width / 2f) <= 2 * context.resources.displayMetrics.density)
                         check(visibleBounds(colorAction).centerX() < avatar.left && visibleBounds(editAction).centerX() > avatar.right)
                         check(visibleBounds(mode).top >= avatar.bottom)
                     }
+                    if (compact) {
+                        chooseMode(monogram, captureOptions = true)
+                        check(capture.onMain { decor.hasWindowFocus() && label(decor, monogram) != null })
+                    } else {
+                        val modes = listOf(control(decor, monogram), mode, control(decor, image))
+                        capture.onMain {
+                            check(label(decor, type) == null)
+                            check(modes.map { visibleBounds(it).centerY() }.distinct().size == 1)
+                        }
+                    }
                     captureSettled("account-avatar-header")
                     for ((name, action) in listOf("color" to color, "monogram" to edit, "icon" to icon, "image" to image)) {
-                        val target = control(decor, action)
-                        capture.onMain { tap(host, decor, target) }
+                        if (compact && action in listOf(icon, image)) {
+                            chooseMode(action)
+                        } else {
+                            val target = control(decor, action)
+                            capture.onMain { tap(host, decor, target) }
+                        }
                         val sheet = popup(host, capture)
                         control(sheet, previewLabel)
                         if (name == "monogram") {
@@ -245,6 +286,7 @@ class AccountControlsInteractionTest {
                         capture.onMain { tap(host, sheet, cancel) }
                         await("avatar dialog closed") { capture.onMain { true.takeIf { decor.hasWindowFocus() && !sheet.isAttachedToWindow } } }
                         check(account().profile == original) { "Cancelling an avatar draft changed the saved profile." }
+                        if (compact) control(decor, monogram)
                     }
                 } else if (id == "account-avatar-editor") {
                     val color = resourceLabel("account_settings_general_color_title")
