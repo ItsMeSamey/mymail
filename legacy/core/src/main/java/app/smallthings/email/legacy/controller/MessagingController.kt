@@ -321,22 +321,6 @@ class MessagingController internal constructor(
         return cache.isMessageHidden(messageId, folderId)
     }
 
-    private fun setFlagForThreadsInCache(
-        accountId: AccountId, threadRootIds: List<Long>,
-        flag: Flag, newState: Boolean,
-    ) {
-        val cache = MessageListCache.getCache(accountId)
-        cache.setValueForThreads(threadRootIds, flag, newState)
-    }
-
-    private fun removeFlagForThreadsFromCache(
-        accountId: AccountId, messageIds: List<Long>,
-        flag: Flag,
-    ) {
-        val cache = MessageListCache.getCache(accountId)
-        cache.removeFlagForThreads(messageIds, flag)
-    }
-
     fun refreshFolderList(accountId: AccountId) {
         put("refreshFolderList", null) { refreshFolderListSynchronous(accountId) }
     }
@@ -1096,22 +1080,33 @@ class MessagingController internal constructor(
         accountId: AccountId, messageIds: List<Long>, flag: Flag,
         newState: Boolean,
     ) {
-        val complete = MessageListCache.getCache(accountId).setFlagForMessages(messageIds, flag, newState)
-        putBackground("setFlag", null) {
-            setFlagSynchronous(accountId, messageIds, flag, newState, threadedList = false, complete = complete)
-        }
+        queueFlagWrite(accountId, messageIds, flag, newState, threadedList = false)
     }
 
     fun setFlagForThreads(
         accountId: AccountId, threadRootIds: List<Long>,
         flag: Flag, newState: Boolean,
     ) {
-        setFlagForThreadsInCache(accountId, threadRootIds, flag, newState)
+        queueFlagWrite(accountId, threadRootIds, flag, newState, threadedList = true)
+    }
 
-        putBackground("setFlagForThreads", null) {
-            setFlagSynchronous(accountId, threadRootIds, flag, newState, threadedList = true) {
-                removeFlagForThreadsFromCache(accountId, threadRootIds, flag)
+    private fun queueFlagWrite(accountId: AccountId, ids: List<Long>, flag: Flag, newState: Boolean, threadedList: Boolean) {
+        val targetIds = ids.toList()
+        val cache = MessageListCache.getCache(accountId)
+        val complete = if (threadedList) {
+            cache.setFlagForThreads(targetIds, flag, newState)
+        } else {
+            cache.setFlagForMessages(targetIds, flag, newState)
+        }
+
+        try {
+            putBackground(if (threadedList) "setFlagForThreads" else "setFlag", null) {
+                setFlagSynchronous(accountId, targetIds, flag, newState, threadedList, complete)
             }
+        } catch (e: RuntimeException) {
+            complete()
+            cache.notifyChange()
+            throw e
         }
     }
 
@@ -1119,27 +1114,22 @@ class MessagingController internal constructor(
         accountId: AccountId, ids: List<Long>,
         flag: Flag, newState: Boolean, threadedList: Boolean, complete: () -> Unit,
     ) {
-        val localStore: LocalStore?
+        val localStore: LocalStore
+        var persisted = false
         try {
             localStore = localStoreProvider.getInstance(accountId)
-        } catch (e: MessagingException) {
-            complete()
-            logger.error(TAG, e) { "Couldn't get LocalStore instance" }
-            return
-        }
-
-        // Update affected messages in the database. This should be as fast as possible so the UI
-        // can be updated with the new state.
-        try {
             if (threadedList) {
                 localStore.setFlagForThreads(ids, flag, newState)
             } else {
                 localStore.setFlag(ids, flag, newState)
             }
+            persisted = true
         } catch (e: MessagingException) {
             logger.error(TAG, e) { "Couldn't set flags in local database" }
+            return
         } finally {
             complete()
+            if (!persisted) MessageListCache.getCache(accountId).notifyChange()
         }
 
         // Read folder ID and UID of messages from the database

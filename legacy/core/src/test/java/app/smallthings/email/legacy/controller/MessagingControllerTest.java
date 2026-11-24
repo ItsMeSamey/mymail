@@ -218,6 +218,38 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
     }
 
     @Test
+    public void failedLocalFlagWriteSkipsRemoteAndNotificationSideEffects() throws Exception {
+        List<Long> ids = Collections.singletonList(41L);
+        doThrow(new MessagingException("test write failure")).when(localStore).setFlag(ids, Flag.SEEN, true);
+        doThrow(new MessagingException("test write failure")).when(localStore).setFlagForThreads(ids, Flag.SEEN, true);
+        controller.addListener(listener);
+        controller.setFlag(accountId, ids, Flag.SEEN, true);
+        controller.setFlagForThreads(accountId, ids, Flag.SEEN, true);
+        CountDownLatch drained = new CountDownLatch(1);
+        controller.putBackground("drain", null, drained::countDown);
+        assertTrue(drained.await(10, TimeUnit.SECONDS));
+
+        verify(localStore).setFlag(ids, Flag.SEEN, true);
+        verify(localStore).setFlagForThreads(ids, Flag.SEEN, true);
+        verify(localStore, never()).getFolderIdsAndUids(eq(ids), ArgumentMatchers.anyBoolean());
+        verify(notificationController, never()).removeNewMailNotification(eq(accountId), ArgumentMatchers.any());
+        verify(localStore, never()).addPendingCommand(ArgumentMatchers.any());
+        verify(listener, never()).folderStatusChanged(eq(accountId), ArgumentMatchers.anyLong());
+        assertTrue(MessageListCache.getCache(accountId).isEmpty());
+    }
+
+    @Test
+    public void rejectedFlagEnqueueReleasesBothOptimisticCacheEntries() {
+        MessagingController rejecting = spy(controller);
+        doThrow(new IllegalStateException("queue unavailable")).when(rejecting)
+                .putBackground(anyString(), ArgumentMatchers.isNull(), ArgumentMatchers.any(Runnable.class));
+        List<Long> ids = Collections.singletonList(41L);
+        org.junit.Assert.assertThrows(IllegalStateException.class, () -> rejecting.setFlag(accountId, ids, Flag.SEEN, true));
+        org.junit.Assert.assertThrows(IllegalStateException.class, () -> rejecting.setFlagForThreads(accountId, ids, Flag.SEEN, true));
+        assertTrue(MessageListCache.getCache(accountId).isEmpty());
+    }
+
+    @Test
     public void manualUnreadAfterOpen_preservesLatestReadStateUntilBothWritesComplete() throws Exception {
         long id = 41L;
         List<Long> ids = Collections.singletonList(id);
