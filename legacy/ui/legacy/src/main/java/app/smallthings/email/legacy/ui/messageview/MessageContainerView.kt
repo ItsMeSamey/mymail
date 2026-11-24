@@ -74,6 +74,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private lateinit var unsignedText: NativeXmlTextView
 
     private var isShowingPictures = false
+    private var released = false
     private var currentHtmlText: String? = null
     private var attachmentReaderViewModel: MessageReaderViewContract.ViewModel<Part>? = null
     private var attachmentOwnerLifecycle: Lifecycle? = null
@@ -144,6 +145,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         if (linkUrl == null) return
 
         val listener = MenuItem.OnMenuItemClickListener { item ->
+            if (released) return@OnMenuItemClickListener false
             when (item.itemId) {
                 MENU_ITEM_LINK_VIEW -> {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(linkUrl))
@@ -213,6 +215,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         val inlineImage = attachmentViewInfo != null
 
         val listener = MenuItem.OnMenuItemClickListener { item ->
+            if (released) return@OnMenuItemClickListener false
             val attachmentCallback = checkNotNull(attachmentCallback)
 
             when (item.itemId) {
@@ -605,18 +608,32 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         unsignedText.text = ""
     }
 
-    private fun resetView() {
+    internal fun release() {
+        if (released) return
+        released = true
+        clearMessageBindings()
+        attachmentCallback = null
+        messageContentView.setOnCreateContextMenuListener(null)
+        removeView(messageContentView)
+        messageContentView.stopLoading()
+        messageContentView.destroy()
+    }
+
+    private fun clearMessageBindings() {
         attachmentReaderViewModel = null
         attachmentOwnerLifecycle = null
         attachments.clear()
         readerAttachments.clear()
-        setLoadPictures(false)
         retireAttachmentChildren(attachmentsContainer)
         attachmentsContainer.removeAllViews()
 
         currentHtmlText = null
         currentAttachmentResolver = null
+    }
 
+    private fun resetView() {
+        clearMessageBindings()
+        setLoadPictures(false)
         /*
          * Clear the WebView content
          *

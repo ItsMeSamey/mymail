@@ -54,6 +54,12 @@ class HomeOverviewCaptureTest {
     )
 
     @Test
+    fun verifyOpenMessageFromInbox() = captureOwnedAccountFixture(
+        allowedFixtures = setOf("home-open-message"),
+        requiredScope = "isolated-demo-open-message",
+    )
+
+    @Test
     fun verifyRestoredListAlias() = captureOwnedAccountFixture(
         allowedFixtures = setOf("home-restored-list-alias"),
         requiredScope = "isolated-demo-restoration",
@@ -165,6 +171,10 @@ class HomeOverviewCaptureTest {
                     }
                 }
             }
+            if (fixture == "home-open-message") {
+                check(home is MessageHomeActivity)
+                verifyOpenMessageFromInbox(home, session, capture)
+            }
             if (fixture == "home-restored-list-alias") {
                 check(home is MessageHomeActivity)
                 RestoredListAliasFixture.verify(home, session, capture)
@@ -190,6 +200,31 @@ class HomeOverviewCaptureTest {
                     "A visual Activity is still live; synthetic account cleanup was skipped."
                 }
                 session.close()
+            }
+        }
+    }
+
+    private fun verifyOpenMessageFromInbox(
+        home: MessageHomeActivity,
+        session: HomeOverviewVisualFixtures.Session,
+        capture: WindowCapture,
+    ) {
+        val expectedSubject = "Localpart of email address exceeds 64 characters"
+        capture.onMain {
+            val inbox = checkNotNull(home.findViewById<RecyclerView>(R.id.message_list))
+            val row = (0 until inbox.childCount).map(inbox::getChildAt).single { child ->
+                visibleText(child).any { expectedSubject in it }
+            }
+            val message = checkNotNull((row as? ViewGroup)?.getChildAt(0)) {
+                "The RecyclerView holder did not contain a message view."
+            }
+            check(message.performClick()) { "The real message row did not accept the click." }
+        }
+        await("The clicked message did not render its subject in the reader.") {
+            session.assertOwnedAccountsOnly()
+            capture.onMain {
+                val reader = home.findViewById<View>(R.id.message_view_container)
+                reader != null && reader.isLaidOut && expectedSubject in visibleText(reader)
             }
         }
     }

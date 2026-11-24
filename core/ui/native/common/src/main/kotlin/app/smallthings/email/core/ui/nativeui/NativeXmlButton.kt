@@ -57,20 +57,22 @@ class NativeXmlButton private constructor(
         // action through the same View listener as pointer/key clicks. Remove only the native
         // constructor's action-forwarding listener first, so an unbound button cannot recurse.
         super.setOnClickListener(null)
-        val values = context.obtainStyledAttributes(attrs, XML_ATTRIBUTES, defStyleAttr, 0)
+        val values = context.obtainStyledAttributes(attrs, R.styleable.core_ui_common_NativeXmlButton, defStyleAttr, 0)
         try {
-            id = values.getResourceId(ID, View.NO_ID)
-            visibility = values.getInt(VISIBILITY, 0).let {
+            id = values.getResourceId(R.styleable.core_ui_common_NativeXmlButton_android_id, View.NO_ID)
+            visibility = values.getInt(R.styleable.core_ui_common_NativeXmlButton_android_visibility, 0).let {
                 when (it) {
                     1 -> View.INVISIBLE
                     2 -> View.GONE
                     else -> View.VISIBLE
                 }
             }
-            contentDescription = values.getText(CONTENT_DESCRIPTION)
-            value = values.getText(TEXT) ?: ""
-            setLeadingIcon((values.getDrawable(DRAWABLE_START) ?: values.getDrawable(DRAWABLE_LEFT))?.mutate())
-            isEnabled = values.getBoolean(ENABLED, true)
+            contentDescription = values.getText(R.styleable.core_ui_common_NativeXmlButton_android_contentDescription)
+            value = values.getText(R.styleable.core_ui_common_NativeXmlButton_android_text) ?: ""
+            val leadingIcon = values.getDrawable(R.styleable.core_ui_common_NativeXmlButton_android_drawableStart)
+                ?: values.getDrawable(R.styleable.core_ui_common_NativeXmlButton_android_drawableLeft)
+            setLeadingIcon(leadingIcon?.mutate())
+            isEnabled = values.getBoolean(R.styleable.core_ui_common_NativeXmlButton_android_enabled, true)
         } finally {
             values.recycle()
         }
@@ -121,23 +123,6 @@ class NativeXmlButton private constructor(
     }
 
     private companion object {
-        const val ID = 0
-        const val VISIBILITY = 1
-        const val ENABLED = 2
-        const val CONTENT_DESCRIPTION = 3
-        const val TEXT = 4
-        const val DRAWABLE_START = 5
-        const val DRAWABLE_LEFT = 6
-        val XML_ATTRIBUTES = intArrayOf(
-            android.R.attr.id,
-            android.R.attr.visibility,
-            android.R.attr.enabled,
-            android.R.attr.contentDescription,
-            android.R.attr.text,
-            android.R.attr.drawableStart,
-            android.R.attr.drawableLeft,
-        )
-
         fun standaloneRecipe(ui: ReverbUiEnvironment): NativeButtonRecipe {
             val recipe = ui.appearance.buttons.tonal
             // XML cannot add the library's external touch-target parent. Use its own minimum

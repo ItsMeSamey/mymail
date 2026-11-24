@@ -1,0 +1,49 @@
+package app.smallthings.email.legacy.ui.messageview
+
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.feature.account.AccountIdFactory
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import org.junit.Test
+
+class MessageReaderPageTest {
+    private val accountId = AccountIdFactory.of("6b84207b-25de-4dab-97c3-953bbf03fec6")
+    private val selected = MessageReference(accountId, 1, "selected")
+    private val neighbor = MessageReaderPage(MessageReference(accountId, 1, "neighbor"), 42)
+
+    @Test
+    fun opensRequestedMessageEvenBeforeMailboxLoads() {
+        val result = readerPagesFor(selected, previousPage = null, mailboxPages = emptyList())
+
+        assertThat(result).isEqualTo(listOf(MessageReaderPage(selected, STANDALONE_MESSAGE_PAGE_ID)))
+    }
+
+    @Test
+    fun keepsSelectedMessageOpenAfterItLeavesAnUnreadFilter() {
+        val selectedPage = MessageReaderPage(selected, 43)
+        val result = readerPagesFor(selected, previousPage = selectedPage, mailboxPages = listOf(neighbor))
+
+        assertThat(result).isEqualTo(listOf(selectedPage))
+    }
+
+    @Test
+    fun sameFolderAndUidInAnotherAccountCannotReplaceTheRequestedMessage() {
+        val otherAccountId = AccountIdFactory.of("dd45e029-9858-4f43-9228-cef9d6a7d24f")
+        val otherPage = MessageReaderPage(selected.copy(accountId = otherAccountId), 44)
+        val result = readerPagesFor(selected, previousPage = otherPage, mailboxPages = listOf(otherPage))
+
+        assertThat(result).isEqualTo(listOf(MessageReaderPage(selected, STANDALONE_MESSAGE_PAGE_ID)))
+    }
+
+    @Test
+    fun keepsDirectPagerIdentityWhenMailboxArrivesWithNeighbors() {
+        val standalone = MessageReaderPage(selected, STANDALONE_MESSAGE_PAGE_ID)
+        val result = readerPagesFor(
+            reference = selected,
+            previousPage = standalone,
+            mailboxPages = listOf(neighbor, MessageReaderPage(selected, 43)),
+        )
+
+        assertThat(result).isEqualTo(listOf(neighbor, standalone))
+    }
+}

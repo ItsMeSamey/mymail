@@ -182,13 +182,6 @@ class NativeMessageItemView(
         }
         secondLine.addView(favourite, LinearLayout.LayoutParams(dp(24), dp(24)).apply { topMargin = dp(4) })
 
-        addView(View(context).apply {
-            tag = DIVIDER_TAG
-            setBackgroundColor(colors.outlineVariant)
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1), Gravity.BOTTOM).apply {
-            marginStart = if (preferences.showMessageAvatar) dp(72) else 0
-        })
         actionTarget(
             R.id.message_list_avatar, preferences.showMessageAvatar, state.selected,
             context.getString(if (state.selected) R.string.swipe_action_deselect else R.string.swipe_action_select),
@@ -278,12 +271,6 @@ class NativeMessageItemView(
             imageTintList = ColorStateList.valueOf(if (state.starred) 0xfff4c430.toInt() else foregroundColor)
             isSelected = state.starred
             visibility = if (preferences.showFavouriteButton) VISIBLE else GONE
-        }
-        findViewWithTag<View>(DIVIDER_TAG).apply {
-            setBackgroundColor(colors.outlineVariant)
-            val params = layoutParams as FrameLayout.LayoutParams
-            val margin = if (preferences.showMessageAvatar) dp(72) else 0
-            if (params.marginStart != margin) { params.marginStart = margin; layoutParams = params }
         }
         updateAction(R.id.message_list_avatar, preferences.showMessageAvatar, state.selected,
             context.getString(if (state.selected) R.string.swipe_action_deselect else R.string.swipe_action_select))
@@ -453,8 +440,6 @@ class NativeMessageItemView(
             formattedReceivedAt = "", senders = state.senders.copy(displayName = "", avatar = null))
     }
 
-    private companion object { const val DIVIDER_TAG = "message-row-divider" }
-
     private fun label(value: CharSequence, sizeSp: Float?, large: Boolean = false): NativeText =
         MessageRowText(context, palette, sizeSp, large).apply {
             text = value
@@ -462,8 +447,11 @@ class NativeMessageItemView(
             ellipsize = TextUtils.TruncateAt.END
         }
 
-    private fun boldWhenUnread(value: CharSequence): CharSequence = SpannableString(value).apply {
-        if (unread) setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    private fun boldWhenUnread(value: CharSequence): CharSequence {
+        if (!unread || value.isEmpty()) return value
+        return SpannableString(value).apply {
+            setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     private fun previewText(): CharSequence {
