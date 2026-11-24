@@ -22,6 +22,7 @@ import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
 import app.smallthings.email.feature.account.profile.AccountProfile
 import app.smallthings.email.feature.account.profile.AccountProfileRepository
+import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.AccountSettingError
 
 class UpdateAvatarImageTest {
     private val id = AccountIdFactory.create()
@@ -131,6 +132,19 @@ class UpdateAvatarImageTest {
         val result = UpdateAvatarImage(images, unsupported, profiles)(id, source)
 
         assertThat(result).isInstanceOf(Outcome.Failure::class)
+        assertThat(events.isEmpty()).isTrue()
+        assertThat((profiles.profile.avatar as Avatar.Image).uri).isEqualTo(old)
+    }
+
+    @Test
+    fun `denied metadata lookup reports failure and preserves the saved image`() = runTest {
+        val denied = object : MimeTypeResolver {
+            override fun getMimeType(uri: Uri): MimeType = throw SecurityException("Image access denied")
+        }
+
+        val result = UpdateAvatarImage(images, denied, profiles)(id, "content://test-images/new.jpg".toKmpUri())
+
+        assertThat((result as Outcome.Failure).error).isInstanceOf(AccountSettingError.StorageError::class)
         assertThat(events.isEmpty()).isTrue()
         assertThat((profiles.profile.avatar as Avatar.Image).uri).isEqualTo(old)
     }
