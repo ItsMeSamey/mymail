@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The transitive unread-widget layout resolves this label from its host application. -->
+    <string name="app_name">Email</string>
+</resources>

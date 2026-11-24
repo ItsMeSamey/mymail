@@ -24,6 +24,7 @@ class TransferLayoutCaptureTest {
         check(args.getString("visualDisplayIsolation") == "private-own-focus")
         check(args.getString("visualFixtureScope") == "synthetic-key-transfer")
         check(args.getString("visualFixture") == "transfer-states")
+        check(!args.getString("visualSourceRevision").isNullOrBlank())
         val ins = InstrumentationRegistry.getInstrumentation()
         val context = ins.targetContext
         VisualFixtureAdapter.assertEmptyFixture(context)

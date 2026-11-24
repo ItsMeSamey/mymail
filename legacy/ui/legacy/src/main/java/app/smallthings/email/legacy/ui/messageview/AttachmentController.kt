@@ -18,8 +18,12 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.feature.account.AccountId
@@ -33,7 +37,8 @@ class AttachmentController internal constructor(
     private val attachmentDisplayController: AttachmentDisplayController,
     private val attachment: AttachmentViewInfo,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val logger: Logger
+    private val logger: Logger,
+    private val downloadMutex: Mutex = Mutex(),
 ) {
     private val viewIntentFinder: ViewIntentFinder = ViewIntentFinder(context)
 
@@ -87,6 +92,9 @@ class AttachmentController internal constructor(
             try {
                 writeAttachment(documentUri)
                 true
+            } catch (_: SecurityException) {
+                // The picker grant may have expired while a restored request waited for metadata.
+                false
             } catch (e: IOException) {
                 logger.error(tag = TAG, throwable = e) { "Error saving attachment" }
                 false
@@ -122,32 +130,38 @@ class AttachmentController internal constructor(
         if (!success) displayAttachmentNotSavedMessage()
     }
 
-    private suspend fun downloadAttachment(): Boolean = suspendCancellableCoroutine { continuation ->
-        attachmentDisplayController.showAttachmentLoadingDialog()
-        controller.loadAttachment(
-            part = attachment.part,
-            listener = object : SimpleMessagingListener() {
-                override fun loadAttachmentFinished(accountId: AccountId?, message: Message?, part: Part?) {
-                    attachment.setContentAvailable()
-                    attachmentDisplayController.hideAttachmentLoadingDialogOnMainThread()
-                    if (continuation.isActive) {
-                        continuation.resume(true)
-                    }
-                }
+    private suspend fun downloadAttachment(): Boolean = downloadMutex.withLock {
+        if (attachment.isContentAvailable) return@withLock true
 
-                override fun loadAttachmentFailed(
-                    accountId: AccountId?,
-                    message: Message?,
-                    part: Part?,
-                    reason: String?,
-                ) {
-                    attachmentDisplayController.hideAttachmentLoadingDialogOnMainThread()
-                    if (continuation.isActive) {
-                        continuation.resume(false)
-                    }
-                }
-            },
-        )
+        val operation = currentCoroutineContext()
+        val progress = attachmentDisplayController.showAttachmentLoadingDialog(attachment) { operation.cancel() }
+        try {
+            suspendCancellableCoroutine { continuation ->
+                controller.loadAttachment(
+                    part = attachment.part,
+                    listener = object : SimpleMessagingListener() {
+                        override fun updateProgress(progressBytes: Int) = progress.update(progressBytes)
+
+                        override fun loadAttachmentFinished(accountId: AccountId?, message: Message?, part: Part?) {
+                            // The transport can finish and cache the part after the reader cancels.
+                            attachment.setContentAvailable()
+                            if (continuation.isActive) continuation.resume(true)
+                        }
+
+                        override fun loadAttachmentFailed(
+                            accountId: AccountId?,
+                            message: Message?,
+                            part: Part?,
+                            reason: String?,
+                        ) {
+                            if (continuation.isActive) continuation.resume(false)
+                        }
+                    },
+                )
+            }
+        } finally {
+            progress.close()
+        }
     }
 
     private suspend fun viewLocalAttachment() {
@@ -165,12 +179,14 @@ class AttachmentController internal constructor(
     @Throws(IOException::class)
     private fun writeAttachment(documentUri: Uri) {
         val contentResolver = context.contentResolver
-        contentResolver.openInputStream(attachment.internalUri).use { inputStream ->
-            contentResolver.openOutputStream(documentUri, "wt").use { outputStream ->
-                if (inputStream != null && outputStream != null) {
-                    IOUtils.copy(inputStream, outputStream)
-                    outputStream.flush()
-                }
+        val source = contentResolver.openInputStream(attachment.internalUri)
+            ?: throw IOException("Attachment content unavailable")
+        source.use { inputStream ->
+            val destination = contentResolver.openOutputStream(documentUri, "wt")
+                ?: throw IOException("Attachment destination unavailable")
+            destination.use { outputStream ->
+                IOUtils.copy(inputStream, outputStream)
+                outputStream.flush()
             }
         }
     }

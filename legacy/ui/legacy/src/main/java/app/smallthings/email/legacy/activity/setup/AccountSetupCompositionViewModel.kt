@@ -5,7 +5,6 @@ import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySign
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Effect
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Effect.Back
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Effect.DoneUpdatingAccount
-import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Effect.ToggleSaveButtonEnabled
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Event
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.State
 import app.smallthings.email.legacy.ui.R
@@ -45,12 +44,7 @@ internal class AccountSetupCompositionViewModel(
 
             is Event.SenderEmailChange -> updateState { state ->
                 account = account.copy(email = event.email)
-                if (emailAddressValidator.isValidAddressOnly(event.email)) {
-                    emitEffect(ToggleSaveButtonEnabled(true))
-                } else {
-                    emitEffect(ToggleSaveButtonEnabled(false))
-                }
-                state.copy(senderEmail = account.email)
+                state.copy(senderEmail = account.email, isSenderEmailValid = emailAddressValidator.isValidAddressOnly(account.email))
             }
 
             is Event.BccEmailChange -> updateState { state ->
@@ -77,6 +71,7 @@ internal class AccountSetupCompositionViewModel(
             }
 
             is Event.SavePressed -> {
+                if (!state.value.isSenderEmailValid) return
                 saveAccount()
                 emitEffect(DoneUpdatingAccount)
             }
@@ -101,6 +96,7 @@ internal class AccountSetupCompositionViewModel(
             state.copy(
                 senderName = account.senderName ?: "",
                 senderEmail = account.email,
+                isSenderEmailValid = emailAddressValidator.isValidAddressOnly(account.email),
                 bccEmail = account.alwaysBcc ?: "",
                 useSignature = account.signatureUse,
                 signature = account.signature ?: "",

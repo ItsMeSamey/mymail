@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.view
 import androidx.appcompat.app.AppCompatActivity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.ui.R
 import net.thunderbird.components.core.logging.testing.TestLogger
@@ -12,8 +13,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.Robolectric
+import org.robolectric.annotation.Config
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(shadows = [WeightAwareTypefaceShadow::class])
 class RecipientSelectViewLayoutTest(
     private val input: String,
     private val expectedOutPut: Boolean,

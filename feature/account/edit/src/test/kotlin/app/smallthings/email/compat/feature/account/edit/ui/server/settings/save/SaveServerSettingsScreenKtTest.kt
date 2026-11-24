@@ -4,6 +4,8 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.Failure
@@ -15,6 +17,7 @@ import assertk.assertions.isTrue
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
+import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -26,9 +29,12 @@ import smallthingz.ui.components.NativeCenteredTopBarLayout
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class SaveServerSettingsScreenKtTest {
+    @get:Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
     @Test
     fun `saving cannot navigate back until a failure allows recovery`() {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         val activity = controller.get()
         val viewModel = RecordingViewModel()
         val screen = SaveServerSettingsScreen(
@@ -40,20 +46,38 @@ class SaveServerSettingsScreenKtTest {
             viewModel = viewModel,
         )
         activity.setContentView(screen)
-        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(screen.isAttachedToWindow).isTrue()
         val toolbar = descendants(screen).filterIsInstance<NativeCenteredTopBarLayout>().single()
         toolbar.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         assertThat(toolbar.titleView.measuredWidth > 0).isTrue()
         val back = descendants(screen).filterIsInstance<NativeMaterialButtonView>().single()
+        val up = descendants(toolbar).filterIsInstance<NativeToolbarBackAction>().single().accessibilityAction
+        dispatchUntil { Event.SaveServerSettings in viewModel.events }
         assertThat(back.isEnabled).isFalse()
+        assertThat(up.isEnabled).isFalse()
+        back.performClick()
+        up.performClick()
+        assertThat(Event.OnBackClicked in viewModel.events).isFalse()
 
         viewModel.state.value = State(isLoading = false, error = Failure.SaveServerSettingsFailed("test"))
-        shadowOf(Looper.getMainLooper()).idle()
+        dispatchUntil { back.isEnabled && up.isEnabled }
         assertThat(back.isEnabled).isTrue()
         back.performClick()
         assertThat(viewModel.events).contains(Event.OnBackClicked)
+        viewModel.events.clear()
+        up.performClick()
+        assertThat(viewModel.events).contains(Event.OnBackClicked)
         controller.pause().stop().destroy()
+    }
+
+    private fun dispatchUntil(condition: () -> Boolean) {
+        // Native status animation can keep scheduling frames. Wait only for the observed binding.
+        repeat(32) {
+            if (condition()) return
+            shadowOf(Looper.getMainLooper()).runOneTask()
+        }
+        assertThat(condition()).isTrue()
     }
 
     private class RecordingViewModel : SaveServerSettingsContract.ViewModel {

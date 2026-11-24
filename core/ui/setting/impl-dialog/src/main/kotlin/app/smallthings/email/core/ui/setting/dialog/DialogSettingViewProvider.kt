@@ -435,9 +435,16 @@ private class NativeSettingScreen(
         is SettingValue.Select -> {
             var current = setting
             val view = row("")
+            val arrow = ImageView(context).apply {
+                setImageDrawable(context.nativeExpandMoreIcon())
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val iconSize = context.settingDp(24)
+            view.setAccessory(arrow, FrameLayout.LayoutParams(iconSize, iconSize))
             binding(setting, view) {
                 current = it
                 view.applyPalette(palette)
+                arrow.imageTintList = ColorStateList.valueOf(palette.muted)
                 view.bind(
                     title = if (current.displayValueAsSecondaryText) current.title() else current.value.title(),
                     detail = if (current.displayValueAsSecondaryText) current.value.title() else current.description(),

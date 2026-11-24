@@ -25,7 +25,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.MenuHost
 import androidx.core.view.MenuProvider
-import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.setFragmentResultListener
 import androidx.lifecycle.Lifecycle
@@ -41,7 +40,6 @@ import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCa
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import app.smallthings.email.legacy.activity.compose.MessageActions
 import app.smallthings.email.legacy.controller.MessagingController
-import app.smallthings.email.legacy.fragment.AttachmentDownloadDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
 import app.smallthings.email.legacy.helper.HttpsUnsubscribeUri
@@ -75,6 +73,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -169,12 +168,11 @@ class MessageViewFragment :
     lateinit var messageReference: MessageReference
     private var showAccountIndicator: Boolean = true
 
-    private var currentAttachmentViewInfo: AttachmentViewInfo? = null
+    private var pendingDocumentRequest: ReaderDocumentRequest? = null
+    private val attachmentDownloads = Mutex()
+    private var attachmentMetadataLoadFailed = false
     private var isDeleteMenuItemDisabled: Boolean = false
     private var wasMessageMarkedAsOpened: Boolean = false
-
-    // Tracks whether the current Create Document flow is for exporting EML (and not for attachments)
-    private var pendingEmlExport: Boolean = false
 
     private var isActive: Boolean = false
 
@@ -211,6 +209,8 @@ class MessageViewFragment :
         if (savedInstanceState != null) {
             wasMessageMarkedAsOpened = savedInstanceState.getBoolean(STATE_WAS_MESSAGE_MARKED_AS_OPENED)
             isActive = savedInstanceState.getBoolean(STATE_IS_ACTIVE)
+            pendingDocumentRequest = savedInstanceState.getBundle(STATE_DOCUMENT_REQUEST)
+                ?.let(ReaderDocumentRequest::fromBundle)
         }
 
         messageCryptoPresenter = MessageCryptoPresenter(messageCryptoMvpView)
@@ -258,6 +258,7 @@ class MessageViewFragment :
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         observeReaderSheets()
+        completePendingDocument()
 
         val menuHost: MenuHost = requireActivity()
         menuHost.addMenuProvider(
@@ -359,6 +360,8 @@ class MessageViewFragment :
     override fun onDestroyView() {
         dismissReaderDialog()
         messageTopView.releaseMessageContent()
+        mMessageViewInfo = null
+        attachmentMetadataLoadFailed = false
         super.onDestroyView()
     }
 
@@ -375,6 +378,7 @@ class MessageViewFragment :
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_WAS_MESSAGE_MARKED_AS_OPENED, wasMessageMarkedAsOpened)
         outState.putBoolean(STATE_IS_ACTIVE, isActive)
+        outState.putBundle(STATE_DOCUMENT_REQUEST, pendingDocumentRequest?.toBundle())
     }
 
     override fun setMenuVisibility(menuVisible: Boolean) {
@@ -852,41 +856,58 @@ class MessageViewFragment :
     }
 
     private fun onCreateDocumentResult(uri: Uri?) {
-        if (uri == null) return
-        require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "content: URI required" }
-
-        if (pendingEmlExport) {
-            // Handle EML export via exporter and reset flag regardless of outcome
-            val exportUri = uri
-            pendingEmlExport = false
-            viewLifecycleOwner.lifecycleScope.launch {
-                val ctx = requireContext()
-                val rawUri = RawMessageProvider.getRawMessageUri(messageReference)
-                val result = messageExporter.export(
-                    sourceUri = rawUri.toKmpUri(),
-                    destinationUri = exportUri.toKmpUri(),
-                )
-                if (result.isFailure) {
-                    Toast.makeText(ctx, R.string.message_view_status_attachment_not_saved, Toast.LENGTH_LONG).show()
-                }
-            }
+        val request = pendingDocumentRequest
+        if (uri == null) {
+            pendingDocumentRequest = null
             return
         }
-
-        currentAttachmentViewInfo?.let {
-            createAttachmentController(it).saveAttachmentTo(lifecycleScope, uri)
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "content: URI required" }
+        if (request == null) {
+            showDocumentSaveFailure()
+            return
         }
+        pendingDocumentRequest = request.withDestination(uri)
+        completePendingDocument()
+    }
+
+    private fun completePendingDocument() {
+        val request = pendingDocumentRequest ?: return
+        if (view == null) return
+        val resolution = request.resolve(messageReference, mMessageViewInfo, attachmentMetadataLoadFailed)
+        if (resolution == ReaderDocumentRequest.Resolution.Waiting) return
+
+        pendingDocumentRequest = null
+        when (resolution) {
+            ReaderDocumentRequest.Resolution.Waiting -> Unit
+            ReaderDocumentRequest.Resolution.Unavailable -> showDocumentSaveFailure()
+            is ReaderDocumentRequest.Resolution.ExportMessage -> exportEmlTo(resolution.destination)
+            is ReaderDocumentRequest.Resolution.SaveAttachment -> createAttachmentController(resolution.attachment)
+                .saveAttachmentTo(viewLifecycleOwner.lifecycleScope, resolution.destination)
+        }
+    }
+
+    private fun exportEmlTo(destination: Uri) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = messageExporter.export(
+                sourceUri = RawMessageProvider.getRawMessageUri(messageReference).toKmpUri(),
+                destinationUri = destination.toKmpUri(),
+            )
+            if (result.isFailure) showDocumentSaveFailure()
+        }
+    }
+
+    private fun showDocumentSaveFailure() {
+        Toast.makeText(requireContext(), R.string.message_view_status_attachment_not_saved, Toast.LENGTH_LONG).show()
     }
 
     private fun onOpenDocumentTreeResult(directoryUri: Uri?) {
         if (directoryUri == null) return
 
         val messageView = mMessageViewInfo ?: return
-        val attachments = messageView.attachments.filter { !it.inlineAttachment }
+        val attachments = messageView.attachments.orEmpty().filter { !it.inlineAttachment }
         attachments.forEach {
-            currentAttachmentViewInfo = it
             createAttachmentController(it)
-                .saveAttachmentToDirectory(lifecycleScope, directoryUri)
+                .saveAttachmentToDirectory(viewLifecycleOwner.lifecycleScope, directoryUri)
         }
     }
 
@@ -924,8 +945,7 @@ class MessageViewFragment :
 
     @OptIn(ExperimentalTime::class)
     private fun onExportEml() {
-        // Mark this flow as an EML export so the result handler doesn't touch attachment logic
-        pendingEmlExport = true
+        if (pendingDocumentRequest != null) return
         val subject = message?.subject ?: ""
         val dateMillis = (message?.sentDate ?: message?.internalDate)?.time
         val localDateTime = if (dateMillis != null) {
@@ -937,6 +957,7 @@ class MessageViewFragment :
                 .toLocalDateTime(TimeZone.currentSystemDefault())
         }
         val suggestedName = fileNameSuggester.suggestFileName(subject, localDateTime, "eml")
+        pendingDocumentRequest = ReaderDocumentRequest.exportMessage(messageReference)
         try {
             createDocumentLauncher.launch(
                 input = CreateDocumentResultContract.Input(
@@ -945,6 +966,7 @@ class MessageViewFragment :
                 ),
             )
         } catch (_: ActivityNotFoundException) {
+            pendingDocumentRequest = null
             Toast.makeText(requireContext(), R.string.error_activity_not_found, Toast.LENGTH_LONG).show()
         }
     }
@@ -1029,14 +1051,6 @@ class MessageViewFragment :
                 )
             }
 
-            R.id.dialog_attachment_progress -> {
-                val currentAttachmentViewInfo = checkNotNull(this.currentAttachmentViewInfo)
-
-                val message = getString(R.string.dialog_attachment_progress_title)
-                val size = currentAttachmentViewInfo.size
-                AttachmentDownloadDialogFragment.newInstance(size, message)
-            }
-
             else -> {
                 throw RuntimeException("Called showDialog(int) with unknown dialog id.")
             }
@@ -1044,19 +1058,6 @@ class MessageViewFragment :
 
         fragment.setTargetFragment(this, dialogId)
         fragment.show(parentFragmentManager, getDialogTag(dialogId))
-    }
-
-    private fun removeDialog(dialogId: Int) {
-        if (!isAdded) return
-
-        val fragmentManager = parentFragmentManager
-
-        // Make sure the "show dialog" transaction has been processed when we call  findFragmentByTag() below.
-        // Otherwise the fragment won't be found and the dialog will never be dismissed.
-        fragmentManager.executePendingTransactions()
-
-        val fragment = fragmentManager.findFragmentByTag(getDialogTag(dialogId)) as DialogFragment?
-        fragment?.dismissAllowingStateLoss()
     }
 
     private fun getDialogTag(dialogId: Int): String {
@@ -1124,19 +1125,15 @@ class MessageViewFragment :
         startActivity(intent)
     }
 
-    fun runOnMainThread(runnable: Runnable) {
-        requireActivity().runOnUiThread(runnable)
-    }
-
-    override fun showAttachmentLoadingDialog() {
-        showDialog(R.id.dialog_attachment_progress)
-    }
-
-    override fun hideAttachmentLoadingDialogOnMainThread() {
-        runOnMainThread {
-            removeDialog(R.id.dialog_attachment_progress)
-        }
-    }
+    override fun showAttachmentLoadingDialog(
+        attachment: AttachmentViewInfo,
+        onCancel: () -> Unit,
+    ): AttachmentDisplayController.DownloadProgress = showAttachmentDownloadProgress(
+        anchor = requireView(),
+        lifecycle = viewLifecycleOwner.lifecycle,
+        bytes = attachment.size,
+        onCancel = onCancel,
+    )
 
     override fun refreshAttachmentThumbnail(attachment: AttachmentViewInfo) {
         messageTopView.refreshAttachmentThumbnail(attachment)
@@ -1196,19 +1193,25 @@ class MessageViewFragment :
         override fun onMessageDataLoadFailed() {
             Toast.makeText(activity, R.string.status_loading_error, Toast.LENGTH_LONG).show()
             showProgressThreshold = null
+            attachmentMetadataLoadFailed = true
+            completePendingDocument()
         }
 
         override fun onMessageViewInfoLoadFinished(messageViewInfo: MessageViewInfo) {
             mMessageViewInfo = messageViewInfo
+            attachmentMetadataLoadFailed = false
             showMessage(messageViewInfo)
             preferredUnsubscribeUri = messageViewInfo.preferredUnsubscribeUri
             showProgressThreshold = null
+            completePendingDocument()
         }
 
         override fun onMessageViewInfoLoadFailed(messageViewInfo: MessageViewInfo) {
+            attachmentMetadataLoadFailed = true
             showMessage(messageViewInfo)
             preferredUnsubscribeUri = null
             showProgressThreshold = null
+            completePendingDocument()
         }
 
         override fun setLoadingProgress(current: Int, max: Int) {
@@ -1252,9 +1255,7 @@ class MessageViewFragment :
     }
 
     override fun onViewAttachment(attachment: AttachmentViewInfo) {
-        currentAttachmentViewInfo = attachment
-
-        createAttachmentController(attachment).viewAttachment(lifecycleScope)
+        createAttachmentController(attachment).viewAttachment(viewLifecycleOwner.lifecycleScope)
     }
 
     fun onSaveAllAttachments() {
@@ -1266,12 +1267,12 @@ class MessageViewFragment :
     }
 
     override fun onSaveAttachment(attachment: AttachmentViewInfo) {
-        currentAttachmentViewInfo = attachment
-
+        if (pendingDocumentRequest != null) return
         val mimeType = requireNotNull(attachment.mimeType) {
             "Invalid attachment type. The mimeType is null. Attachment = $attachment"
         }
 
+        pendingDocumentRequest = ReaderDocumentRequest.saveAttachment(messageReference, attachment)
         try {
             createDocumentLauncher.launch(
                 input = CreateDocumentResultContract.Input(
@@ -1280,6 +1281,7 @@ class MessageViewFragment :
                 ),
             )
         } catch (_: ActivityNotFoundException) {
+            pendingDocumentRequest = null
             Toast.makeText(requireContext(), R.string.error_activity_not_found, Toast.LENGTH_LONG).show()
         }
     }
@@ -1291,6 +1293,7 @@ class MessageViewFragment :
             attachmentDisplayController = this,
             attachment = attachment,
             logger = logger,
+            downloadMutex = attachmentDownloads,
         )
     }
 
@@ -1308,6 +1311,7 @@ class MessageViewFragment :
 
         private const val STATE_WAS_MESSAGE_MARKED_AS_OPENED = "wasMessageMarkedAsOpened"
         private const val STATE_IS_ACTIVE = "isActive"
+        private const val STATE_DOCUMENT_REQUEST = "documentRequest"
 
         fun newInstance(reference: MessageReference, showAccountIndicator: Boolean): MessageViewFragment {
             return MessageViewFragment().withArguments {

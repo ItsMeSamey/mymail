@@ -12,6 +12,7 @@ interface AccountSetupCompositionContract {
     data class State(
         val senderName: String,
         val senderEmail: String,
+        val isSenderEmailValid: Boolean,
         val bccEmail: String,
         val useSignature: Boolean,
         val signature: String,
@@ -26,6 +27,7 @@ interface AccountSetupCompositionContract {
                 get() = State(
                     senderName = "",
                     senderEmail = "",
+                    isSenderEmailValid = false,
                     bccEmail = "",
                     useSignature = false,
                     signature = "",
@@ -49,8 +51,6 @@ interface AccountSetupCompositionContract {
     }
 
     sealed interface Effect {
-        data class ToggleSaveButtonEnabled(val isEnabled: Boolean) : Effect
-
         data object DoneUpdatingAccount : Effect
         data object Back: Effect
     }

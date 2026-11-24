@@ -2,6 +2,7 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
@@ -9,6 +10,7 @@ import android.os.Parcelable
 import android.provider.Settings
 import android.util.SparseArray
 import android.view.MotionEvent
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -489,15 +491,42 @@ class NativeDrawerFolderConsumerTest {
         return pane
     }
 
-    private fun tree(key: String, children: List<DisplayTreeFolder> = emptyList()) = DisplayTreeFolder(
+    @Test fun `large counts do not squeeze a deep folder title or its expander at twice the font size`() {
+        var node = tree("Deep selectable folder", listOf(tree("Leaf")), unread = 2000, starred = 200)
+        repeat(14) { level -> node = tree("Parent $level", listOf(node)) }
+        withDrawer(listOf(node), fontScale = 2f) { f ->
+            f.drawer.render(f.state.copy(config = f.state.config.copy(expandAllFolder = true, showStarredCount = true)))
+            layout(f.drawer, 210)
+            f.list.scrollToPosition(14)
+            layout(f.drawer, 210)
+            val row = holder(f.list, 14)
+            fun bounds(label: String): Rect {
+                val matches = arrayListOf<View>()
+                row.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
+                val view = matches.single()
+                return Rect(0, 0, view.width, view.height).also { row.offsetDescendantRectToMyCoords(view, it) }
+            }
+            val title = bounds("Deep selectable folder")
+            assertTrue(title.width() >= 64)
+            for (count in listOf("99+", "1k+")) {
+                val badge = bounds(count)
+                assertTrue(badge.top >= title.bottom && badge.bottom <= row.height)
+                assertTrue(badge.left >= 0 && badge.right <= row.width && badge.width() > 0)
+            }
+            val expander = arrow(f.list, 14).parent as View
+            assertTrue(expander.width >= 48 && expander.height >= 48)
+        }
+    }
+
+    private fun tree(key: String, children: List<DisplayTreeFolder> = emptyList(), unread: Int = 0, starred: Int = 0) = DisplayTreeFolder(
         displayFolder = object : DisplayFolder {
             override val accountId = account.id
             override val folderId = key
-            override val unreadMessageCount = 0
-            override val starredMessageCount = 0
+            override val unreadMessageCount = unread
+            override val starredMessageCount = starred
             override val pathDelimiter = "/"
         },
-        displayName = key, totalUnreadCount = 0, totalStarredCount = 0,
+        displayName = key, totalUnreadCount = unread, totalStarredCount = starred,
         children = children.toPersistentList(),
     )
 
@@ -525,11 +554,11 @@ class NativeDrawerFolderConsumerTest {
         return requireNotNull(find(holder(list, position)))
     }
 
-    private fun layout(drawer: NativeDrawerView) {
+    private fun layout(drawer: NativeDrawerView, width: Int = 320) {
         drawer.requestLayout()
-        drawer.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+        drawer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
-        drawer.layout(0, 0, 320, 800)
+        drawer.layout(0, 0, width, 800)
     }
 
     private fun assertReady(drawer: NativeDrawerView) {
@@ -565,7 +594,7 @@ class NativeDrawerFolderConsumerTest {
         assertEquals("frame stepping must not change elapsed time", start + millis, android.os.SystemClock.uptimeMillis())
     }
 
-    private fun withDrawer(nodes: List<DisplayTreeFolder>, scale: Float = 1f, block: (Fixture) -> Unit) {
+    private fun withDrawer(nodes: List<DisplayTreeFolder>, scale: Float = 1f, fontScale: Float? = null, block: (Fixture) -> Unit) {
         Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
             val context = controller.get()
             val resolver = context.contentResolver
@@ -586,7 +615,12 @@ class NativeDrawerFolderConsumerTest {
                 assertEquals(scale, readCachedAnimatorDurationScale(context), 0f)
                 val events = mutableListOf<DrawerContract.Event>()
                 val owner = Owner()
-                val active = NativeDrawerView(context, events::add)
+                val drawerContext = fontScale?.let { scale ->
+                    ContextThemeWrapper(context, 0).apply {
+                        applyOverrideConfiguration(Configuration().apply { this.fontScale = scale })
+                    }
+                } ?: context
+                val active = NativeDrawerView(drawerContext, events::add)
                 drawer = active
                 active.setViewTreeLifecycleOwner(owner)
                 context.setContentView(active, ViewGroup.LayoutParams(320, 800))

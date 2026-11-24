@@ -5,10 +5,14 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.legacy.mailstore.SpecialFolderSelectionStrategy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.outcome.fold
@@ -29,7 +33,10 @@ class AccountSettingsViewModel(
     private var accountId: AccountId? = null
     private var accountObservation: Job? = null
     private val accountLiveData = MutableLiveData<LegacyAccount?>()
-    private val foldersLiveData = MutableLiveData<RemoteFolderInfo>()
+    private val folderState = MutableStateFlow<RemoteFolderLoadState>(RemoteFolderLoadState.Loading)
+    private val folders = folderState.asStateFlow()
+    private var folderAccountId: AccountId? = null
+    private var folderLoad: Job? = null
 
     fun getAccount(accountId: AccountId): LiveData<LegacyAccount?> {
         if (this.accountId != accountId) {
@@ -55,36 +62,42 @@ class AccountSettingsViewModel(
             ?: error("Account $accountId not found")
     }
 
-    fun getFolders(accountId: AccountId): LiveData<RemoteFolderInfo> {
-        if (foldersLiveData.value == null) {
+    internal fun getFolders(accountId: AccountId): StateFlow<RemoteFolderLoadState> {
+        if (folderAccountId != accountId) {
+            folderLoad?.cancel()
+            folderAccountId = accountId
             loadFolders(accountId)
         }
 
-        return foldersLiveData
+        return folders
+    }
+
+    internal fun retryFolders(accountId: AccountId) {
+        if (folderAccountId == accountId && folderState.value == RemoteFolderLoadState.Failed) {
+            loadFolders(accountId)
+        }
     }
 
     private fun loadFolders(accountId: AccountId) {
-        viewModelScope.launch {
-            val remoteFolderInfo = withContext(backgroundDispatcher) {
-                val folders = remoteFolderQueryRepository.getAllByAccountId(accountId)
-                    .fold(
-                        onSuccess = { it },
-                        onFailure = { error ->
-                            when (val throwable = error.throwable) {
-                                null -> error("Unknown error while loading folders. Error: $error")
-                                else -> throw throwable
-                            }
+        folderState.value = RemoteFolderLoadState.Loading
+        folderLoad = viewModelScope.launch {
+            val nextState = withContext(backgroundDispatcher) {
+                try {
+                    remoteFolderQueryRepository.getAllByAccountId(accountId).fold(
+                        onSuccess = { folders ->
+                            val sorted = folders.sortedWith(
+                                compareByDescending<RemoteFolder> { it.type == FolderType.INBOX }
+                                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
+                            )
+                            RemoteFolderLoadState.Loaded(RemoteFolderInfo(sorted, getAutomaticSpecialFolders(sorted)))
                         },
+                        onFailure = { RemoteFolderLoadState.Failed },
                     )
-                    .sortedWith(
-                        compareByDescending<RemoteFolder> { it.type == FolderType.INBOX }
-                            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
-                    )
-
-                val automaticSpecialFolders = getAutomaticSpecialFolders(folders)
-                RemoteFolderInfo(folders, automaticSpecialFolders)
+                } catch (_: MessagingException) {
+                    RemoteFolderLoadState.Failed
+                }
             }
-            foldersLiveData.value = remoteFolderInfo
+            if (folderAccountId == accountId) folderState.value = nextState
         }
     }
 
@@ -97,6 +110,12 @@ class AccountSettingsViewModel(
             FolderType.TRASH to specialFolderSelectionStrategy.selectSpecialFolder(folders, FolderType.TRASH),
         )
     }
+}
+
+internal sealed interface RemoteFolderLoadState {
+    data object Loading : RemoteFolderLoadState
+    data object Failed : RemoteFolderLoadState
+    data class Loaded(val info: RemoteFolderInfo) : RemoteFolderLoadState
 }
 
 data class RemoteFolderInfo(

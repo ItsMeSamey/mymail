@@ -141,7 +141,7 @@ internal object NotificationVisualFixtures {
     private fun requireMainThread() = check(Looper.myLooper() == Looper.getMainLooper())
     private const val DIALOG_TAG = "ErrorNotificationsDialogFragment"
     private const val NOTICE_TITLE = "Authentication failed"
-    private val NOTICE_BODY = "Synthetic detailed message. ".repeat(12)
+    private val NOTICE_BODY = "Synthetic detailed message. ".repeat(6).trimEnd()
 
     private class CaptureNotice : AppNotification(), InAppNotification {
         override val accountId: AccountId? = null

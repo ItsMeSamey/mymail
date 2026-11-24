@@ -35,6 +35,7 @@ constructor(
     private val folderNameFormatter: FolderNameFormatter by inject { parametersOf(context) }
     private val noFolderSelectedName = context.getString(R.string.account_settings_no_folder_selected).italicize()
     private lateinit var automaticFolderOption: CharSequence
+    private var loadFailed = false
 
     init {
         entries = emptyArray()
@@ -68,12 +69,18 @@ constructor(
         isEnabled = true
     }
 
+    fun setFolderLoadFailed(failed: Boolean) {
+        if (loadFailed != failed) {
+            loadFailed = failed
+            notifyChanged()
+        }
+    }
+
     override fun getSummary(): CharSequence? {
-        // While folders are being loaded the summary returned by ListPreference will be empty. This leads to the
-        // summary view being hidden. Once folders are loaded the summary updates and the list height changes. This
-        // adds quite a bit of visual clutter. We avoid that by returning a placeholder summary value.
         return when {
-            entries.isEmpty() -> PLACEHOLDER_SUMMARY
+            entries.isEmpty() -> context.getString(
+                if (loadFailed) R.string.special_folders_unavailable else R.string.special_folders_loading,
+            )
             value == NO_FOLDER_SELECTED_VALUE -> noFolderSelectedName
             value.startsWith(AUTOMATIC_PREFIX) -> automaticFolderOption
             else -> super.getSummary()
@@ -94,6 +101,5 @@ constructor(
         const val MANUAL_PREFIX = "MANUAL|"
         const val NO_FOLDER_VALUE = ""
         private const val NO_FOLDER_SELECTED_VALUE = MANUAL_PREFIX + NO_FOLDER_VALUE
-        private const val PLACEHOLDER_SUMMARY = " "
     }
 }

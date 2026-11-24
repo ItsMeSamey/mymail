@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.activity.setup
 import assertk.all
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
 import assertk.assertions.prop
@@ -44,6 +45,22 @@ class AccountSetupCompositionViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `opening with an invalid sender blocks writes until the address is corrected`() {
+        val imported = accountManager.updateSync(account.id) { it.copy(email = "broken") }
+        val testSubject = createTestSubject()
+        assertThat(testSubject.state.value.isSenderEmailValid).isFalse()
+
+        testSubject.event(Event.SenderNameChange("Edited sender"))
+        testSubject.event(Event.SavePressed)
+        assertThat(accountManager.findById(account.id)).isEqualTo(imported)
+
+        testSubject.event(Event.SenderEmailChange("valid@example.com"))
+        assertThat(testSubject.state.value.isSenderEmailValid).isTrue()
+        testSubject.event(Event.SavePressed)
+        assertThat(accountManager.findById(account.id)?.senderName).isEqualTo("Edited sender")
     }
 
     @Test

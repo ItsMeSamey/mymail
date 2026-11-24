@@ -1386,8 +1386,8 @@ class MessagingController internal constructor(
                 val bodyFactory = ProgressBodyFactory(
                     object : ProgressBodyFactory.ProgressListener {
                         override fun updateProgress(progress: Int) {
-                            for (listener in listeners) {
-                                listener.updateProgress(progress)
+                            for (progressListener in getListeners(listener)) {
+                                progressListener.updateProgress(progress)
                             }
                         }
                     },

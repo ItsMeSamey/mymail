@@ -52,71 +52,75 @@ class ComposeScreenCaptureTest {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val owner = IsolatedVisualDisplay.startActivity(intent) as MessageCompose
                 val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
-                val decor = owner.window.decorView
-                lateinit var subject: EditText
-                lateinit var body: EditText
-                await("compose editors") {
-                    capture.onMain {
-                        val s = owner.findViewById<EditText>(R.id.subject)
-                        val b = owner.findViewById<EditText>(R.id.message_content)
-                        if (s != null && b != null && s.isLaidOut && b.isLaidOut && decor.hasWindowFocus()) {
-                            subject = s
-                            body = b
-                            true
-                        } else false
-                    }
-                }
-                fun select(field: EditText) {
-                    IsolatedVisualDisplay.beforeLocalInput(owner, decor)
-                    check(field.requestFocus())
-                    check(field.isFocused)
-                    field.isCursorVisible = false
-                }
-                fun type(field: EditText, value: String) {
-                    select(field)
-                    val input = checkNotNull(field.onCreateInputConnection(EditorInfo()))
-                    try {
-                        check(input.commitText(value, 1))
-                        check(field.text.toString() == value)
-                    } finally {
-                        input.closeConnection()
-                    }
-                }
-                fun frame(name: String) {
-                    val info = capture.onMain {
-                        fun bounds(v: View): String {
-                            val r = Rect()
-                            val visible = v.getGlobalVisibleRect(r)
-                            return JSONObject().put("visible", visible).put("rect", r.toShortString()).put("height", v.height).toString()
+                try {
+                    val decor = owner.window.decorView
+                    lateinit var subject: EditText
+                    lateinit var body: EditText
+                    await("compose editors") {
+                        capture.onMain {
+                            val s = owner.findViewById<EditText>(R.id.subject)
+                            val b = owner.findViewById<EditText>(R.id.message_content)
+                            if (s != null && b != null && s.isLaidOut && b.isLaidOut && decor.hasWindowFocus()) {
+                                subject = s
+                                body = b
+                                true
+                            } else false
                         }
-                        val insets = ViewCompat.getRootWindowInsets(decor)
-                        JSONObject().put("state", name).put("subject", bounds(subject)).put("body", bounds(body))
-                            .put("subjectFocus", subject.hasFocus()).put("bodyFocus", body.hasFocus())
-                            .put("subjectLength", subject.length()).put("bodyLength", body.length())
-                            .put("imeVisible", insets?.isVisible(WindowInsetsCompat.Type.ime()))
-                            .put("imeBottom", insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom)
-                            .put("navigationBottom", insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom)
-                            .put("windowWidth", decor.width).put("windowHeight", decor.height)
                     }
-                    instrumentation.sendStatus(0, Bundle().apply { putString("composeFieldGeometry", info.toString()) })
-                    capture.captureActivity(owner, name)
+                    fun select(field: EditText) {
+                        IsolatedVisualDisplay.beforeLocalInput(owner, decor)
+                        check(field.requestFocus())
+                        check(field.isFocused)
+                        field.isCursorVisible = false
+                    }
+                    fun type(field: EditText, value: String) {
+                        select(field)
+                        val input = checkNotNull(field.onCreateInputConnection(EditorInfo()))
+                        try {
+                            check(input.commitText(value, 1))
+                            check(field.text.toString() == value)
+                        } finally {
+                            input.closeConnection()
+                        }
+                    }
+                    fun frame(name: String) {
+                        val info = capture.onMain {
+                            fun bounds(v: View): String {
+                                val r = Rect()
+                                val visible = v.getGlobalVisibleRect(r)
+                                return JSONObject().put("visible", visible).put("rect", r.toShortString()).put("height", v.height).toString()
+                            }
+                            val insets = ViewCompat.getRootWindowInsets(decor)
+                            JSONObject().put("state", name).put("subject", bounds(subject)).put("body", bounds(body))
+                                .put("subjectFocus", subject.hasFocus()).put("bodyFocus", body.hasFocus())
+                                .put("subjectLength", subject.length()).put("bodyLength", body.length())
+                                .put("imeVisible", insets?.isVisible(WindowInsetsCompat.Type.ime()))
+                                .put("imeBottom", insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom)
+                                .put("navigationBottom", insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom)
+                                .put("windowWidth", decor.width).put("windowHeight", decor.height)
+                        }
+                        instrumentation.sendStatus(0, Bundle().apply { putString("composeFieldGeometry", info.toString()) })
+                        capture.captureActivity(owner, name)
+                    }
+                    capture.onMain {
+                        decor.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                        owner.currentFocus?.let { (it as? EditText)?.isCursorVisible = false }
+                        check(subject.text.isEmpty() && body.text.isEmpty())
+                        owner.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(decor.windowToken, 0)
+                    }
+                    frame("compose-empty")
+                    capture.onMain {
+                        type(subject, "Quarterly review and next steps for the project")
+                        subject.setSelection(0)
+                    }
+                    frame("compose-subject-focused")
+                    capture.onMain {
+                        type(body, "Here are the next steps from our offline review.")
+                    }
+                    frame("compose-filled")
+                } finally {
+                    closeSyntheticComposer(owner, capture, session)
                 }
-                capture.onMain {
-                    decor.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-                    owner.currentFocus?.let { (it as? EditText)?.isCursorVisible = false }
-                    check(subject.text.isEmpty() && body.text.isEmpty())
-                    owner.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(decor.windowToken, 0)
-                }
-                frame("compose-empty")
-                capture.onMain {
-                    type(subject, "Quarterly review and next steps for the project")
-                    subject.setSelection(0)
-                }
-                frame("compose-subject-focused")
-                capture.onMain {
-                    type(body, "Here are the next steps from our offline review.")
-                }
-                frame("compose-filled")
             }
         } finally {
             try { session.close() } finally {
