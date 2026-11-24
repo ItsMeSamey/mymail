@@ -329,7 +329,6 @@ public class MessageCompose extends BaseActivity implements
     private boolean isSending() {
         return buildingSend != null || pendingSend != null;
     }
-    private boolean ignoreSentFolderNotAssigned = false;
     private NativeComposerMenu nativeAttachmentMenu;
 
     @Override
@@ -733,8 +732,10 @@ public class MessageCompose extends BaseActivity implements
             this,
             (requestKey, result) -> {
                 if (RESULT_CODE_SEND_AND_DELETE_REQUEST_KEY.equals(requestKey)) {
-                    ignoreSentFolderNotAssigned = true;
-                    performSendAfterChecks();
+                    String confirmedAccountUuid = result.getString(ACCOUNT_UUID_ARG);
+                    if (confirmedAccountUuid != null) {
+                        performSendAfterChecks(confirmedAccountUuid);
+                    }
                 }
             }
         );
@@ -1087,13 +1088,18 @@ public class MessageCompose extends BaseActivity implements
     }
 
     public void performSendAfterChecks() {
+        performSendAfterChecks(null);
+    }
+
+    private void performSendAfterChecks(String confirmedAccountUuid) {
         if (account == null || isDraftInitializationPending()) {
             return;
         }
         if (hasPendingWrite()) return;
 
-        if (account.isUploadSentMessages()
-            && !ignoreSentFolderNotAssigned && !account.hasSentFolder()) {
+        if (confirmedAccountUuid != null && !account.getId().toString().equals(confirmedAccountUuid)) return;
+
+        if (confirmedAccountUuid == null && account.isUploadSentMessages() && !account.hasSentFolder()) {
             sentFolderNotFoundDialogFragmentFactory.show(account.getId().toString(), getSupportFragmentManager());
             return;
         }

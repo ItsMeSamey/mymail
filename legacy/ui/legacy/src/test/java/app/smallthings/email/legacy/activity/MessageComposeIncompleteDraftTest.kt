@@ -100,6 +100,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
     )
     private val accounts = mock<LegacyAccountManager>()
     private val mail = mock<MessagingController>()
+    private val sentWarning = mock<SentFolderNotFoundConfirmationDialogFragmentFactory>()
     private val factory = mock<MessageLoaderHelperFactory>()
     private val sessions = mutableListOf<LoadSession>()
     private var automaticFullDelivery = false
@@ -167,7 +168,7 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             }
             single<FeatureFlagProvider> { FeatureFlagProvider { FeatureFlagResult.Disabled } }
             single<PushController> { mock() }
-            single<SentFolderNotFoundConfirmationDialogFragmentFactory> { mock() }
+            single<SentFolderNotFoundConfirmationDialogFragmentFactory> { sentWarning }
             single<NotificationSender> { NotificationSender { emptyFlow() } }
             single<NotificationDismisser> {
                 object : NotificationDismisser {
@@ -513,6 +514,45 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             listOf(R.id.message_content, R.id.quoted_text, R.id.upper_signature, R.id.lower_signature).forEach { id ->
                 assertNull(activity.findViewById<EditText>(id).background)
             }
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun sentFolderConfirmationAppliesOnlyToOneAttemptForItsAccount() {
+        whenever(accounts.findById(accountId)).thenReturn(account.copy(isUploadSentMessages = true, sentFolderId = null))
+        val controller = start()
+        try {
+            val activity = controller.get()
+            sessions.single().local(complete())
+            sessions.single().decoded(viewInfo("draft with no Sent folder"))
+            whenever(mail.sendMessage(eq(accountId), any(), isNull(), isNull())).thenReturn(false, true)
+            val manager = activity.supportFragmentManager
+            fun confirm(id: String?) {
+                manager.setFragmentResult(
+                    SentFolderNotFoundConfirmationDialogFragmentFactory.RESULT_CODE_SEND_AND_DELETE_REQUEST_KEY,
+                    Bundle().apply { putString(SentFolderNotFoundConfirmationDialogFragmentFactory.ACCOUNT_UUID_ARG, id) },
+                )
+                drainTasks()
+            }
+
+            activity.performSendAfterChecks()
+            verify(sentWarning).show(accountId.toString(), manager)
+            confirm(AccountIdFactory.create().toString())
+            confirm(null)
+            verify(mail, never()).sendMessage(any(), any(), anyOrNull(), anyOrNull())
+            confirm(accountId.toString())
+            verify(mail).sendMessage(eq(accountId), any(), isNull(), isNull())
+            assertFalse(activity.isFinishing)
+
+            activity.performSendAfterChecks()
+            drainTasks()
+            verify(sentWarning, times(2)).show(accountId.toString(), manager)
+            verify(mail).sendMessage(eq(accountId), any(), isNull(), isNull())
+            confirm(accountId.toString())
+            verify(mail, times(2)).sendMessage(eq(accountId), any(), isNull(), isNull())
+            assertTrue(activity.isFinishing)
         } finally {
             controller.pause().stop().destroy()
         }
