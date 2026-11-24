@@ -16,6 +16,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -38,6 +39,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
@@ -491,7 +493,9 @@ class NativeDrawerFolderConsumerTest {
         return pane
     }
 
-    @Test fun `large counts do not squeeze a deep folder title or its expander at twice the font size`() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `large counts do not squeeze a deep folder title or its expander at twice the font size`() {
         var node = tree("Deep selectable folder", listOf(tree("Leaf")), unread = 2000, starred = 200)
         repeat(14) { level -> node = tree("Parent $level", listOf(node)) }
         // Trailing folders let the layout manager place each expander at the visible top,
@@ -517,18 +521,25 @@ class NativeDrawerFolderConsumerTest {
             manager.scrollToPositionWithOffset(14, 0)
             layout(f.drawer, 210)
             val row = holder(f.list, 14)
-            fun bounds(label: String): Rect {
+            fun textView(label: String): TextView {
                 val matches = arrayListOf<View>()
                 row.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
-                val view = matches.single()
-                return Rect(0, 0, view.width, view.height).also { row.offsetDescendantRectToMyCoords(view, it) }
+                return matches.single() as TextView
             }
-            val title = bounds("Deep selectable folder")
-            assertTrue(title.width() >= 64)
+            fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
+                row.offsetDescendantRectToMyCoords(view, it)
+            }
+            assertEquals(2f, row.resources.configuration.fontScale, 0f)
+            val title = bounds(textView("Deep selectable folder"))
+            assertTrue("Title $title in ${row.width}px row", title.width() >= 64)
             for (count in listOf("99+", "1k+")) {
-                val badge = bounds(count)
-                assertTrue(badge.top >= title.bottom && badge.bottom <= row.height)
-                assertTrue(badge.left >= 0 && badge.right <= row.width && badge.width() > 0)
+                val label = textView(count)
+                val badge = bounds(label)
+                val geometry = "$count at $badge, measured text ${label.paint.measureText(count)}px " +
+                    "at ${label.textSize}px, title $title, row ${row.width}×${row.height}, " +
+                    "orientation ${row.content.orientation}"
+                assertTrue(geometry, badge.top >= title.bottom && badge.bottom <= row.height)
+                assertTrue(geometry, badge.left >= 0 && badge.right <= row.width && badge.width() > 0)
             }
             val expander = arrow(f.list, 14).parent as View
             assertTrue(expander.width >= 48 && expander.height >= 48)
