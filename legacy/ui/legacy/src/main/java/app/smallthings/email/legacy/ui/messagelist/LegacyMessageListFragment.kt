@@ -374,10 +374,15 @@ open class LegacyMessageListFragment :
         return true
     }
 
+    internal fun applyCurrentThreadingPreference() {
+        val inboxSettings = generalSettingsManager.getConfig().display.inboxSettings
+        applyThreadingPreference(inboxSettings.isThreadedViewEnabled)
+    }
+
     private fun decodeArguments(): Error? {
         val arguments = requireArguments()
         isThreadDisplay = arguments.getBoolean(ARG_IS_THREAD_DISPLAY, false)
-        applyThreadingPreference(arguments.getBoolean(ARG_THREADED_LIST, false))
+        applyCurrentThreadingPreference()
 
         localSearch = arguments.getByteArray(ARG_SEARCH)?.let {
             LocalMessageSearchSerializer.deserialize(it)

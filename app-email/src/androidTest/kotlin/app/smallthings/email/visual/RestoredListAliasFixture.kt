@@ -8,6 +8,7 @@ import android.widget.EditText
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.legacy.serialization.LocalMessageSearchSerializer
 import app.smallthings.email.legacy.activity.MessageHomeActivity
@@ -17,6 +18,7 @@ import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
 import app.smallthings.email.legacy.ui.messagelist.MessageListAdapter
 import app.smallthings.email.legacy.ui.messagelist.MessageListViewItem
+import org.koin.core.context.GlobalContext
 
 /** Actual saved-class reconstruction. No reflection, user accounts, search submission or screenshots. */
 internal object RestoredListAliasFixture {
@@ -28,65 +30,88 @@ internal object RestoredListAliasFixture {
             addAllowedFolder(session.inboxFolderId)
         }
         val searchBytes = LocalMessageSearchSerializer.serialize(search)
-        for (threaded in listOf(false, true)) {
-            session.assertOwnedAccountsOnly()
-            val expectedCount = if (threaded) 6 else 7 // Seven demo messages include one two-message thread.
-            val args = capture.onMain {
-                Bundle(checkNotNull(LegacyMessageListFragment.Factory.newInstance(
-                    search = search, isThreadDisplay = false, threadedList = threaded,
-                ).arguments))
-            }
-            val first = capture.onMain { replace(home, args, null, "initial-$threaded") }
-            await(session, "Alias did not render the expected grouping.") {
-                capture.onMain { messagesReady(first, expectedCount, threaded, session) }
-            }
-            val query = "synthetic retained query $threaded"
-            await(session, "Actual search menu did not attach.") {
-                capture.onMain { searchView(home) != null }
-            }
-            val active = capture.onMain {
-                val adapter = checkNotNull(adapter(first))
-                val item = adapter.viewItems.filterIsInstance<MessageListViewItem.Message>()
-                    .map { it.item }.single { it.messageUid == "07-localpart-exceeds-length-limit" }
-                checkNotNull(searchView(home)).apply {
-                    isIconified = false
-                    setQuery(query, false) // Retain a draft query; never submit or start a search.
-                    clearFocus()
+        val settings = GlobalContext.get().get<GeneralSettingsManager>()
+        val originalThreading = capture.onMain { settings.getConfig().display.inboxSettings.isThreadedViewEnabled }
+        try {
+            for (threaded in listOf(false, true)) {
+                session.assertOwnedAccountsOnly()
+                capture.onMain { setThreading(settings, threaded) }
+                await(session, "Effective threading setting did not reach the requested fixture mode.") {
+                    capture.onMain { settings.getConfig().display.inboxSettings.isThreadedViewEnabled == threaded }
                 }
-                first.setActiveMessage(item.messageReference)
-                item.messageReference
-            }
-            val saved = capture.onMain {
-                checkNotNull(first.parentFragmentManager.saveFragmentInstanceState(first))
-            }
-            val restored = capture.onMain { replace(home, args, saved, "restored-$threaded") }
-            await(session, "Restored alias did not recover its real list and query.") {
+                val expectedCount = if (threaded) 6 else 7 // Seven demo messages include one two-message thread.
+                val args = capture.onMain {
+                    Bundle(checkNotNull(LegacyMessageListFragment.Factory.newInstance(
+                        search = search, isThreadDisplay = false, threadedList = threaded,
+                    ).arguments))
+                }
+                val first = capture.onMain { replace(home, args, null, "initial-$threaded") }
+                await(session, "Alias did not render the expected grouping.") {
+                    capture.onMain { messagesReady(first, expectedCount, threaded, session) }
+                }
+                val query = "synthetic retained query $threaded"
+                await(session, "Actual search menu did not attach.") {
+                    capture.onMain { searchView(home) != null }
+                }
+                val active = capture.onMain {
+                    val adapter = checkNotNull(adapter(first))
+                    val item = adapter.viewItems.filterIsInstance<MessageListViewItem.Message>()
+                        .map { it.item }.single { it.messageUid == "07-localpart-exceeds-length-limit" }
+                    checkNotNull(searchView(home)).apply {
+                        isIconified = false
+                        setQuery(query, false) // Retain a draft query; never submit or start a search.
+                        clearFocus()
+                    }
+                    first.setActiveMessage(item.messageReference)
+                    item.messageReference
+                }
+                val saved = capture.onMain {
+                    checkNotNull(first.parentFragmentManager.saveFragmentInstanceState(first))
+                }
+                val restored = capture.onMain { replace(home, args, saved, "restored-$threaded") }
+                await(session, "Restored alias did not recover its real list and query.") {
+                    capture.onMain {
+                        messagesReady(restored, expectedCount, threaded, session) &&
+                            searchView(home)?.query?.toString() == query &&
+                            searchEditorShows(home, query) &&
+                            !restored.isSearchViewCollapsed() &&
+                            adapter(restored)?.activeMessage == active
+                    }
+                }
                 capture.onMain {
-                    messagesReady(restored, expectedCount, threaded, session) &&
-                        searchView(home)?.query?.toString() == query &&
-                        searchEditorShows(home, query) &&
-                        !restored.isSearchViewCollapsed() &&
-                        adapter(restored)?.activeMessage == active
+                    check(restored.javaClass.name == OLD_CLASS)
+                    check(restored.javaClass.superclass == LegacyMessageListFragment::class.java)
+                    check(LocalMessageSearchSerializer.serialize(restored.localSearch).contentEquals(searchBytes))
+                    check(restored.requireArguments().getBoolean("showingThreadedList") == threaded)
+                    check(!restored.requireArguments().getBoolean("isThreadedDisplay"))
+                    check(restored.requireArguments().getBoolean("allowThreading"))
+                    val resaved = Bundle()
+                    restored.onSaveInstanceState(resaved)
+                    check(resaved.getString("searchViewQuery") == query)
+                    check(!resaved.getBoolean("searchViewIconified", true))
+                    check(resaved.getString("activeMessage") == active.toIdentityString())
                 }
+                session.assertOwnedAccountsOnly()
             }
+        } finally {
             capture.onMain {
-                check(restored.javaClass.name == OLD_CLASS)
-                check(restored.javaClass.superclass == LegacyMessageListFragment::class.java)
-                check(LocalMessageSearchSerializer.serialize(restored.localSearch).contentEquals(searchBytes))
-                check(restored.requireArguments().getBoolean("showingThreadedList") == threaded)
-                check(!restored.requireArguments().getBoolean("isThreadedDisplay"))
-                val resaved = Bundle()
-                restored.onSaveInstanceState(resaved)
-                check(resaved.getString("searchViewQuery") == query)
-                check(!resaved.getBoolean("searchViewIconified", true))
-                check(resaved.getString("activeMessage") == active.toIdentityString())
+                setThreading(settings, originalThreading)
+                check(settings.getConfig().display.inboxSettings.isThreadedViewEnabled == originalThreading)
             }
-            session.assertOwnedAccountsOnly()
         }
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
             putString("visualRestorationVerified", "old-class-search-threaded-flat-query-active-message")
             putString("visualRestorationLimits", "No selection, scroll, process-death or screenshot-parity claim.")
         })
+    }
+
+    private fun setThreading(settings: GeneralSettingsManager, enabled: Boolean) {
+        settings.update { current ->
+            val display = current.display
+            current.copy(display = display.copy(inboxSettings = display.inboxSettings.copy(
+                isThreadedViewEnabled = enabled,
+            )))
+        }
     }
 
     private fun replace(

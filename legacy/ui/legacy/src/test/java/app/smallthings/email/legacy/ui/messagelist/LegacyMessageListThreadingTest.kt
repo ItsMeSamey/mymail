@@ -4,6 +4,8 @@ import android.os.Bundle
 import android.os.Parcel
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.preference.GeneralSettings
+import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.controller.MessagingControllerWrapper
@@ -19,15 +21,30 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 
 class LegacyMessageListThreadingTest : RobolectricTest() {
     private val messagingController = mock<MessagingControllerWrapper>()
+    private val settingsManager = mock<GeneralSettingsManager>()
+    private var threadedViewEnabled = false
     private val accountId = AccountIdFactory.create()
     private val messages = listOf(MessageReference(accountId, folderId = 1L, uid = "synthetic-message"))
 
     @Before
     fun setUp() {
-        startKoin { modules(module { single { messagingController } }) }
+        val initialSettings = GeneralSettings(platformConfigProvider = mock())
+        whenever(settingsManager.getConfig()).thenAnswer {
+            val display = initialSettings.display
+            initialSettings.copy(display = display.copy(inboxSettings = display.inboxSettings.copy(
+                isThreadedViewEnabled = threadedViewEnabled,
+            )))
+        }
+        startKoin {
+            modules(module {
+                single { messagingController }
+                single { settingsManager }
+            })
+        }
     }
 
     @After
@@ -84,6 +101,29 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
     }
 
     @Test
+    fun restoredOrdinaryFolderStartsWithCurrentPreferenceBeforeASettingsEmission() {
+        val oldFlat = createFragment(allowThreading = true)
+        val oldGrouped = createFragment(allowThreading = true, initiallyThreaded = true)
+
+        threadedViewEnabled = true
+        val restoredGrouped = recreateFromArguments(oldFlat.requireArguments())
+        restoredGrouped.applyCurrentThreadingPreference()
+        restoredGrouped.onDeleteConfirmed(messages)
+        restoredGrouped.archiveAfterValidation(messages)
+
+        threadedViewEnabled = false
+        val restoredFlat = recreateFromArguments(oldGrouped.requireArguments())
+        restoredFlat.applyCurrentThreadingPreference()
+        restoredFlat.onDeleteConfirmed(messages)
+        restoredFlat.archiveAfterValidation(messages)
+
+        verify(messagingController).deleteThreads(messages)
+        verify(messagingController).archiveThreads(messages)
+        verify(messagingController).deleteMessages(messages)
+        verify(messagingController).archiveMessages(messages)
+    }
+
+    @Test
     fun olderFlatBundleWithoutCapabilityCannotStartGrouping() {
         val fragment = createFragment(allowThreading = false)
         val olderArguments = Bundle(fragment.requireArguments()).apply { remove("allowThreading") }
@@ -96,12 +136,16 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
         verifyIndividualActions()
     }
 
-    private fun createFragment(allowThreading: Boolean, isThreadDisplay: Boolean = false): LegacyMessageListFragment {
+    private fun createFragment(
+        allowThreading: Boolean,
+        isThreadDisplay: Boolean = false,
+        initiallyThreaded: Boolean = false,
+    ): LegacyMessageListFragment {
         val search = LocalMessageSearch().apply { addAccountId(accountId) }
         return LegacyMessageListFragment.Factory.newInstance(
             search = search,
             isThreadDisplay = isThreadDisplay,
-            threadedList = false,
+            threadedList = initiallyThreaded,
             allowThreading = allowThreading,
         )
     }
