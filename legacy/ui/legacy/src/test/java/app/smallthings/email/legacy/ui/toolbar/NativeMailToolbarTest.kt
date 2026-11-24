@@ -1,10 +1,13 @@
 package app.smallthings.email.legacy.ui.toolbar
 
 import android.annotation.SuppressLint
+import android.graphics.Rect
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -281,6 +284,83 @@ class NativeMailToolbarTest {
         // Its callback must reject a removed/replaced authoritative MenuItem.
         nativeAction.performClick()
         assertEquals(1, callbacks)
+    }
+
+    @Test fun freshTapUsesReplacementButAnAdmittedPressCannotSwitchOwners() {
+        val calls = mutableListOf<MenuItem>()
+        fun addCommand(id: Int, title: String, order: Int = 0): MenuItem =
+            toolbar.menu.add(Menu.NONE, id, order, title).apply {
+                setIcon(android.R.drawable.ic_popup_sync)
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                setOnMenuItemClickListener { calls.add(it); true }
+            }
+        val id = 42
+        fun replace(title: String = "Mark unread"): MenuItem {
+            toolbar.menu.removeItem(id)
+            return addCommand(id, title)
+        }
+        addCommand(id, "Mark unread")
+        drain()
+        val action = descendants(toolbar).filterIsInstance<NativeTopBarAction>().single { it.id == id && it.isShown }
+        fun bounds() = Rect(0, 0, action.width, action.height).also { toolbar.offsetDescendantRectToMyCoords(action, it) }
+        var downTime = 0L
+        fun touch(phase: Int) {
+            val now = SystemClock.uptimeMillis()
+            if (phase == MotionEvent.ACTION_DOWN) downTime = now
+            val rect = bounds()
+            assertTrue(!rect.isEmpty)
+            val event = MotionEvent.obtain(downTime, now, phase, rect.exactCenterX(), rect.exactCenterY(), 0)
+            try { toolbar.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        fun tap() { touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP) }
+
+        val second = replace()
+        tap() // The presenter's posted render hasn't run.
+        assertEquals(listOf(second), calls)
+
+        touch(MotionEvent.ACTION_DOWN)
+        val third = replace()
+        drain() // Rebind the same native button while the prior press is held.
+        touch(MotionEvent.ACTION_UP)
+        assertEquals(listOf(second), calls)
+        tap()
+        assertEquals(listOf(second, third), calls)
+
+        third.title = "Archive"
+        tap() // The very same item changed meaning before its presentation changed.
+        assertEquals(2, calls.size)
+        drain()
+        touch(MotionEvent.ACTION_DOWN)
+        third.title = "Delete"
+        touch(MotionEvent.ACTION_UP) // No presenter render between mutation and release.
+        assertEquals(2, calls.size)
+        drain()
+        touch(MotionEvent.ACTION_DOWN)
+        third.title = "Mark unread"
+        drain() // Updating the presentation must retire the held press as well.
+        touch(MotionEvent.ACTION_UP)
+        assertEquals(2, calls.size)
+        tap()
+        assertEquals(listOf(second, third, third), calls)
+
+        val neighbor = addCommand(43, "Another action", order = 1)
+        replace()
+        tap() // Changed allocation must settle before this coordinate can start an action.
+        assertEquals(3, calls.size)
+        toolbar.menu.removeItem(neighbor.itemId)
+        val disabled = replace().apply { isEnabled = false }
+        tap()
+        assertEquals(3, calls.size)
+        disabled.isEnabled = true
+        replace().setIcon(android.R.drawable.ic_delete)
+        tap()
+        assertEquals(3, calls.size)
+        replace("Delete")
+        tap()
+        assertEquals(3, calls.size)
+        toolbar.menu.removeItem(id)
+        tap()
+        assertEquals(3, calls.size)
     }
 
     @Test fun menuRefreshRetainsExpandedEditorQuerySelectionAndIdentity() {
