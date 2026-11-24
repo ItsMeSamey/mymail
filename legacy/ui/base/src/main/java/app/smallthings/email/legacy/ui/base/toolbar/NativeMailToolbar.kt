@@ -142,7 +142,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     }
 
     private fun action() = NativeTopBarAction(context, ui.textDensity.density, { this }, "",
-        selectionWrapper = true, rolePresent = true, initialTint = ui.colors.ink,
+        selectionWrapper = true, sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink,
         actionStyle = ui.appearance.toolbars.action)
 
     /** A retained caller-owned selector may replace the textual heading. This toolbar never closes it. */
@@ -193,11 +193,6 @@ class NativeMailToolbar @JvmOverloads constructor(
 
     private fun visibleItems(menu: Menu): List<MenuItem> =
         (0 until menu.size()).map(menu::getItem).filter { it.isVisible }
-
-    private fun decorate(button: NativeTopBarAction) {
-        button.bindStyle(ui.appearance.toolbars.action)
-        button.setSurfacePaletteImmediately(ui.appearance.toolbars.actionFill(ui.colors), ui.colors.border)
-    }
 
     private fun glyph(button: NativeTopBarAction, drawable: Drawable?) {
         val glyph = drawable?.let { it.constantState?.newDrawable()?.mutate() ?: it.mutate() }
@@ -291,7 +286,7 @@ class NativeMailToolbar @JvmOverloads constructor(
             } else if (!item.isActionViewExpanded && actionView == null) {
                 val button = buttons.getOrPut(item.itemId, ::action)
                 button.id = item.itemId
-                decorate(button)
+                button.bindStyle(ui.appearance.toolbars.action)
                 glyph(button, item.icon)
                 describe(button, MenuItemCompat.getContentDescription(item) ?: item.title)
                 button.accessibilityAction.isSelected = item.isChecked
@@ -308,7 +303,7 @@ class NativeMailToolbar @JvmOverloads constructor(
             retainSearch(expandedModel, expandedSearch)
             expandedSearch.bindEnabled(expandedModel.isEnabled)
         }
-        decorate(overflow)
+        overflow.bindStyle(ui.appearance.toolbars.action)
         glyph(overflow, overflowIcon ?: ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_menu_overflow_material))
         describe(overflow, context.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description))
         val hasOverflow = visible.any { it.itemId !in ids }
@@ -318,7 +313,6 @@ class NativeMailToolbar @JvmOverloads constructor(
         reconcileActions(desired)
         actions.visibility = if (nativeSearch == null) View.VISIBLE else View.GONE
         bindHeading()
-        bindNavigation()
         popup?.rebind()
         hideModelRenderers()
         requestLayout()
@@ -373,7 +367,7 @@ class NativeMailToolbar @JvmOverloads constructor(
 
     private fun bindNavigation() {
         if (content == null) return
-        decorate(navigation)
+        navigation.bindStyle(ui.appearance.toolbars.action)
         navigation.visibility = if (navigationIcon == null) View.GONE else View.VISIBLE
         glyph(navigation, navigationIcon)
         describe(navigation, navigationContentDescription)
@@ -396,6 +390,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         subtitleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM], ui.textDensity, ui.fontResolver)
         titleLabel.animateTextColor(ui.colors.ink)
         subtitleLabel.animateTextColor(ui.colors.muted)
+        actionViews.values.filterIsInstance<NativeSearchView>().forEach(NativeSearchView::rebindEnvironment)
         bindHeading()
         bindNavigation()
         scheduleRefresh()
@@ -479,7 +474,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
         if (expanded != null && expanded.parent === this && item != null) {
             if (expandedBack.parent == null) super.addView(expandedBack)
-            decorate(expandedBack)
+            expandedBack.bindStyle(ui.appearance.toolbars.action)
             glyph(expandedBack, collapseIcon ?: ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_ab_back_material))
             describe(expandedBack, collapseContentDescription ?: context.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
             expandedBack.bindAction(ui.textDensity.density, true, ui.colors.ink, ui.colors.ink) {

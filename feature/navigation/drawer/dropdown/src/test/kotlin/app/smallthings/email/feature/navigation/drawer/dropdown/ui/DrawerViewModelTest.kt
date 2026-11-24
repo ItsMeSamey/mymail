@@ -191,6 +191,18 @@ internal class DrawerViewModelTest {
     }
 
     @Test
+    fun `account selector responds without waiting for a timer`() = runTest {
+        val testSubject = createTestSubject()
+        advanceUntilIdle()
+
+        testSubject.event(Event.OnAccountSelectorClick)
+        assertThat(testSubject.state.value.showAccountSelection).isEqualTo(true)
+
+        testSubject.event(Event.OnAccountSelectorClick)
+        assertThat(testSubject.state.value.showAccountSelection).isEqualTo(false)
+    }
+
+    @Test
     fun `should collect display accounts when created and select first as selected`() = runTest {
         val displayAccounts = createDisplayAccountList(2)
         val getDisplayAccountsFlow = MutableStateFlow(displayAccounts)
@@ -369,6 +381,27 @@ internal class DrawerViewModelTest {
         val displayFolders = displayFoldersMap[displayAccounts[1].id] ?: emptyList()
         assertThat(testSubject.state.value.folders.size).isEqualTo(displayFolders.size)
         assertThat(testSubject.state.value.folders).isEqualTo(displayFolders)
+    }
+
+    @Test
+    fun `deselection clears visible folders and stops previous account emissions`() = runTest {
+        val account = createDisplayAccount()
+        val folders = MutableStateFlow(mapOf(account.id to createDisplayFolderList(3)))
+        val testSubject = createTestSubject(
+            displayAccountsFlow = MutableStateFlow(listOf(account)),
+            displayFoldersFlow = folders,
+        )
+        advanceUntilIdle()
+        assertThat(testSubject.state.value.folders.size).isEqualTo(3)
+
+        testSubject.event(Event.SelectAccount(null))
+        assertThat(testSubject.state.value.folders.size).isEqualTo(0)
+        assertThat(testSubject.state.value.selectedFolder).isEqualTo(null)
+        assertThat(testSubject.state.value.rootFolder).isEqualTo(State.EMPTY_FOLDER_TREE)
+
+        folders.value = mapOf(account.id to createDisplayFolderList(4))
+        advanceUntilIdle()
+        assertThat(testSubject.state.value.folders.size).isEqualTo(0)
     }
 
     @Test

@@ -23,19 +23,23 @@ internal interface DrawerContract {
         val showAccountSelector: Boolean = true,
         val accounts: ImmutableList<DisplayAccount> = persistentListOf(),
         val selectedAccountId: AccountId? = null,
-        val rootFolder: DisplayTreeFolder = DisplayTreeFolder(
-            displayFolder = null,
-            displayName = null,
-            totalUnreadCount = 0,
-            totalStarredCount = 0,
-            children = persistentListOf(),
-        ),
+        val rootFolder: DisplayTreeFolder = EMPTY_FOLDER_TREE,
         val folders: ImmutableList<DisplayFolder> = persistentListOf(),
         val selectedFolderId: String? = null,
         val selectedFolder: DisplayFolder? = null,
         val showAccountSelection: Boolean = false,
         val isLoading: Boolean = false,
-    )
+    ) {
+        companion object {
+            val EMPTY_FOLDER_TREE = DisplayTreeFolder(
+                displayFolder = null,
+                displayName = null,
+                totalUnreadCount = 0,
+                totalStarredCount = 0,
+                children = persistentListOf(),
+            )
+        }
+    }
 
     sealed interface Event {
         data class SelectAccount(val accountId: AccountId?) : Event
