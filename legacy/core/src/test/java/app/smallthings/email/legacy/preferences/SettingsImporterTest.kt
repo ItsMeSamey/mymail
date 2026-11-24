@@ -18,27 +18,24 @@ import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
-import app.smallthings.email.legacy.account.FakeStorageBackedAccountManager
+import app.smallthings.email.legacy.account.storageBackedImportAccountModule
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import app.smallthings.email.core.android.account.AccountDefaultsProvider
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
-import app.smallthings.email.feature.account.storage.legacy.AccountStorageHandler
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.mail.folder.api.data.repository.FolderQueryRepository
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
-import org.koin.dsl.module
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -47,21 +44,12 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 class SettingsImporterTest : LegacyMailRobolectricTest() {
-    private val accountManagerModule = module {
-        single<LegacyAccountManager> {
-            FakeStorageBackedAccountManager(
-                storageProvider = get<StorageProvider>(),
-                accountStorageHandler = get<AccountStorageHandler>(),
-                accountDefaultsProvider = get<AccountDefaultsProvider>(),
-            )
-        }
-    }
     private val unifiedInboxConfigurator = mock<UnifiedInboxConfigurator>()
     private lateinit var settingsImporter: SettingsImporter
 
     @Before
     fun setUp() {
-        loadKoinModules(accountManagerModule)
+        loadKoinModules(storageBackedImportAccountModule)
         settingsImporter = SettingsImporter(
             settingsFileParser = get(),
             generalSettingsValidator = get(),

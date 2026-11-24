@@ -9,13 +9,26 @@ import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.legacy.AccountStorageHandler
+import app.smallthings.email.legacy.preferences.ImportedAccountPublisher
+import org.koin.dsl.binds
+import org.koin.dsl.module
+
+internal val storageBackedImportAccountModule = module {
+    single {
+        FakeStorageBackedAccountManager(
+            storageProvider = get(),
+            accountStorageHandler = get(),
+            accountDefaultsProvider = get(),
+        )
+    } binds arrayOf(LegacyAccountManager::class, ImportedAccountPublisher::class)
+}
 
 /** Loads accounts written to the test's preference storage instead of returning unstubbed mock results. */
 class FakeStorageBackedAccountManager(
     private val storageProvider: StorageProvider,
     private val accountStorageHandler: AccountStorageHandler,
     private val accountDefaultsProvider: AccountDefaultsProvider,
-) : LegacyAccountManager {
+) : LegacyAccountManager, ImportedAccountPublisher {
     override fun findAll(): List<LegacyAccount> {
         val storage = storageProvider.storage
         return storage.getStringOrNull("accountUuids")
@@ -37,8 +50,17 @@ class FakeStorageBackedAccountManager(
     override suspend fun create(account: LegacyAccount) = createSync(account)
 
     override fun createSync(account: LegacyAccount) {
+        store(account, emptyMap())
+    }
+
+    override suspend fun publishImportedAccount(account: LegacyAccount, pendingFolderSettings: Map<String, String?>) {
+        store(account, pendingFolderSettings)
+    }
+
+    private fun store(account: LegacyAccount, pendingFolderSettings: Map<String, String?>) {
         val editor = storageProvider.createStorageEditor()
         accountStorageHandler.save(account, storageProvider.storage, editor)
+        pendingFolderSettings.forEach { (key, value) -> editor.putString(key, value) }
         check(editor.commit())
     }
 
