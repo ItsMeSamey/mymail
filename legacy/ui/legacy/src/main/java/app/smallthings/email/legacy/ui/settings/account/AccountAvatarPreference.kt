@@ -77,7 +77,9 @@ class AccountAvatarPreference @JvmOverloads constructor(
 }
 
 private class AccountAvatarHeader(context: Context) : LinearLayout(context), DefaultLifecycleObserver {
-    private val appearance = context.reverbUiEnvironment().appearance
+    private var ui = context.reverbUiEnvironment()
+    private var configuration = Configuration(resources.configuration)
+    private var hasBound = false
     private val editLabel = context.getString(R.string.account_settings_avatar)
     private val colorLabel = context.getString(R.string.account_settings_notification_light_account_color)
     private val colorSwatch = GradientDrawable().apply { shape = GradientDrawable.OVAL }
@@ -94,9 +96,9 @@ private class AccountAvatarHeader(context: Context) : LinearLayout(context), Def
         AvatarEditorTarget.ICON to R.string.account_settings_avatar_mode_icon,
         AvatarEditorTarget.IMAGE to R.string.account_settings_avatar_mode_image,
     )
-    private val selector = appearance.settingsSelectors.createSegmentedControl(
+    private val selector = ui.appearance.settingsSelectors.createSegmentedControl(
         context,
-        context.reverbUiEnvironment().colors.settingsControls,
+        ui.colors.settingsControls,
     )
     private val selectorTarget = ReverbSegmentedTouchTarget(context, selector)
     private var owner: LifecycleOwner? = null
@@ -127,11 +129,12 @@ private class AccountAvatarHeader(context: Context) : LinearLayout(context), Def
         this.avatar = avatar
         this.color = color
         this.onEdit = onEdit
+        if (hasBound) updateEnvironment()
+        hasBound = true
         bindAppearance()
     }
 
     private fun bindAppearance() {
-        val ui = context.reverbUiEnvironment()
         val selected = when (avatar) {
             is Avatar.Image -> AvatarEditorTarget.IMAGE
             is Avatar.Icon -> AvatarEditorTarget.ICON
@@ -175,11 +178,22 @@ private class AccountAvatarHeader(context: Context) : LinearLayout(context), Def
         }
     }
 
-    override fun onResume(owner: LifecycleOwner) = bindAppearance()
+    override fun onResume(owner: LifecycleOwner) {
+        if (updateEnvironment()) bindAppearance()
+    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        bindAppearance()
+        if (updateEnvironment()) bindAppearance()
+    }
+
+    private fun updateEnvironment(): Boolean {
+        val next = context.reverbUiEnvironment()
+        val current = resources.configuration
+        if (configuration == current && ui.colors == next.colors && ui.darkTheme == next.darkTheme) return false
+        configuration = Configuration(current)
+        ui = next
+        return true
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
@@ -195,7 +209,6 @@ private class AccountAvatarHeader(context: Context) : LinearLayout(context), Def
             addView(glyph, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             addView(description, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        val ui = context.reverbUiEnvironment()
         return NativeStandardIconButtonView(
             context,
             ui.textDensity.density,

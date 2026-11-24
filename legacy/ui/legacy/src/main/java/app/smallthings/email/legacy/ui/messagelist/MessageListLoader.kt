@@ -106,7 +106,6 @@ class MessageListLoader(
             messageHelper,
             account,
             messageListPreferencesManager,
-            outboxFolderManager,
             contactLetterBitmapCreator = contactLetterBitmapCreator,
         )
 

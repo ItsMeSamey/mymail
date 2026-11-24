@@ -4,6 +4,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.res.Configuration
 import android.widget.FrameLayout
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import kotlinx.coroutines.Job
@@ -49,11 +50,16 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val anchor = requireActivity().window.decorView
         val ui = anchor.context.reverbUiEnvironment()
-        val dialog = NativeActionSheet(anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+        val dialog = reverbActionSheet(anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             "", ::requestDismissal, anchor.context.nativeSheetCloseIcon())
         sheet = dialog
         dialog.setDismissalAdmission { canDismiss() }
-        val view = NativeArchiveFolderDialogView(dialog.context, dialog.contentContext.runtime.scope, model::event,
+        val view = NativeArchiveFolderDialogView(dialog.context, dialog.contentContext.runtime.scope, { event ->
+            if (dialog.acceptsContentActions) {
+                if (event == SetupArchiveFolderDialogContract.Event.OnDismissClicked) dialog.requestAnimatedDismiss()
+                else model.event(event)
+            }
+        },
             savedInstanceState?.getString(DRAFT_FOLDER_NAME).orEmpty(), dialog.contentContext.accessibility) { title -> dialog.bind(title, ::requestDismissal) }
         content = view
         val body = SheetSlot(dialog.context, view)

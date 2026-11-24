@@ -13,6 +13,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnAttach
 import androidx.core.widget.doAfterTextChanged
 import androidx.preference.PreferenceDialogFragmentCompat
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -43,7 +44,7 @@ class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
             val current = ownedDialog ?: return
             if (current === this.dialog && current.isShowing) current.dismiss()
         }
-        val dialog = NativeActionSheet(
+        val dialog = reverbActionSheet(
             anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             title, onDismiss = ::closeOwnedDialog, closeIcon = anchor.context.nativeSheetCloseIcon(cancelLabel),
         ).also { ownedDialog = it }
@@ -66,7 +67,7 @@ class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
         onClick(dialog, DialogInterface.BUTTON_NEGATIVE)
 
         val cancel = NativeMaterialButtonView(context, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-            onClick = ::closeOwnedDialog)
+            onClick = dialog::requestAnimatedDismiss)
         val accept = NativeMaterialButtonView(context, ui.appearance.buttons.filled, ui.textDensity, ui.fontResolver,
             onClick = {
                 val name = input.text.toString()

@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
@@ -48,7 +49,7 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
         addView(closeDescription, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    val dialog = NativeActionSheet(
+    val dialog = reverbActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         anchor.context.getString(R.string.message_details_toolbar_title),

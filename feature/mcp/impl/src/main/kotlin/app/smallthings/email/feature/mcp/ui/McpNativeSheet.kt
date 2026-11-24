@@ -11,11 +11,11 @@ import android.widget.LinearLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mcp.impl.R
-import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeButtonInputPolicy
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.input.phase.NativeClickPhaseHost
@@ -44,7 +44,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
     private val paragraphs = mutableListOf<Pair<ParagraphView, NativeTypographyRole>>()
     private val buttons = mutableListOf<Button>()
     private val actionRows = linkedMapOf<LinearLayout, MutableList<NativeMaterialButtonView>>()
-    val dialog = NativeActionSheet(
+    val dialog = reverbActionSheet(
         anchor,
         environment.appearance.modals.actionSheetStyle(environment.textDensity, environment.fontResolver, environment.colors),
         title,
@@ -115,7 +115,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         }
         buttons.forEach { it.rebind() }
     }
-    private fun acceptsUserAction(): Boolean = !closed && dialog.isShowing &&
+    private fun acceptsUserAction(): Boolean = !closed && dialog.isShowing && dialog.acceptsContentActions &&
         anchor.isAttachedToWindow && dialog.window?.decorView?.hasWindowFocus() == true &&
         anchor.findViewTreeLifecycleOwner()?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
 

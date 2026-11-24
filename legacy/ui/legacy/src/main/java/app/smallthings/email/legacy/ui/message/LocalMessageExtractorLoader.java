@@ -19,6 +19,7 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
     private static final String TAG = "LocalMessageExtractorLoader";
 
     private final MessageViewInfoExtractor messageViewInfoExtractor;
+    private final boolean includesPlainText;
 
     private LegacyAccountManager accountManager;
 
@@ -32,13 +33,16 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
         LegacyAccountManager accountManager,
         LocalMessage message,
         @Nullable MessageCryptoAnnotations annotations,
-        MessageViewInfoExtractor messageViewInfoExtractor
+        MessageViewInfoExtractor messageViewInfoExtractor,
+        boolean includePlainText
     ) {
         super(context);
         this.accountManager = accountManager;
         this.message = message;
         this.annotations = annotations;
-        this.messageViewInfoExtractor = messageViewInfoExtractor;
+        this.includesPlainText = includePlainText;
+        this.messageViewInfoExtractor = includePlainText ?
+                messageViewInfoExtractor : messageViewInfoExtractor.forHtmlDisplayOnly();
     }
 
     @Override
@@ -71,7 +75,10 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
         }
     }
 
-    public boolean isCreatedFor(LocalMessage localMessage, MessageCryptoAnnotations messageCryptoAnnotations) {
-        return annotations == messageCryptoAnnotations && message.equals(localMessage);
+    public boolean isCreatedFor(LocalMessage localMessage, MessageCryptoAnnotations messageCryptoAnnotations,
+            boolean needPlainText) {
+        boolean hasRequestedFormat = !needPlainText || includesPlainText ||
+                (messageViewInfo != null && messageViewInfo.textPlainFormatted != null);
+        return hasRequestedFormat && annotations == messageCryptoAnnotations && message.equals(localMessage);
     }
 }

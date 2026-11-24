@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 import app.smallthings.email.legacy.helper.UnsubscribeUri;
+import app.smallthings.email.legacy.helper.Utility;
 import app.smallthings.email.legacy.mail.Body;
 import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.core.common.exception.MessagingException;
@@ -22,6 +23,7 @@ public class MessageViewInfo {
     public final AttachmentResolver attachmentResolver;
     public final String text;
     public final String textPlainFormatted;
+    public final boolean hasExternalImages;
     public final CryptoResultAnnotation cryptoResultAnnotation;
     public final List<AttachmentViewInfo> attachments;
     public final String extraText;
@@ -37,12 +39,26 @@ public class MessageViewInfo {
             AttachmentResolver attachmentResolver,
             String extraText, List<AttachmentViewInfo> extraAttachments,
             UnsubscribeUri preferredUnsubscribeUri) {
+        this(message, isMessageIncomplete, rootPart, subject, isSubjectEncrypted, text, textPlainFormatted,
+                attachments, cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri,
+                text != null && Utility.hasExternalImages(text));
+    }
+
+    private MessageViewInfo(
+            Message message, boolean isMessageIncomplete, Part rootPart,
+            String subject, boolean isSubjectEncrypted,
+            String text, String textPlainFormatted, List<AttachmentViewInfo> attachments,
+            CryptoResultAnnotation cryptoResultAnnotation,
+            AttachmentResolver attachmentResolver,
+            String extraText, List<AttachmentViewInfo> extraAttachments,
+            UnsubscribeUri preferredUnsubscribeUri, boolean hasExternalImages) {
         this.message = message;
         this.isMessageIncomplete = isMessageIncomplete;
         this.rootPart = rootPart;
         this.subject = subject;
         this.isSubjectEncrypted = isSubjectEncrypted;
         this.text = text;
+        this.hasExternalImages = hasExternalImages;
         this.textPlainFormatted = textPlainFormatted;
         this.cryptoResultAnnotation = cryptoResultAnnotation;
         this.attachmentResolver = attachmentResolver;
@@ -85,14 +101,14 @@ public class MessageViewInfo {
                 rootPartAnnotation,
                 attachmentResolver,
                 extraViewableText, extraAttachmentInfos,
-                preferredUnsubscribeUri
+                preferredUnsubscribeUri, hasExternalImages
         );
     }
 
     MessageViewInfo withSubject(String subject, boolean isSubjectEncrypted) {
         return new MessageViewInfo(
                 message, isMessageIncomplete, rootPart, subject, isSubjectEncrypted, text, textPlainFormatted, attachments,
-                cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri
+                cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri, hasExternalImages
         );
     }
 }

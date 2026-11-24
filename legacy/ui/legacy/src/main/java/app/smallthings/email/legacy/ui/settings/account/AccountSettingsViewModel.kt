@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.legacy.mailstore.SpecialFolderSelectionStrategy
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +33,7 @@ class AccountSettingsViewModel(
     val accounts = accountManager.observeAll().asLiveData()
     private var accountId: AccountId? = null
     private var accountObservation: Job? = null
-    private val accountLiveData = MutableLiveData<LegacyAccount?>()
+    private var accountLiveData = MutableLiveData<LegacyAccount?>()
     private val folderState = MutableStateFlow<RemoteFolderLoadState>(RemoteFolderLoadState.Loading)
     private val folders = folderState.asStateFlow()
     private var folderAccountId: AccountId? = null
@@ -42,9 +43,11 @@ class AccountSettingsViewModel(
         if (this.accountId != accountId) {
             this.accountId = accountId
             accountObservation?.cancel()
-            accountObservation = viewModelScope.launch {
+            val requestedAccount = MutableLiveData<LegacyAccount?>()
+            accountLiveData = requestedAccount
+            accountObservation = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 accountManager.observeById(accountId).collect { account ->
-                    accountLiveData.value = account
+                    requestedAccount.value = account
                 }
             }
         }

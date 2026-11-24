@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import app.smallthings.email.legacy.helper.ClipboardManager
-import app.smallthings.email.legacy.helper.Utility
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
@@ -465,7 +464,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             readerAttachments += it
         }
 
-        if (!renderPlainFormat && messageText != null && Utility.hasExternalImages(messageText)) {
+        if (!renderPlainFormat && messageViewInfo.hasExternalImages) {
             if (allowRemotePictures()) {
                 setLoadPictures(true)
             } else {

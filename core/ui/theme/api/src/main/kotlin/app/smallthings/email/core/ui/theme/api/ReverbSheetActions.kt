@@ -3,14 +3,28 @@ package app.smallthings.email.core.ui.theme.api
 import android.content.Context
 import android.content.res.ColorStateList
 import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeActionSheetIcon
+import smallthingz.ui.components.NativeActionSheetStyle
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.text.view.NativeActionDescriptionView
 import kotlin.math.roundToInt
+
+/** Email sheet headers share the same hide motion as Back and the backdrop. */
+fun reverbActionSheet(
+    anchor: View,
+    style: NativeActionSheetStyle,
+    title: String,
+    onDismiss: () -> Unit,
+    closeIcon: NativeActionSheetIcon?,
+): NativeActionSheet = NativeActionSheet(anchor, style, title, onDismiss, closeIcon).apply {
+    setAnimateCloseButton(true)
+}
 
 fun Context.nativeSheetCloseIcon(label: String = getString(android.R.string.cancel)): NativeActionSheetIcon {
     val image = ImageView(this).apply { setImageResource(R.drawable.native_ic_close) }

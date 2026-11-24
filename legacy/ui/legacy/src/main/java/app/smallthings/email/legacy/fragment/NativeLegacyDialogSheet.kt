@@ -8,6 +8,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -33,7 +34,7 @@ class NativeLegacyDialogSheet private constructor(
     private val message: String?,
     private val confirmLabel: String?,
     private val cancelLabel: String?,
-    private val destructive: Boolean,
+    private val destructiveButton: Int?,
     private val maximum: Int?,
     private val unit: String?,
     private val onButton: ButtonAction?,
@@ -45,15 +46,17 @@ class NativeLegacyDialogSheet private constructor(
 
     private var ui = anchor.context.reverbUiEnvironment()
     @Volatile private var closed = false
-    private var actionRequested = false
+    private var exiting = false
+    private var delivered = false
+    private var buttonInterrupted = false
     private var ownerResumed = false
     private var inputReady = false
     private val closeIcon = anchor.context.nativeSheetCloseIcon()
     private val closeGlyph = closeIcon.view
     private var ownedSheet: NativeActionSheet? = null
-    val dialog = NativeActionSheet(
+    val dialog = reverbActionSheet(
         anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-        title.orEmpty(), ::requestAdmittedCancellation, closeIcon,
+        title.orEmpty(), { finishDismissal(null) }, closeIcon,
     ).also { ownedSheet = it }
     private val context = dialog.context
     private val main = Handler(Looper.getMainLooper())
@@ -84,16 +87,16 @@ class NativeLegacyDialogSheet private constructor(
     }
     private val buttons = buildList {
         if (cancelLabel != null) add(NativeMaterialButtonView(
-            context, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-            onClick = { requestAction {
-                onButton?.onClick(if (confirmLabel == null) DialogInterface.BUTTON_NEUTRAL
-                    else DialogInterface.BUTTON_NEGATIVE)
-            } },
+            context, if (destructiveButton == DialogInterface.BUTTON_NEGATIVE) ui.appearance.buttons.destructive
+                else ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
+            onClick = { requestButton(if (confirmLabel == null) DialogInterface.BUTTON_NEUTRAL
+                else DialogInterface.BUTTON_NEGATIVE) },
         ))
         if (confirmLabel != null) add(NativeMaterialButtonView(
-            context, if (destructive) ui.appearance.buttons.destructive else ui.appearance.buttons.filled,
+            context, if (destructiveButton == DialogInterface.BUTTON_POSITIVE) ui.appearance.buttons.destructive
+                else ui.appearance.buttons.filled,
             ui.textDensity, ui.fontResolver,
-            onClick = { requestAction { onButton?.onClick(DialogInterface.BUTTON_POSITIVE) } },
+            onClick = { requestButton(DialogInterface.BUTTON_POSITIVE) },
         ))
     }
     private val actions = LegacySheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
@@ -158,7 +161,7 @@ class NativeLegacyDialogSheet private constructor(
             button.bind(if (index == 0 && cancelLabel != null) cancelLabel else confirmLabel.orEmpty(),
                 true, ui.colors.buttonPalette)
         }
-        // updateStyle restores the generic sheet callback; reinstate direct-close input admission.
+        // This fragment also checks foreground input admission before starting a title dismissal.
         val close = (closeGlyph.parent?.parent as? NativeStandardIconButtonView)
             ?: error("Native sheet close target missing")
         close.bindAction(ui.textDensity.density, context.getString(android.R.string.cancel),
@@ -181,12 +184,13 @@ class NativeLegacyDialogSheet private constructor(
 
     private fun interactiveWindow(): Boolean {
         val window = dialog.window?.decorView ?: return false
-        return !closed && !actionRequested && ownerResumed && dialog.isShowing &&
+        return !closed && !exiting && ownerResumed && dialog.isShowing &&
             dialog.hasCurrentWindowFocus && window.isShown && window.windowVisibility == View.VISIBLE
     }
 
     private fun cancelPendingNativeInput() {
         if (!inputReady) return
+        if (exiting) buttonInterrupted = true
         dialog.contentContext.inputRoot.cancelPointerInput()
         buttons.forEach(NativeMaterialButtonView::cancelInput)
         (closeGlyph.parent?.parent as? NativeStandardIconButtonView)?.cancelInput()
@@ -194,20 +198,28 @@ class NativeLegacyDialogSheet private constructor(
 
     private fun requestDirectCancellation() {
         if (!interactiveWindow() || !closeGlyph.isShown || closeGlyph.windowVisibility != View.VISIBLE) return
-        requestAdmittedCancellation()
+        dialog.requestAnimatedDismiss()
     }
 
-    /** Already-admitted native Back/drag/scrim hides may finish after a transient owner pause. */
-    private fun requestAdmittedCancellation() {
-        if (closed || actionRequested || ownedSheet?.isShowing != true) return
-        actionRequested = true
-        onCancel.run()
-    }
-
-    private fun requestAction(action: () -> Unit) {
+    private fun requestButton(which: Int) {
         if (!interactiveWindow() || !actions.isShown || actions.windowVisibility != View.VISIBLE) return
-        actionRequested = true
-        action()
+        exiting = true
+        buttonInterrupted = false
+        dialog.requestAnimatedDismiss(
+            onHidden = { finishDismissal(which) },
+            onInterrupted = { exiting = false },
+        )
+    }
+
+    private fun finishDismissal(which: Int?) {
+        if (closed || delivered || ownedSheet?.isShowing != true) return
+        delivered = true
+        exiting = true
+        when {
+            which == null -> onCancel.run()
+            !buttonInterrupted && ownerResumed && dialog.hasCurrentWindowFocus -> onButton?.onClick(which)
+            else -> dialog.dismiss()
+        }
     }
 
     override fun close() {
@@ -234,12 +246,19 @@ class NativeLegacyDialogSheet private constructor(
         @JvmStatic
         fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
             cancelLabel: String, destructive: Boolean, onButton: ButtonAction, onCancel: Runnable): NativeLegacyDialogSheet =
-            NativeLegacyDialogSheet(anchor, title, message, confirmLabel, cancelLabel, destructive, null, null, onButton, onCancel)
+            confirmation(anchor, title, message, confirmLabel, cancelLabel,
+                if (destructive) DialogInterface.BUTTON_POSITIVE else null, onButton, onCancel)
+
+        @JvmStatic
+        fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
+            cancelLabel: String, destructiveButton: Int?, onButton: ButtonAction, onCancel: Runnable): NativeLegacyDialogSheet =
+            NativeLegacyDialogSheet(anchor, title, message, confirmLabel, cancelLabel, destructiveButton,
+                null, null, onButton, onCancel)
 
         @JvmStatic
         fun progress(anchor: View, message: String?, maximum: Int, unit: String,
             onCancel: Runnable): NativeLegacyDialogSheet =
-            NativeLegacyDialogSheet(anchor, message, null, null, null, false, maximum, unit, null, onCancel)
+            NativeLegacyDialogSheet(anchor, message, null, null, null, null, maximum, unit, null, onCancel)
     }
 }
 

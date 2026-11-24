@@ -45,9 +45,11 @@ internal class DefaultAccountAvatarEditor(
         viewModelStoreOwner: ViewModelStoreOwner,
         accountId: AccountId,
     ): (AvatarEditorTarget) -> Unit {
-        val viewModel = nativeAccountViewModel<GeneralSettingsViewModel>(
-            viewModelStoreOwner, "AccountAvatarEditor/$accountId", accountId,
-        )
+        val viewModel by lazy(LazyThreadSafetyMode.NONE) {
+            nativeAccountViewModel<GeneralSettingsViewModel>(
+                viewModelStoreOwner, "AccountAvatarEditor/$accountId", accountId,
+            )
+        }
         val session = ViewModelProvider(viewModelStoreOwner)[
             "AccountAvatarEditorDraft/$accountId", AvatarEditorSession::class.java,
         ]
@@ -131,28 +133,35 @@ internal class DefaultAccountAvatarEditor(
                 imagePicker = null
             }
         })
-        lifecycleOwner.lifecycleScope.launch {
-            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    viewModel.state.collect { state ->
-                        if (state.avatar == null && session.draft != null) dismiss() else present()
+        var observingEditor = false
+        fun observeEditor() {
+            if (observingEditor) return
+            observingEditor = true
+            lifecycleOwner.lifecycleScope.launch {
+                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    launch {
+                        viewModel.state.collect { state ->
+                            if (state.avatar == null && session.draft != null) dismiss() else present()
+                        }
                     }
-                }
-                launch {
-                    session.imageCommitRevision.collect {
-                        if (session.draft == null) {
-                            sheet?.close()
-                            sheet = null
-                        } else {
-                            sheet?.bindDraft()
+                    launch {
+                        session.imageCommitRevision.collect {
+                            if (session.draft == null) {
+                                sheet?.close()
+                                sheet = null
+                            } else {
+                                sheet?.bindDraft()
+                            }
                         }
                     }
                 }
             }
         }
+        if (session.requested != null || session.draft != null) observeEditor()
         return { target ->
             if (sheet == null && isActive()) {
                 session.requested = target
+                observeEditor()
                 present()
             }
         }

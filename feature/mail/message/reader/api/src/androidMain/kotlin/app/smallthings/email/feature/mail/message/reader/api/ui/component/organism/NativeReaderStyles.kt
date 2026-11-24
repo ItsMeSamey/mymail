@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mail.message.reader.api.R
@@ -24,6 +25,8 @@ import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.view.NativeActionDescriptionView
 
 fun readerControlPalette(context: Context): ControlPalette = context.reverbUiEnvironment().colors.settingsControls
+
+fun Dialog.acceptsReaderSheetAction(): Boolean = this is NativeActionSheet && isShowing && acceptsContentActions
 
 /** One native library window owns sheet input, scrolling, motion and lifetime. */
 fun showReaderSheet(
@@ -44,7 +47,7 @@ fun showReaderSheet(
         addView(closeDescription, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
     lateinit var sheet: NativeActionSheet
-    sheet = NativeActionSheet(
+    sheet = reverbActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title.ifBlank { context.getString(R.string.reader_actions_title) },

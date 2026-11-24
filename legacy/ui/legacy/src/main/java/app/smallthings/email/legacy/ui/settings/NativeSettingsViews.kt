@@ -3,12 +3,12 @@ package app.smallthings.email.legacy.ui.settings
 import android.content.Context
 import android.content.res.Configuration
 import android.widget.FrameLayout
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeGroupLayout
 import android.view.View
 import android.view.ViewGroup
 import smallthingz.ui.components.NativeGroupEdges
-import android.widget.TextView
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.text.NativeTypographyRole
@@ -67,10 +67,13 @@ internal fun bindNativeSettingsPanel(view: View, first: Boolean, last: Boolean) 
 
 /** Retains both the row and its group when rebinding a window palette. */
 private class ReverbSettingsActionContainer(context: Context) : FrameLayout(context) {
-    private val initial = context.reverbUiEnvironment()
+    private var ui = context.reverbUiEnvironment()
+    private var configuration = Configuration(resources.configuration)
     private var edges = NativeGroupEdges(first = true, last = true)
-    private val group = initial.appearance.groupSurfaces.settingsGroup.create(context)
-    val row = NativeSettingsRow(context, initial.colors.settingsControls)
+    private var hasBound = false
+    private var refreshOnAttach = false
+    private val group = ui.appearance.groupSurfaces.settingsGroup.create(context)
+    val row = NativeSettingsRow(context, ui.colors.settingsControls)
 
     init {
         group.addRow(row, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -79,33 +82,56 @@ private class ReverbSettingsActionContainer(context: Context) : FrameLayout(cont
     }
 
     fun bindEdges(first: Boolean, last: Boolean) {
-        edges = NativeGroupEdges(first, last)
-        bindAppearance()
+        val nextEdges = NativeGroupEdges(first, last)
+        val changedEdges = edges != nextEdges
+        edges = nextEdges
+        if (hasBound && refreshAppearance()) return
+        hasBound = true
+        if (changedEdges) bindPanelEdges()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        bindAppearance()
+        if (refreshOnAttach) refreshAppearance()
+    }
+
+    override fun onDetachedFromWindow() {
+        refreshOnAttach = true
+        super.onDetachedFromWindow()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        refreshAppearance()
+    }
+
+    private fun refreshAppearance(): Boolean {
+        refreshOnAttach = false
+        val next = context.reverbUiEnvironment()
+        val current = resources.configuration
+        if (configuration == current && ui.colors == next.colors && ui.darkTheme == next.darkTheme) return false
+        configuration = Configuration(current)
+        ui = next
         bindAppearance()
+        return true
     }
 
     private fun bindAppearance() {
-        val ui = context.reverbUiEnvironment()
+        ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
+        group.setJoinedSeparatorColor(ui.colors.border)
+        row.applyPalette(ui.colors.settingsControls)
+        bindPanelEdges()
+    }
+
+    private fun bindPanelEdges() {
         val layout = ui.appearance.settingsSelectors.retentionSection
         val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
         setPaddingRelative(side, 0, side, if (edges.last) (layout.stackedGapDp * ui.textDensity.density).toInt() else 0)
-        ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
         group.setJoinedEdges(edges)
-        group.setJoinedSeparatorColor(ui.colors.border)
-        row.applyPalette(ui.colors.settingsControls)
     }
 }
 
-internal fun createReverbSettingsSectionTitle(original: TextView): View =
+internal fun createReverbSettingsSectionTitle(original: View): View =
     ReverbSettingsHeader(original.context).apply { layoutParams = original.layoutParams }
 
 private class ReverbSettingsHeader(context: Context) : FrameLayout(context) {
@@ -118,16 +144,15 @@ private class ReverbSettingsHeader(context: Context) : FrameLayout(context) {
     init {
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         androidx.core.view.ViewCompat.setAccessibilityHeading(label, true)
-        bindAppearance()
+        bindAppearance(initial)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        bindAppearance()
+        bindAppearance(context.reverbUiEnvironment())
     }
 
-    private fun bindAppearance() {
-        val ui = context.reverbUiEnvironment()
+    private fun bindAppearance(ui: ReverbUiEnvironment) {
         val layout = ui.appearance.settingsSelectors
         label.setTypography(layout.sectionTitle, ui.textDensity, ui.fontResolver)
         label.animateTextColor(ui.colors.ink)

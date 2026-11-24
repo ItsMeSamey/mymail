@@ -5,6 +5,8 @@ import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.MessageMapper
 import app.smallthings.email.compat.legacy.message.extractors.PreviewResult
 import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
 import app.smallthings.email.legacy.mailstore.DatabasePreviewType
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.feature.search.legacy.sql.SqlWhereClause
@@ -37,7 +39,8 @@ SELECT
   answered, 
   forwarded, 
   attachment_count, 
-  root
+  root,
+  folders.type
 FROM messages
 JOIN threads ON (threads.message_id = messages.id)
 LEFT JOIN FOLDERS ON (folders.id = messages.folder_id)
@@ -94,6 +97,7 @@ SELECT
   aggregated.forwarded AS forwarded, 
   aggregated.attachment_count AS attachment_count, 
   root, 
+  folders.type,
   aggregated.thread_count AS thread_count
 FROM (
   SELECT 
@@ -166,7 +170,8 @@ SELECT
   answered, 
   forwarded, 
   attachment_count, 
-  root
+  root,
+  folders.type
 FROM threads 
 JOIN messages ON (messages.id = threads.message_id)
 LEFT JOIN FOLDERS ON (folders.id = messages.folder_id)
@@ -198,6 +203,8 @@ private class CursorMessageAccessor(val cursor: Cursor, val includesThreadCount:
         get() = cursor.getString(1)
     override val folderId: Long
         get() = cursor.getLong(2)
+    override val isInOutbox: Boolean
+        get() = cursor.getString(17) == OUTBOX_TYPE
     override val fromAddresses: List<Address>
         get() = Address.unpack(cursor.getString(3)).toList()
     override val toAddresses: List<Address>
@@ -232,8 +239,10 @@ private class CursorMessageAccessor(val cursor: Cursor, val includesThreadCount:
     override val threadRoot: Long
         get() = cursor.getLong(16)
     override val threadCount: Int
-        get() = if (includesThreadCount) cursor.getInt(17) else 0
+        get() = if (includesThreadCount) cursor.getInt(18) else 0
 }
+
+private val OUTBOX_TYPE = FolderType.OUTBOX.toDatabaseFolderType()
 
 private val AGGREGATED_MESSAGES_COLUMNS = arrayOf(
     "date",

@@ -20,6 +20,7 @@ import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.core.ui.setting.Settings
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
@@ -791,7 +792,7 @@ private class NativeSettingScreen(
             dispose?.invoke()
             dialog.dismiss()
         }
-        dialog = NativeActionSheet(this,
+        dialog = reverbActionSheet(this,
             ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             title, ::dismiss,
             context.nativeSheetCloseIcon(closeDescription),
@@ -808,9 +809,9 @@ private class NativeSettingScreen(
         var enabled = true
         val acceptLabel = context.getString(R.string.core_ui_setting_dialog_button_accept)
         val accept = NativeMaterialButtonView(context, ui.appearance.buttons.filled,
-            ui.textDensity, ui.fontResolver, onClick = { if (onAccept()) dismiss() })
+            ui.textDensity, ui.fontResolver, onClick = { if (onAccept()) dialog.requestAnimatedDismiss(::dismiss, ::dismiss) })
         val cancel = NativeMaterialButtonView(context, ui.appearance.buttons.neutralText,
-            ui.textDensity, ui.fontResolver, onClick = ::dismiss)
+            ui.textDensity, ui.fontResolver, onClick = dialog::requestAnimatedDismiss)
         val actions = EditorInteropFrame(context).apply {
             addView(ReverbSheetActionRow(context, listOf(cancel, accept)),
                 FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))

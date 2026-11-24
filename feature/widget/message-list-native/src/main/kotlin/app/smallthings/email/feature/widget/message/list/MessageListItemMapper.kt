@@ -9,13 +9,11 @@ import java.util.Calendar
 import java.util.Locale
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
-import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 
 internal class MessageListItemMapper(
     private val messageHelper: MessageHelper,
     private val account: LegacyAccount,
     private val messageListPreferencesManager: MessageListPreferencesManager,
-    private val outboxFolderManager: OutboxFolderManager,
 ) : MessageMapper<MessageListItem> {
     private val calendar: Calendar = Calendar.getInstance()
 
@@ -25,7 +23,7 @@ internal class MessageListItemMapper(
         val previewResult = message.preview
         val previewText = if (previewResult.isPreviewTextAvailable) previewResult.previewText else ""
         val uniqueId = createUniqueId(account, message.id)
-        val showRecipients = DisplayAddressHelper.shouldShowRecipients(outboxFolderManager, account, message.folderId)
+        val showRecipients = DisplayAddressHelper.shouldShowRecipients(account, message.folderId, message.isInOutbox)
         val displayAddress = if (showRecipients) toAddresses.firstOrNull() else fromAddresses.firstOrNull()
         val displayName = if (showRecipients) {
             val settings = messageListPreferencesManager.getConfig()

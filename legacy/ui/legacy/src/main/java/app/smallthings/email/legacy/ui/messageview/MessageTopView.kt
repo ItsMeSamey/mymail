@@ -91,7 +91,6 @@ class MessageTopView(
         renderPlainFormat = visualSettingsPrefManager.getConfig().bodyContentType == BodyContentType.TEXT_PLAIN
 
         hideHeaderView()
-        bindNativePalette()
     }
 
     override fun onAttachedToWindow() {

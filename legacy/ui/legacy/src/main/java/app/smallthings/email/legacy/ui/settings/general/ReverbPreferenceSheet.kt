@@ -8,10 +8,10 @@ import app.smallthings.email.legacy.ui.R
 import androidx.preference.DialogPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
@@ -51,7 +51,7 @@ internal class ReverbPreferenceSheet(
     private var closed = false
     private var multiChanged = restoredMultiChanged
     private var timePicker: NativeSettingsTimeEditor? = null
-    private val sheet = NativeActionSheet(
+    private val sheet = reverbActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         preference.dialogTitleText(),
@@ -84,7 +84,7 @@ internal class ReverbPreferenceSheet(
                 null,
                 NativeMaterialSwitchView(sheet.context, initial.colors.switchPalette),
                 onChanged = { checked ->
-                    if (!closed && preference.isEnabled) {
+                    if (!closed && sheet.acceptsContentActions && preference.isEnabled) {
                         val changed = if (checked) pending.add(id) else pending.remove(id)
                         if (changed) {
                             multiChanged = true
@@ -98,7 +98,7 @@ internal class ReverbPreferenceSheet(
             row.filterTouchesWhenObscured = true
             group.addRow(row, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = index > 0 })
         }
-        addButton(sheet.context.getString(android.R.string.cancel), primary = false) { close() }
+        addButton(sheet.context.getString(android.R.string.cancel), primary = false) { sheet.requestAnimatedDismiss() }
         if (preference is ReverbTimePreference) {
             addButton(sheet.context.getString(android.R.string.ok), primary = true) {
                 val picker = requireNotNull(timePicker)

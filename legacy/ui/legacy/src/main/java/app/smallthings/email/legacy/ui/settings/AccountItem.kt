@@ -13,10 +13,9 @@ import com.mikepenz.fastadapter.FastAdapter
 import com.mikepenz.fastadapter.drag.IDraggable
 import com.mikepenz.fastadapter.items.AbstractItem
 import com.mikepenz.fastadapter.listeners.TouchEventHook
-import app.smallthings.email.core.android.account.LegacyAccount
 
 internal class AccountItem(
-    val account: LegacyAccount,
+    val account: SettingsAccount,
     override var isDraggable: Boolean,
     val moveBy: (Int) -> Boolean = { false },
 ) : AbstractItem<AccountItem.ViewHolder>(), IDraggable, NativeSettingsPanelItem {

@@ -192,6 +192,22 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     }
 
     @Test
+    public void htmlReaderCanLoadPlainAlternativeOnDemand() throws Exception {
+        String html = "<img src='https://fixture.invalid/banner'><p>HTML version</p>";
+        Message message = messageFromBody(multipart("alternative",
+                bodypart("text/plain", "Plain version"), bodypart("text/html", html)));
+
+        MessageViewInfo first = messageViewInfoExtractor.forHtmlDisplayOnly().extractMessageForView(message, null, false);
+        MessageViewInfo both = messageViewInfoExtractor.extractMessageForView(message, null, false);
+
+        assertEquals(html, first.text);
+        assertTrue(first.hasExternalImages);
+        assertNull(first.textPlainFormatted);
+        assertEquals(first.text, both.text);
+        assertTrue(both.textPlainFormatted.contains("Plain version"));
+    }
+
+    @Test
     public void testMultipartPlainTextMessage() throws MessagingException {
         String bodyText1 = "text body 1";
         String bodyText2 = "text body 2";
@@ -489,6 +505,9 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         assertEquals("<pre class=\"k9mail\"><div dir=\"auto\">text</div></pre>", messageViewInfo.text);
         assertSame(annotation, messageViewInfo.cryptoResultAnnotation);
         assertEquals("extra text", messageViewInfo.extraText);
+        MessageViewInfo htmlOnly = messageViewInfoExtractor.forHtmlDisplayOnly()
+                .extractMessageForView(message, messageCryptoAnnotations, false);
+        assertEquals(messageViewInfo.extraText, htmlOnly.extraText);
         assertTrue(messageViewInfo.attachments.isEmpty());
         assertTrue(messageViewInfo.extraAttachments.isEmpty());
     }

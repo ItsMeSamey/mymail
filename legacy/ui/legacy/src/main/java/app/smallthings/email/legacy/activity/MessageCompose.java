@@ -14,10 +14,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.Dialog;
 import android.app.PendingIntent;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentSender;
 import android.content.IntentSender.SendIntentException;
@@ -141,7 +139,7 @@ import app.smallthings.email.legacy.ui.compose.QuotedMessagePresenter;
 import app.smallthings.email.legacy.ui.compose.WrapUriTextWatcher;
 import app.smallthings.email.legacy.ui.helper.SizeFormatter;
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider;
-import app.smallthings.email.legacy.ui.compose.NativeManagedComposerDialogBuilder;
+import app.smallthings.email.legacy.ui.compose.ComposerDraftDialog;
 import android.widget.TextView;
 import app.smallthings.email.core.android.account.MessageFormat;
 import app.smallthings.email.core.android.contact.ContactIntentHelper;
@@ -172,17 +170,13 @@ import static app.smallthings.email.feature.mail.message.composer.dialog.SentFol
 import static app.smallthings.email.feature.notification.api.content.SentFolderNotFoundNotificationKt.SentFolderNotFoundNotification;
 
 
-@SuppressWarnings("deprecation") // TODO get rid of activity dialogs and indeterminate progress bars
+@SuppressWarnings("deprecation")
 public class MessageCompose extends BaseActivity implements
     CancelListener, AttachmentDownloadCancelListener, OnFocusChangeListener,
     OnOpenPgpInlineChangeListener, OnOpenPgpSignOnlyChangeListener, MessageBuilder.Callback,
-    AttachmentPresenter.AttachmentsChangedListener, OnOpenPgpDisableListener {
+    AttachmentPresenter.AttachmentsChangedListener, OnOpenPgpDisableListener, ComposerDraftDialog.Listener {
 
     private static final String TAG = "MessageCompose";
-    private static final int DIALOG_SAVE_OR_DISCARD_DRAFT_MESSAGE = 1;
-    private static final int DIALOG_CONFIRM_DISCARD_ON_BACK = 2;
-
-    private static final int DIALOG_CONFIRM_DISCARD = 4;
 
     public static final String ACTION_COMPOSE = "app.smallthings.email.legacy.intent.action.COMPOSE";
     public static final String ACTION_REPLY = "app.smallthings.email.legacy.intent.action.REPLY";
@@ -1366,7 +1360,7 @@ public class MessageCompose extends BaseActivity implements
         final boolean isConfirmDiscardMessage = generalSettingsManager.getConfig().getInteraction()
             .isConfirmDiscardMessage();
         if (isConfirmDiscardMessage) {
-            showDialog(DIALOG_CONFIRM_DISCARD);
+            showDraftDecision(ComposerDraftDialog.Kind.CONFIRM_DISCARD);
         } else {
             onDiscard();
         }
@@ -1481,9 +1475,9 @@ public class MessageCompose extends BaseActivity implements
 
         if (changesMadeSinceLastSave && draftIsNotEmpty()) {
             if (!account.hasDraftsFolder()) {
-                showDialog(DIALOG_CONFIRM_DISCARD_ON_BACK);
+                showDraftDecision(ComposerDraftDialog.Kind.DISCARD_WITHOUT_DRAFT_FOLDER);
             } else {
-                showDialog(DIALOG_SAVE_OR_DISCARD_DRAFT_MESSAGE);
+                showDraftDecision(ComposerDraftDialog.Kind.SAVE_OR_DISCARD);
             }
         } else {
             // Check if editing an existing draft.
@@ -1530,83 +1524,36 @@ public class MessageCompose extends BaseActivity implements
         attachmentPresenter.attachmentProgressDialogCancelled();
     }
 
-    @Override
-    public Dialog onCreateDialog(int id) {
-        final NativeManagedComposerDialogBuilder builder;
-        switch (id) {
-            case DIALOG_SAVE_OR_DISCARD_DRAFT_MESSAGE:
-                builder = new NativeManagedComposerDialogBuilder(this)
-                        .setTitle(R.string.save_or_discard_draft_message_dlg_title);
-                if (draftMessageId == null) {
-                    builder
-                            .setMessage(R.string.save_or_discard_draft_message_instructions_fmt)
-                            .setNegativeButton(R.string.discard_action, new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface dialog, int whichButton) {
-                                    dismissDialog(DIALOG_SAVE_OR_DISCARD_DRAFT_MESSAGE);
-                                    onDiscard();
-                                }
-                            });
-                } else {
-                    builder
-                            .setMessage(R.string.save_or_discard_draft_message_changes)
-                            .setNegativeButton(R.string.discard_action, new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface dialog, int whichButton) {
-                                    dismissDialog(DIALOG_SAVE_OR_DISCARD_DRAFT_MESSAGE);
-                                    finishWithoutChanges();
-                                }
-                            });
-                }
-                return builder
-                        .setPositiveButton(R.string.save_draft_action, new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int whichButton) {
-                                dismissDialog(DIALOG_SAVE_OR_DISCARD_DRAFT_MESSAGE);
-                                checkToSaveDraftAndSave();
-                            }
-                        })
-                        .create();
-            case DIALOG_CONFIRM_DISCARD_ON_BACK:
-                return new NativeManagedComposerDialogBuilder(this)
-                        .setTitle(R.string.confirm_discard_draft_message_title)
-                        .setMessage(R.string.confirm_discard_draft_message)
-                        .setPositiveButton(app.smallthings.email.legacy.ui.base.R.string.cancel_action, new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int whichButton) {
-                                dismissDialog(DIALOG_CONFIRM_DISCARD_ON_BACK);
-                            }
-                        })
-                        .setNegativeButton(R.string.discard_action, new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int whichButton) {
-                                dismissDialog(DIALOG_CONFIRM_DISCARD_ON_BACK);
-                                Toast.makeText(MessageCompose.this,
-                                        getString(R.string.message_discarded_toast),
-                                        Toast.LENGTH_LONG).show();
-                                onDiscard();
-                            }
-                        })
-                        .create();
-            case DIALOG_CONFIRM_DISCARD: {
-                return new NativeManagedComposerDialogBuilder(this)
-                        .setTitle(R.string.dialog_confirm_delete_title)
-                        .setMessage(R.string.dialog_confirm_delete_message)
-                        .setPositiveButton(R.string.dialog_confirm_delete_confirm_button,
-                                new DialogInterface.OnClickListener() {
-                                    public void onClick(DialogInterface dialog, int which) {
-                                        onDiscard();
-                                    }
-                                })
-                        .setNegativeButton(R.string.dialog_confirm_delete_cancel_button,
-                                new DialogInterface.OnClickListener() {
-                                    public void onClick(DialogInterface dialog, int which) {
-                                    }
-                                })
-                        .create();
-            }
+    private void showDraftDecision(ComposerDraftDialog.Kind kind) {
+        if (account == null || isFinishing() || isDestroyed() || isDraftInitializationPending()) {
+            return;
         }
-        return super.onCreateDialog(id);
+        ComposerDraftDialog.open(getSupportFragmentManager(), kind, account.getId().toString(), draftMessageId, navigateUp);
+    }
+
+    @Override
+    public void onDraftDecision(ComposerDraftDialog.Decision decision, String expectedAccount, Long expectedDraft,
+            boolean navigateUp) {
+        if (account == null || isFinishing() || isDestroyed() || isDraftInitializationPending() ||
+                !account.getId().toString().equals(expectedAccount) || !Objects.equals(draftMessageId, expectedDraft)) {
+            return;
+        }
+        this.navigateUp = navigateUp;
+        switch (decision) {
+            case SAVE:
+                checkToSaveDraftAndSave();
+                break;
+            case KEEP_SAVED_DRAFT:
+                finishWithoutChanges();
+                break;
+            case DISCARD:
+                onDiscard();
+                break;
+            case DISCARD_WITH_NOTICE:
+                Toast.makeText(this, R.string.message_discarded_toast, Toast.LENGTH_LONG).show();
+                onDiscard();
+                break;
+        }
     }
 
     public void saveDraftEventually() {

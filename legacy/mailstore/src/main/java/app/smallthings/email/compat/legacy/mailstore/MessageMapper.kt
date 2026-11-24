@@ -11,6 +11,7 @@ interface MessageDetailsAccessor {
     val id: Long
     val messageServerId: String
     val folderId: Long
+    val isInOutbox: Boolean
     val fromAddresses: List<Address>
     val toAddresses: List<Address>
     val ccAddresses: List<Address>

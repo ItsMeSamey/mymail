@@ -109,7 +109,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.mail.message.list.domain.DomainContract
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogFragmentFactory
 import app.smallthings.email.feature.notification.api.content.InAppNotification
@@ -175,7 +174,6 @@ open class LegacyMessageListFragment :
     private val buildSwipeActions: DomainContract.UseCase.BuildSwipeActions by inject()
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val logger: Logger by inject()
-    private val outboxFolderManager: OutboxFolderManager by inject()
     private val authDebugActions: AuthDebugActions by inject()
     private val errorNotificationsDialogFragmentFactory: ErrorNotificationsDialogFragmentFactory by inject()
 
@@ -897,7 +895,7 @@ open class LegacyMessageListFragment :
         val localStore = localStoreProvider.getInstance(account.id)
         val localFolder = localStore.getFolder(folderId)
         localFolder.open()
-        return FolderInfoHolder(folderNameFormatter, outboxFolderManager, localFolder, account)
+        return FolderInfoHolder(folderNameFormatter, localFolder, account)
     }
 
     override fun onResume() {
@@ -1956,7 +1954,7 @@ open class LegacyMessageListFragment :
     }
 
     val isOutbox: Boolean
-        get() = isSpecialFolder(account?.id?.let(outboxFolderManager::getOutboxFolderIdSync))
+        get() = currentFolder?.isOutbox == true
 
     private val isInbox: Boolean
         get() = isSpecialFolder(account?.inboxFolderId)

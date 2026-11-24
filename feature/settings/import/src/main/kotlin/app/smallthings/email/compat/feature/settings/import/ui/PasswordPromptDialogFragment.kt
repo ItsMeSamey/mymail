@@ -18,6 +18,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import app.smallthings.email.compat.feature.settings.importing.R
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
@@ -76,7 +77,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
             logicalSheetOwner = null
             dismiss()
         }
-        dialog = NativeActionSheet(anchor,
+        dialog = reverbActionSheet(anchor,
             appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             accountName, onDismiss = ::dismissOwnedSheet,
             closeIcon = requireContext().nativeSheetCloseIcon(getString(BaseR.string.cancel_action)),
@@ -195,7 +196,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
                 }
             })
         val cancel = NativeMaterialButtonView(context, appearance.buttons.neutralText,
-            ui.textDensity, ui.fontResolver, onClick = ::dismissOwnedSheet)
+            ui.textDensity, ui.fontResolver, onClick = dialog::requestAnimatedDismiss)
         val actions = PasswordInteropFrame(context).apply {
             addView(ReverbSheetActionRow(context, listOf(cancel, accept)),
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

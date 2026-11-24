@@ -7,12 +7,12 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.SeekBar
+import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.notification.VibratePattern
 import app.smallthings.email.legacy.ui.R
-import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
@@ -51,7 +51,7 @@ internal class VibrationNativeSheet(
     private var disposed = false
     private var sliderTouchActive = false
     private val initial = anchor.context.reverbUiEnvironment()
-    val dialog = NativeActionSheet(
+    val dialog = reverbActionSheet(
         anchor,
         initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title,
@@ -162,14 +162,17 @@ internal class VibrationNativeSheet(
     }
 
     private fun preview() {
-        if (!disposed && isVibrationEnabled) onPreview(vibratePattern, vibrationTimes)
+        if (!disposed && dialog.acceptsContentActions && isVibrationEnabled) onPreview(vibratePattern, vibrationTimes)
     }
 
     private fun addButton(label: Int, primary: Boolean, action: Int) {
         val style = if (primary) initial.appearance.buttons.filled else initial.appearance.buttons.neutralText
         val button = NativeMaterialButtonView(
             dialog.context, style, initial.textDensity, initial.fontResolver,
-            onClick = { if (!disposed) onAction(action) },
+            onClick = {
+                if (!disposed && action == DialogInterface.BUTTON_NEGATIVE) dialog.requestAnimatedDismiss()
+                else if (!disposed) onAction(action)
+            },
         ).apply {
             filterTouchesWhenObscured = true
             bind(context.getString(label), true, initial.colors.buttonPalette)
