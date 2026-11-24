@@ -24,6 +24,8 @@ interface SaveServerSettingsContract {
     }
 
     sealed interface Failure {
+        data object MailboxChangeRequiresNewAccount : Failure
+
         data class SaveServerSettingsFailed(
             val message: String,
         ) : Failure

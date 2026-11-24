@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.validation
 
+import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.featureAccountCommonModule
 import app.smallthings.email.compat.feature.account.oauth.featureAccountOAuthModule
 import app.smallthings.email.compat.feature.account.server.certificate.featureAccountServerCertificateModule
@@ -42,8 +43,9 @@ val featureAccountServerValidationModule = module {
         )
     }
 
-    viewModel {
+    viewModel { parameters ->
         IncomingServerValidationViewModel(
+            checkedIncomingEdit = parameters.getOrNull<AccountState>(),
             validateServerSettings = get(),
             accountStateRepository = get(),
             accountStateLoader = get(),

@@ -49,6 +49,8 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
         message.setText(
             when {
                 state.isLoading -> R.string.account_edit_save_server_settings_loading_message
+                state.error == SaveServerSettingsContract.Failure.MailboxChangeRequiresNewAccount ->
+                    R.string.account_edit_save_server_settings_mailbox_change_error
                 state.error != null -> R.string.account_edit_save_server_settings_error_message
                 else -> R.string.account_edit_save_server_settings_success_message
             },

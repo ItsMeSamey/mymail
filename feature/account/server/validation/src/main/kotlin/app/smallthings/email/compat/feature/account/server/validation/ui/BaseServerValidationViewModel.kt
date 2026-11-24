@@ -3,6 +3,7 @@ package app.smallthings.email.compat.feature.account.server.validation.ui
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.feature.account.common.AccountCommonExternalContract
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
+import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.ui.WizardConstants
 import app.smallthings.email.compat.feature.account.oauth.domain.AccountOAuthDomainContract
 import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthResult
@@ -36,13 +37,16 @@ abstract class BaseServerValidationViewModel(
     override val oAuthViewModel: AccountOAuthContract.ViewModel,
     override val isIncomingValidation: Boolean = true,
     initialState: State? = null,
+    private val checkedIncomingEdit: AccountState? = null,
 ) : BaseViewModel<State, Event, Effect>(
-    initialState = initialState ?: accountStateRepository.getState().toServerValidationState(isIncomingValidation),
+    initialState = checkedIncomingEdit?.toServerValidationState(isIncomingValidation)
+        ?: initialState ?: accountStateRepository.getState().toServerValidationState(isIncomingValidation),
     durableEffects = true,
 ),
     ServerValidationContract.ViewModel {
 
     override fun event(event: Event) {
+        if (event != Event.OnBackClicked && rejectStaleIncomingEdit()) return
         when (event) {
             Event.LoadAccountStateAndValidate -> handleOneTimeEvent(event, ::loadAccountStateAndValidate)
             is Event.OnOAuthResult -> onOAuthResult(event.result)
@@ -57,9 +61,28 @@ abstract class BaseServerValidationViewModel(
     private fun loadAccountStateAndValidate() {
         oAuthViewModel.invalidate()
         updateState {
-            accountStateRepository.getState().toServerValidationState(isIncomingValidation)
+            (checkedIncomingEdit ?: accountStateRepository.getState()).toServerValidationState(isIncomingValidation)
         }
         onValidateConfig()
+    }
+
+    private fun rejectStaleIncomingEdit(): Boolean {
+        val checked = checkedIncomingEdit ?: return false
+        val staged = accountStateRepository.getState()
+        if (staged.id == checked.id && staged.emailAddress == checked.emailAddress &&
+            staged.incomingServerSettings == checked.incomingServerSettings
+        ) return false
+
+        oAuthViewModel.invalidate()
+        updateState {
+            it.copy(
+                error = Error.UnknownError("Incoming settings changed. Review them before checking again."),
+                needsAuthorization = false,
+                isLoading = false,
+                isSuccess = false,
+            )
+        }
+        return true
     }
 
     private fun onValidateConfig() {
@@ -89,7 +112,8 @@ abstract class BaseServerValidationViewModel(
         val serverSettings = state.value.serverSettings
         val hostname = serverSettings?.host
         val emailAddress = state.value.emailAddress
-        val profileSettings = accountStateRepository.getState().incomingServerSettings ?: serverSettings
+        val profileSettings = checkedIncomingEdit?.incomingServerSettings
+            ?: accountStateRepository.getState().incomingServerSettings ?: serverSettings
 
         if (hostname == null || emailAddress == null) {
             updateError(Error.UnknownError("Hostname or email address not set"))
@@ -130,7 +154,8 @@ abstract class BaseServerValidationViewModel(
 
     private fun validateServerSettings() {
         viewModelScope.launch {
-            val serverSettings = state.value.serverSettings
+            if (rejectStaleIncomingEdit()) return@launch
+            val serverSettings = checkedIncomingEdit?.incomingServerSettings ?: state.value.serverSettings
             if (serverSettings == null) {
                 updateError(Error.UnknownError("Server settings not set"))
                 return@launch
@@ -148,9 +173,11 @@ abstract class BaseServerValidationViewModel(
                 serverSettings
             }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (rejectStaleIncomingEdit()) return@launch
             val result = validateServerSettings.execute(validationSettings)
             // A canceled screen must not publish a late result from a non-cooperative validator.
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (rejectStaleIncomingEdit()) return@launch
             when (result) {
                 ServerSettingsValidationResult.Success -> updateSuccess()
 
@@ -191,7 +218,7 @@ abstract class BaseServerValidationViewModel(
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun shouldHideClientIdentity(): Boolean {
-        val accountId = accountStateRepository.getState().id ?: return false
+        val accountId = checkedIncomingEdit?.id ?: accountStateRepository.getState().id ?: return false
         return try {
             val currentAccount = accountStateLoader.loadAccountState(accountId)
             currentAccount?.takeIf { it.id == accountId }?.isHideUserAgent ?: true
@@ -259,6 +286,7 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun navigateNext() {
+        if (rejectStaleIncomingEdit()) return
         oAuthViewModel.invalidate()
         viewModelScope.coroutineContext.cancelChildren()
         emitEffect(Effect.NavigateNext)

@@ -3,6 +3,7 @@ package app.smallthings.email.compat.feature.account.edit.ui.server.settings.sav
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.feature.account.common.ui.WizardConstants
 import app.smallthings.email.compat.feature.account.edit.domain.AccountEditDomainContract
+import app.smallthings.email.compat.feature.account.edit.domain.usecase.MailboxChangeRequiresNewAccountException
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.Failure
@@ -38,6 +39,8 @@ abstract class BaseSaveServerSettingsViewModel(
                 updateSuccess()
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: MailboxChangeRequiresNewAccountException) {
+                updateFailure(Failure.MailboxChangeRequiresNewAccount)
             } catch (e: Exception) {
                 updateFailure(Failure.SaveServerSettingsFailed(e.message ?: "Unknown error"))
             }

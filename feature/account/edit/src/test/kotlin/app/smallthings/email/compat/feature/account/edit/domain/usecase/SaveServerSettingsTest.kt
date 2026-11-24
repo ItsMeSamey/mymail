@@ -22,6 +22,20 @@ import org.junit.Test
 class SaveServerSettingsTest {
 
     @Test
+    fun `mailbox scope refusal is distinguishable from an ordinary persistence failure`() = runTest {
+        val testSubject = SaveServerSettings(
+            getAccountState = { _ -> ACCOUNT_STATE },
+            serverSettingsUpdater = { _, _, _, _ ->
+                AccountUpdaterResult.Failure(AccountUpdaterFailure.MailboxChangeRequiresNewAccount)
+            },
+        )
+
+        assertFailure {
+            testSubject.execute(ACCOUNT_ID, isIncoming = true)
+        }.isInstanceOf<MailboxChangeRequiresNewAccountException>()
+    }
+
+    @Test
     fun `should get account state and update incoming server settings`() = runTest {
         var recordedAccountId: AccountId? = null
         var recordedIsIncoming: Boolean? = null

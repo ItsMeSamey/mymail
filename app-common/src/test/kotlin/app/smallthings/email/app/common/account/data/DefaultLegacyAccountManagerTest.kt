@@ -20,6 +20,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
+import app.smallthings.email.core.android.account.ExistingMailboxScopeChangeException
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -44,6 +45,144 @@ class DefaultLegacyAccountManagerTest {
         accountFolderUpdater = accountFolderUpdater,
         backgroundDispatcher = testDispatcher,
     )
+
+    @Test
+    fun `reject changing a saved mailbox without replacing its settings or publishing new credentials`() {
+        val incoming = createFakeAccount("Bound account").incomingServerSettings.copy(
+            type = "imap", host = "mail.example.invalid", port = 993, username = "synthetic-user",
+            extra = mapOf("autoDetectNamespace" to "true"),
+        )
+        val account = createFakeAccount("Bound account").copy(
+            incomingServerSettings = incoming, isFinishedSetup = true, oAuthState = "synthetic-old",
+        )
+        accountStorage.accounts.add(account)
+
+        val replacements = listOf(
+            incoming.copy(type = "pop3"),
+            incoming.copy(host = "alias.example.invalid"),
+            incoming.copy(port = 143),
+            incoming.copy(username = "SYNTHETIC-USER"),
+            incoming.copy(extra = mapOf("autoDetectNamespace" to "false")),
+        )
+        for (replacement in replacements) {
+            assertFailure {
+                testSubject.updateSync(account.id) {
+                    it.copy(incomingServerSettings = replacement, oAuthState = "synthetic-new")
+                }
+            }.isInstanceOf<ExistingMailboxScopeChangeException>()
+        }
+
+        assertThat(testSubject.findById(account.id)).isEqualTo(account)
+        assertThat(accountStorage.savedAccounts).isEmpty()
+        assertThat(accountStorage.accounts).containsExactly(account)
+    }
+
+    @Test
+    fun `a blank EXTERNAL username binds the certificate alias and mode to the mailbox`() {
+        val account = createFakeAccount("Certificate mailbox").run {
+            copy(
+                incomingServerSettings = incomingServerSettings.copy(
+                    type = "imap", username = "", authenticationType = AuthType.EXTERNAL,
+                    clientCertificateAlias = "synthetic-original",
+                ),
+                isFinishedSetup = true,
+            )
+        }
+        accountStorage.accounts.add(account)
+        val current = account.incomingServerSettings
+
+        for (replacement in listOf(
+            current.copy(clientCertificateAlias = "synthetic-different"),
+            current.copy(authenticationType = AuthType.PLAIN),
+        )) {
+            assertFailure {
+                testSubject.updateSync(account.id) { it.copy(incomingServerSettings = replacement) }
+            }.isInstanceOf<ExistingMailboxScopeChangeException>()
+        }
+
+        assertThat(testSubject.findById(account.id)).isEqualTo(account)
+        assertThat(accountStorage.savedAccounts).isEmpty()
+    }
+
+    @Test
+    fun `an explicit EXTERNAL authorization identity permits rotating the certificate`() {
+        val account = createFakeAccount("Explicit certificate mailbox").run {
+            copy(
+                incomingServerSettings = incomingServerSettings.copy(
+                    type = "imap", username = "synthetic-explicit", authenticationType = AuthType.EXTERNAL,
+                    clientCertificateAlias = "synthetic-original",
+                ),
+                isFinishedSetup = true,
+            )
+        }
+        accountStorage.accounts.add(account)
+        val updatedSettings = account.incomingServerSettings.copy(clientCertificateAlias = "synthetic-replacement")
+
+        val saved = testSubject.updateSync(account.id) { it.copy(incomingServerSettings = updatedSettings) }
+
+        assertThat(saved?.incomingServerSettings).isEqualTo(updatedSettings)
+        assertThat(accountStorage.savedAccounts.single().incomingServerSettings).isEqualTo(updatedSettings)
+    }
+
+    @Test
+    fun `manual namespace prefixes remain exact even if the account is temporarily unfinished`() {
+        val account = createFakeAccount("Pending removal").run {
+            copy(
+                isFinishedSetup = false,
+                incomingServerSettings = incomingServerSettings.copy(
+                    type = "imap", extra = mapOf("autoDetectNamespace" to "false"),
+                ),
+            )
+        }
+        accountStorage.accounts.add(account)
+
+        assertFailure {
+            testSubject.updateSync(account.id) {
+                val changed = it.incomingServerSettings.copy(
+                    extra = mapOf("autoDetectNamespace" to "false", "pathPrefix" to ""),
+                )
+                it.copy(incomingServerSettings = changed)
+            }
+        }.isInstanceOf<ExistingMailboxScopeChangeException>()
+
+        assertThat(testSubject.findById(account.id)).isEqualTo(account)
+        assertThat(accountStorage.savedAccounts).isEmpty()
+    }
+
+    @Test
+    fun `new setup can persist its endpoint and finalize with same mailbox credential and client changes`() = runTest {
+        val newAccount = createFakeAccount("New setup").run {
+            copy(
+                isFinishedSetup = false,
+                incomingServerSettings = incomingServerSettings.copy(
+                    type = "imap", host = "MAIL.example.invalid", port = 993, username = "synthetic-user",
+                    extra = mapOf("autoDetectNamespace" to "true", "pathPrefix" to "inactive-old"),
+                ),
+            )
+        }
+        testSubject.create(newAccount)
+        val before = checkNotNull(testSubject.findById(newAccount.id))
+        val updatedSettings = before.incomingServerSettings.copy(
+            host = "mail.example.invalid",
+            connectionSecurity = ConnectionSecurity.STARTTLS_REQUIRED,
+            authenticationType = AuthType.XOAUTH2,
+            password = "synthetic-replacement",
+            extra = mapOf(
+                "autoDetectNamespace" to "true", "pathPrefix" to "inactive-new", "clientIdPresetKey" to "custom",
+            ),
+        )
+
+        val updated = testSubject.update(newAccount.id) {
+            it.copy(
+                incomingServerSettings = updatedSettings, oAuthState = "synthetic-refreshed", isFinishedSetup = true,
+            )
+        }
+
+        assertThat(updated?.isFinishedSetup).isEqualTo(true)
+        assertThat(testSubject.findById(newAccount.id)?.incomingServerSettings).isEqualTo(updatedSettings)
+        assertThat(testSubject.findById(newAccount.id)?.oAuthState).isEqualTo("synthetic-refreshed")
+        assertThat(accountStorage.savedAccounts.size).isEqualTo(2)
+    }
 
     @Test
     fun `failed imported account save does not publish it to the account cache`() = runTest {

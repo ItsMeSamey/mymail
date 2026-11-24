@@ -10,9 +10,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
+import app.smallthings.email.core.android.account.ExistingMailboxScopeChangeException
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.legacy.account.captureIncomingMailboxScope
 import app.smallthings.email.legacy.preferences.ImportedAccountPublisher
 
 @Suppress("TooManyFunctions")
@@ -115,8 +117,13 @@ internal class DefaultLegacyAccountManager(
         val (savedAccount, isDisplayCountChanged) = synchronized(accountLock) {
             loadAccountsIfNeeded()
             val previousAccount = accountCache.findById(accountId)
+            val previousMailbox = previousAccount?.incomingServerSettings?.captureIncomingMailboxScope()
             val account = createAccount(previousAccount) ?: return null
             require(account.id == accountId) { "Account ID must not change: $accountId -> ${account.id}" }
+            // Folders, cached messages, and pending commands are tied to this account's original mailbox.
+            if (previousMailbox?.invoke(account.incomingServerSettings) == false) {
+                throw ExistingMailboxScopeChangeException()
+            }
 
             val assignedAccount = ensureAssignedAccountNumber(account)
             accountStorage.save(assignedAccount, pendingFolderSettings)
