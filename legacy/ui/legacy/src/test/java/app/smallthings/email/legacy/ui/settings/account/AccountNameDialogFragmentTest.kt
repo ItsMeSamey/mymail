@@ -15,6 +15,7 @@ import app.smallthings.email.legacy.ui.base.R as BaseR
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -41,15 +42,14 @@ import smallthingz.ui.components.NativeMaterialButtonView
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class AccountNameDialogFragmentTest {
-    private lateinit var controller: ActivityController<AppCompatActivity>
+    private lateinit var controller: ActivityController<ThemedActivity>
     private val activity get() = controller.get()
     private val fragments get() = activity.supportFragmentManager
     private val target get() = fragments.findFragmentByTag(TARGET) as Target
 
     @Before
     fun setUp() {
-        controller = Robolectric.buildActivity(AppCompatActivity::class.java)
-        activity.setTheme(R.style.Theme_Legacy_Test)
+        controller = Robolectric.buildActivity(ThemedActivity::class.java)
         controller.setup().visible().windowFocusChanged(true)
         fragments.beginTransaction().add(Target(), TARGET).commitNow()
     }
@@ -76,7 +76,7 @@ class AccountNameDialogFragmentTest {
         assertEquals(254, input.text.length)
         assertTrue(button(dialog, android.R.string.ok, BaseR.string.okay_action).isEnabled)
         assertTrue(button(dialog, android.R.string.cancel, BaseR.string.cancel_action).performClick())
-        fragments.executePendingTransactions()
+        awaitDialogResult()
         assertEquals(initial, target.name.text)
         assertEquals(0, writes)
         dialog = openDialog()
@@ -84,7 +84,7 @@ class AccountNameDialogFragmentTest {
         assertEquals(initial, input.text.toString())
         input.setText("Renamed account")
         assertTrue(button(dialog, android.R.string.ok, BaseR.string.okay_action).performClick())
-        fragments.executePendingTransactions()
+        awaitDialogResult()
         assertEquals("Renamed account", target.name.text)
         assertEquals(1, writes)
     }
@@ -133,11 +133,24 @@ class AccountNameDialogFragmentTest {
             .filterIsInstance<NativeMaterialButtonView>().single { it.label.getText() in labels }
     }
 
+    private fun awaitDialogResult() {
+        // Dialog posts onDismiss before FragmentManager removes the fragment.
+        runWindowTasksUntil { fragments.findFragmentByTag(DIALOG) == null }
+        assertNull("Dialog must deliver its dismissal before checking persistence", fragments.findFragmentByTag(DIALOG))
+    }
+
     private fun runWindowTasksUntil(ready: () -> Boolean) {
         val main = shadowOf(Looper.getMainLooper())
         repeat(32) {
             if (ready()) return
             main.runOneTask()
+        }
+    }
+
+    class ThemedActivity : AppCompatActivity() {
+        override fun onCreate(savedInstanceState: Bundle?) {
+            setTheme(R.style.Theme_Legacy_Test)
+            super.onCreate(savedInstanceState)
         }
     }
 
