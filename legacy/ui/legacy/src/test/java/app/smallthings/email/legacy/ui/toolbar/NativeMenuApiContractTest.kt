@@ -8,6 +8,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import app.smallthings.email.legacy.ui.R
@@ -37,6 +38,7 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeCenteredTopBarLayout
+import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
@@ -218,6 +220,7 @@ class NativeMenuApiContractTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowComposerKeepsTheTitleAndActionsReadableWithoutReplacingThem() {
         toolbar.title = "Compose"
         toolbar.navigationIcon = ColorDrawable(Color.WHITE)
@@ -228,6 +231,7 @@ class NativeMenuApiContractTest {
         toolbar.bindMenu(menu)
         val content = toolbar.getChildAt(0) as NativeCenteredTopBarLayout
         val heading = content.titleView
+        val title = (heading as LinearLayout).getChildAt(0) as ParagraphView
         val actions = content.actionView
         val attachment = toolbar.findViewById<View>(R.id.add_attachment)
         val send = toolbar.findViewById<View>(R.id.send)
@@ -238,7 +242,12 @@ class NativeMenuApiContractTest {
         assertTrue(heading.top < actions.bottom)
 
         layout(toolbar, dp(224))
-        assertTrue(heading.top >= actions.bottom)
+        assertTrue(
+            "The native title (preferred width=${title.maxIntrinsicTextWidth()}) needs a row below " +
+                "the actions (width=${actions.width}, bottom=${actions.bottom}) at ${toolbar.width}px",
+            heading.top >= actions.bottom,
+        )
+        assertTrue(!checkNotNull(title.currentParagraph).didExceedMaxLines)
         assertTrue(toolbar.height > regularHeight && heading.bottom <= toolbar.height)
         assertTrue(heading.width >= dp(72))
         assertTrue(content.navigationView.right <= actions.left)

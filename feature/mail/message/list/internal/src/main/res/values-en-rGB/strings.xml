@@ -10,7 +10,7 @@
     <string name="setup_archive_folder_dialog_create_new_folder">Create new folder</string>
     <string name="setup_archive_folder_dialog_done">Done</string>
     <string name="setup_archive_folder_dialog_cancel">Cancel</string>
-    <string name="setup_archive_folder_dialog_create_and_set_new_folder"><![CDATA[Create &amp; set new folder]]></string>
+    <string name="setup_archive_folder_dialog_create_and_set_new_folder"><![CDATA[Create & set new folder]]></string>
     <string name="setup_archive_folder_set_archive_error_account_not_found">Couldn\'t find an account associated to the \'%1$s\' UUID</string>
     <string name="setup_archive_folder_unhandled_error">Unhandled error: %1$s</string>
     <string name="setup_archive_folder_create_archive_folder_syncing">Syncing…</string>

@@ -13,7 +13,7 @@
     <string name="setup_archive_folder_dialog_email_can_not_be_archived">Το email δεν μπορεί να αρχειοθετηθεί</string>
     <string name="setup_archive_folder_dialog_configure_archive_folder">Διαμορφώστε το φάκελο αρχειοθέτησης τώρα</string>
     <string name="setup_archive_folder_dialog_error_retrieve_folders">Ουπς, προέκυψε κάποιο πρόβλημα κατά την ανάκτηση των φακέλων του λογαριασμού!</string>
-    <string name="setup_archive_folder_dialog_create_and_set_new_folder"><![CDATA[Δημιουργία &amp; ρύθμιση νέου φακέλου]]></string>
+    <string name="setup_archive_folder_dialog_create_and_set_new_folder"><![CDATA[Δημιουργία & ρύθμιση νέου φακέλου]]></string>
     <string name="setup_archive_folder_set_archive_error_account_not_found">Δεν βρέθηκε λογαριασμός που να σχετίζεται με το \'%1$s\' UUID</string>
     <string name="setup_archive_folder_unhandled_error">Μη αντιμετωπίσιμο σφάλμα: %1$s</string>
     <string name="setup_archive_folder_create_archive_folder_local_folder_created">Δημιουργήθηκε τοπικός φάκελος. Ξεκινά ο συγχρονισμός…</string>
