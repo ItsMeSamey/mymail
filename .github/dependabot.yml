@@ -7,7 +7,7 @@ updates:
   # Dependabot does not support GitHub composite actions by default (.github/actions)
   # so we need to add the folder by hand to the directories entry.
   - package-ecosystem: "github-actions"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     directories:
       - "/"
       - "/.github/actions/*"
@@ -27,7 +27,7 @@ updates:
         patterns:
           - "*"
   - package-ecosystem: "gradle"
-    open-pull-requests-limit: 20
+    open-pull-requests-limit: 0
     directory: "/"
     registries:
       - mozilla-maven
@@ -45,7 +45,7 @@ updates:
     ignore:
       - dependency-name: "gradle"
   - package-ecosystem: pip
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     directories:
       - "/scripts/*"
     schedule:
