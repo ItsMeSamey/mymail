@@ -1,6 +1,28 @@
 # Current fork status
 
 Email remains **0.1.0**, version code **4**. The installed optimized FOSS
+debug app was built from `85a216f64d29`. Its signed APK is **13,218,863 bytes**.
+CM received an in-place update with its signer, UID, original first-install
+record and data directories preserved. The personal app was not launched for QA.
+
+Account settings now has a centered avatar, separate color and edit actions,
+roomy mode choices and consistent editor padding. Mail and Privacy contain
+their related settings; removal is a toolbar action with confirmation.
+Manage Folders and Agent access use the shared theme. Opening the active mail
+marks it read while preloaded neighbors remain unread and manual unread wins.
+
+The candidate passed 203 focused JVM cases and an overlapping 13-case avatar
+follow-up. Physical DC checks covered the actual settings routes, editor and
+destructive-action cancellation, and selected-versus-preloaded read state.
+DC's Android 16 accessibility color inversion prevented a normal light-palette
+capture; that device preference was preserved. No new speed benchmark is claimed.
+
+The [account settings verification](account-settings-avatar-access.md) records
+exact revisions, artifacts, tests and the light-capture limitation.
+
+## Previous menu, search and reader follow-up
+
+Email remains **0.1.0**, version code **4**. The installed optimized FOSS
 debug app was built from `1c82d8d92249`; its production changes are
 `d7726f8230a7`. Later changes add test diagnostics and verification records.
 
