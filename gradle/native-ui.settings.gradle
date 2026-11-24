@@ -2,8 +2,8 @@ import groovy.json.JsonSlurper
 import groovy.io.FileType
 import java.security.MessageDigest
 
-def pinFile = new File(settingsDir, 'third_party/native-ui/source.json')
-def pin = new JsonSlurper().parse(pinFile)
+def pinFile = layout.settingsDirectory.file('third_party/native-ui/source.json')
+def pin = new JsonSlurper().parseText(providers.fileContents(pinFile).asText.get())
 if (pin.schema != 1 || !(pin.files instanceof Map) || !(pin.base_commit ==~ /[0-9a-f]{40}/)) {
     throw new GradleException('Invalid native-ui source pin.')
 }
