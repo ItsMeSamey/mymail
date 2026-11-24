@@ -251,9 +251,9 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     fun reopenedLegacyDraftGetsOneSourceRevisionAndCleanupAfterHandoff() {
         controller.stop()
         val id = saveDraft("Legacy draft")
-        val uid = requireNotNull(store.getMessageServerId(id))
+        val uid = kotlin.requireNotNull(store.getMessageServerId(id))
         val first = controller.loadDraftForEditing(accountId, draftsFolderId, uid)
-        val revision = requireNotNull(first.loadedDraftRevision)
+        val revision = kotlin.requireNotNull(first.loadedDraftRevision)
         assertEquals(revision, controller.loadDraftForEditing(accountId, draftsFolderId, uid).loadedDraftRevision)
         assertNull(controller.loadMessage(accountId, draftsFolderId, uid).loadedDraftRevision)
         assertEquals(1L, count("compose_draft_revision"))
@@ -270,8 +270,8 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     fun editAfterReopeningInvalidatesLoadedDraftCleanupAuthority() {
         controller.stop()
         val id = saveDraft("Previously downloaded")
-        val uid = requireNotNull(store.getMessageServerId(id))
-        val revision = requireNotNull(controller.loadDraftForEditing(accountId, draftsFolderId, uid).loadedDraftRevision)
+        val uid = kotlin.requireNotNull(store.getMessageServerId(id))
+        val revision = kotlin.requireNotNull(controller.loadDraftForEditing(accountId, draftsFolderId, uid).loadedDraftRevision)
         assertEquals(id, saveDraft("Replacement revision", id))
         val action = controller.prepareComposerSend(accountId, "previous-editor", "session", id, revision)
         assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Original edit"), null))
@@ -284,9 +284,9 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     fun changingMimeBytesInPlaceAfterReopenPreservesTheUpdatedDraft() {
         controller.stop()
         val id = saveDraft("Edited in place")
-        val uid = requireNotNull(store.getMessageServerId(id))
+        val uid = kotlin.requireNotNull(store.getMessageServerId(id))
         val original = controller.loadDraftForEditing(accountId, draftsFolderId, uid)
-        val revision = requireNotNull(original.loadedDraftRevision)
+        val revision = kotlin.requireNotNull(original.loadedDraftRevision)
         val action = controller.prepareComposerSend(accountId, "old-content", "editor", id, revision)
         assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Outgoing"), null))
         localStore.database.execute(true) { db ->
@@ -298,7 +298,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertTrue(controller.finishComposerSend(accountId, action.id))
         val updated = controller.loadDraftForEditing(accountId, draftsFolderId, uid)
         assertEquals(original.messagePartId, updated.messagePartId)
-        assertNotEquals(revision, requireNotNull(updated.loadedDraftRevision))
+        assertNotEquals(revision, kotlin.requireNotNull(updated.loadedDraftRevision))
         assertEquals("Changed MIME bytes", updated.body.inputStream.bufferedReader().use { it.readText() })
         assertNoTransport()
     }
@@ -307,7 +307,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     fun partialOrWrongFolderCannotGrantDraftCleanupAuthority() {
         controller.stop()
         val id = saveDraft("Unfinished")
-        val uid = requireNotNull(store.getMessageServerId(id))
+        val uid = kotlin.requireNotNull(store.getMessageServerId(id))
         account = account.copy(draftsFolderId = null)
         assertNull(controller.loadDraftForEditing(accountId, draftsFolderId, uid).loadedDraftRevision)
         account = account.copy(draftsFolderId = draftsFolderId)
@@ -320,7 +320,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     @Test
     fun acknowledgedSendPreservesRevisionEditedBeforeCleanup() {
         controller.stop()
-        val draftId = requireNotNull(controller.saveComposerDraft(accountId, mail("Original"), null, null, "revision"))
+        val draftId = kotlin.requireNotNull(controller.saveComposerDraft(accountId, mail("Original"), null, null, "revision"))
         val prepared = controller.prepareComposerSend(accountId, "action", "session", draftId, "revision")
         assertTrue(controller.queueComposerSend(accountId, prepared.id, prepared.session, mail("Original"), null))
         assertEquals(draftId, controller.saveComposerDraft(accountId, mail("New revision"), draftId, null, "replacement"))
@@ -332,13 +332,18 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     @Test
     fun pendingReplacementWithBoundServerUidPreservesDraftAndCleanupDebt() {
         controller.stop()
-        val draft = requireNotNull(controller.saveComposerDraft(accountId, mail("Source"), null, null, "source generation"))
+        val predecessor = remoteDraft(draftsFolderId, "Previous draft", "41")
+        val source = draftMessage("Source")
+        val draft = kotlin.requireNotNull(controller.saveComposerDraft(accountId, source, null, null, "source generation"))
+        val uploadUid = kotlin.requireNotNull(store.getMessageServerId(draft))
         val action = controller.prepareComposerSend(accountId, "send", "editor", draft, "source generation")
         assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Outgoing"), null))
         localStore.database.execute(true) { db ->
-            db.execSQL("UPDATE messages SET uid = ? WHERE id = ?", arrayOf("acknowledged-server-uid", draft))
+            db.execSQL("UPDATE messages SET uid = ? WHERE id = ?", arrayOf<Any>("acknowledged-server-uid", draft))
         }
-        localStore.addPendingCommand(MessagingControllerCommands.PendingReplace.create(draftsFolderId, draft, draft + 100))
+        localStore.addPendingCommand(PendingReplace.create(
+            draftsFolderId, draft, predecessor, uploadUid, source.messageId, loadDraft(predecessor).messageId,
+        ))
         assertFalse(controller.finishComposerSend(accountId, action.id))
         assertEquals("Source", loadDraft(draft).subject)
         assertEquals("queued", controller.composerRecovery(accountId, action.id).single().state)
@@ -967,7 +972,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         account = account.copy(isUploadSentMessages = false)
         val id = controller.queueMessageForSending(accountId, mail("Owner must finish"), null)
         val folder = outboxManager.getOutboxFolderIdSync(accountId, false)
-        val ref = requireNotNull(localStore.getFolder(folder).getMessage(id)).makeMessageReference()
+        val ref = kotlin.requireNotNull(localStore.getFolder(folder).getMessage(id)).makeMessageReference()
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         doAnswer {
@@ -993,7 +998,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             second.putBackground("synthetic delete barrier", null) { deletionFinished.countDown() }
             assertTrue(deletionFinished.await(10, TimeUnit.SECONDS))
             assertEquals("Owner must finish", messageSubject(id))
-            assertFalse(second.isMessageSuppressed(requireNotNull(localStore.getFolder(folder).getMessage(id))))
+            assertFalse(second.isMessageSuppressed(kotlin.requireNotNull(localStore.getFolder(folder).getMessage(id))))
             verify(notifications).showSendFailedNotification(eq(accountId), argThat {
                 this is OutboxDeliveryException && status == OutboxDeliveryStatus.SENDING
             })
@@ -1090,7 +1095,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val folder = remoteDrafts()
         val old = remoteDraft(folder, "old", "41")
         val new = draftReplacement(folder, "new", old, legacyPayload = true)
-        val localUid = requireNotNull(store.getMessageServerId(new))
+        val localUid = kotlin.requireNotNull(store.getMessageServerId(new))
         val mailbox = fakeDraftMailbox("old" to "41")
         val listener = mock<MessagingListener>()
         controller.addListener(listener)
@@ -1187,7 +1192,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     fun prepatchSupersededAppendReconcilesItsAcceptedRemoteDraft() {
         val folder = remoteDrafts()
         val first = localDraft(folder, "first")
-        val firstUid = requireNotNull(store.getMessageServerId(first))
+        val firstUid = kotlin.requireNotNull(store.getMessageServerId(first))
         localStore.addPendingCommand(PendingAppend.create(folder, firstUid))
         val newest = draftReplacement(folder, "newest", first)
         localStore.getFolder(folder).getMessage(first)!!.delete() // prepatch tombstone cleared the payload
@@ -1336,14 +1341,14 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val folder = remoteDrafts()
         val old = remoteDraft(folder, "old", "41")
         val new = draftReplacement(folder, "new", old)
-        val uid = requireNotNull(store.getMessageServerId(new))
+        val uid = kotlin.requireNotNull(store.getMessageServerId(new))
         val unrelatedUid = uid + "-unrelated"
         fakeDraftMailbox("old" to "41")
         whenever(backend.findDraftByMessageId(DRAFT_SERVER_FOLDER, draftIdentity("new"))).thenAnswer {
             // Simulate the same numeric row ID now referring to a different local revision.
             localStore.database.execute(true) {
                 it.execSQL("UPDATE messages SET uid = ?, message_id = ? WHERE id = ?",
-                    arrayOf(unrelatedUid, draftIdentity("unrelated"), new))
+                    arrayOf<Any>(unrelatedUid, draftIdentity("unrelated"), new))
             }
             "42"
         }
@@ -1363,14 +1368,14 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val old = remoteDraft(folder, "old", "41")
         val new = draftReplacement(folder, "new", old)
         val queued = localStore.pendingCommands.single() as PendingReplace
-        val uid = requireNotNull(store.getMessageServerId(new))
+        val uid = kotlin.requireNotNull(store.getMessageServerId(new))
         assertEquals(uid, queued.uploadLocalUid)
         assertEquals(draftIdentity("new"), queued.uploadMessageIdentity)
         assertEquals(draftIdentity("old"), queued.deleteMessageIdentity)
         val unrelatedUid = uid + "-unrelated"
         localStore.database.execute(true) {
             it.execSQL("UPDATE messages SET uid = ?, message_id = ? WHERE id = ?",
-                arrayOf(unrelatedUid, draftIdentity("unrelated"), new))
+                arrayOf<Any>(unrelatedUid, draftIdentity("unrelated"), new))
         }
 
         controller.processPendingCommandsSynchronous(accountId)
@@ -1389,7 +1394,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         account = account.copy(trashFolderId = trash)
         val old = remoteDraft(folder, "old", "41")
         val discarded = draftReplacement(folder, "discarded", old)
-        val discardedUid = requireNotNull(store.getMessageServerId(discarded))
+        val discardedUid = kotlin.requireNotNull(store.getMessageServerId(discarded))
         val mailbox = fakeDraftMailbox("old" to "41")
         controller.runLocalMessageTransaction(accountId) {
             controller.applyLocalMessageAction(accountId, folder, discardedUid, MessagingController.LocalMessageAction.TRASH)
@@ -1454,7 +1459,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val finishAppend = CountDownLatch(1)
         whenever(backend.uploadMessage(eq(DRAFT_SERVER_FOLDER), any())).thenAnswer {
             val message = it.getArgument<Message>(1)
-            val identity = requireNotNull(message.messageId)
+            val identity = kotlin.requireNotNull(message.messageId)
             val uid = when (identity) {
                 draftIdentity("first") -> {
                     enteredAppend.countDown()
