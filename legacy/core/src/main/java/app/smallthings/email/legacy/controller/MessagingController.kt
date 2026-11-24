@@ -1419,13 +1419,20 @@ class MessagingController internal constructor(
     fun sendMessage(
         accountId: AccountId, message: Message, plaintextSubject: String?,
         listener: MessagingListener?,
-    ) {
+    ): Boolean {
         try {
             queueMessageForSending(accountId, message, plaintextSubject)
+        } catch (e: Exception) {
+            logger.error(TAG, e) { "Unable to queue message in Outbox" }
+            return false
+        }
+        // The Outbox transaction has committed. A later scan can deliver it if scheduling fails.
+        try {
             sendPendingMessages(accountId, listener)
         } catch (e: Exception) {
-            logger.error(TAG, e) { "Error sending message" }
+            logger.warn(TAG, e) { "Message queued but delivery scheduling failed" }
         }
+        return true
     }
 
     /** Saves to the normal Outbox. The caller schedules delivery after its transaction commits. */

@@ -518,6 +518,196 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         }
     }
 
+    @Test
+    fun failedOutboxWriteKeepsEditedDraftAndDoesNotMarkItReplied() {
+        val controller = start()
+        val activity = controller.get()
+        sessions.single().local(complete())
+        sessions.single().decoded(viewInfo("existing draft"))
+        body(activity).setText("existing draft with unsaved changes")
+        org.robolectric.util.ReflectionHelpers.setField(activity, "relatedMessageReference", reference)
+        org.robolectric.util.ReflectionHelpers.setField(activity, "relatedFlag", Flag.ANSWERED)
+        whenever(mail.sendMessage(eq(accountId), any(), isNull(), isNull())).thenReturn(false, true)
+
+        activity.performSendAfterChecks()
+        drainTasks()
+        assertFalse(activity.isFinishing)
+        assertEquals("existing draft with unsaved changes", body(activity).text.toString())
+        verify(mail, never()).deleteDraftSkippingTrashFolder(any(), any())
+        verify(mail, never()).setFlag(accountId, reference.folderId, reference.uid, Flag.ANSWERED, true)
+
+        activity.performSendAfterChecks()
+        drainTasks()
+        assertTrue(activity.isFinishing)
+        verify(mail, times(2)).sendMessage(eq(accountId), any(), isNull(), isNull())
+        verify(mail).setFlag(accountId, reference.folderId, reference.uid, Flag.ANSWERED, true)
+        verify(mail).deleteDraftSkippingTrashFolder(accountId, 42L)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun rotationDuringQueueHandoffConsumesOriginalResultWithoutEnqueuingAgain() {
+        val controller = start()
+        val activity = controller.get()
+        sessions.single().local(complete())
+        sessions.single().decoded(viewInfo("ready to send"))
+        val result = viewInfo("ready to send").message as MimeMessage
+        whenever(mail.sendMessage(eq(accountId), same(result), isNull(), isNull())).thenReturn(true)
+        val scheduler = Robolectric.getBackgroundThreadScheduler()
+        scheduler.pause()
+        try {
+            activity.performSendAfterChecks()
+            // End the worker at the builder/result boundary, leaving the real Outbox worker queued across recreation.
+            val builder = org.robolectric.util.ReflectionHelpers.getField<app.smallthings.email.legacy.message.MessageBuilder>(
+                activity, "currentMessageBuilder",
+            )
+            builder.detachCallback()
+            activity.onMessageBuildSuccess(result, false)
+            assertFalse(activity.isFinishing)
+            verify(mail, never()).deleteDraftSkippingTrashFolder(any(), any())
+            controller.recreate()
+            controller.get().performSendAfterChecks()
+            drainTasks()
+            assertTrue(controller.get().isFinishing)
+            verify(mail).sendMessage(eq(accountId), same(result), isNull(), isNull())
+            verify(mail).deleteDraftSkippingTrashFolder(accountId, 42L)
+        } finally {
+            scheduler.unPause()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun sendBuildKeepsOriginalAccountAndDraftAcrossAccountChoiceBackAndRotation() {
+        val controller = start()
+        val activity = controller.get()
+        sessions.single().local(complete())
+        sessions.single().decoded(viewInfo("edited in the original account"))
+        val alternate = account.copy(id = AccountIdFactory.create())
+        whenever(mail.sendMessage(eq(accountId), any(), isNull(), isNull())).thenReturn(true)
+
+        val scheduler = Robolectric.getBackgroundThreadScheduler()
+        scheduler.pause()
+        try {
+            activity.performSendAfterChecks()
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(
+                activity, "onAccountChosen",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                    app.smallthings.email.core.android.account.LegacyAccount::class.java, alternate,
+                ),
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(Identity::class.java, identity),
+            )
+            activity.onBackPressedDispatcher.onBackPressed()
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            assertFalse(activity.isFinishing)
+            assertNoWrites()
+
+            controller.recreate()
+            controller.get().performSendAfterChecks()
+            drainTasks()
+
+            verify(mail).sendMessage(eq(accountId), any(), isNull(), isNull())
+            verify(mail, never()).sendMessage(eq(alternate.id), any(), anyOrNull(), anyOrNull())
+            verify(mail).deleteDraftSkippingTrashFolder(accountId, 42L)
+            verify(mail, never()).deleteDraft(any(), any())
+            assertTrue(controller.get().isFinishing)
+        } finally {
+            scheduler.unPause()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun explicitDraftSaveClosesOnlyAfterSuccessfulRetry() {
+        val controller = start()
+        val activity = controller.get()
+        sessions.single().local(complete())
+        sessions.single().decoded(viewInfo("original draft"))
+        body(activity).append(" with edits")
+        whenever(mail.saveDraft(eq(accountId), any(), eq(42L), anyOrNull()))
+            .thenReturn(null).thenThrow(IllegalStateException("storage unavailable")).thenReturn(61L)
+
+        repeat(2) {
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            drainTasks()
+            assertFalse(activity.isFinishing)
+            assertEquals("original draft with edits", body(activity).text.toString())
+            verify(mail, never()).deleteDraft(any(), any())
+        }
+        activity.onOptionsItemSelected(menuItem(R.id.save))
+        drainTasks()
+        assertTrue(activity.isFinishing)
+        verify(mail, times(3)).saveDraft(eq(accountId), any(), eq(42L), anyOrNull())
+        verify(mail, never()).sendMessage(any(), any(), anyOrNull(), anyOrNull())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun pendingInitialSaveSurvivesRotationAndSendUsesAcknowledgedDraftId() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_COMPOSE)
+            .putExtra(MessageCompose.EXTRA_ACCOUNT, accountId.toString())
+        val controller = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+        val activity = controller.get()
+        body(activity).setText("first draft")
+        val first = viewInfo("first draft").message as MimeMessage
+        whenever(mail.saveDraft(eq(accountId), same(first), isNull(), isNull())).thenReturn(83L)
+        whenever(mail.sendMessage(eq(accountId), any(), isNull(), isNull())).thenReturn(true)
+
+        val scheduler = Robolectric.getBackgroundThreadScheduler()
+        scheduler.pause()
+        try {
+            activity.onMessageBuildSuccess(first, true)
+            activity.performSendAfterChecks()
+            controller.recreate()
+            controller.get().performSendAfterChecks()
+            drainTasks()
+            assertFalse(controller.get().isFinishing)
+            verify(mail, never()).sendMessage(any(), any(), anyOrNull(), anyOrNull())
+            verify(mail).saveDraft(eq(accountId), same(first), isNull(), isNull())
+
+            controller.get().performSendAfterChecks()
+            drainTasks()
+            assertTrue(controller.get().isFinishing)
+            verify(mail).sendMessage(eq(accountId), any(), isNull(), isNull())
+            verify(mail).deleteDraftSkippingTrashFolder(accountId, 83L)
+        } finally {
+            scheduler.unPause()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun unchangedDraftSurvivesAccountSwitchUntilReplacementIsSaved() {
+        val controller = start()
+        val activity = controller.get()
+        sessions.single().local(complete())
+        sessions.single().decoded(viewInfo("unchanged original"))
+        val alternate = account.copy(id = AccountIdFactory.create())
+        whenever(accounts.findById(alternate.id)).thenReturn(alternate)
+        whenever(mail.saveDraft(eq(alternate.id), any(), isNull(), anyOrNull())).thenReturn(null, 37L)
+
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(
+            activity, "onAccountChosen",
+            org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                app.smallthings.email.core.android.account.LegacyAccount::class.java, alternate,
+            ),
+            org.robolectric.util.ReflectionHelpers.ClassParameter.from(Identity::class.java, identity),
+        )
+        drainTasks()
+        assertFalse(activity.isFinishing)
+        verify(mail, never()).deleteDraft(any(), any())
+
+        controller.recreate()
+        controller.get().onOptionsItemSelected(menuItem(R.id.save))
+        drainTasks()
+        assertTrue(controller.get().isFinishing)
+        verify(mail, times(2)).saveDraft(eq(alternate.id), any(), isNull(), anyOrNull())
+        verify(mail).deleteDraft(accountId, 42L)
+        verify(mail, never()).deleteDraft(eq(alternate.id), any())
+        controller.pause().stop().destroy()
+    }
+
     private fun body(activity: MessageCompose) = activity.findViewById<EditText>(R.id.message_content)
     private fun menuItem(id: Int): android.view.MenuItem = mock { on { itemId } doReturn id }
 

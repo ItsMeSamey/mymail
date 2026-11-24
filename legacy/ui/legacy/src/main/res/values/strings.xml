@@ -233,6 +233,8 @@
 
 
     <string name="message_discarded_toast">Message discarded</string>
+    <string name="message_compose_draft_save_failed">Unable to save draft</string>
+    <string name="message_compose_queue_failed">Unable to add message to Outbox</string>
     <string name="message_saved_toast">Message saved as draft</string>
 
     <string name="global_settings_flag_label">Show stars</string>

@@ -173,7 +173,7 @@ import static app.smallthings.email.feature.notification.api.content.SentFolderN
 @SuppressWarnings("deprecation")
 public class MessageCompose extends BaseActivity implements
     CancelListener, AttachmentDownloadCancelListener, OnFocusChangeListener,
-    OnOpenPgpInlineChangeListener, OnOpenPgpSignOnlyChangeListener, MessageBuilder.Callback,
+    OnOpenPgpInlineChangeListener, OnOpenPgpSignOnlyChangeListener, MessageBuilder.Callback, SaveMessageTask.Callback,
     AttachmentPresenter.AttachmentsChangedListener, OnOpenPgpDisableListener, ComposerDraftDialog.Listener {
 
     private static final String TAG = "MessageCompose";
@@ -210,7 +210,10 @@ public class MessageCompose extends BaseActivity implements
 
     private static final int MSG_PROGRESS_ON = 1;
     private static final int MSG_PROGRESS_OFF = 2;
-    public static final int MSG_SAVED_DRAFT = 4;
+    private static final String STATE_COMPOSE_ACCOUNT = "composeAccount";
+    private static final String STATE_OLD_DRAFT_ACCOUNT = "previousDraftAccount";
+    private static final String STATE_OLD_DRAFT_ID = "previousDraftId";
+    private static final String STATE_FINISH_AFTER_SAVE = "finishAfterSave";
     private static final int MSG_DISCARDED_DRAFT = 5;
 
     private static final int REQUEST_CODE_MASK = 0xFFFF0000;
@@ -313,7 +316,19 @@ public class MessageCompose extends BaseActivity implements
 
     private boolean navigateUp;
 
-    private boolean sendMessageHasBeenTriggered = false;
+    private static final String FRAGMENT_QUEUEING_MESSAGE = "queueingMessage";
+    private SendPreparation buildingSend;
+    private SendMessageTask pendingSend;
+    private SaveMessageTask pendingSave;
+    private DraftKey previousDraft;
+
+    private boolean hasPendingWrite() {
+        return currentMessageBuilder != null || pendingSave != null || isSending();
+    }
+
+    private boolean isSending() {
+        return buildingSend != null || pendingSend != null;
+    }
     private boolean ignoreSentFolderNotAssigned = false;
     private NativeComposerMenu nativeAttachmentMenu;
 
@@ -343,6 +358,24 @@ public class MessageCompose extends BaseActivity implements
         final Intent intent = getIntent();
 
         fetchAccount(intent);
+        if (savedInstanceState != null && savedInstanceState.containsKey(STATE_COMPOSE_ACCOUNT)) {
+            AccountId restored = AccountIdFactory.INSTANCE.of(savedInstanceState.getString(STATE_COMPOSE_ACCOUNT));
+            account = accountManager.findById(restored);
+            if (account == null) {
+                Toast.makeText(this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
+            if (ACTION_EDIT_DRAFT.equals(intent.getAction()) && relatedMessageReference != null &&
+                    !relatedMessageReference.getAccountId().equals(restored)) {
+                relatedMessageReference = null;
+            }
+            if (savedInstanceState.containsKey(STATE_OLD_DRAFT_ACCOUNT)) {
+                previousDraft = new DraftKey(AccountIdFactory.INSTANCE.of(savedInstanceState.getString(STATE_OLD_DRAFT_ACCOUNT)),
+                        savedInstanceState.getLong(STATE_OLD_DRAFT_ID));
+            }
+            finishAfterDraftSaved = savedInstanceState.getBoolean(STATE_FINISH_AFTER_SAVE);
+        }
 
         if (account == null) {
             AccountId defaultAccountId = getDefaultAccountId.invoke();
@@ -600,7 +633,17 @@ public class MessageCompose extends BaseActivity implements
 
         setTitle();
 
-        currentMessageBuilder = (MessageBuilder) getLastCustomNonConfigurationInstance();
+        Object retained = getLastCustomNonConfigurationInstance();
+        if (retained instanceof SendMessageTask) {
+            pendingSend = (SendMessageTask) retained;
+        } else if (retained instanceof SaveMessageTask) {
+            pendingSave = (SaveMessageTask) retained;
+        } else if (retained instanceof SendPreparation) {
+            buildingSend = (SendPreparation) retained;
+            currentMessageBuilder = buildingSend.builder;
+        } else {
+            currentMessageBuilder = (MessageBuilder) retained;
+        }
         setupSentFolderNotFoundDialogResults();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -625,6 +668,11 @@ public class MessageCompose extends BaseActivity implements
             return;
         }
 
+        if (pendingSend != null) {
+            pendingSend.attach(this);
+        } else if (pendingSave != null) {
+            pendingSave.attach(this);
+        }
         // A queued builder result is delivered synchronously. Restore draft ID and editor state first.
         if (currentMessageBuilder != null) {
             if (failInitialDraftLoad()) {
@@ -775,6 +823,8 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     protected void onDestroy() {
+        if (pendingSend != null) pendingSend.detach(this);
+        if (pendingSave != null) pendingSave.detach(this);
         if (messageLoaderHelper != null) {
             if (isChangingConfigurations()) {
                 messageLoaderHelper.onDestroyChangingConfigurations();
@@ -799,7 +849,7 @@ public class MessageCompose extends BaseActivity implements
                 (getChangingConfigurations() & ActivityInfo.CONFIG_ORIENTATION) == ActivityInfo.CONFIG_ORIENTATION;
         boolean isCurrentlyBuildingMessage = currentMessageBuilder != null;
 
-        if (isPausingOnConfigurationChange || isCurrentlyBuildingMessage || isInSubActivity) {
+        if (isPausingOnConfigurationChange || isCurrentlyBuildingMessage || hasPendingWrite() || isInSubActivity) {
             return;
         }
 
@@ -818,6 +868,12 @@ public class MessageCompose extends BaseActivity implements
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
 
+        if (account != null) outState.putString(STATE_COMPOSE_ACCOUNT, account.getId().toString());
+        if (previousDraft != null) {
+            outState.putString(STATE_OLD_DRAFT_ACCOUNT, previousDraft.account.toString());
+            outState.putLong(STATE_OLD_DRAFT_ID, previousDraft.id);
+        }
+        outState.putBoolean(STATE_FINISH_AFTER_SAVE, finishAfterDraftSaved);
         outState.putBoolean(STATE_KEY_SOURCE_MESSAGE_PROCED, relatedMessageProcessed);
         if (draftMessageId != null) {
             outState.putLong(STATE_KEY_DRAFT_ID, draftMessageId);
@@ -840,10 +896,18 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     public Object onRetainCustomNonConfigurationInstance() {
+        if (pendingSend != null) {
+            pendingSend.detach(this);
+            return pendingSend;
+        }
+        if (pendingSave != null) {
+            pendingSave.detach(this);
+            return pendingSave;
+        }
         if (currentMessageBuilder != null) {
             currentMessageBuilder.detachCallback();
         }
-        return currentMessageBuilder;
+        return buildingSend != null ? buildingSend : currentMessageBuilder;
     }
 
     @Override
@@ -950,7 +1014,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void checkToSendMessage() {
-        if (isDraftInitializationPending()) {
+        if (hasPendingWrite() || isDraftInitializationPending()) {
             return;
         }
         if (subjectView.getText().length() == 0 && !alreadyNotifiedUserOfEmptySubject) {
@@ -975,7 +1039,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void checkToSaveDraftAndSave() {
-        if (isDraftInitializationPending()) {
+        if (hasPendingWrite() || isDraftInitializationPending()) {
             return;
         }
         if (!account.hasDraftsFolder()) {
@@ -992,7 +1056,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void checkToSaveDraftImplicitly() {
-        if (account == null || isDraftInitializationPending()) {
+        if (hasPendingWrite() || account == null || isDraftInitializationPending()) {
             return;
         }
         if (!account.hasDraftsFolder()) {
@@ -1013,9 +1077,11 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void performSaveAfterChecks() {
+        if (hasPendingWrite()) return;
         currentMessageBuilder = createMessageBuilder(true);
         if (currentMessageBuilder != null) {
             setProgressBarIndeterminateVisibility(true);
+            showQueueProgress();
             currentMessageBuilder.buildAsync(this);
         }
     }
@@ -1024,9 +1090,7 @@ public class MessageCompose extends BaseActivity implements
         if (account == null || isDraftInitializationPending()) {
             return;
         }
-        if (sendMessageHasBeenTriggered) {
-            return;
-        }
+        if (hasPendingWrite()) return;
 
         if (account.isUploadSentMessages()
             && !ignoreSentFolderNotAssigned && !account.hasSentFolder()) {
@@ -1040,10 +1104,10 @@ public class MessageCompose extends BaseActivity implements
 
         currentMessageBuilder = createMessageBuilder(false);
         if (currentMessageBuilder != null) {
-            sendMessageHasBeenTriggered = true;
-            changesMadeSinceLastSave = false;
+            buildingSend = new SendPreparation(currentMessageBuilder, account.getId(), draftMessageId,
+                    relatedMessageReference, relatedFlag);
             setProgressBarIndeterminateVisibility(true);
-            showEncryptedMessageProgressIndicatorIfNeeded();
+            showQueueProgress();
             currentMessageBuilder.buildAsync(this);
         }
     }
@@ -1075,6 +1139,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void onDiscard() {
+        if (hasPendingWrite()) return;
         if (isDraftInitializationPending()) {
             finish();
             return;
@@ -1130,7 +1195,7 @@ public class MessageCompose extends BaseActivity implements
                             "this is an illegal state!");
                     return;
                 }
-                showEncryptedMessageProgressIndicatorIfNeeded();
+                if (!isSending()) showEncryptedMessageProgressIndicatorIfNeeded();
                 currentMessageBuilder.onActivityResult(requestCode, resultCode, data, this);
                 return;
             }
@@ -1183,10 +1248,11 @@ public class MessageCompose extends BaseActivity implements
 
 
     private boolean canChooseIdentity() {
-        return !isFinishing() && !isDestroyed() && hasWindowFocus() && !isDraftInitializationPending();
+        return !hasPendingWrite() && !isFinishing() && !isDestroyed() && hasWindowFocus() && !isDraftInitializationPending();
     }
 
     private void onAccountChosen(LegacyAccount account, Identity identity) {
+        if (hasPendingWrite()) return;
         if (isDraftInitializationPending()) {
             return;
         }
@@ -1198,27 +1264,15 @@ public class MessageCompose extends BaseActivity implements
                 relatedMessageReference = null;
             }
 
-            // test whether there is something to save
-            if (changesMadeSinceLastSave || (draftMessageId != null)) {
-                final Long previousDraftId = draftMessageId;
-                final AccountId previousAccountId = this.account.getId();
-
-                // make current message appear as new
-                draftMessageId = null;
-
-                // actual account switch
-                this.account = account;
-
-                Log.v(TAG, "Account switch, saving new draft in new account");
-                checkToSaveDraftImplicitly();
-
-                if (previousDraftId != null) {
-                    Log.v(TAG, "Account switch, deleting draft from previous account: %d", previousDraftId);
-
-                    messagingController.deleteDraft(previousAccountId, previousDraftId);
-                }
-            } else {
-                this.account = account;
+            boolean needsReplacement = changesMadeSinceLastSave || draftMessageId != null || previousDraft != null;
+            if (draftMessageId != null) {
+                previousDraft = new DraftKey(this.account.getId(), draftMessageId);
+            }
+            draftMessageId = null;
+            this.account = account;
+            if (previousDraft != null && previousDraft.account.equals(account.getId())) {
+                draftMessageId = previousDraft.id;
+                previousDraft = null;
             }
 
             dismissActiveInAppNotifications();
@@ -1231,7 +1285,9 @@ public class MessageCompose extends BaseActivity implements
             recipientPresenter.onSwitchAccount(this.account);
             quotedMessagePresenter.onSwitchAccount(this.account);
 
-            // not sure how to handle mFolder, mSourceMessage?
+            switchToIdentity(identity);
+            if (needsReplacement) checkToSaveDraftImplicitly();
+            return;
         }
 
         switchToIdentity(identity);
@@ -1368,6 +1424,7 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
+        if (hasPendingWrite()) return true;
         int id = item.getItemId();
         if (isDraftInitializationPending() && id != android.R.id.home) {
             return true;
@@ -1467,6 +1524,7 @@ public class MessageCompose extends BaseActivity implements
 
 
     private void prepareToFinish(boolean shouldNavigateUp) {
+        if (hasPendingWrite()) return;
         if (isDraftInitializationPending()) {
             finish();
             return;
@@ -1803,7 +1861,51 @@ public class MessageCompose extends BaseActivity implements
         quotedMessagePresenter.processDraftMessage(messageViewInfo, k9identity);
     }
 
-    static class SendMessageTask extends AsyncTask<Void, Void, Void> {
+    private static final class DraftKey {
+        final AccountId account;
+        final long id;
+        DraftKey(AccountId account, long id) {
+            this.account = account;
+            this.id = id;
+        }
+    }
+
+    private static final class SendPreparation {
+        final MessageBuilder builder;
+        final AccountId account;
+        final Long draftId;
+        final MessageReference source;
+        final Flag flag;
+
+        SendPreparation(MessageBuilder builder, AccountId account, Long draftId, MessageReference source, Flag flag) {
+            this.builder = builder;
+            this.account = account;
+            this.draftId = draftId;
+            this.source = source;
+            this.flag = flag;
+        }
+    }
+
+    static class SendMessageTask extends AsyncTask<Void, Void, Boolean> {
+        // Accessed only on the main thread; retain a completed result while the Activity is being recreated.
+        private MessageCompose owner;
+        private Boolean accepted;
+
+        void attach(MessageCompose activity) {
+            owner = activity;
+            if (accepted != null) owner.onSendQueued(accepted);
+        }
+
+        void detach(MessageCompose activity) {
+            if (owner == activity) owner = null;
+        }
+
+        @Override
+        protected void onPostExecute(Boolean result) {
+            accepted = result;
+            if (owner != null) owner.onSendQueued(result);
+        }
+
 
         final MessagingController messagingController;
         final AccountId account;
@@ -1828,23 +1930,29 @@ public class MessageCompose extends BaseActivity implements
         }
 
         @Override
-        protected Void doInBackground(Void... params) {
+        protected Boolean doInBackground(Void... params) {
+            if (!messagingController.sendMessage(account, message, plaintextSubject, null)) return false;
             try {
                 contacts.markAsContacted(message.getRecipients(RecipientType.TO));
                 contacts.markAsContacted(message.getRecipients(RecipientType.CC));
                 contacts.markAsContacted(message.getRecipients(RecipientType.BCC));
-                addFlagToReferencedMessage();
             } catch (Exception e) {
                 Log.e(TAG, e, "Failed to mark contact as contacted.");
             }
 
-            messagingController.sendMessage(account, message, plaintextSubject, null);
-            if (draftId != null) {
-                // TODO set draft id to invalid in MessageCompose!
-                messagingController.deleteDraftSkippingTrashFolder(account, draftId);
+            try {
+                addFlagToReferencedMessage();
+            } catch (Exception e) {
+                Log.w(TAG, e, "Unable to mark referenced message after queuing");
             }
-
-            return null;
+            if (draftId != null) {
+                try {
+                    messagingController.deleteDraftSkippingTrashFolder(account, draftId);
+                } catch (Exception e) {
+                    Log.w(TAG, e, "Unable to remove draft after queuing");
+                }
+            }
+            return true;
         }
 
         /**
@@ -1940,28 +2048,106 @@ public class MessageCompose extends BaseActivity implements
                 (currentMessageBuilder instanceof PgpMessageBuilder) ? currentMessageBuilder.getSubject() : null;
 
         if (isDraft) {
-            changesMadeSinceLastSave = false;
+            if (pendingSave != null || isSending()) return;
             currentMessageBuilder = null;
-
-            new SaveMessageTask(messagingController, account.getId(), internalMessageHandler, message, draftMessageId,
-                    plaintextSubject).execute();
-            if (finishAfterDraftSaved) {
-                finish();
-            } else {
-                setProgressBarIndeterminateVisibility(false);
-            }
+            pendingSave = new SaveMessageTask(messagingController, account.getId(), message, draftMessageId, plaintextSubject);
+            pendingSave.attach(this);
+            showQueueProgress();
+            pendingSave.execute();
         } else {
             currentMessageBuilder = null;
-            new SendMessageTask(messagingController, account.getId(), contacts, message,
-                    draftMessageId, plaintextSubject, relatedMessageReference, relatedFlag).execute();
+            if (buildingSend == null || pendingSend != null) return;
+            pendingSend = new SendMessageTask(messagingController, buildingSend.account, contacts, message,
+                    buildingSend.draftId, plaintextSubject, buildingSend.source, buildingSend.flag);
+            buildingSend = null;
+            pendingSend.attach(this);
+            showQueueProgress();
+            pendingSend.execute();
+        }
+    }
+
+    @Override
+    protected void onResumeFragments() {
+        super.onResumeFragments();
+        if (hasPendingWrite()) {
+            showQueueProgress();
+        } else {
+            dismissQueueProgress();
+        }
+    }
+
+    private void showQueueProgress() {
+        FragmentManager manager = getSupportFragmentManager();
+        if (manager.isStateSaved() || manager.findFragmentByTag(FRAGMENT_QUEUEING_MESSAGE) != null) return;
+        ComposeCryptoStatus cryptoStatus = recipientPresenter.getCurrentCachedCryptoStatus();
+        boolean showEncryptionStatus = isSending() && buildingSend != null && cryptoStatus != null && cryptoStatus.isEncryptionEnabled()
+                && !attachmentPresenter.getAttachments().isEmpty();
+        ProgressDialogFragment progress = ProgressDialogFragment.Companion.newInstance(
+                getString(isSending() ? R.string.fetching_attachment_dialog_title_send : R.string.fetching_attachment_dialog_title_save),
+                showEncryptionStatus ? getString(R.string.message_compose_encrypting_message) : null);
+        progress.setCancelable(false);
+        progress.showNow(manager, FRAGMENT_QUEUEING_MESSAGE);
+    }
+
+    private void dismissQueueProgress() {
+        Fragment progress = getSupportFragmentManager().findFragmentByTag(FRAGMENT_QUEUEING_MESSAGE);
+        if (progress instanceof ProgressDialogFragment) {
+            ((ProgressDialogFragment) progress).dismissAllowingStateLoss();
+        }
+    }
+
+    @Override
+    public void onDraftSaved(Long savedId) {
+        pendingSave.detach(this);
+        pendingSave = null;
+        dismissQueueProgress();
+        setProgressBarIndeterminateVisibility(false);
+        if (savedId == null) {
+            changesMadeSinceLastSave = true;
+            finishAfterDraftSaved = false;
+            Toast.makeText(this, R.string.message_compose_draft_save_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        draftMessageId = savedId;
+        changesMadeSinceLastSave = false;
+        releasePreviousDraft();
+        Toast.makeText(this, R.string.message_saved_toast, Toast.LENGTH_LONG).show();
+        if (finishAfterDraftSaved) finish();
+    }
+
+    private void releasePreviousDraft() {
+        DraftKey source = previousDraft;
+        previousDraft = null;
+        if (source == null || (source.account.equals(account.getId()) && Long.valueOf(source.id).equals(draftMessageId))) return;
+        try {
+            messagingController.deleteDraft(source.account, source.id);
+        } catch (Exception e) {
+            Log.w(TAG, e, "Unable to remove previous account draft after handoff");
+        }
+    }
+
+    private void onSendQueued(boolean accepted) {
+        pendingSend.detach(this);
+        pendingSend = null;
+        dismissQueueProgress();
+        setProgressBarIndeterminateVisibility(false);
+        if (accepted) {
+            releasePreviousDraft();
+            draftMessageId = null;
+            changesMadeSinceLastSave = false;
             finish();
+        } else {
+            changesMadeSinceLastSave = true;
+            Toast.makeText(this, R.string.message_compose_queue_failed, Toast.LENGTH_LONG).show();
         }
     }
 
     @Override
     public void onMessageBuildCancel() {
         dismissEncryptedMessageProgressIndicator();
-        sendMessageHasBeenTriggered = false;
+        buildingSend = null;
+        dismissQueueProgress();
         currentMessageBuilder = null;
         setProgressBarIndeterminateVisibility(false);
     }
@@ -1972,7 +2158,8 @@ public class MessageCompose extends BaseActivity implements
         Log.e(TAG, me, "Error sending message");
         Toast.makeText(MessageCompose.this,
                 getString(R.string.send_failed_reason, me.getLocalizedMessage()), Toast.LENGTH_LONG).show();
-        sendMessageHasBeenTriggered = false;
+        buildingSend = null;
+        dismissQueueProgress();
         currentMessageBuilder = null;
         setProgressBarIndeterminateVisibility(false);
     }
@@ -1985,6 +2172,8 @@ public class MessageCompose extends BaseActivity implements
             OpenPgpIntentStarter.startIntentSenderForResult(this, pendingIntent.getIntentSender(), requestCode);
         } catch (SendIntentException e) {
             Log.e(TAG, e, "Error starting pending intent from builder!");
+            onMessageBuildCancel();
+            Toast.makeText(this, R.string.send_failure_subject, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -2365,13 +2554,6 @@ public class MessageCompose extends BaseActivity implements
                     break;
                 case MSG_PROGRESS_OFF:
                     setProgressBarIndeterminateVisibility(false);
-                    break;
-                case MSG_SAVED_DRAFT:
-                    draftMessageId = (Long) msg.obj;
-                    Toast.makeText(
-                            MessageCompose.this,
-                            getString(R.string.message_saved_toast),
-                            Toast.LENGTH_LONG).show();
                     break;
                 case MSG_DISCARDED_DRAFT:
                     Toast.makeText(
