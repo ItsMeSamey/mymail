@@ -100,7 +100,7 @@ class StarCountBehaviorTest {
                 switchHeader("Visual Mail")
                 badge("Visual Mail", count, unread)
                 badge("Work Mail", 0)
-                switchHeader("Visual Mail")
+                switchHeader(string("navigation_drawer_dropdown_avount_view_selection_title"))
                 badge("Inbox", count, unread)
                 setDrawer(false)
             }

@@ -2,6 +2,7 @@ package app.smallthings.email.visual
 
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.legacy.ui.messagelist.MessageListAdapter
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.smallthings.email.core.android.account.SortType
 import org.junit.Test
@@ -26,12 +27,17 @@ class HomeSortOrderBehaviorTest {
                 until("rendered subject at position " + index + " = " + title) {
                     capture.onMain {
                         val list = host.findViewById<RecyclerView>(res("message_list")) ?: return@onMain false
-                        if ((list.adapter?.itemCount ?: 0) < expected.size) return@onMain false
-                        val row = list.findViewHolderForAdapterPosition(index)?.itemView
+                        val adapter = list.adapter as? MessageListAdapter ?: return@onMain false
+                        val positions = (0 until adapter.itemCount).filter { position ->
+                            adapter.getItemById(adapter.getItemId(position)) != null
+                        }
+                        if (positions.size != expected.size) return@onMain false
+                        val position = positions[index]
+                        val row = list.findViewHolderForAdapterPosition(position)?.itemView
                         val titleView = row?.findViewById<View>(titleId)
                         if (titleView != null && visible(titleView) && text(titleView) == title && !list.isAnimating &&
                             !list.isComputingLayout && !list.hasPendingAdapterUpdates()) return@onMain true
-                        list.scrollToPosition(index)
+                        if (row == null || titleView?.let(::visible) != true) list.scrollToPosition(position)
                         false
                     }
                 }
