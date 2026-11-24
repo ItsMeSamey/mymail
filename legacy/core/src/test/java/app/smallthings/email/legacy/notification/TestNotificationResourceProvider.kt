@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.notification
 
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
 import android.graphics.Bitmap
 import app.smallthings.email.legacy.mail.Address
 
@@ -67,6 +68,8 @@ class TestNotificationResourceProvider : NotificationResourceProvider {
     override fun noSender(): String = "No sender"
 
     override fun sendFailedTitle(): String = "Failed to send some messages"
+    override fun outboxDeliveryTitle(): String = "Outbox delivery"
+    override fun outboxDeliveryMessage(status: OutboxDeliveryStatus): String = status.name
 
     override fun sendingMailTitle(): String = "Sending mail"
 

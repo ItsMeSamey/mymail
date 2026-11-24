@@ -11,6 +11,7 @@ import assertk.assertions.prop
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.legacy.mail.DefiniteSubmissionFailureException
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.MissingCapabilityException
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -625,9 +626,77 @@ class SmtpTransportTest {
         val server = createServerAndSetupForPlainAuthentication()
         val transport = startServerAndCreateSmtpTransport(server)
 
-        transport.sendMessage(message)
+        assertFailure {
+            transport.sendMessage(message)
+        }.isInstanceOf<DefiniteSubmissionFailureException>()
 
         server.verifyConnectionNeverCreated()
+    }
+
+    @Test
+    fun `DATA must receive 354 before message bytes are written`() {
+        val server = createServerAndSetupForPlainAuthentication().apply {
+            expect("MAIL FROM:<user@localhost>")
+            output("250 OK")
+            expect("RCPT TO:<user2@localhost>")
+            output("250 OK")
+            expect("DATA")
+            output("250 Unexpected positive reply")
+            expect("QUIT")
+            output("221 BYE")
+            closeConnection()
+        }
+        val transport = startServerAndCreateSmtpTransport(server)
+
+        assertFailure {
+            transport.sendMessage(createDefaultMessage())
+        }.isInstanceOf<DefiniteSubmissionFailureException>()
+        server.verifyInteractionCompleted()
+    }
+
+    @Test
+    fun `unexpected continuation after DATA terminator leaves delivery unconfirmed`() {
+        val server = createServerAndSetupForPlainAuthentication().apply {
+            expect("MAIL FROM:<user@localhost>")
+            output("250 OK")
+            expect("RCPT TO:<user2@localhost>")
+            output("250 OK")
+            expect("DATA")
+            output("354 Deliver the data")
+            expect("[message data]")
+            expect(".")
+            output("354 Unexpected continuation")
+            expect("QUIT")
+            output("221 BYE")
+            closeConnection()
+        }
+        val transport = startServerAndCreateSmtpTransport(server)
+
+        assertFailure {
+            transport.sendMessage(createDefaultMessage())
+        }.isInstanceOf<MessagingException>().hasMessage("SMTP delivery could not be confirmed")
+        server.verifyInteractionCompleted()
+    }
+
+    @Test
+    fun `connection closing after DATA terminator leaves delivery unconfirmed`() {
+        val server = createServerAndSetupForPlainAuthentication().apply {
+            expect("MAIL FROM:<user@localhost>")
+            output("250 OK")
+            expect("RCPT TO:<user2@localhost>")
+            output("250 OK")
+            expect("DATA")
+            output("354 Deliver the data")
+            expect("[message data]")
+            expect(".")
+            closeConnection()
+        }
+        val transport = startServerAndCreateSmtpTransport(server)
+
+        assertFailure {
+            transport.sendMessage(createDefaultMessage())
+        }.isInstanceOf<MessagingException>().hasMessage("SMTP delivery could not be confirmed")
+        server.verifyInteractionCompleted()
     }
 
     @Test

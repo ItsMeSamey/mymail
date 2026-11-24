@@ -3,6 +3,9 @@ package app.smallthings.email.legacy.controller
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.message.controller.MessagingListener
 import app.smallthings.email.legacy.backend.api.Backend
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
+import app.smallthings.email.legacy.mailstore.OutboxDraftMoveResult
+import app.smallthings.email.legacy.mailstore.OutboxFilingResult
 import java.util.concurrent.Future
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
@@ -134,8 +137,21 @@ class MessagingControllerWrapper(
         )
     }
 
-    fun moveToDraftsFolder(id: AccountId, folderId: Long, messages: List<MessageReference>) {
-        messagingController.moveToDraftsFolder(id, folderId, messages)
+    fun moveToDraftsFolder(
+        id: AccountId,
+        folderId: Long,
+        messages: List<MessageReference>,
+        confirmUnconfirmed: Boolean = false,
+        onResult: (OutboxDraftMoveResult) -> Unit = {},
+    ) {
+        messagingController.moveToDraftsFolder(id, folderId, messages, confirmUnconfirmed, onResult)
+    }
+
+    fun getOutboxDeliveryStatus(reference: MessageReference): OutboxDeliveryStatus? =
+        messagingController.getOutboxDeliveryStatus(reference)
+
+    fun retryAcceptedOutboxFiling(reference: MessageReference, onResult: (OutboxFilingResult) -> Unit) {
+        messagingController.retryAcceptedOutboxFiling(reference, onResult)
     }
 
     fun emptySpam(id: AccountId, folderId: Long, folderServerId: String, mailboxScope: IncomingMailboxScope) {

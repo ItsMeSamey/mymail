@@ -986,11 +986,22 @@ public class LocalFolder {
         destroyMessage(localMessage.getDatabaseId(), localMessage.getMessagePartId(), localMessage.getMessageId());
     }
 
-    private void destroyMessage(final long messageId, final long messagePartId, final String messageIdHeader)
+    /** The guard runs under the same writer transaction as attachment cleanup and row deletion. */
+    public boolean destroyOutboxMessageIf(LocalMessage message, DbCallback<Boolean> isCurrent) throws MessagingException {
+        return destroyMessage(message.getDatabaseId(), message.getMessagePartId(), message.getMessageId(), isCurrent);
+    }
+
+    private void destroyMessage(long messageId, long messagePartId, String messageIdHeader) throws MessagingException {
+        destroyMessage(messageId, messagePartId, messageIdHeader, db -> true);
+    }
+
+    private boolean destroyMessage(
+            final long messageId, final long messagePartId, final String messageIdHeader, DbCallback<Boolean> isCurrent)
             throws MessagingException {
-        localStore.getDatabase().execute(true, new DbCallback<Void>() {
+        boolean destroyed = localStore.getDatabase().execute(true, new DbCallback<Boolean>() {
             @Override
-            public Void doDbWork(final SQLiteDatabase db) throws MessagingException {
+            public Boolean doDbWork(final SQLiteDatabase db) throws MessagingException {
+                if (!isCurrent.doDbWork(db)) return false;
                 deleteMessagePartsAndDataFromDisk(messagePartId);
 
                 deleteFulltextIndexEntry(db, messageId);
@@ -1008,7 +1019,7 @@ public class LocalFolder {
                     db.replace("messages", null, cv);
 
                     // Nothing else to do
-                    return null;
+                    return true;
                 }
 
                 // Get the message ID of the parent message if it's empty
@@ -1036,11 +1047,12 @@ public class LocalFolder {
                     currentId = newId;
                 }
 
-                return null;
+                return true;
             }
         });
 
-        localStore.notifyChange();
+        if (destroyed) localStore.notifyChange();
+        return destroyed;
     }
 
     /**

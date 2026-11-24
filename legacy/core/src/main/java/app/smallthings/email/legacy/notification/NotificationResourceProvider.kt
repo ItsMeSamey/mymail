@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.notification
 
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
 import android.graphics.Bitmap
 import androidx.annotation.WorkerThread
 import app.smallthings.email.legacy.mail.Address
@@ -50,6 +51,8 @@ interface NotificationResourceProvider {
     fun noSender(): String
 
     fun sendFailedTitle(): String
+    fun outboxDeliveryTitle(): String
+    fun outboxDeliveryMessage(status: OutboxDeliveryStatus): String
     fun sendingMailTitle(): String
     fun sendingMailBody(accountName: String): String
 

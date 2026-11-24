@@ -21,6 +21,7 @@ class StoreSchemaDefinition implements SchemaDefinition {
         try {
             int version = db.getVersion();
             if (version == DB_VERSION) {
+                ensureCurrentExtensions(db);
                 db.setTransactionSuccessful();
                 return;
             }
@@ -36,11 +37,28 @@ class StoreSchemaDefinition implements SchemaDefinition {
             }
 
             createCurrentSchema(db);
+            ensureCurrentExtensions(db);
             db.setVersion(DB_VERSION);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
+    }
+
+    @Override
+    public void ensureCurrentExtensions(SQLiteDatabase db) {
+        try (Cursor cursor = db.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outbox_submission'", null)) {
+            if (cursor.moveToFirst()) {
+                return;
+            }
+        }
+        db.execSQL("CREATE TABLE IF NOT EXISTS outbox_submission (" +
+                "message_id INTEGER PRIMARY KEY NOT NULL REFERENCES outbox_state(message_id) ON DELETE CASCADE," +
+                "attempt_id TEXT NOT NULL," +
+                "disposition TEXT NOT NULL CHECK (disposition IN ('submitting', 'accepted'))," +
+                "discard_requested INTEGER NOT NULL DEFAULT 0 CHECK (" +
+                "discard_requested = 0 OR (discard_requested = 1 AND disposition = 'accepted')))");
     }
 
     private static void createCurrentSchema(SQLiteDatabase db) {

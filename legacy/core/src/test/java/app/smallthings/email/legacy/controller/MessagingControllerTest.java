@@ -44,6 +44,7 @@ import app.smallthings.email.legacy.mailstore.LocalStoreProvider;
 import app.smallthings.email.legacy.mailstore.MessageListCache;
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager;
 import app.smallthings.email.legacy.mailstore.OutboxState;
+import app.smallthings.email.legacy.mailstore.OutboxSubmission;
 import app.smallthings.email.legacy.mailstore.OutboxStateRepository;
 import app.smallthings.email.legacy.mailstore.SaveMessageDataCreator;
 import app.smallthings.email.legacy.mailstore.SendState;
@@ -643,24 +644,28 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
     }
 
     @Test
-    public void sendPendingMessagesSynchronous_shouldSetAndRemoveSendInProgressFlag() throws MessagingException {
+    public void sendPendingMessagesSynchronous_recordsOwnershipBeforeTransportAndAcceptanceAfter() throws MessagingException {
         setupAccountWithMessageToSend();
 
         controller.sendPendingMessagesSynchronous(accountId);
 
-        InOrder ordering = inOrder(localMessageToSend1, backend);
-        ordering.verify(localMessageToSend1).setFlag(Flag.X_SEND_IN_PROGRESS, true);
+        OutboxStateRepository repository = localStore.getOutboxStateRepository();
+        InOrder ordering = inOrder(repository, backend);
+        ordering.verify(repository).claimSubmission(42L, FOLDER_ID, "localMessageToSend1");
         ordering.verify(backend).sendMessage(localMessageToSend1);
-        ordering.verify(localMessageToSend1).setFlag(Flag.X_SEND_IN_PROGRESS, false);
+        ordering.verify(repository).markAccepted(42L, "synthetic-attempt");
     }
 
     @Test
-    public void sendPendingMessagesSynchronous_shouldMarkSentMessageAsSeen() throws MessagingException {
+    public void sendPendingMessagesSynchronous_preservesNotificationWhenOutboxEnumerationFails() throws MessagingException {
         setupAccountWithMessageToSend();
+        when(localStore.getOutboxStateRepository().getOutboxMessageIds(FOLDER_ID))
+            .thenThrow(new IllegalStateException("Synthetic cursor failure"));
 
         controller.sendPendingMessagesSynchronous(accountId);
 
-        verify(localMessageToSend1).setFlag(Flag.SEEN, true);
+        verify(backend, never()).sendMessage(any());
+        verify(notificationController, never()).clearSendFailedNotification(accountId);
     }
 
     @Test
@@ -767,14 +772,17 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
         when(localStore.getFolder(SENT_FOLDER_ID)).thenReturn(sentFolder);
         when(sentFolder.getDatabaseId()).thenReturn(SENT_FOLDER_ID);
         when(localFolder.exists()).thenReturn(true);
-        when(localFolder.getMessages()).thenReturn(Collections.singletonList(localMessageToSend1));
+        when(localFolder.getMessage(42L)).thenReturn(localMessageToSend1);
         when(localMessageToSend1.getUid()).thenReturn("localMessageToSend1");
         when(localMessageToSend1.getDatabaseId()).thenReturn(42L);
         when(localMessageToSend1.getHeader(LegacyMail.IDENTITY_HEADER)).thenReturn(new String[]{});
 
         OutboxState outboxState = new OutboxState(SendState.READY, 0, null, 0);
         OutboxStateRepository outboxStateRepository = mock(OutboxStateRepository.class);
+        when(outboxStateRepository.getOutboxMessageIds(FOLDER_ID)).thenReturn(Collections.singletonList(42L));
         when(outboxStateRepository.getOutboxState(42L)).thenReturn(outboxState);
+        when(outboxStateRepository.claimSubmission(42L, FOLDER_ID, "localMessageToSend1")).thenReturn(
+            new OutboxSubmission("synthetic-attempt", OutboxSubmission.Disposition.SUBMITTING, false));
 
         when(localStore.getOutboxStateRepository()).thenReturn(outboxStateRepository);
         controller.addListener(listener);

@@ -37,7 +37,9 @@ import app.smallthings.email.legacy.helper.MutableBoolean
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.CertificateValidationException
+import app.smallthings.email.legacy.mail.DefiniteSubmissionFailureException
 import app.smallthings.email.legacy.mail.FetchProfile
+import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.Part
@@ -50,7 +52,11 @@ import app.smallthings.email.legacy.mailstore.LocalMessageTransactionCallbacks
 import app.smallthings.email.legacy.mailstore.LocalStore
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.MessageListCache
-import app.smallthings.email.legacy.mailstore.OutboxState
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryException
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
+import app.smallthings.email.legacy.mailstore.OutboxDraftMoveResult
+import app.smallthings.email.legacy.mailstore.OutboxFilingResult
+import app.smallthings.email.legacy.mailstore.OutboxSubmission
 import app.smallthings.email.legacy.mailstore.SaveMessageDataCreator
 import app.smallthings.email.legacy.mailstore.SendState
 import app.smallthings.email.legacy.mailstore.folder.OutboxFolderStorage
@@ -293,7 +299,7 @@ class MessagingController internal constructor(
 
     fun suppressMessages(accountId: AccountId, messages: List<LocalMessage>) {
         val cache = MessageListCache.getCache(accountId)
-        cache.hideMessages(messages)
+        cache.hideMessages(messages.filterNot { it.folder?.type == FolderType.OUTBOX })
     }
 
     private fun unsuppressMessages(accountId: AccountId, messages: List<LocalMessage>) {
@@ -1608,229 +1614,323 @@ class MessagingController internal constructor(
     }
 
     /**
-     * Attempt to send any messages that are sitting in the Outbox.
+     * Attempts eligible deliveries and resumes local filing for accepted messages.
      */
     @VisibleForTesting
     fun sendPendingMessagesSynchronous(accountId: AccountId) {
         var lastFailure: Exception? = null
+        var completeScan = false
         try {
-            if (isAuthenticationProblem(accountId, false)) {
-                logger.debug(TAG) { "Authentication will fail. Skip sending messages." }
-                handleAuthenticationFailure(accountId, false)
-                return
-            }
-
             val localStore = localStoreProvider.getInstance(accountId)
-            val outboxFolderId = outboxFolderManager
-                .getOutboxFolderIdSync(
-                    accountId,
-                    true,
-                )
+            val outboxFolderId = outboxFolderManager.getOutboxFolderIdSync(accountId, true)
             val localFolder = localStore.getFolder(outboxFolderId)
-            if (!localFolder.exists()) {
-                logger.warn(TAG) { "Outbox does not exist" }
-                return
-            }
-
+            if (!localFolder.exists()) return
             localFolder.open()
 
-            val localMessages = localFolder.messages
-            var progress = 0
-            val todo = localMessages.size
-            for (l in listeners) {
-                l.synchronizeMailboxProgress(accountId, outboxFolderId, progress, todo)
+            // The general message list tolerates partial cursor failures. A send scan must know it was complete.
+            val messageIds = localStore.outboxStateRepository.getOutboxMessageIds(outboxFolderId)
+            for (listener in listeners) {
+                listener.synchronizeMailboxProgress(accountId, outboxFolderId, 0, messageIds.size)
             }
-            /*
-             * The profile we will use to pull all of the content
-             * for a given local message into memory for sending.
-             */
-            val fp = FetchProfile()
-            fp.add(FetchProfile.Item.ENVELOPE)
-            fp.add(FetchProfile.Item.BODY)
-
-            logger.info(TAG) { "Scanning Outbox folder for messages to send" }
-
-            val backend = getBackend(accountId)
-
-            for (message in localMessages) {
-                if (message.isSet(Flag.DELETED)) {
-                    // TODO: When uploading a message to the remote Sent folder the move code creates a placeholder
-                    // message in the Outbox. This code gets rid of these messages. It'd be preferable if the
-                    // placeholder message was never created, though.
-                    message.destroy()
+            val fetchProfile = FetchProfile().apply {
+                add(FetchProfile.Item.ENVELOPE)
+                add(FetchProfile.Item.BODY)
+            }
+            val backend by lazy { getBackend(accountId) }
+            var inspectedAllMessages = true
+            for ((index, messageId) in messageIds.withIndex()) {
+                val owner = accountId to messageId
+                if (!reserveOutboxRows(listOf(owner))) {
+                    inspectedAllMessages = false
                     continue
                 }
-                val failure = sendPendingMessage(accountId, localStore, localFolder, message, fp, backend) {
-                    progress++
-                    for (l in listeners) {
-                        l.synchronizeMailboxProgress(accountId, outboxFolderId, progress, todo)
+                try {
+                    val message = localFolder.getMessage(messageId) ?: continue
+                    if (message.isSet(Flag.DELETED)) {
+                        message.destroy()
+                    } else {
+                        val failure = sendPendingMessage(accountId, localStore, localFolder, message, fetchProfile) {
+                            backend
+                        }
+                        if (failure != null) lastFailure = failure
                     }
+                } finally {
+                    releaseOutboxRows(listOf(owner))
                 }
-                if (failure != null) {
-                    lastFailure = failure
-                }
-            }
 
-            if (lastFailure != null) {
-                notificationController.showSendFailedNotification(accountId, lastFailure)
+                for (listener in listeners) {
+                    listener.synchronizeMailboxProgress(accountId, outboxFolderId, index + 1, messageIds.size)
+                }
             }
+            completeScan = inspectedAllMessages
         } catch (e: Exception) {
-            logger.verbose(TAG, e) { "Failed to send pending messages" }
+            logger.verbose(TAG, e) { "Failed to scan Outbox" }
         } finally {
-            if (lastFailure == null) {
+            val failure = lastFailure
+            if (failure != null) {
+                notificationController.showSendFailedNotification(accountId, failure)
+            } else if (completeScan) {
                 notificationController.clearSendFailedNotification(accountId)
             }
         }
     }
 
-    /**
-     * Returns the failure, or `null` when the message was sent or skipped because it is a draft.
-     */
     private fun sendPendingMessage(
-        accountId: AccountId, localStore: LocalStore, localFolder: LocalFolder, message: LocalMessage,
-        fetchProfile: FetchProfile, backend: Backend, onSent: () -> Unit,
+        accountId: AccountId,
+        localStore: LocalStore,
+        localFolder: LocalFolder,
+        message: LocalMessage,
+        fetchProfile: FetchProfile,
+        getBackend: () -> Backend,
     ): Exception? {
-        val outboxStateRepository = localStore.outboxStateRepository
-        var lastFailure: Exception? = null
-        try {
-            val messageId = message.databaseId
-            val outboxState = outboxStateRepository.getOutboxState(messageId)
-
-            val sendState = outboxState.sendState
-            if (sendState != SendState.READY) {
-                logger.verbose(TAG) {
-                    "Skipping sending message ${message.uid} (reason: ${sendState.databaseName} - " +
-                        "${outboxState.sendError})"
-                }
-
-                if (sendState == SendState.RETRIES_EXCEEDED) {
-                    lastFailure = MessagingException("Retries exceeded", true)
-                } else {
-                    lastFailure = MessagingException(outboxState.sendError, true)
-                }
-                return lastFailure
+        val repository = localStore.outboxStateRepository
+        val messageId = message.databaseId
+        val submission = repository.getSubmission(messageId)
+        if (submission != null) {
+            return when (submission.disposition) {
+                OutboxSubmission.Disposition.SUBMITTING -> OutboxDeliveryException(OutboxDeliveryStatus.UNCONFIRMED)
+                OutboxSubmission.Disposition.ACCEPTED ->
+                    fileAcceptedMessage(accountId, localStore, message, submission).asSendFailure()
             }
-
-            logger.info(TAG) { "Send count for message ${message.uid} is ${outboxState.numberOfSendAttempts}" }
-
-            localFolder.fetch(listOf(message), fetchProfile, null)
-            val failure = sendFetchedMessage(
-                accountId, localStore, localFolder, message, outboxState, backend, onSent,
-            )
-            if (failure != null) {
-                lastFailure = failure
-            }
-        } catch (e: Exception) {
-            lastFailure = e
-
-            logger.error(TAG, e) { "Failed to fetch message for sending" }
-            notifySynchronizeMailboxFailed(accountId, localFolder, e)
         }
 
-        return lastFailure
-    }
-
-    /**
-     * Returns the failure, or `null` when the message was sent or skipped because it is a draft.
-     */
-    @Throws(MessagingException::class)
-    private fun sendFetchedMessage(
-        accountId: AccountId, localStore: LocalStore, localFolder: LocalFolder, message: LocalMessage,
-        outboxState: OutboxState, backend: Backend, onSent: () -> Unit,
-    ): Exception? {
-        val outboxStateRepository = localStore.outboxStateRepository
-        val messageId = message.databaseId
-        var lastFailure: Exception? = null
         try {
-            if (message.getHeader(LegacyMail.IDENTITY_HEADER).size > 0 || message.isSet(Flag.DRAFT)) {
-                logger.verbose(TAG) {
-                    "The user has set the Outbox and Drafts folder to the same thing. This message " +
-                        "appears to be a draft, so Email will not send it"
-                }
+            val state = repository.getOutboxState(messageId)
+            if (state.sendState != SendState.READY) {
+                val reason = if (state.sendState == SendState.RETRIES_EXCEEDED) "Retries exceeded" else state.sendError
+                return MessagingException(reason, true)
+            }
+
+            if (message.getHeader(LegacyMail.IDENTITY_HEADER).isNotEmpty() || message.isSet(Flag.DRAFT)) {
                 return null
             }
 
-            outboxStateRepository.incrementSendAttempts(messageId)
-            message.setFlag(Flag.X_SEND_IN_PROGRESS, true)
-
-            logger.info(TAG) { "Sending message with UID ${message.uid}" }
-            backend.sendMessage(message)
-
-            message.setFlag(Flag.X_SEND_IN_PROGRESS, false)
-            message.setFlag(Flag.SEEN, true)
-            onSent()
-            moveOrDeleteSentMessage(accountId, localStore, message)
-
-            outboxStateRepository.removeOutboxState(messageId)
-        } catch (e: AuthenticationFailedException) {
-            outboxStateRepository.decrementSendAttempts(messageId)
-            lastFailure = e
-
-            handleAuthenticationFailure(accountId, false)
-            handleSendFailure(accountId, localFolder, message, e)
-        } catch (e: CertificateValidationException) {
-            outboxStateRepository.decrementSendAttempts(messageId)
-            lastFailure = e
-
-            notifyUserIfCertificateProblem(accountId, e, false)
-            handleSendFailure(accountId, localFolder, message, e)
-        } catch (e: MessagingException) {
-            lastFailure = e
-
-            if (e.isPermanentFailure) {
-                val errorMessage = e.message
-                outboxStateRepository.setSendAttemptError(messageId, errorMessage!!)
-            } else if (outboxState.numberOfSendAttempts + 1 >= LegacyMail.MAX_SEND_ATTEMPTS) {
-                outboxStateRepository.setSendAttemptsExceeded(messageId)
+            if (isAuthenticationProblem(accountId, false)) {
+                handleAuthenticationFailure(accountId, false)
+                return AuthenticationFailedException("Authentication required to send messages")
             }
 
-            handleSendFailure(accountId, localFolder, message, e)
+            localFolder.fetch(listOf(message), fetchProfile, null)
+            val backend = getBackend()
+            val claim = repository.claimSubmission(messageId, localFolder.databaseId, message.uid) ?: return null
+            return submitClaimedMessage(accountId, localStore, localFolder, message, claim, backend)
         } catch (e: Exception) {
-            lastFailure = e
-
-            handleSendFailure(accountId, localFolder, message, e)
+            logger.error(TAG, e) { "Failed to prepare an Outbox message" }
+            notifySynchronizeMailboxFailed(accountId, localFolder, e)
+            return e
         }
-
-        return lastFailure
     }
 
-    @Throws(MessagingException::class)
-    private fun moveOrDeleteSentMessage(
-        accountId: AccountId, localStore: LocalStore, message: LocalMessage,
-    ) {
-        val account = accountManager.findById(accountId)
-        if (!account!!.hasSentFolder() || !account.isUploadSentMessages) {
-            logger.info(TAG) { "Not uploading sent message; deleting local message" }
-            message.destroy()
-        } else {
-            val sentFolderId = account.sentFolderId!!
-            val sentFolder = localStore.getFolder(sentFolderId)
-            sentFolder.open()
-            val sentFolderServerId = sentFolder.serverId
-            logger.info(TAG) { "Moving sent message to folder '$sentFolderServerId' ($sentFolderId)" }
-
-            val messageStore = messageStoreManager.getMessageStore(accountId)
-            val destinationMessageId = messageStore.moveMessage(message.databaseId, sentFolderId)
-
-            logger.info(TAG) { "Moved sent message to folder '$sentFolderServerId' ($sentFolderId)" }
-
-            if (!sentFolder.isLocalOnly) {
-                val destinationUid = messageStore.getMessageServerId(destinationMessageId)
-                if (destinationUid != null) {
-                    val command = PendingAppend.create(sentFolderId, destinationUid)
-                    queuePendingCommand(accountId, command)
-                    processPendingCommands(accountId)
-                }
+    private fun submitClaimedMessage(
+        accountId: AccountId,
+        localStore: LocalStore,
+        localFolder: LocalFolder,
+        message: LocalMessage,
+        claim: OutboxSubmission,
+        backend: Backend,
+    ): Exception? {
+        val repository = localStore.outboxStateRepository
+        val messageId = message.databaseId
+        try {
+            backend.sendMessage(message)
+        } catch (failure: Exception) {
+            val requiresAuthentication = failure is AuthenticationFailedException
+            val requiresCertificate = failure is CertificateValidationException
+            if (failure !is DefiniteSubmissionFailureException && !requiresAuthentication && !requiresCertificate) {
+                return OutboxDeliveryException(OutboxDeliveryStatus.UNCONFIRMED)
             }
+
+            try {
+                repository.finishRejectedSubmission(
+                    messageId = messageId,
+                    attemptId = claim.attemptId,
+                    permanentFailure = (failure as? MessagingException)?.isPermanentFailure == true,
+                    error = failure.message,
+                    refundAttempt = requiresAuthentication || requiresCertificate,
+                    attemptLimit = LegacyMail.MAX_SEND_ATTEMPTS,
+                )
+            } catch (e: Exception) {
+                logger.warn(TAG, e) { "Could not record Outbox submission rejection" }
+                return OutboxDeliveryException(OutboxDeliveryStatus.UNCONFIRMED)
+            }
+
+            if (requiresAuthentication) handleAuthenticationFailure(accountId, false)
+            if (requiresCertificate) notifyUserIfCertificateProblem(accountId, failure, false)
+            handleSendFailure(accountId, localFolder, message, failure)
+            return failure
         }
 
-        val outboxFolderId = outboxFolderManager
-            .getOutboxFolderIdSync(
-                accountId,
-                true,
-            )
-        for (listener in listeners) {
-            listener.folderStatusChanged(accountId, outboxFolderId)
+        try {
+            repository.markAccepted(messageId, claim.attemptId)
+        } catch (e: Exception) {
+            logger.warn(TAG, e) { "Could not record Outbox submission acceptance" }
+            return OutboxDeliveryException(OutboxDeliveryStatus.UNCONFIRMED)
+        }
+
+        return fileAcceptedMessage(
+            accountId, localStore, message, claim.copy(disposition = OutboxSubmission.Disposition.ACCEPTED),
+        ).asSendFailure()
+    }
+
+    private fun fileAcceptedMessage(
+        accountId: AccountId,
+        localStore: LocalStore,
+        message: LocalMessage,
+        submission: OutboxSubmission,
+    ): OutboxFilingResult {
+        val repository = localStore.outboxStateRepository
+        val messageId = message.databaseId
+        var discardRequested = submission.discardRequested
+        try {
+            val account = checkNotNull(accountManager.findById(accountId))
+            if (discardRequested || !account.hasSentFolder() || !account.isUploadSentMessages) {
+                if (!discardRequested) {
+                    repository.markDiscardRequested(messageId, submission.attemptId)
+                    discardRequested = true
+                }
+                // Destroy unlinks attachment files. Do not include it in the rollbackable Sent move transaction.
+                // A partial cleanup stays permanently accepted and recovery does not fetch or submit its body.
+                val folder = message.folder
+                val destroyed = folder.destroyOutboxMessageIf(message) {
+                    repository.isCurrentMessage(messageId, folder.databaseId, message.uid) &&
+                        repository.getSubmission(messageId) == submission.copy(discardRequested = true)
+                }
+                if (!destroyed) return OutboxFilingResult.UNAVAILABLE
+                repository.removeAcceptedSubmission(messageId, submission.attemptId)
+            } else {
+                val filed = runLocalMessageTransaction(accountId) {
+                    if (!repository.isCurrentMessage(messageId, message.folder.databaseId, message.uid) ||
+                        repository.getSubmission(messageId) != submission
+                    ) return@runLocalMessageTransaction false
+
+                    val sentFolderId = checkNotNull(account.sentFolderId)
+                    check(sentFolderId != message.folder.databaseId) { "Sent folder is the Outbox" }
+                    val sentFolder = localStore.getFolder(sentFolderId)
+                    sentFolder.open()
+
+                    message.setFlag(Flag.X_SEND_IN_PROGRESS, false)
+                    message.setFlag(Flag.X_SEND_FAILED, false)
+                    message.setFlag(Flag.SEEN, true)
+
+                    val messageStore = messageStoreManager.getMessageStore(accountId)
+                    val destinationMessageId = messageStore.moveMessage(messageId, sentFolderId)
+                    check(destinationMessageId > 0) { "Could not save a local Sent copy" }
+                    if (!sentFolder.isLocalOnly) {
+                        val destinationUid = checkNotNull(messageStore.getMessageServerId(destinationMessageId))
+                        check(destinationUid.startsWith(localMessageUidPrefixProvider.get()))
+                        queuePendingCommand(accountId, PendingAppend.create(sentFolderId, destinationUid))
+                        processPendingCommands(accountId)
+                    }
+                    repository.removeAcceptedSubmission(messageId, submission.attemptId)
+                    true
+                }
+                if (!filed) return OutboxFilingResult.UNAVAILABLE
+            }
+        } catch (e: Exception) {
+            logger.warn(TAG, e) { "Could not finish local filing of an accepted message" }
+            return if (discardRequested) OutboxFilingResult.CLEANUP_FAILED else OutboxFilingResult.SAVE_FAILED
+        }
+
+        try {
+            notifyFolderStatusChanged(accountId, message.folder.databaseId)
+        } catch (e: Exception) {
+            logger.warn(TAG, e) { "Outbox change listener failed after filing" }
+        }
+        return if (discardRequested) OutboxFilingResult.CLEANED_UP else OutboxFilingResult.SAVED_TO_SENT
+    }
+
+    fun getOutboxDeliveryStatus(reference: MessageReference): OutboxDeliveryStatus? {
+        val (accountId, folderId, uid) = reference
+        val localStore = localStoreProvider.getInstance(accountId)
+        val folder = localStore.getFolder(folderId).apply { open() }
+        if (folder.type != FolderType.OUTBOX) return null
+        val message = folder.getMessage(uid) ?: return null
+        val submission = localStore.outboxStateRepository.getSubmission(message.databaseId)
+        if (submission?.disposition == OutboxSubmission.Disposition.ACCEPTED) return submission.deliveryStatus()
+        if (synchronized(outboxRowOwners) { (accountId to message.databaseId) in outboxRowOwners }) {
+            return OutboxDeliveryStatus.SENDING
+        }
+        return submission?.deliveryStatus()
+    }
+
+    fun retryAcceptedOutboxFiling(reference: MessageReference, onResult: (OutboxFilingResult) -> Unit) {
+        putBackground("retryAcceptedOutboxFiling", null) {
+            val result = try {
+                retryAcceptedOutboxFilingSynchronous(reference)
+            } catch (e: Exception) {
+                logger.warn(TAG, e) { "Could not check Outbox filing status" }
+                OutboxFilingResult.SAVE_FAILED
+            }
+            onResult(result)
+            result.asSendFailure()?.let { notificationController.showSendFailedNotification(reference.accountId, it) }
+        }
+    }
+
+    private fun retryAcceptedOutboxFilingSynchronous(reference: MessageReference): OutboxFilingResult {
+        val (accountId, folderId, uid) = reference
+        val localStore = localStoreProvider.getInstance(accountId)
+        val folder = localStore.getFolder(folderId).apply { open() }
+        if (folder.type != FolderType.OUTBOX) return OutboxFilingResult.UNAVAILABLE
+        val message = folder.getMessage(uid) ?: return OutboxFilingResult.UNAVAILABLE
+        val owners = listOf(accountId to message.databaseId)
+        if (!reserveOutboxRows(owners)) return OutboxFilingResult.BUSY
+        try {
+            val current = folder.getMessage(uid) ?: return OutboxFilingResult.UNAVAILABLE
+            if (current.databaseId != message.databaseId) return OutboxFilingResult.UNAVAILABLE
+            val submission = localStore.outboxStateRepository.getSubmission(current.databaseId)
+            if (submission?.disposition != OutboxSubmission.Disposition.ACCEPTED) return OutboxFilingResult.UNAVAILABLE
+            return fileAcceptedMessage(accountId, localStore, current, submission)
+        } finally {
+            releaseOutboxRows(owners)
+        }
+    }
+
+    private fun OutboxFilingResult.asSendFailure(): OutboxDeliveryException? = when (this) {
+        OutboxFilingResult.SAVE_FAILED -> OutboxDeliveryException(OutboxDeliveryStatus.ACCEPTED)
+        OutboxFilingResult.CLEANUP_FAILED -> OutboxDeliveryException(OutboxDeliveryStatus.ACCEPTED_DISCARD_PENDING)
+        else -> null
+    }
+
+    private fun OutboxSubmission.deliveryStatus(): OutboxDeliveryStatus = when {
+        disposition == OutboxSubmission.Disposition.SUBMITTING -> OutboxDeliveryStatus.UNCONFIRMED
+        discardRequested -> OutboxDeliveryStatus.ACCEPTED_DISCARD_PENDING
+        else -> OutboxDeliveryStatus.ACCEPTED
+    }
+
+    private fun reserveOutboxRows(owners: List<Pair<AccountId, Long>>): Boolean = synchronized(outboxRowOwners) {
+        if (owners.any(outboxRowOwners::contains)) return@synchronized false
+        outboxRowOwners.addAll(owners)
+        true
+    }
+
+    private fun releaseOutboxRows(owners: List<Pair<AccountId, Long>>) {
+        synchronized(outboxRowOwners) { outboxRowOwners.removeAll(owners.toSet()) }
+    }
+
+    private fun withOutboxMutation(
+        accountId: AccountId,
+        messages: List<LocalMessage>,
+        action: () -> Unit,
+    ) {
+        val outboxMessages = messages.filter { it.folder?.type == FolderType.OUTBOX }
+        val owners = outboxMessages.map { accountId to it.databaseId }
+        if (!reserveOutboxRows(owners)) {
+            val failure = OutboxDeliveryException(OutboxDeliveryStatus.SENDING)
+            if (localTransactionState.get() == null) {
+                notificationController.showSendFailedNotification(accountId, failure)
+            }
+            throw failure
+        }
+        try {
+            if (outboxMessages.isNotEmpty()) {
+                val repository = localStoreProvider.getInstance(accountId).outboxStateRepository
+                check(outboxMessages.all { repository.isCurrentMessage(it.databaseId, it.folder.databaseId, it.uid) }) {
+                    "The Outbox message changed. Open it again to retry."
+                }
+            }
+            action()
+        } finally {
+            releaseOutboxRows(owners)
         }
     }
 
@@ -2011,6 +2111,13 @@ class MessagingController internal constructor(
     internal fun moveOrCopyMessageSynchronous(
         accountId: AccountId, srcFolderId: Long, inMessages: List<LocalMessage>,
         destFolderId: Long, operation: MoveOrCopyFlavor,
+    ) = withOutboxMutation(accountId, inMessages) {
+        moveOrCopyReservedMessages(accountId, srcFolderId, inMessages, destFolderId, operation)
+    }
+
+    private fun moveOrCopyReservedMessages(
+        accountId: AccountId, srcFolderId: Long, inMessages: List<LocalMessage>,
+        destFolderId: Long, operation: MoveOrCopyFlavor,
     ) {
         try {
             val localStore = localStoreProvider.getInstance(accountId)
@@ -2110,31 +2217,67 @@ class MessagingController internal constructor(
         queueMoveOrCopy(accountId, srcFolderId, destFolderId, operation, uidMap)
     }
 
-    fun moveToDraftsFolder(accountId: AccountId, folderId: Long, messages: List<MessageReference>) {
-        putBackground("moveToDrafts", null) { moveToDraftsFolderInBackground(accountId, folderId, messages) }
+    fun moveToDraftsFolder(
+        accountId: AccountId,
+        folderId: Long,
+        messages: List<MessageReference>,
+        confirmUnconfirmed: Boolean = false,
+        onResult: (OutboxDraftMoveResult) -> Unit = {},
+    ) {
+        require(!confirmUnconfirmed || messages.size == 1) { "Confirm one unconfirmed message at a time" }
+        putBackground("moveToDrafts", null) {
+            val result = try {
+                moveToDraftsFolderInBackground(accountId, folderId, messages, confirmUnconfirmed)
+            } catch (e: Exception) {
+                logger.error(TAG, e) { "Error moving an Outbox message to Drafts" }
+                OutboxDraftMoveResult.FAILED
+            }
+            onResult(result)
+        }
     }
 
     private fun moveToDraftsFolderInBackground(
         accountId: AccountId, folderId: Long,
         messages: List<MessageReference>,
-    ) {
-        for ((_, _, uid) in messages) {
-            try {
-                val message = loadMessage(accountId, folderId, uid)
-                val draftMessageId = saveDraft(accountId, message, null, message.subject)
-
-                val draftSavedSuccessfully = draftMessageId != null
-                if (draftSavedSuccessfully) {
-                    message.destroy()
-                }
-
-                for (listener in listeners) {
-                    listener.folderStatusChanged(accountId, folderId)
-                }
-            } catch (e: MessagingException) {
-                logger.error(TAG, e) { "Error loading message. Draft was not saved." }
-            }
+        confirmUnconfirmed: Boolean,
+    ): OutboxDraftMoveResult {
+        val localStore = localStoreProvider.getInstance(accountId)
+        val folder = localStore.getFolder(folderId).apply { open() }
+        if (folder.type != FolderType.OUTBOX || messages.isEmpty()) return OutboxDraftMoveResult.UNAVAILABLE
+        if (messages.any { it.accountId != accountId || it.folderId != folderId }) {
+            return OutboxDraftMoveResult.UNAVAILABLE
         }
+        val queuedMessages = messages.map { reference ->
+            folder.getMessage(reference.uid) ?: return OutboxDraftMoveResult.UNAVAILABLE
+        }
+        val owners = queuedMessages.map { accountId to it.databaseId }
+        if (!reserveOutboxRows(owners)) return OutboxDraftMoveResult.BUSY
+        try {
+            val repository = localStore.outboxStateRepository
+            val statuses = queuedMessages.map { message ->
+                if (!repository.isCurrentMessage(message.databaseId, folderId, message.uid)) {
+                    return OutboxDraftMoveResult.UNAVAILABLE
+                }
+                repository.getSubmission(message.databaseId)?.deliveryStatus()
+            }
+            val expectedStatus = if (confirmUnconfirmed) OutboxDeliveryStatus.UNCONFIRMED else null
+            if (statuses.any { it != expectedStatus }) return OutboxDraftMoveResult.UNAVAILABLE
+
+            for (queuedMessage in queuedMessages) {
+                val message = loadMessage(accountId, folderId, queuedMessage.uid)
+                saveDraft(accountId, message, null, message.subject) ?: return OutboxDraftMoveResult.FAILED
+                message.destroy()
+            }
+        } finally {
+            releaseOutboxRows(owners)
+        }
+
+        try {
+            notifyFolderStatusChanged(accountId, folderId)
+        } catch (e: Exception) {
+            logger.warn(TAG, e) { "Outbox change listener failed after a move to Drafts" }
+        }
+        return OutboxDraftMoveResult.MOVED
     }
 
     fun archiveThreads(messages: List<MessageReference>) {
@@ -2256,6 +2399,13 @@ class MessagingController internal constructor(
     }
 
     private fun deleteMessagesSynchronous(
+        accountId: AccountId, folderId: Long, messages: List<LocalMessage>,
+        skipTrashFolder: Boolean,
+    ) = withOutboxMutation(accountId, messages) {
+        deleteReservedMessages(accountId, folderId, messages, skipTrashFolder)
+    }
+
+    private fun deleteReservedMessages(
         accountId: AccountId, folderId: Long, messages: List<LocalMessage>,
         skipTrashFolder: Boolean,
     ) {
@@ -2529,6 +2679,8 @@ class MessagingController internal constructor(
         try {
             val localFolder = localStoreProvider.getInstance(accountId).getFolder(folderId)
             localFolder.open()
+            // Clearing a cache must never discard live Outbox submissions.
+            if (localFolder.type == FolderType.OUTBOX) return
             localFolder.clearAllMessages()
         } catch (e: Exception) {
             logger.error(TAG, e) { "clearFolder failed" }
@@ -3101,5 +3253,9 @@ class MessagingController internal constructor(
         }
 
         private val sequencing = AtomicInteger(0)
+
+        // The UI, work scheduling, and Binder service run in the app process. A replacement controller
+        // in that process shares these owners until the old controller has actually finished its attempt.
+        private val outboxRowOwners = mutableSetOf<Pair<AccountId, Long>>()
     }
 }
