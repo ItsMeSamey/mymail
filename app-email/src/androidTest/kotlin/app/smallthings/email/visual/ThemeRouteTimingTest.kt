@@ -101,6 +101,7 @@ class ThemeRouteTimingTest {
                         if (mode != AppTheme.FOLLOW_SYSTEM && index < 2) {
                             capture.captureActivity(restored, "settings-theme-" + choice(mode).lowercase())
                             captureReader(session, capture, mode)
+                            if (ThemeMailSurfaces.requested) ThemeMailSurfaces.accountSheet(session, capture, mode)
                             await<GeneralSettingsActivity>("returned to theme controls", capture) { active()?.takeIf { control(it)?.selectedId == choice(mode) } }
                         }
                     }
@@ -118,6 +119,7 @@ class ThemeRouteTimingTest {
 
     private fun captureReader(session: HomeOverviewVisualFixtures.Session, capture: WindowCapture, mode: AppTheme) {
         val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
+        if (ThemeMailSurfaces.requested) ThemeMailSurfaces.sortMenu(home, capture, mode)
         val subject = PerfMail.PLAIN.subject
         val target = await("stored plain mail", capture) {
             val list = home.findViewById<RecyclerView>(R.id.message_list) ?: return@await null

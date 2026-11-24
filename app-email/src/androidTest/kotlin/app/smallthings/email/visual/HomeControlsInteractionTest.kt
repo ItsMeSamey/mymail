@@ -279,7 +279,7 @@ class HomeControlsInteractionTest {
         }
     }
 
-    private fun clickLabel(owner: Activity, decor: View, label: String, capture: WindowCapture) {
+    internal fun clickLabel(owner: Activity, decor: View, label: String, capture: WindowCapture) {
         val root = IsolatedVisualDisplay.ownedRoot(capture.automation, owner, decor)
         val labels = linkedSetOf<String>()
         var total = 0
