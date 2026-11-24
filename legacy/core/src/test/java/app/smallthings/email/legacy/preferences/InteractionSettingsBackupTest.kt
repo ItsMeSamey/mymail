@@ -1,15 +1,12 @@
 package app.smallthings.email.legacy.preferences
 
 import app.smallthings.email.compat.legacy.di.DI.get
-import app.smallthings.email.core.android.account.AccountDefaultsProvider
-import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.core.preference.privacy.PrivacySettingsPreferenceManager
 import app.smallthings.email.core.preference.storage.InMemoryStorage
 import app.smallthings.email.core.preference.storage.StorageProvider
-import app.smallthings.email.feature.account.storage.legacy.AccountStorageHandler
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
-import app.smallthings.email.legacy.account.FakeStorageBackedAccountManager
+import app.smallthings.email.legacy.account.storageBackedImportAccountModule
 import assertk.assertThat
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
@@ -21,7 +18,6 @@ import org.jdom2.input.SAXBuilder
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
-import org.koin.dsl.module
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RuntimeEnvironment
@@ -29,17 +25,7 @@ import org.robolectric.RuntimeEnvironment
 class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     @Before
     fun setUp() {
-        loadKoinModules(
-            module {
-                single<LegacyAccountManager> {
-                    FakeStorageBackedAccountManager(
-                        storageProvider = get<StorageProvider>(),
-                        accountStorageHandler = get<AccountStorageHandler>(),
-                        accountDefaultsProvider = get<AccountDefaultsProvider>(),
-                    )
-                }
-            },
-        )
+        loadKoinModules(storageBackedImportAccountModule)
     }
 
     @Test
