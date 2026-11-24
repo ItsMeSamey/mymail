@@ -158,7 +158,7 @@ public class AlternateRecipientAdapter extends BaseAdapter {
             }
         });
 
-        holder.copyEmailAddress.setOnClickListener(v -> listener.onRecipientAddressCopy(currentRecipient));
+        holder.copyEmailAddress.setOnClickListener(v -> listener.onRecipientAddressCopy(recipient));
 
         configureCryptoStatusView(holder, recipient);
     }
