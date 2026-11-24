@@ -8,8 +8,8 @@ MCP controls using the actual SmallThingz native library. No Jetpack Compose.
 ## Source of truth
 
 The library is pinned by `third_party/native-ui/source.json` to
-`c04ff12765a2c4962fda94a207bb877111846c5d`. This adds a canonical ripple-color accessor to the inspected
-`8e61fca8434598620ab77cf04e91ee0e4a5733f3` base without changing its feedback recipe. Builds fetch
+`b813794d77524592e9db9089dd5513c0d656093f`. This upstream revision includes
+the shared permission dialog and accessible paired range slider. Builds fetch
 the pinned source under `$GRADLE_USER_HOME/caches/rc-kotlin-ui/<commit>/` on RD.
 
 Read these library files before adding a local control replica:
