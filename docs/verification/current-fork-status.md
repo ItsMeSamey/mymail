@@ -1,5 +1,19 @@
 # Current fork status
 
+The optimized FOSS debug app built from `5475cae35052` is installed on CM,
+version **0.1.0/code 4**. The update preserved its signer, UID, first-install
+record and data directory identities. The signed APK is **13,275,570 bytes**.
+
+General and account settings,
+setup, server settings, debug notifications and Compose From use the shared
+SmallThingz dropdown for single-choice lists. The shared Email package also
+provides composer fields and recipient rows. Sender values wrap, and the From
+field has more room on narrow screens. At the final source revisions, all 34
+focused Email host cases, all 20 Email device runs and both library demo runs
+passed. The physical tests used 224 and 360 dp widths. [Verification record](shared-email-dropdowns.md)
+
+## Previous screen, dialog and Compose consistency
+
 Email remains **0.1.0**, version code **4**. The optimized build from
 Candidate 10, `9bd8a698c7671e2bae5eceba512c1aff0daca4e4`, tree
 `73b5023bfbead911f23a9cc3a5b93934eab7de2a`, is installed on CM. The signed
