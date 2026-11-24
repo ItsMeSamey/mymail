@@ -1,0 +1,198 @@
+package app.smallthings.email.visual
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.fragment.app.DialogFragment
+import androidx.preference.Preference
+import androidx.preference.PreferenceGroup.PreferencePositionCallback
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import app.smallthings.email.legacy.activity.MessageHomeActivity
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.settings.SettingsActivity
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import smallthingz.ui.text.view.ParagraphView
+
+@RunWith(AndroidJUnit4::class)
+class PerformanceRoutesTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+
+    @Test fun measureRealRoutes() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualCapture") == "true")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(args.getString("visualFixtureScope") == "isolated-demo-performance")
+        check(args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
+        val id = checkNotNull(args.getString("visualFixture"))
+        val mail = PerfMail.values().singleOrNull { "perf-reader-" + it.name.lowercase() == id }
+        check(mail != null || id == "perf-settings")
+        VisualFixtureAdapter.assertIsolatedPackage(context)
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            check(Stage.values().filter { it != Stage.DESTROYED }.all { stage ->
+                monitor.getActivitiesInStage(stage).none { it.packageName == context.packageName }
+            })
+        }
+        val session = HomeOverviewVisualFixtures.seed(context)
+        try {
+            mail?.seed(session)
+            IsolatedVisualDisplay.runIfRequested {
+                val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
+                PerfWindowFrames(capture).use { frames ->
+                    if (mail != null) {
+                        val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
+                        PerformanceReaderFixture.measure(home, session, mail, capture, frames)
+                    } else measureSettings(capture, frames)
+                }
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    private fun <T : Any> await(description: String, capture: WindowCapture, checkState: () -> T?): T {
+        val deadline = SystemClock.uptimeMillis() + 12_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            capture.onMain(checkState)?.let { return it }
+            SystemClock.sleep(8)
+        }
+        error("Timed out observing " + description)
+    }
+
+    private fun visible(view: View) = view.isShown && view.isAttachedToWindow && view.isLaidOut && view.getGlobalVisibleRect(Rect())
+
+    private fun label(root: View, text: String): View? {
+        if (root !is ViewGroup) return null
+        return root.descendants.firstOrNull { v ->
+            val value = when (v) {
+                is TextView -> v.text
+                is ParagraphView -> v.getText()
+                else -> null
+            }
+            (value?.toString() == text || v.contentDescription?.toString() == text) && visible(v)
+        }
+    }
+
+    private fun tap(host: Activity, window: View, view: View): Long {
+        IsolatedVisualDisplay.beforeLocalInput(host, window)
+        check(view.rootView === window && visible(view))
+        val position = IntArray(2).also(view::getLocationInWindow)
+        val origin = IntArray(2).also(window::getLocationInWindow)
+        val rect = Rect().also { check(view.getLocalVisibleRect(it)) }
+        val x = position[0] - origin[0] + rect.exactCenterX()
+        val y = position[1] - origin[1] + rect.exactCenterY()
+        check(x >= 0 && x < window.width && y >= 0 && y < window.height)
+        val down = SystemClock.uptimeMillis()
+        val start = System.nanoTime()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+            e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            try { check(window.dispatchTouchEvent(e)) } finally { e.recycle() }
+        }
+        return start
+    }
+
+    private fun section(activity: AccountSettingsActivity, key: String): AccountSettingsFragment? =
+        activity.supportFragmentManager.fragments.filterIsInstance<AccountSettingsFragment>().singleOrNull {
+            it.isVisible && it.view != null && it.preferenceScreen?.key == key && it.listView.isLaidOut && it.listView.childCount > 0
+        }
+
+    private fun row(fragment: AccountSettingsFragment, key: String, capture: WindowCapture): View {
+        val index = capture.onMain {
+            val index = (fragment.listView.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
+            check(index >= 0)
+            (fragment.listView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, 0)
+            index
+        }
+        return await(key, capture) {
+            fragment.listView.findViewHolderForAdapterPosition(index)?.itemView?.takeIf(::visible)
+        }
+    }
+
+    // Tail captures the frames after actionable content appears, independently of the actionable latency.
+    private fun finish(frames: PerfWindowFrames, route: String, pass: Int, start: Long, ready: Long,
+        stages: Map<String, Long> = emptyMap()) {
+        val remaining = 360L - (System.nanoTime() - start) / 1_000_000L
+        if (remaining > 0) SystemClock.sleep(remaining)
+        frames.report(route, pass, start, ready, System.nanoTime(), stages)
+    }
+
+    private fun measureSettings(capture: WindowCapture, frames: PerfWindowFrames) {
+        val start = System.nanoTime()
+        val host = IsolatedVisualDisplay.startActivity(Intent(context, SettingsActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as SettingsActivity
+        fun accountRow() = host.findViewById<RecyclerView>(R.id.settings_list)?.let { list -> label(list, "Visual Mail") }
+        await("settings account row", capture) { accountRow()?.takeIf { host.window.decorView.hasWindowFocus() } }
+        finish(frames, "settings-launch", 1, start, System.nanoTime())
+        repeat(3) { index ->
+            val pass = index + 1
+            val entry = capture.onMain { tap(host, host.window.decorView, checkNotNull(accountRow())) }
+            val child = await("account overview Activity", capture) {
+                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<AccountSettingsActivity>().singleOrNull()?.takeIf { it.window.decorView.hasWindowFocus() }
+            }
+            capture.onMain { IsolatedVisualDisplay.checkChild(host, child, AccountSettingsActivity::class.java.name) }
+            val activityReady = System.nanoTime()
+            val main = await("rendered account name row", capture) {
+                section(child, "main")?.takeIf { fragment ->
+                    val name = fragment.findPreference<Preference>("account_description")
+                    val pos = (fragment.listView.adapter as PreferencePositionCallback).getPreferenceAdapterPosition("account_description")
+                    name?.isEnabled == true && fragment.listView.findViewHolderForAdapterPosition(pos)?.itemView?.let(::visible) == true
+                }
+            }
+            finish(frames, "account-open", pass, entry, System.nanoTime(), mapOf("focusedActivityMs" to activityReady))
+            val notifications = row(main, "notifications", capture)
+            val push = capture.onMain { tap(child, child.window.decorView, notifications) }
+            await("notifications settings rendered", capture) { section(child, "notifications") }
+            finish(frames, "account-section-push", pass, push, System.nanoTime())
+            val pop = capture.onMain {
+                IsolatedVisualDisplay.beforeLocalInput(child, child.window.decorView)
+                System.nanoTime().also { child.onBackPressedDispatcher.onBackPressed() }
+            }
+            val restored = await("account group restored", capture) { section(child, "main") }
+            finish(frames, "account-section-pop", pass, pop, System.nanoTime())
+
+            val edit = row(restored, "account_description", capture)
+            val open = capture.onMain { tap(child, child.window.decorView, edit) }
+            val dialog = await("account name sheet", capture) {
+                child.supportFragmentManager.fragments.filterIsInstance<DialogFragment>().mapNotNull { it.dialog }.singleOrNull { d ->
+                    val w = d.window ?: return@singleOrNull false
+                    frames.attach(w, "AccountNameDialog")
+                    val field = w.findViewById<EditText>(android.R.id.edit)
+                    w.decorView.hasWindowFocus() && field != null && field.text.toString() == "Visual Mail" && visible(field)
+                }
+            }
+            finish(frames, "account-sheet-open", pass, open, System.nanoTime())
+            val cancel = context.getString(context.resources.getIdentifier("cancel_action", "string", context.packageName))
+            val dismiss = capture.onMain {
+                val w = checkNotNull(dialog.window).decorView
+                tap(child, w, checkNotNull(label(w, cancel)))
+            }
+            await("account sheet dismissed", capture) { true.takeIf { !dialog.isShowing && child.window.decorView.hasWindowFocus() } }
+            finish(frames, "account-sheet-dismiss", pass, dismiss, System.nanoTime())
+            val back = capture.onMain {
+                IsolatedVisualDisplay.beforeLocalInput(child, child.window.decorView)
+                System.nanoTime().also { child.onBackPressedDispatcher.onBackPressed() }
+            }
+            await("settings list restored", capture) { accountRow()?.takeIf { host.window.decorView.hasWindowFocus() } }
+            finish(frames, "account-pop", pass, back, System.nanoTime())
+        }
+    }
+}
