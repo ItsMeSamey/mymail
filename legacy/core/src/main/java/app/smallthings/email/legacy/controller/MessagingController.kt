@@ -2177,12 +2177,14 @@ class MessagingController internal constructor(
             return
         }
 
-        val messageStore = messageStoreManager.getMessageStore(accountId)
-        val messageServerId = messageStore.getMessageServerId(messageId)
-        if (messageServerId != null) {
-            val messageReference = MessageReference(accountId, folderId, messageServerId)
-            deleteMessages(listOf(messageReference), skipTrashFolder)
-        }
+        // Server UIDs are unique only within a folder. A drafts-folder change must not retarget a deletion.
+        val uid = try {
+            localStoreProvider.getInstance(accountId).getFolder(folderId).getMessageUidById(messageId)
+        } catch (e: MessagingException) {
+            logger.warn(TAG, e) { "Unable to resolve draft in its configured folder" }
+            return
+        } ?: return
+        deleteMessages(listOf(MessageReference(accountId, folderId, uid)), skipTrashFolder)
     }
 
     fun deleteThreads(messages: List<MessageReference>) {
@@ -2379,8 +2381,9 @@ class MessagingController internal constructor(
             outboxFolderManager.getOutboxFolderIdSync(accountId, true)
         }
 
-        if (outboxFolderId != -1L && folderId == outboxFolderId && supportsUpload(accountId)) {
-            for (destinationUid in uidMap!!.values) {
+        if (folderId == outboxFolderId && outboxFolderId != -1L) {
+            if (doNotMoveToTrashFolder || !supportsUpload(accountId)) return
+            for (destinationUid in checkNotNull(uidMap).values) {
                 // If the message was in the Outbox, then it has been copied to local Trash, and has
                 // to be copied to remote trash
                 val command = PendingAppend.create(trashFolderId!!, destinationUid)
@@ -2393,16 +2396,15 @@ class MessagingController internal constructor(
             if (account.deletePolicy == DeletePolicy.ON_DELETE) {
                 if (doNotMoveToTrashFolder || !backend.supportsTrashFolder) {
                     queueDelete(accountId, folderId, syncedMessageUids)
-                } else if (account.isMarkMessageAsReadOnDelete) {
-                    queueMoveOrCopy(
-                        accountId, folderId, trashFolderId!!,
-                        MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ, uidMap,
-                    )
                 } else {
-                    queueMoveOrCopy(
-                        accountId, folderId, trashFolderId!!,
-                        MoveOrCopyFlavor.MOVE, uidMap,
-                    )
+                    val syncedUids = syncedMessageUids.toHashSet()
+                    val remoteUidMap = checkNotNull(uidMap).filterKeys { it in syncedUids }
+                    val operation = if (account.isMarkMessageAsReadOnDelete) {
+                        MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ
+                    } else {
+                        MoveOrCopyFlavor.MOVE
+                    }
+                    queueMoveOrCopy(accountId, folderId, trashFolderId!!, operation, remoteUidMap)
                 }
                 processPendingCommands(accountId)
             } else if (account.deletePolicy == DeletePolicy.MARK_AS_READ) {
