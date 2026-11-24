@@ -1,12 +1,8 @@
 package app.smallthings.email.feature.account.settings.impl.ui.search
 
-import android.app.Activity
-import androidx.activity.ComponentActivity
-import app.smallthings.email.core.common.provider.AppNameProvider
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.feature.account.AccountId
 import android.content.Context
-import app.smallthings.email.feature.account.settings.impl.ui.nativeAccountActivity
 import android.view.View
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStoreOwner
@@ -24,9 +20,7 @@ internal fun SearchSettingsScreen(
     viewModel: SearchSettingsContract.ViewModel = nativeAccountViewModel<SearchSettingsViewModel>(viewModelStoreOwner, "SearchSettingsScreen", accountId),
     provider: SettingViewProvider = KoinPlatform.getKoin().get(),
     builder: SearchSettingsContract.SettingsBuilder = KoinPlatform.getKoin().get(),
-    appNameProvider: AppNameProvider = KoinPlatform.getKoin().get(),
 ): View {
-    val activity = context.nativeAccountActivity()
     return nativeAccountSettingsHost(
         context = context,
         lifecycleOwner = lifecycleOwner,
@@ -44,11 +38,6 @@ internal fun SearchSettingsScreen(
         onEvent = { dispatch(it) },
         provider = provider,
         builder = builder,
-        appNameProvider = appNameProvider,
-        onAccountRemove = {
-            activity.setResult(Activity.RESULT_OK)
-            activity.finish()
-        },
     )
     }
 }

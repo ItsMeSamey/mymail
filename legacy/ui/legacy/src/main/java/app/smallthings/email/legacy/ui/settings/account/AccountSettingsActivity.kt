@@ -128,14 +128,17 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         caller: PreferenceFragmentCompat,
         preferenceScreen: PreferenceScreen,
     ): Boolean {
+        showSettingsScreen(preferenceScreen.key)
+        return true
+    }
+
+    internal fun showSettingsScreen(key: String) {
         fragmentTransactionWithBackStack {
             replace(
                 R.id.accountSettingsContainer,
-                AccountSettingsFragment.create(accountId.toString(), preferenceScreen.key),
+                AccountSettingsFragment.create(accountId.toString(), key),
             )
         }
-
-        return true
     }
 
     override fun setTitle(title: CharSequence) {

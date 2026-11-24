@@ -255,22 +255,6 @@ internal class UpdateSendingMailSettingsTest {
     }
 
     @Test
-    fun `should update reply after quoted text`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-        val useCase = UpdateSendingMailSettings(repo)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateSendingMailSettingsCommand
-                .UpdateReplyAfterQuotedText(false),
-        )
-
-        assertThat(requireNotNull(repo.updated).isReplyAfterQuote)
-            .isEqualTo(false)
-    }
-
-    @Test
     fun `should update strip signature on reply`() = runTest {
         val account = createAccount()
         val repo = repoWith(account)

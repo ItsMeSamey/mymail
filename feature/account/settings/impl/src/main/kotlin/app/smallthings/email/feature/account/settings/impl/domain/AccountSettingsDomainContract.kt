@@ -109,7 +109,6 @@ internal interface AccountSettingsDomainContract {
         data class UpdateReadReceipt(val value: Boolean) : UpdateSendingMailSettingsCommand
         data class UpdateReplyQuotingStyle(val value: String) : UpdateSendingMailSettingsCommand
         data class UpdateQuoteMessageWhenReplying(val value: Boolean) : UpdateSendingMailSettingsCommand
-        data class UpdateReplyAfterQuotedText(val value: Boolean) : UpdateSendingMailSettingsCommand
         data class UpdateStripSignatureOnReply(val value: Boolean) : UpdateSendingMailSettingsCommand
         data class UpdateQuotedTextPrefix(val value: String) : UpdateSendingMailSettingsCommand
         data class UpdateUploadSentMessages(val value: Boolean) : UpdateSendingMailSettingsCommand

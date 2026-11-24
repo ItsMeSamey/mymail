@@ -23,17 +23,14 @@ internal class SendingMailSettingsBuilder(
         settings += messageFormat(state.messageFormat)
         settings += alwaysShowCcBcc(state.alwaysShowCcBcc)
         settings += readReceipt(state.readReceipt)
-        settings += replyQuotingStyle(state.replyQuotingStyle)
         settings += quoteMessageWhenReplying(state.quoteMessageWhenReplying)
-        settings += replyAfterQuotedText(
-            value = state.replyAfterQuotedText,
-            enabled = state.isQuoteSettingsEnabled,
-        )
-        settings += stripSignatureOnReply(state.stripSignatureOnReply)
-        settings += quotePrefix(
-            value = state.quotedTextPrefix,
-            enabled = state.isQuoteSettingsEnabled,
-        )
+        if (state.quoteMessageWhenReplying) {
+            settings += replyQuotingStyle(state.replyQuotingStyle)
+            settings += stripSignatureOnReply(state.stripSignatureOnReply)
+            if (state.isQuoteSettingsEnabled) {
+                settings += quotePrefix(state.quotedTextPrefix)
+            }
+        }
         if (state.supportsUpload) {
             settings += uploadSentMessages(state.uploadSentMessages)
         }
@@ -112,14 +109,6 @@ internal class SendingMailSettingsBuilder(
         value = value,
     )
 
-    fun replyAfterQuotedText(value: Boolean, enabled: Boolean): Setting = SettingValue.Switch(
-        id = SendingMailSettingsId.REPLY_AFTER_QUOTED_TEXT,
-        title = { resources.stringResource(R.string.account_settings_reply_after_quote_label) },
-        description = { resources.stringResource(R.string.account_settings_reply_after_quote_summary) },
-        value = value,
-        enabled = enabled,
-    )
-
     fun stripSignatureOnReply(value: Boolean): Setting = SettingValue.Switch(
         id = SendingMailSettingsId.STRIP_SIGNATURE_ON_REPLY,
         title = { resources.stringResource(R.string.account_settings_strip_signature_label) },
@@ -127,13 +116,12 @@ internal class SendingMailSettingsBuilder(
         value = value,
     )
 
-    fun quotePrefix(value: String, enabled: Boolean): Setting = SettingValue.Text(
+    fun quotePrefix(value: String): Setting = SettingValue.Text(
         id = SendingMailSettingsId.QUOTED_TEXT_PREFIX,
         title = { resources.stringResource(R.string.account_settings_quote_prefix_label) },
         description = { null },
         icon = { null },
         value = value,
-        enabled = enabled,
     )
 
     fun uploadSentMessages(value: Boolean): Setting = SettingValue.Switch(

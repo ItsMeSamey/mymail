@@ -2,8 +2,6 @@ package app.smallthings.email.feature.account.settings.impl.ui.general
 
 import androidx.activity.result.contract.ActivityResultContracts
 import com.eygraber.uri.toKmpUri
-import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
-import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract.Effect
@@ -51,14 +49,6 @@ internal fun GeneralSettingsScreen(
 
             is Effect.OpenAvatarImagePicker -> {
                 imagePicker.launch(arrayOf("image/jpeg", "image/png"))
-            }
-
-            is Effect.OpenManageFolders -> {
-                AccountSettingsActivity.start(
-                    context = context,
-                    accountUuid = accountId.value.toString(),
-                    startScreenKey = AccountSettingsFragment.PREFERENCE_FOLDERS,
-                )
             }
         }
 

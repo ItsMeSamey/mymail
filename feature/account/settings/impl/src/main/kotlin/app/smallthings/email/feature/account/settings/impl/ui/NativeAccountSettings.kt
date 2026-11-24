@@ -1,16 +1,18 @@
 package app.smallthings.email.feature.account.settings.impl.ui
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Parcelable
+import android.transition.AutoTransition
+import android.transition.TransitionManager
+import android.transition.TransitionSet
 import android.util.SparseArray
-import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.PopupMenu
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
@@ -21,17 +23,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
-import app.smallthings.email.core.common.provider.AppNameProvider
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.settings.R
 import org.koin.core.parameter.parametersOf
 import org.koin.mp.KoinPlatform
-import smallthingz.ui.components.NativeFloatingDialog
-import smallthingz.ui.components.NativeFloatingDialogContent
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 
 /** Theme wrappers keep rendering resources, but Activity APIs belong to their underlying owner. */
 internal fun Context.nativeAccountActivity(): Activity {
@@ -102,72 +98,18 @@ internal fun <S, E, F> nativeAccountSettingsHost(
     })
 }
 
-internal fun nativeRemoveAccountAction(
-    context: Context,
-    subtitle: String?,
-    appNameProvider: AppNameProvider,
-    onAccountRemove: () -> Unit,
-): View {
-    val palette = context.nativeColorScheme().pageControls
-    val density = context.resources.displayMetrics.density
-    fun dp(value: Int) = (value * density).toInt()
-    return NativeText(context, palette, NativeTextStyle(sizeSp = 24f)).apply {
-        text = "⋮"
-        gravity = Gravity.CENTER
-        contentDescription = context.getString(R.string.account_settings_remove_account_action)
-        layoutParams = android.view.ViewGroup.LayoutParams(dp(48), dp(48))
-        isFocusable = true
-        setOnClickListener { anchor ->
-            PopupMenu(context, anchor).apply {
-                menu.add(R.string.account_settings_remove_account_action)
-                setOnMenuItemClickListener {
-                    var dialog: NativeFloatingDialog? = null
-                    dialog = NativeFloatingDialog(
-                        anchor = anchor,
-                        density = density,
-                        onDismiss = { dialog?.dismiss() },
-                    ) { windowContext, _, dismiss ->
-                        val column = LinearLayout(windowContext).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(24), dp(24), dp(24), dp(16))
-                            background = GradientDrawable().apply {
-                                cornerRadius = dp(28).toFloat()
-                                setColor(context.nativeColorScheme().surfaceContainerHigh)
-                            }
-                        }
-                        column.addView(NativeText(windowContext, palette, NativeTextStyle(sizeSp = 24f)).apply {
-                            text = context.getString(R.string.account_settings_account_delete_dlg_title)
-                        })
-                        column.addView(NativeText(windowContext, palette, NativeTextStyle(sizeSp = 14f)).apply {
-                            text = context.getString(
-                                R.string.account_settings_account_delete_dlg_instructions_fmt,
-                                subtitle.orEmpty(), appNameProvider.appName,
-                            )
-                            setPadding(0, dp(16), 0, dp(24))
-                        })
-                        val actions = LinearLayout(windowContext).apply { gravity = Gravity.END }
-                        fun action(label: Int, click: () -> Unit): View =
-                            NativeText(windowContext, palette, NativeTextStyle(sizeSp = 14f, weight = 500)).apply {
-                                text = context.getString(label)
-                                gravity = Gravity.CENTER
-                                minHeight = dp(48)
-                                setPadding(dp(16), 0, dp(16), 0)
-                                isFocusable = true
-                                setOnClickListener { click() }
-                            }
-                        actions.addView(action(R.string.account_settings_cancel_action) { dismiss() })
-                        actions.addView(action(R.string.account_settings_okay_action) {
-                            dialog?.dismiss()
-                            onAccountRemove()
-                        })
-                        column.addView(actions)
-                        NativeFloatingDialogContent(column, bindWindowAccessibility = {}, dispose = {})
-                    }
-                    dialog?.show()
-                    true
-                }
-                show()
-            }
-        }
+internal fun bindWithSettingTransition(existingView: View?, visibleParts: Any, bind: () -> View): View {
+    val previous = existingView?.getTag(R.id.account_settings_visible_parts)
+    if (existingView is ViewGroup && existingView.isLaidOut && previous != null && previous != visibleParts &&
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
+    ) {
+        TransitionManager.beginDelayedTransition(
+            existingView,
+            AutoTransition().apply {
+                ordering = TransitionSet.ORDERING_TOGETHER
+                duration = 160L
+            },
+        )
     }
+    return bind().apply { setTag(R.id.account_settings_visible_parts, visibleParts) }
 }
