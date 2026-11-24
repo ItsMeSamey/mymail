@@ -15,10 +15,6 @@ import kotlin.test.Test
 import kotlinx.collections.immutable.persistentListOf
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.common.resources.StringsResourceManager
-import app.smallthings.email.core.featureflag.FeatureFlagKey
-import app.smallthings.email.core.featureflag.FeatureFlagProvider
-import app.smallthings.email.core.featureflag.FeatureFlagResult
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.ui.setting.Setting
 import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
@@ -78,12 +74,11 @@ internal class GeneralSettingsBuilderTest {
     }
 
     @Test
-    fun `should show profile and color when avatar options are unavailable`() {
+    fun `should show profile, avatar options and color before an avatar is selected`() {
         // Arrange
         val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(false),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,
@@ -98,60 +93,18 @@ internal class GeneralSettingsBuilderTest {
         val settings = builder.build(accountId, state) {}
 
         // Assert
-        assertThat(settings).hasSize(2)
+        assertThat(settings).hasSize(3)
         assertThat(settings[0]).all {
             isInstanceOf<SettingDecoration.Custom>()
             prop(Setting::id).isEqualTo(GeneralSettingId.PROFILE)
         }
         assertThat(settings[1]).all {
+            isInstanceOf<SettingValue.SegmentedButton<*>>()
+            prop(Setting::id).isEqualTo(GeneralSettingId.AVATAR_OPTIONS)
+        }
+        assertThat(settings[2]).all {
             isInstanceOf<SettingValue.Color>()
             prop(Setting::id).isEqualTo(GeneralSettingId.COLOR)
-        }
-    }
-
-    @Test
-    fun `should include avatar setting only when feature flag is enabled`() {
-        // Arrange enabled
-        val builderEnabled = GeneralSettingsBuilder(
-            resources = resources,
-            accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
-            monogramCreator = monogramCreator,
-            validator = validator,
-            iconCatalog = iconCatalog,
-        )
-        val state = GeneralSettingsContract.State(
-            name = StringInputField(value = "TB"),
-            color = IntegerInputField(value = 0),
-            avatar = null,
-        )
-
-        // Act
-        val settingsWith = builderEnabled.build(accountId, state) {}
-
-        // Assert
-        assertThat(settingsWith).any {
-            it.isInstanceOf<SettingValue.SegmentedButton<*>>()
-            it.prop(Setting::id).isEqualTo(GeneralSettingId.AVATAR_OPTIONS)
-        }
-
-        // Arrange disabled
-        val builderDisabled = GeneralSettingsBuilder(
-            resources = resources,
-            accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(false),
-            monogramCreator = monogramCreator,
-            validator = validator,
-            iconCatalog = iconCatalog,
-        )
-
-        // Act
-        val settingsWithout = builderDisabled.build(accountId, state) {}
-
-        // Assert
-        assertThat(settingsWithout).none {
-            it.isInstanceOf<SettingValue.SegmentedButton<*>>()
-            it.prop(Setting::id).isEqualTo(GeneralSettingId.AVATAR_OPTIONS)
         }
     }
 
@@ -180,12 +133,11 @@ internal class GeneralSettingsBuilderTest {
     }
 
     @Test
-    fun `should include monogram setting when avatar is monogram and feature flag is enabled and use description`() {
+    fun `should include monogram setting when avatar is monogram and use description`() {
         // Arrange
         val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,
@@ -220,7 +172,6 @@ internal class GeneralSettingsBuilderTest {
         val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = failingValidator,
             iconCatalog = iconCatalog,
@@ -248,7 +199,6 @@ internal class GeneralSettingsBuilderTest {
         val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,
@@ -270,23 +220,12 @@ internal class GeneralSettingsBuilderTest {
         assertThat(compact.value.id).isEqualTo(expectedOptionId)
     }
 
-    private fun enabled(isEnabled: Boolean): FeatureFlagProvider = FeatureFlagProvider { key: FeatureFlagKey ->
-        when (key) {
-            GeneratedFeatureFlagKey.ENABLE_AVATAR_CUSTOMIZATION -> {
-                if (isEnabled) FeatureFlagResult.Enabled else FeatureFlagResult.Disabled
-            }
-
-            else -> FeatureFlagResult.Enabled
-        }
-    }
-
     @Test
-    fun `should show icon picker only when avatar is icon and feature flag enabled`() {
-        // Arrange: enabled + avatar icon
-        val builderEnabled = GeneralSettingsBuilder(
+    fun `should show icon picker only when avatar is icon`() {
+        // Arrange an icon avatar
+        val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,
@@ -296,36 +235,21 @@ internal class GeneralSettingsBuilderTest {
             color = IntegerInputField(value = 0),
             avatar = Avatar.Icon(accountId = accountId, name = "star"),
         )
-        val settingsIcon = builderEnabled.build(accountId, stateIcon) {}
+        val settingsIcon = builder.build(accountId, stateIcon) {}
         assertThat(settingsIcon).any {
             it.isInstanceOf<SettingValue.IconList>()
             it.prop(Setting::id).isEqualTo(GeneralSettingId.AVATAR_ICON)
         }
 
-        // Arrange: enabled + avatar monogram
+        // Arrange a monogram avatar
         val stateMonogram = GeneralSettingsContract.State(
             name = StringInputField(value = "Email"),
             color = IntegerInputField(value = 0),
             avatar = Avatar.Monogram(accountId = accountId, value = "TB"),
         )
-        val settingsMonogram = builderEnabled.build(accountId, stateMonogram) {}
+        val settingsMonogram = builder.build(accountId, stateMonogram) {}
         assertThat(settingsMonogram).none {
             it.isInstanceOf<SettingValue.IconList>()
-            it.prop(Setting::id).isEqualTo(GeneralSettingId.AVATAR_ICON)
-        }
-
-        // Arrange: disabled + avatar icon
-        val builderDisabled = GeneralSettingsBuilder(
-            resources = resources,
-            accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(false),
-            monogramCreator = monogramCreator,
-            validator = validator,
-            iconCatalog = iconCatalog,
-        )
-        val settingsDisabled = builderDisabled.build(accountId, stateIcon) {}
-        assertThat(settingsDisabled).none {
-            it.isInstanceOf<SettingValue.SegmentedButton<*>>()
             it.prop(Setting::id).isEqualTo(GeneralSettingId.AVATAR_ICON)
         }
     }
@@ -336,7 +260,6 @@ internal class GeneralSettingsBuilderTest {
         val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,
@@ -361,7 +284,6 @@ internal class GeneralSettingsBuilderTest {
         val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,
@@ -388,7 +310,6 @@ internal class GeneralSettingsBuilderTest {
         val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,
@@ -410,12 +331,11 @@ internal class GeneralSettingsBuilderTest {
     }
 
     @Test
-    fun `should include avatar image setting only when avatar is image and feature flag enabled`() {
-        // Arrange (enabled + image)
-        val builderEnabled = GeneralSettingsBuilder(
+    fun `should include avatar image setting only when avatar is image`() {
+        // Arrange an image avatar
+        val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,
@@ -427,29 +347,11 @@ internal class GeneralSettingsBuilderTest {
         )
 
         // Act
-        val settingsEnabled = builderEnabled.build(accountId, stateImage) {}
+        val settings = builder.build(accountId, stateImage) {}
 
         // Assert
-        assertThat(settingsEnabled).any {
+        assertThat(settings).any {
             it.isInstanceOf<SettingDecoration.Custom>()
-            it.prop(Setting::id).isEqualTo(GeneralSettingId.AVATAR_IMAGE)
-        }
-
-        // Arrange (disabled + image)
-        val builderDisabled = GeneralSettingsBuilder(
-            resources = resources,
-            accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(false),
-            monogramCreator = monogramCreator,
-            validator = validator,
-            iconCatalog = iconCatalog,
-        )
-
-        // Act
-        val settingsDisabled = builderDisabled.build(accountId, stateImage) {}
-
-        // Assert
-        assertThat(settingsDisabled).none {
             it.prop(Setting::id).isEqualTo(GeneralSettingId.AVATAR_IMAGE)
         }
     }
@@ -460,7 +362,6 @@ internal class GeneralSettingsBuilderTest {
         val builder = GeneralSettingsBuilder(
             resources = resources,
             accountColors = ACCOUNT_COLORS,
-            featureFlagProvider = enabled(true),
             monogramCreator = monogramCreator,
             validator = validator,
             iconCatalog = iconCatalog,

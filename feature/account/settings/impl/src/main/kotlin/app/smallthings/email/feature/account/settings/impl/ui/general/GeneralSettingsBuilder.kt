@@ -6,8 +6,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import net.thunderbird.components.core.outcome.fold
 import app.smallthings.email.core.common.resources.StringsResourceManager
-import app.smallthings.email.core.featureflag.FeatureFlagProvider
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.ui.setting.Setting
 import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
@@ -35,7 +33,6 @@ internal class GeneralSettingsBuilder(
     private val accountColors: ImmutableList<Int>,
     private val monogramCreator: AvatarMonogramCreator,
     private val validator: GeneralSettingsContract.Validator,
-    private val featureFlagProvider: FeatureFlagProvider,
     private val iconCatalog: AvatarIconCatalog<AvatarIcon<Drawable>>,
 ) : GeneralSettingsContract.SettingsBuilder {
 
@@ -54,27 +51,25 @@ internal class GeneralSettingsBuilder(
             ),
         )
 
-        if (featureFlagProvider.provide(GeneratedFeatureFlagKey.ENABLE_AVATAR_CUSTOMIZATION).isEnabled()) {
-            settings += avatar(
-                accountId = accountId,
-                name = state.name.value,
-                avatar = state.avatar,
+        settings += avatar(
+            accountId = accountId,
+            name = state.name.value,
+            avatar = state.avatar,
+        )
+
+        when (val avatar = state.avatar) {
+            is Avatar.Monogram -> settings += avatarMonogram(monogram = avatar.value)
+
+            is Avatar.Image -> settings += avatarImage(
+                onSelectImageClick = { onEvent(Event.OnSelectAvatarImageClick) },
             )
 
-            when (val avatar = state.avatar) {
-                is Avatar.Monogram -> settings += avatarMonogram(monogram = avatar.value)
+            is Avatar.Icon -> settings += avatarIcon(
+                icon = avatar,
+                color = (state.color.value ?: 0),
+            )
 
-                is Avatar.Image -> settings += avatarImage(
-                    onSelectImageClick = { onEvent(Event.OnSelectAvatarImageClick) },
-                )
-
-                is Avatar.Icon -> settings += avatarIcon(
-                    icon = avatar,
-                    color = (state.color.value ?: 0),
-                )
-
-                null -> Unit
-            }
+            null -> Unit
         }
 
         settings += color(color = state.color.value ?: 0)

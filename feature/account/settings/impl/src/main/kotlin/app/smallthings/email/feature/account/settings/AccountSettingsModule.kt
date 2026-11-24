@@ -128,7 +128,6 @@ val featureAccountSettingsModule = module {
             accountColors = get<ImmutableList<Int>>(named("AccountColors")),
             monogramCreator = get(),
             validator = get(),
-            featureFlagProvider = get(),
             iconCatalog = get(),
         )
     }
