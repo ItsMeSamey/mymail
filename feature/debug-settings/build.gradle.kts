@@ -23,6 +23,9 @@ dependencies {
     implementation(projects.feature.account.profile.api)
     implementation(projects.feature.notification.api)
     implementation(projects.core.android.common)
+
+    testImplementation(projects.core.testing)
+    testImplementation(libs.mockito.kotlin)
 }
 
 codeCoverage {

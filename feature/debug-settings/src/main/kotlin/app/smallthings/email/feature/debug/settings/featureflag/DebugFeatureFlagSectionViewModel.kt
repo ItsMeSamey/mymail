@@ -51,13 +51,10 @@ class DebugFeatureFlagSectionViewModel(
     private fun applyChanges() {
         viewModelScope.launch {
             val current = state.value
-            val defaults = current
-                .defaults
-                .filter { it.key in current.pendingOverrides }
-            if (current.pendingOverrides == defaults) {
-                runtimeProvider.clearAllOverrides()
-            } else {
-                state.value.pendingOverrides.forEach { (key, enabled) ->
+            current.pendingOverrides.forEach { (key, enabled) ->
+                if (current.defaults[key] == enabled) {
+                    runtimeProvider.clearOverride(key)
+                } else {
                     runtimeProvider.setOverride(key, enabled)
                 }
             }
