@@ -41,6 +41,7 @@ class MessageViewContainerFragment : Fragment() {
 
     private var activeMessageReference: MessageReference? = null
     private var restoredPage: MessageReaderPage? = null
+    private val fragmentIds = MessageReaderFragmentIds()
     private var replacingPages = false
     private var viewStateRestored = false
     private var listViewModel: MessageListViewModel? = null
@@ -88,7 +89,7 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         val view = inflater.inflate(R.layout.message_view_container, container, false)
-        adapter = MessageViewContainerAdapter(this, showAccountIndicator)
+        adapter = MessageViewContainerAdapter(this, showAccountIndicator, fragmentIds)
 
         val resources = inflater.context.resources
         val pageMargin = resources.getDimension(R.dimen.message_view_pager_page_margin).toInt()
@@ -127,6 +128,11 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onViewStateRestored(savedInstanceState: Bundle?) {
         super.onViewStateRestored(savedInstanceState)
+        // The child FragmentManager can already hold reader fragments restored after process death.
+        childFragmentManager.fragments.filterIsInstance<MessageViewFragment>().forEach { child ->
+            val itemId = child.tag?.removePrefix("f")?.toLongOrNull() ?: return@forEach
+            fragmentIds.remember(MessageReaderPage(child.messageReference, itemId))
+        }
         viewStateRestored = true
         observeMessageList()
     }
@@ -165,12 +171,13 @@ class MessageViewContainerFragment : Fragment() {
         val previousIndex = adapter.pages.indexOfFirst { it.reference == reference }
         val previousPage = adapter.pages.getOrNull(previousIndex) ?: restoredPage
         restoredPage = null
-        val pages = readerPagesFor(
+        val selectedPages = readerPagesFor(
             reference = reference,
             previousPage = previousPage,
             mailboxPages = messageListItems.map { MessageReaderPage(it.messageReference, it.uniqueId) },
             previousPosition = previousIndex.takeIf { it >= 0 && adapter.pages.size > 1 },
         )
+        val pages = fragmentIds.resolve(selectedPages)
         if (viewPager.adapter != null && adapter.pages == pages) return
         val position = pages.indexOfFirst { it.reference == reference }
 
@@ -260,6 +267,7 @@ class MessageViewContainerFragment : Fragment() {
     private class MessageViewContainerAdapter(
         fragment: Fragment,
         private val showAccountIndicator: Boolean,
+        private val fragmentIds: MessageReaderFragmentIds,
     ) : FragmentStateAdapter(fragment) {
 
         var pages: List<MessageReaderPage> = emptyList()
@@ -290,7 +298,9 @@ class MessageViewContainerFragment : Fragment() {
         }
 
         override fun createFragment(position: Int): Fragment {
-            return MessageViewFragment.newInstance(pages[position].reference, showAccountIndicator)
+            val page = pages[position]
+            fragmentIds.remember(page)
+            return MessageViewFragment.newInstance(page.reference, showAccountIndicator)
         }
 
         fun getMessageReference(position: Int): MessageReference? {
@@ -306,7 +316,7 @@ class MessageViewContainerFragment : Fragment() {
                 val page = pages[index]
                 val item = items[index]
                 page.reference.equals(item.account.id, item.folderId, item.messageUid) &&
-                    (page.itemId == item.uniqueId || page.itemId == STANDALONE_MESSAGE_PAGE_ID)
+                    (page.itemId == item.uniqueId || page.itemId == fragmentIds.idFor(page.reference))
             }
         }
     }

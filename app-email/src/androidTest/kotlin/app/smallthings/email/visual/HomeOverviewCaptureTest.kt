@@ -6,7 +6,10 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.TextView
+import android.widget.ViewAnimator
+import androidx.core.view.descendants
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.FragmentManager
@@ -220,14 +223,54 @@ class HomeOverviewCaptureTest {
             }
             check(message.performClick()) { "The real message row did not accept the click." }
         }
-        await("The clicked message did not render its subject in the reader.") {
+        lateinit var body: WebView
+        var geometry = "Reader page not attached"
+        await("The clicked message did not show its subject and body.", { geometry }) {
             session.assertOwnedAccountsOnly()
             capture.onMain {
-                val reader = home.findViewById<View>(R.id.message_view_container)
-                reader != null && reader.isLaidOut && expectedSubject in visibleText(reader)
+                val reader = home.findViewById<ViewGroup>(R.id.message_view_container) ?: return@onMain false
+                val page = reader.descendants.filterIsInstance<ViewGroup>().firstOrNull {
+                    it.id == R.id.message_view && it.findViewById<TextView>(R.id.subject)?.text?.toString() == expectedSubject
+                } ?: return@onMain false
+                val subject = page.findViewById<TextView>(R.id.subject)
+                val scroll = page.findViewById<View>(R.id.message_scrollview)
+                val animator = page.findViewById<ViewAnimator>(R.id.message_layout_animator)
+                val web = page.findViewById<WebView>(R.id.message_content)
+                geometry = "page=${page.width}x${page.height} scroll=${scroll.width}x${scroll.height} " +
+                    "subject=${subject.width}x${subject.height} animator=${animator.displayedChild} " +
+                    "web=${web?.width}x${web?.height} progress=${web?.progress}"
+                if (web == null || animator.displayedChild != 2 || web.progress != 100 || web.contentHeight <= 0 ||
+                    !subject.hasVisibleBounds() || !web.hasVisibleBounds()
+                ) return@onMain false
+                body = web
+                true
             }
         }
+        // Verify the seeded MIME body in the loaded document, then remove the search highlight for capture.
+        var bodyMatches: Int? = null
+        capture.onMain {
+            body.setFindListener { _, count, done -> if (done) bodyMatches = count }
+            body.findAllAsync("You should still be able to read this message.")
+        }
+        await("WebView did not finish searching the loaded message.") { capture.onMain { bodyMatches != null } }
+        var frameReady = false
+        capture.onMain {
+            body.setFindListener(null)
+            body.clearMatches()
+            check(checkNotNull(bodyMatches) > 0) { "The displayed document did not contain the seeded email body." }
+            body.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) { body.postOnAnimation { frameReady = true } }
+            })
+        }
+        await("The loaded email body did not reach a visible frame.") {
+            capture.onMain { frameReady && body.hasVisibleBounds() }
+        }
     }
+
+    private fun View.hasVisibleBounds(): Boolean =
+        isAttachedToWindow && isShown && windowVisibility == View.VISIBLE &&
+            generateSequence(this) { it.parent as? View }.all { it.alpha > 0f } &&
+            getGlobalVisibleRect(Rect())
 
     /** Read only the current owned list; native toggles use ParagraphView, actions use NativeText. */
     private fun fullyVisibleMailboxText(list: RecyclerView, decor: View): List<String> {
@@ -306,10 +349,10 @@ class HomeOverviewCaptureTest {
         } else own
     }
 
-    private fun await(message: String, ready: () -> Boolean) {
+    private fun await(message: String, details: () -> String = { "" }, ready: () -> Boolean) {
         val deadline = SystemClock.uptimeMillis() + 15_000
         while (!ready()) {
-            check(SystemClock.uptimeMillis() < deadline) { message }
+            check(SystemClock.uptimeMillis() < deadline) { "$message ${details()}".trimEnd() }
             instrumentation.waitForIdleSync()
             SystemClock.sleep(50)
         }

@@ -4,6 +4,7 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.feature.account.AccountIdFactory
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEqualTo
 import org.junit.Test
 
 class MessageReaderPageTest {
@@ -34,6 +35,23 @@ class MessageReaderPageTest {
         val result = readerPagesFor(selected, selectedPage, listOf(neighbor, remapped), previousPosition = 4)
 
         assertThat(result).isEqualTo(listOf(neighbor, selectedPage))
+    }
+
+    @Test
+    fun swipingAfterUidRemapDoesNotReuseThePreviousMessageFragment() {
+        val old = MessageReaderPage(selected, 43)
+        val remapped = old.copy(reference = selected.copy(uid = "server-uid"))
+        val mailbox = listOf(remapped, neighbor)
+        val ids = MessageReaderFragmentIds().apply { remember(old) }
+
+        val whileOpen = ids.resolve(readerPagesFor(selected, old, mailbox, previousPosition = 0))
+        assertThat(whileOpen).isEqualTo(listOf(old, neighbor))
+
+        val afterSwipe = ids.resolve(readerPagesFor(neighbor.reference, neighbor, mailbox, previousPosition = 1))
+        assertThat(afterSwipe.map { it.reference }).isEqualTo(listOf(remapped.reference, neighbor.reference))
+        assertThat(afterSwipe.first().itemId).isNotEqualTo(old.itemId)
+        assertThat(afterSwipe.last()).isEqualTo(neighbor)
+        assertThat(ids.resolve(mailbox)).isEqualTo(afterSwipe)
     }
 
     @Test

@@ -2,11 +2,16 @@ package app.smallthings.email.visual
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
+import android.widget.TextView
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
@@ -25,6 +30,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(AndroidJUnit4::class)
 class HomeControlsInteractionTest {
@@ -176,28 +182,99 @@ class HomeControlsInteractionTest {
     }
 
     private fun clickLabel(owner: Activity, decor: View, label: String, capture: WindowCapture) {
-        val node = awaitValue("clickable control '$label'") {
-            val root = IsolatedVisualDisplay.ownedRoot(capture.automation, owner, decor) ?: return@awaitValue null
-            fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-                check(node.packageName?.toString() == context.packageName && node.windowId == root.windowId)
-                if (!node.isVisibleToUser) return null
-                if (listOf(node.text, node.contentDescription, node.hintText).any {
-                        it?.toString()?.lineSequence()?.any { line -> line.trim() == label } == true
-                    }
+        val root = IsolatedVisualDisplay.ownedRoot(capture.automation, owner, decor)
+        val labels = linkedSetOf<String>()
+        var total = 0
+        var visibleCount = 0
+        var matches = 0
+        var action: AccessibilityNodeInfo? = null
+        fun inspect(node: AccessibilityNodeInfo) {
+            check(node.packageName?.toString() == context.packageName && node.windowId == root?.windowId)
+            total++
+            if (node.isVisibleToUser) visibleCount++
+            val text = listOfNotNull(node.text, node.contentDescription, node.hintText).flatMap { it.lines() }.map(String::trim)
+            if (node.isVisibleToUser) labels += text.filter { it.isNotBlank() }
+            if (label in text) {
+                matches++
+                var current: AccessibilityNodeInfo? = node
+                while (current != null && current.packageName?.toString() == context.packageName &&
+                    current.windowId == root?.windowId
                 ) {
-                    var action: AccessibilityNodeInfo? = node
-                    while (action != null && action.windowId == root.windowId && action.packageName?.toString() == context.packageName) {
-                        if (action.isEnabled && action.isClickable) return action
-                        action = action.parent
+                    if (current.isVisibleToUser && current.isEnabled && current.isClickable &&
+                        current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+                    ) {
+                        if (action == null) action = current
+                        break
+                    }
+                    current = current.parent
+                }
+            }
+            for (index in 0 until node.childCount) node.getChild(index)?.let(::inspect)
+        }
+        root?.let(::inspect)
+        instrumentation.sendStatus(0, Bundle().apply {
+            putString("visualControlSemantics", "label=$label window=${root?.windowId} nodes=$total visible=$visibleCount " +
+                "labelMatches=$matches actionable=${action != null} labels=${labels.take(20).joinToString(" | ")}")
+        })
+        action?.let { button ->
+            IsolatedVisualDisplay.beforeSemanticInput(owner, decor, button)
+            check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Semantic action rejected for '$label'." }
+            return
+        }
+        val target = awaitValue("visible control '$label' in the retained window") {
+            capture.onMain {
+                fun visible(view: View): Boolean = view.isShown && view.isAttachedToWindow &&
+                    view.isEnabled && view.getLocalVisibleRect(Rect())
+                fun matchingView(view: View): View? {
+                    if (!visible(view)) return null
+                    if (view is ViewGroup) {
+                        for (index in 0 until view.childCount) {
+                            matchingView(view.getChildAt(index))?.let { return it }
+                        }
+                    }
+                    val text = when (view) {
+                        is TextView -> view.text
+                        is ParagraphView -> view.getText()
+                        else -> null
+                    }
+                    val node = view.createAccessibilityNodeInfo()
+                    val labels = listOf(text, view.contentDescription, view.tooltipText, node.text, node.contentDescription)
+                    return view.takeIf {
+                        labels.any { value -> value?.toString()?.lineSequence()?.any { it.trim() == label } == true }
                     }
                 }
-                for (index in 0 until node.childCount) node.getChild(index)?.let { find(it) }?.let { return it }
-                return null
+                if (decor === owner.window.decorView && label == owner.getString(R.string.sort_by)) {
+                    owner.findViewById<View>(R.id.set_sort)?.takeIf(::visible)
+                } else {
+                    matchingView(decor)
+                }
             }
-            find(root)
         }
-        IsolatedVisualDisplay.beforeSemanticInput(owner, decor, node)
-        check(node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Control '$label' rejected click." }
+        capture.onMain {
+            check(target.rootView === decor && target.isAttachedToWindow && target.isShown && target.isEnabled)
+            IsolatedVisualDisplay.beforeLocalInput(owner, decor)
+            val visible = Rect()
+            check(target.getLocalVisibleRect(visible) && !visible.isEmpty)
+            val origin = IntArray(2).also(decor::getLocationInWindow)
+            val position = IntArray(2).also(target::getLocationInWindow)
+            val x = position[0] - origin[0] + visible.exactCenterX()
+            val y = position[1] - origin[1] + visible.exactCenterY()
+            check(x >= 0 && x < decor.width && y >= 0 && y < decor.height)
+            val start = SystemClock.uptimeMillis()
+            fun dispatch(action: Int): Boolean {
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+                return try {
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
+                    decor.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+            // Local coordinates in this one verified window. Android's normal hit testing owns dispatch.
+            val down = dispatch(MotionEvent.ACTION_DOWN)
+            val up = dispatch(MotionEvent.ACTION_UP)
+            check(down && up) { "Control '$label' did not consume the local gesture." }
+        }
     }
 
     private fun reportTime(key: String, start: Long) {

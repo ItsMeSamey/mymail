@@ -285,7 +285,7 @@ class MessageViewFragment :
     }
 
     private fun observeReaderSheets() {
-        val anchor = messageTopView.findViewById<View>(R.id.reader_sheet_anchor)
+        val anchor = messageTopView
         val sizeFormatter = SizeFormatter(resources)
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {

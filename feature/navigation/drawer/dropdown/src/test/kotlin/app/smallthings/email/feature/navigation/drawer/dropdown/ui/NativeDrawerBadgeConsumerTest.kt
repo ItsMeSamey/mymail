@@ -10,13 +10,16 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.api.R as DrawerApiR
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
@@ -109,6 +112,12 @@ class NativeDrawerBadgeConsumerTest {
         rig.render(next, showStarredCount = true)
         assertSame(host, rig.badge())
         assertTrue(texts(host).contains("13"))
+        val selectedInk = rig.drawer.context.nativeColorScheme().onSecondaryContainer
+        val counts = host.descendants.filterIsInstance<NativeText>().toList()
+        assertEquals(setOf("7", "13"), counts.map { it.text.toString() }.toSet())
+        assertTrue(counts.all { it.currentTextColor == selectedInk })
+        assertEquals(selectedInk, host.descendants.filterIsInstance<ImageView>().single().imageTintList!!.defaultColor)
+        assertTrue(rig.row().createAccessibilityNodeInfo().isSelected)
 
         rig.render(next)
         assertSame(host, rig.badge())

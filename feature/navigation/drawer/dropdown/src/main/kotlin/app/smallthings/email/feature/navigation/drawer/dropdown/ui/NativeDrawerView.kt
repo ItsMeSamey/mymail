@@ -1141,11 +1141,13 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             }, LayoutParams(dp(24), dp(24)))
             else {
                 if (item.starred > 0) {
-                    target.addView(icon(Icons.Outlined.Star), LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4) })
-                    target.addView(text(labelForCount(item.starred, resources), 12f, 500, 16f),
+                    val starTint = if (item.selected) colors.onSecondaryContainer else palette.muted
+                    target.addView(icon(Icons.Outlined.Star, tint = starTint),
+                        LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4) })
+                    target.addView(text(labelForCount(item.starred, resources), 12f, 500, 16f, selected = item.selected),
                         LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
                 }
-                if (item.unread > 0) target.addView(text(labelForCount(item.unread, resources), 14f, 500, 20f),
+                if (item.unread > 0) target.addView(text(labelForCount(item.unread, resources), 14f, 500, 20f, selected = item.selected),
                     LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             }
         }
