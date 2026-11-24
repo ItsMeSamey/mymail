@@ -24,6 +24,7 @@ import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
+import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.ui.R
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -95,9 +96,18 @@ class AccountControlsInteractionTest {
                         check(bounds.centerX() > host.window.decorView.width / 2 && bounds.centerY() < host.window.decorView.height / 3)
                         tap(host, host.window.decorView, remove)
                     }
-                    val dialog = popup(host, capture)
-                    capture.captureViewWindow(host, dialog, "account-remove-confirmation")
-                    capture.onMain { tap(host, dialog, checkNotNull(label(dialog, resourceLabel("cancel_action")))) }
+                    val dialog = await("retained account removal confirmation") {
+                        capture.onMain {
+                            main.parentFragmentManager.fragments.filterIsInstance<ConfirmationDialogFragment>()
+                                .singleOrNull { it.activity === host && it.targetFragment === main }
+                                ?.dialog?.takeIf { it.isShowing && it.window?.decorView?.hasWindowFocus() == true }
+                        }
+                    }
+                    capture.captureDialog(host, dialog, "account-remove-confirmation")
+                    capture.onMain {
+                        val decor = checkNotNull(dialog.window).decorView
+                        tap(host, decor, checkNotNull(label(decor, resourceLabel("cancel_action"))))
+                    }
                     await("cancelled deletion") { capture.onMain { true.takeIf { host.window.decorView.hasWindowFocus() } } }
                     session.assertOwnedAccountsOnly()
                     reveal(main, "folders", capture)

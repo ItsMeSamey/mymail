@@ -3,6 +3,7 @@ package app.smallthings.email.feature.mcp.ui
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
@@ -31,7 +32,6 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeTopBarAction
-import smallthingz.ui.components.NativeToolbarActionTone
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
@@ -290,8 +290,8 @@ internal class McpSettingsToolbar(context: Context, env: ReverbUiEnvironment, pr
     private val title = ParagraphView(context, env.appearance.typography[env.appearance.toolbars.centeredTitleRole],
         env.textDensity, env.fontResolver, env.colors.onSurface).also { ViewCompat.setAccessibilityHeading(it, true) }
     private val back = NativeTopBarAction(context, env.textDensity.density, inputRoot = { null },
-        description = context.getString(R.string.mcp_back), selectionWrapper = true, rolePresent = true,
-        initialTint = env.colors.onSurface).apply {
+        description = context.getString(R.string.mcp_back), selectionWrapper = true, sharedSurface = true,
+        rolePresent = true, initialTint = env.colors.onSurface, actionStyle = env.appearance.toolbars.action).apply {
         val glyph = requireNotNull(ContextCompat.getDrawable(context, R.drawable.mcp_arrow_back)).mutate()
         glyph.setTint(env.colors.onSurface)
         setGlyph(glyph, env.colors.onSurface)
@@ -308,7 +308,6 @@ internal class McpSettingsToolbar(context: Context, env: ReverbUiEnvironment, pr
         title.animateTextColor(ink)
         title.setText(label)
         back.bindStyle(recipe.action)
-        back.setSurfacePaletteImmediately(recipe.actionFill(env.colors), recipe.actionOutline(env.colors, NativeToolbarActionTone.NEUTRAL))
         back.bindAction(env.textDensity.density, backEnabled, ink, ink, onBack)
     }
 
@@ -316,7 +315,12 @@ internal class McpSettingsToolbar(context: Context, env: ReverbUiEnvironment, pr
 }
 
 /** Blocks obscured input before descendants dispatch native actions. */
-private class McpSettingsRoot(context: Context) : LinearLayout(context) {
+internal class McpSettingsRoot(context: Context) : LinearLayout(context) {
+    init {
+        // Native ink and backdrop already reflect the selected app theme.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isForceDarkAllowed = false
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) {
             val cancel = MotionEvent.obtain(event)
