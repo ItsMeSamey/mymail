@@ -65,6 +65,8 @@ class MessageTopView(
     private var showPicturesButtonClicked = false
     var renderPlainFormat = false
 
+    internal var onBodyDrawn: (() -> Unit)? = null
+
     private var showAccountIndicator = false
 
     private var messageCryptoPresenter: MessageCryptoPresenter? = null
@@ -161,6 +163,7 @@ class MessageTopView(
         containerView.addView(view)
 
         val hideUnsignedTextDivider = account.isOpenPgpHideSignOnly
+        view.onBodyDrawn = onBodyDrawn
         view.displayMessageViewContainer(
             messageViewInfo,
             renderPlainFormat,

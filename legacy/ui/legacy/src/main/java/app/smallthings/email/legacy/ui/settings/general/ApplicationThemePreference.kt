@@ -11,7 +11,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.core.preference.AppTheme
-import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
@@ -31,7 +31,7 @@ class ApplicationThemePreference @JvmOverloads constructor(
     defStyleAttr: Int = androidx.preference.R.attr.preferenceStyle,
     defStyleRes: Int = 0,
 ) : Preference(context, attrs, defStyleAttr, defStyleRes) {
-    private val settingsManager: GeneralSettingsManager by lazy { KoinPlatform.getKoin().get() }
+    private val settingsManager: DisplayCoreSettingsPreferenceManager by lazy { KoinPlatform.getKoin().get() }
 
     init {
         layoutResource = R.layout.preference_application_theme
@@ -43,29 +43,38 @@ class ApplicationThemePreference @JvmOverloads constructor(
         holder.isDividerAllowedAbove = false
         holder.isDividerAllowedBelow = false
         val container = holder.findViewById(R.id.application_theme_selector) as FrameLayout
-        (container.getChildAt(0) as? ApplicationThemeView)?.close()
-        container.removeAllViews()
-        container.addView(
-            ApplicationThemeView(context, settingsManager) { mode ->
-                val value = when (mode) {
-                    NativeThemeMode.SYSTEM -> "follow_system"
-                    NativeThemeMode.LIGHT -> "light"
-                    NativeThemeMode.DARK -> "dark"
-                }
-                isEnabled && callChangeListener(value) && persistString(value)
-            }.apply { isEnabled = this@ApplicationThemePreference.isEnabled },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT),
-        )
+        val row = (container.getChildAt(0) as? ApplicationThemeView) ?: ApplicationThemeView(context, settingsManager).also {
+            container.addView(it, FrameLayout.LayoutParams(-1, -2))
+        }
+        row.bindOwner(isEnabled) { mode ->
+            val value = when (mode) {
+                NativeThemeMode.SYSTEM -> "follow_system"
+                NativeThemeMode.LIGHT -> "light"
+                NativeThemeMode.DARK -> "dark"
+            }
+            isEnabled && callChangeListener(value) && persistString(value)
+        }
     }
 }
 
 /** A recycled row observes committed preferences only while its view lifecycle is visible. */
 private class ApplicationThemeView(
     context: Context,
-    private val settingsManager: GeneralSettingsManager,
-    private val onSelectionRequest: (NativeThemeMode) -> Boolean,
+    private val settingsManager: DisplayCoreSettingsPreferenceManager,
 ) : FrameLayout(context), AutoCloseable {
+    private var onSelectionRequest: (NativeThemeMode) -> Boolean = { false }
     private var selector: NativeThemeSelector? = null
+    private var boundMode: NativeThemeMode? = null
+
+    fun bindOwner(enabled: Boolean, onSelection: (NativeThemeMode) -> Boolean) {
+        onSelectionRequest = onSelection
+        isEnabled = enabled
+        selector?.let {
+            it.isEnabled = enabled
+            bindCommittedMode(force = true)
+        }
+    }
+
     private var touchTarget: ReverbSegmentedTouchTarget? = null
 
     init {
@@ -77,19 +86,16 @@ private class ApplicationThemeView(
         super.onAttachedToWindow()
         if (selector == null) {
             val ui = context.reverbUiEnvironment()
+            val mode = currentMode()
+            boundMode = mode
             selector = ui.appearance.settingsSelectors.createThemeSelector(
                 context = context,
                 palette = ui.colors.settingsControls,
-                selected = currentMode(),
+                selected = mode,
                 textDensity = ui.textDensity,
                 fontResolver = ui.fontResolver,
                 inputAllowed = { isAttachedToWindow && isEnabled && hasWindowFocus() },
-                onSelectionRequest = { mode ->
-                    val accepted = onSelectionRequest(mode)
-                    // Requests never optimistically change the library's bound selection.
-                    if (accepted) bindCommittedMode()
-                    accepted
-                },
+                onSelectionRequest = { requested -> onSelectionRequest(requested) },
             ).also { control ->
                 control.isEnabled = isEnabled
                 control.filterTouchesWhenObscured = true
@@ -100,13 +106,12 @@ private class ApplicationThemeView(
                 addView(target, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
         }
-        bindCommittedMode()
         observation?.cancel()
         val owner = findViewTreeLifecycleOwner() ?: return
         observation = owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 settingsManager.getConfigFlow()
-                    .map { it.display.coreSettings.appTheme }
+                    .map { it.appTheme }
                     .distinctUntilChanged()
                     .collect { bindCommittedMode() }
             }
@@ -115,7 +120,7 @@ private class ApplicationThemeView(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        bindCommittedMode()
+        bindCommittedMode(force = true)
     }
 
     override fun onDetachedFromWindow() {
@@ -129,19 +134,24 @@ private class ApplicationThemeView(
         touchTarget?.close()
         touchTarget = null
         selector = null
+        boundMode = null
         removeAllViews()
     }
 
-    private fun currentMode(): NativeThemeMode = when (settingsManager.getConfig().display.coreSettings.appTheme) {
+    private fun currentMode(): NativeThemeMode = when (settingsManager.getConfig().appTheme) {
         AppTheme.FOLLOW_SYSTEM -> NativeThemeMode.SYSTEM
         AppTheme.LIGHT -> NativeThemeMode.LIGHT
         AppTheme.DARK -> NativeThemeMode.DARK
     }
 
-    private fun bindCommittedMode() {
+    private fun bindCommittedMode(force: Boolean = false) {
+        val control = selector ?: return
+        val mode = currentMode()
+        if (!force && mode == boundMode) return
+        boundMode = mode
         val ui = context.reverbUiEnvironment()
-        selector?.bind(
-            selected = currentMode(),
+        control.bind(
+            selected = mode,
             palette = ui.colors.settingsControls,
             textDensity = ui.textDensity,
             fontResolver = ui.fontResolver,

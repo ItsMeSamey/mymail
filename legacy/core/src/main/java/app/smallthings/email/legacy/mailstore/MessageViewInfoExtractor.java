@@ -28,6 +28,7 @@ import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation.CryptoError
 import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor;
 import app.smallthings.email.legacy.message.html.HtmlConverter;
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor;
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 import org.openintents.openpgp.util.OpenPgpUtils;
 import app.smallthings.email.legacy.logging.Log;
 
@@ -54,14 +55,16 @@ public class MessageViewInfoExtractor {
     private final HtmlProcessor htmlProcessor;
     private final CoreResourceProvider resourceProvider;
     private final boolean includePlainText;
+    private final boolean cacheReaderDocuments;
 
     MessageViewInfoExtractor(AttachmentInfoExtractor attachmentInfoExtractor, HtmlProcessor htmlProcessor,
             CoreResourceProvider resourceProvider) {
-        this(attachmentInfoExtractor, htmlProcessor, resourceProvider, true);
+        this(attachmentInfoExtractor, htmlProcessor, resourceProvider, true, false);
     }
 
     private MessageViewInfoExtractor(AttachmentInfoExtractor attachmentInfoExtractor, HtmlProcessor htmlProcessor,
-            CoreResourceProvider resourceProvider, boolean includePlainText) {
+            CoreResourceProvider resourceProvider, boolean includePlainText, boolean cacheReaderDocuments) {
+        this.cacheReaderDocuments = cacheReaderDocuments;
         this.includePlainText = includePlainText;
         this.attachmentInfoExtractor = attachmentInfoExtractor;
         this.htmlProcessor = htmlProcessor;
@@ -69,12 +72,42 @@ public class MessageViewInfoExtractor {
     }
 
     public MessageViewInfoExtractor forHtmlDisplayOnly() {
-        return new MessageViewInfoExtractor(attachmentInfoExtractor, htmlProcessor, resourceProvider, false);
+        return new MessageViewInfoExtractor(attachmentInfoExtractor, htmlProcessor, resourceProvider, false, cacheReaderDocuments);
+    }
+
+    public MessageViewInfoExtractor forReader() {
+        return new MessageViewInfoExtractor(attachmentInfoExtractor, htmlProcessor, resourceProvider, includePlainText, true);
+    }
+
+    @Nullable
+    public ReaderHtmlCache.Message beginReaderDocument(LocalMessage message, long sourceGeneration) {
+        if (!cacheReaderDocuments) return null;
+        return ReaderHtmlCache.shared.messageAtGeneration(sourceGeneration, message.getAccountId().toString(), message.getFolder().getDatabaseId(),
+                message.getDatabaseId(), message.getUid());
+    }
+
+    /** Prepare only the stored single HTML part; never decrypt, resolve attachments or start a download. */
+    @WorkerThread
+    public void prepareReaderDocument(LocalMessage message, ReaderHtmlCache.Message owner) throws MessagingException {
+        List<Part> extra = new ArrayList<>();
+        if (MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extra) != null) return;
+        List<Viewable> viewables = new ArrayList<>();
+        List<Part> attachments = new ArrayList<>();
+        MessageExtractor.findViewablesAndAttachments(message, viewables, attachments);
+        if (attachments.isEmpty() && viewables.size() == 1 && viewables.get(0) instanceof Html) {
+            extractTextFromViewables(viewables, false, owner);
+        }
     }
 
     @WorkerThread
     public MessageViewInfo extractMessageForView(Message message, @Nullable MessageCryptoAnnotations cryptoAnnotations,
             boolean openPgpProviderConfigured) throws MessagingException {
+        return extractMessageForView(message, cryptoAnnotations, openPgpProviderConfigured, null);
+    }
+
+    @WorkerThread
+    public MessageViewInfo extractMessageForView(Message message, @Nullable MessageCryptoAnnotations cryptoAnnotations,
+            boolean openPgpProviderConfigured, @Nullable ReaderHtmlCache.Message owner) throws MessagingException {
         ArrayList<Part> extraParts = new ArrayList<>();
         Part cryptoContentPart = MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extraParts);
 
@@ -82,7 +115,8 @@ public class MessageViewInfoExtractor {
             if (cryptoAnnotations != null && !cryptoAnnotations.isEmpty()) {
                 Log.e(TAG, "Got crypto message cryptoContentAnnotations but no crypto root part!");
             }
-            MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, message);
+            MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, message,
+                    cryptoAnnotations == null || cryptoAnnotations.isEmpty() ? owner : null);
             return messageViewInfo.withSubject(message.getSubject(), false);
         }
 
@@ -135,7 +169,7 @@ public class MessageViewInfoExtractor {
             return extractCryptoMessageForView(message, extraParts, cryptoContentPart, cryptoContentPartAnnotation);
         }
 
-        return extractSimpleMessageForView(message, message);
+        return extractSimpleMessageForView(message, message, null);
     }
 
     private MessageViewInfo extractCryptoMessageForView(Message message,
@@ -146,16 +180,17 @@ public class MessageViewInfoExtractor {
         }
 
         List<AttachmentViewInfo> extraAttachmentInfos = new ArrayList<>();
-        ViewableExtractedText extraViewable = extractViewableAndAttachments(extraParts, extraAttachmentInfos, true);
+        ViewableExtractedText extraViewable = extractViewableAndAttachments(extraParts, extraAttachmentInfos, true, null);
 
-        MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, cryptoContentPart);
+        MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, cryptoContentPart, null);
         return messageViewInfo.withCryptoData(cryptoContentPartAnnotation, extraViewable.text, extraAttachmentInfos);
     }
 
-    private MessageViewInfo extractSimpleMessageForView(Message message, Part contentPart) throws MessagingException {
+    private MessageViewInfo extractSimpleMessageForView(Message message, Part contentPart,
+            @Nullable ReaderHtmlCache.Message owner) throws MessagingException {
         List<AttachmentViewInfo> attachmentInfos = new ArrayList<>();
         ViewableExtractedText viewable = extractViewableAndAttachments(
-                Collections.singletonList(contentPart), attachmentInfos, includePlainText);
+                Collections.singletonList(contentPart), attachmentInfos, includePlainText, owner);
         AttachmentResolver attachmentResolver = AttachmentResolver.createFromPart(contentPart);
         boolean isMessageIncomplete =
                 !message.isSet(Flag.X_DOWNLOADED_FULL) || MessageExtractor.hasMissingParts(message);
@@ -169,7 +204,8 @@ public class MessageViewInfoExtractor {
     }
 
     private ViewableExtractedText extractViewableAndAttachments(List<Part> parts,
-            List<AttachmentViewInfo> attachmentInfos, boolean needPlainText) throws MessagingException {
+            List<AttachmentViewInfo> attachmentInfos, boolean needPlainText, @Nullable ReaderHtmlCache.Message owner)
+            throws MessagingException {
         ArrayList<Viewable> viewableParts = new ArrayList<>();
         ArrayList<Part> attachments = new ArrayList<>();
 
@@ -178,7 +214,7 @@ public class MessageViewInfoExtractor {
         }
 
         attachmentInfos.addAll(attachmentInfoExtractor.extractAttachmentInfoForView(attachments));
-        return extractTextFromViewables(viewableParts, needPlainText);
+        return extractTextFromViewables(viewableParts, needPlainText, owner);
     }
 
     /**
@@ -193,10 +229,11 @@ public class MessageViewInfoExtractor {
     @VisibleForTesting
     ViewableExtractedText extractTextFromViewables(List<Viewable> viewables)
             throws MessagingException {
-        return extractTextFromViewables(viewables, includePlainText);
+        return extractTextFromViewables(viewables, includePlainText, null);
     }
 
-    private ViewableExtractedText extractTextFromViewables(List<Viewable> viewables, boolean needPlainText)
+    private ViewableExtractedText extractTextFromViewables(List<Viewable> viewables, boolean needPlainText,
+            @Nullable ReaderHtmlCache.Message owner)
             throws MessagingException {
         try {
             // Collect all viewable parts
@@ -275,9 +312,16 @@ public class MessageViewInfoExtractor {
                 }
             }
 
-            String sanitizedHtml = containsOnlyGeneratedPlainText(viewables) ?
-                    htmlProcessor.processGeneratedContentForDisplay(html.toString()) :
-                    htmlProcessor.processForDisplay(html.toString());
+            boolean generated = containsOnlyGeneratedPlainText(viewables);
+            String source = html.toString();
+            String sanitizedHtml;
+            if (owner != null) {
+                sanitizedHtml = htmlProcessor.processForDisplay(source, generated, owner);
+            } else if (generated) {
+                sanitizedHtml = htmlProcessor.processGeneratedContentForDisplay(source);
+            } else {
+                sanitizedHtml = htmlProcessor.processForDisplay(source);
+            }
 
             return new ViewableExtractedText(text.toString(), sanitizedHtml, formattedPlainText);
         } catch (Exception e) {

@@ -12,8 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.plus
 import app.smallthings.email.core.preference.AppTheme
-import app.smallthings.email.core.preference.GeneralSettings
-import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.Theme
 import app.smallthings.email.core.ui.theme.api.ThemeManager
 import app.smallthings.email.core.ui.theme.api.ThemeProvider
@@ -21,15 +20,12 @@ import app.smallthings.email.core.ui.theme.api.ThemeProvider
 class ThemeManager(
     private val context: Context,
     private val themeProvider: ThemeProvider,
-    private val generalSettingsManager: GeneralSettingsManager,
+    private val displayCoreSettings: DisplayCoreSettingsPreferenceManager,
     private val appCoroutineScope: CoroutineScope,
 ) : ThemeManager {
 
-    private val generalSettings: GeneralSettings
-        get() = generalSettingsManager.getConfig()
-
     override val appTheme: Theme
-        get() = when (generalSettings.display.coreSettings.appTheme) {
+        get() = when (displayCoreSettings.getConfig().appTheme) {
             AppTheme.LIGHT -> Theme.LIGHT
             AppTheme.DARK -> Theme.DARK
             AppTheme.FOLLOW_SYSTEM -> getSystemTheme()
@@ -59,8 +55,8 @@ class ThemeManager(
     override val translucentDialogThemeResourceId: Int = themeProvider.translucentDialogThemeResourceId
 
     fun init() {
-        generalSettingsManager.getConfigFlow()
-            .map { it.display.coreSettings.appTheme }
+        displayCoreSettings.getConfigFlow()
+            .map { it.appTheme }
             .distinctUntilChanged()
             .onEach {
                 updateAppTheme(it)

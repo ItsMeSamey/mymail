@@ -9,16 +9,24 @@ import smallthingz.ui.components.NativeColorScheme
  * Sender HTML, signatures and quote previews never receive this style or its native canvas.
  */
 internal object NativeMessageHtmlTheme {
-    fun css(colors: NativeColorScheme, quoteBorderVariable: String): String = """
+    fun css(colors: NativeColorScheme, quoteBorderVariable: String, reader: Boolean = false): String = """
         :where(html) {
-          background-color: ${colors.background.cssColor()};
-          color: ${colors.onBackground.cssColor()};
+          background-color: ${if (reader) "transparent" else colors.background.cssColor()};
+          color: ${if (reader) colors.onSurface.cssColor() else colors.onBackground.cssColor()};
           $quoteBorderVariable: ${colors.outlineVariant.cssColor()};
           ${MessageHtmlThemeSlot.STATUS_COLOR_VARIABLE}: ${colors.pageControls.muted.cssColor()};
         }
         :where(body:not([link]) a:link:not(:active)) { color: ${colors.primary.cssColor()}; }
         :where(body:not([vlink]) a:visited:not(:active)) { color: ${colors.tertiary.cssColor()}; }
         :where(body:not([alink]) a:active) { color: ${colors.primary.cssColor()}; }
+    """.trimIndent()
+
+    /** The transparent reader canvas lets the actual native backdrop draw its surface and grain. */
+    fun readerCanvas(colors: NativeColorScheme): String = """
+        :where(html) { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
+        :where(body) { margin: 0; }
+        :where([data-email-reader-ink="black"]) { color: black; }
+        :where([data-email-reader-ink="white"]) { color: white; }
     """.trimIndent()
 
     private fun Int.cssColor(): String = String.format(

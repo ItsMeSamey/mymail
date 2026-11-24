@@ -18,6 +18,10 @@ sealed class FeatureLauncherTarget(
         deepLinkUri = AccountEditRoute.IncomingServerSettings(accountId.toString()).route().toUri(),
     )
 
+    data class AccountClientIdentity(val accountId: AccountId) : FeatureLauncherTarget(
+        deepLinkUri = AccountEditRoute.ClientIdentity(accountId.toString()).route().toUri(),
+    )
+
     data class AccountEditOutgoingSettings(val accountId: AccountId) : FeatureLauncherTarget(
         deepLinkUri = AccountEditRoute.OutgoingServerSettings(accountId.toString()).route().toUri(),
     )

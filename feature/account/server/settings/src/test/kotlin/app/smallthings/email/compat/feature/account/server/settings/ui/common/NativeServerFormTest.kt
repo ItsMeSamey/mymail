@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeGroupLayout
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.R
@@ -50,6 +51,46 @@ class NativeServerFormTest {
             assertThat(field.editor.selectionStart).isEqualTo(3)
             field.editor.setText("two.example")
             assertThat(edits).isEqualTo(listOf("two.example"))
+        } finally {
+            activity.setContentView(FrameLayout(activity))
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun `client identity controls share one group and only visible custom fields have dividers`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        try {
+            val form = NativeServerForm(activity, "Client identity", activity, {}, {})
+            val toggle = form.toggle(R.string.account_server_settings_incoming_imap_send_client_info_label) {}
+            val profile = form.selector(R.string.account_server_settings_client_profile,
+                { listOf("mobile", "desktop", "custom") }, { it }, { "mobile" }) {}
+            val name = form.field(R.string.account_server_settings_client_name) {}
+            val version = form.field(R.string.account_server_settings_client_version) {}
+            form.collect(joinIdentityRows = true) {}
+            activity.setContentView(form)
+            val rows = (form.body.getChildAt(0) as NativeGroupLayout).pointerContent
+            assertThat(form.body.childCount).isEqualTo(1)
+            assertThat(List(rows.childCount, rows::getChildAt)).isEqualTo(
+                listOf<View>(toggle, profile, name.container, version.container),
+            )
+
+            fun dividers() = List(rows.childCount) {
+                (rows.getChildAt(it).layoutParams as NativeGroupLayout.LayoutParams).dividerTop
+            }
+            form.bind {
+                name.bind("draft", visible = false)
+                version.bind("", visible = false)
+            }
+            assertThat(dividers()).isEqualTo(listOf(false, true, false, false))
+            form.bind {
+                toggle.visibility = View.GONE
+                name.bind("draft")
+                version.bind("")
+            }
+            assertThat(dividers()).isEqualTo(listOf(false, false, true, true))
+            assertThat(name.editor.text.toString()).isEqualTo("draft")
         } finally {
             activity.setContentView(FrameLayout(activity))
             controller.pause().stop().destroy()

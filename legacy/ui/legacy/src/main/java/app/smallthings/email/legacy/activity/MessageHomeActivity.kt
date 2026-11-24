@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.activity
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.ColorStateList
@@ -56,6 +57,7 @@ import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
+import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment.MessageViewContainerListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment.MessageViewFragmentListener
 import app.smallthings.email.legacy.ui.messageview.PlaceholderFragment
@@ -93,6 +95,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.parameter.parametersOf
 import androidx.core.net.toUri
+import java.lang.ref.WeakReference
 import app.smallthings.email.feature.account.UnifiedAccountId
 
 private const val TAG = "MainActivity"
@@ -116,7 +119,8 @@ open class MessageHomeActivity :
     MessageListFragmentListener,
     MessageViewFragmentListener,
     MessageViewContainerListener,
-    FragmentManager.OnBackStackChangedListener {
+    FragmentManager.OnBackStackChangedListener,
+    ReaderWebViewPool.Owner {
 
     private val accountManager: LegacyAccountManager by inject()
     private val defaultFolderProvider: DefaultFolderProvider by inject()
@@ -163,6 +167,9 @@ open class MessageHomeActivity :
     private var viewSwitcher: ViewAnimator? = null
     private val routeMotion = NativeRouteMotion()
     private var readerWarmUpRequested = false
+    private var ownedReaderPool: ReaderWebViewPool? = null
+    override val readerWebViewPool: ReaderWebViewPool
+        get() = ownedReaderPool ?: ReaderWebViewPool(this).also { ownedReaderPool = it }
     private val nativeSelectionModes by lazy {
         NativeMailActionMode.Controller(this) { findViewById(R.id.toolbar) }
     }
@@ -641,11 +648,16 @@ open class MessageHomeActivity :
         if (!readerWarmUpRequested && displayMode != DisplayMode.MESSAGE_VIEW) {
             window.decorView.doOnPreDraw {
                 Looper.myQueue().addIdleHandler {
-                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                        !isFinishing && displayMode != DisplayMode.MESSAGE_VIEW
-                    ) {
+                    if (canWarmReader()) {
                         readerWarmUpRequested = true
-                        prepareWebViewProvider(applicationContext)
+                        val owner = WeakReference(this@MessageHomeActivity)
+                        prepareWebViewProvider(applicationContext) {
+                            // Construction stays off the first list frame and waits for provider startup.
+                            Looper.myQueue().addIdleHandler {
+                                owner.get()?.takeIf { it.canWarmReader() }?.readerWebViewPool?.warm()
+                                false
+                            }
+                        }
                     }
                     false
                 }
@@ -659,6 +671,20 @@ open class MessageHomeActivity :
         if (contactRepository is CachingRepository) {
             (contactRepository as CachingRepository).clearCache()
         }
+    }
+
+    private fun canWarmReader(): Boolean = !isFinishing && !isDestroyed &&
+        displayMode != DisplayMode.MESSAGE_VIEW && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) ownedReaderPool?.trim()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        ownedReaderPool?.close()
     }
 
     public override fun onSaveInstanceState(outState: Bundle) {
@@ -1081,12 +1107,10 @@ open class MessageHomeActivity :
                 reference = messageReference,
                 isShowAccountIndicator = isShowAccountIndicator,
             )
+            fragment.startSelectedMessageLoad(messageReference)
             // Supply the current mailbox before the pager installs its initial adapter.
             messageListFragment?.let { fragment.setViewModel(it.legacyViewModel) }
             supportFragmentManager.commitNow {
-                if (displayMode == DisplayMode.SPLIT_VIEW && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    withRouteMotion()
-                }
                 replace(R.id.message_view_container, fragment, FRAGMENT_TAG_MESSAGE_VIEW_CONTAINER)
             }
 
@@ -1094,6 +1118,10 @@ open class MessageHomeActivity :
 
             if (displayMode == DisplayMode.SPLIT_VIEW) {
                 fragment.isActive = true
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    val reader = findViewById<View>(R.id.message_view_container)
+                    routeMotion.enterReader(reader, reader.layoutDirection)
+                }
             } else {
                 showMessageView()
             }
@@ -1373,7 +1401,11 @@ open class MessageHomeActivity :
         routeMotion.finish()
         switcher.displayedChild = index
         if (messageListWasDisplayed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            routeMotion.enter(switcher.currentView, forward = index == 1, layoutDirection = switcher.layoutDirection)
+            if (index == 1) {
+                routeMotion.enterReader(switcher.currentView, switcher.layoutDirection)
+            } else {
+                routeMotion.enter(switcher.currentView, forward = false, layoutDirection = switcher.layoutDirection)
+            }
         }
     }
 

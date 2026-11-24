@@ -92,6 +92,8 @@ public class MessageLoaderHelper {
     private LegacyAccount account;
 
     private LocalMessage localMessage;
+    @Nullable private LocalMessageLoader.InitialRead initialReaderRead;
+    private long sourceGeneration = -1L;
     private MessageCryptoAnnotations messageCryptoAnnotations;
     private OpenPgpDecryptionResult cachedDecryptionResult;
 
@@ -116,6 +118,16 @@ public class MessageLoaderHelper {
         this.accountManager = accountManager;
     }
 
+
+    @UiThread
+    public void startSelectedReader(MessageReference reference, @Nullable LocalMessageLoader.InitialRead initialRead) {
+        initialReaderRead = initialRead;
+        try {
+            asyncStartOrResumeLoadingMessage(reference, null);
+        } finally {
+            initialReaderRead = null;
+        }
+    }
 
     // public interface
 
@@ -321,7 +333,7 @@ public class MessageLoaderHelper {
             }
 
             MessagingController messagingController = MessagingController.getInstance();
-            return new LocalMessageLoader(context, messagingController, account.getId(), messageReference, onlyLoadMetadata);
+            return new LocalMessageLoader(context, messagingController, account.getId(), messageReference, onlyLoadMetadata, initialReaderRead);
         }
 
         @Override
@@ -339,6 +351,8 @@ public class MessageLoaderHelper {
                 return;
             }
 
+            sourceGeneration = loader instanceof LocalMessageLoader ?
+                    ((LocalMessageLoader) loader).readerGenerationFor(message) : -1L;
             localMessage = message;
             onLoadMessageFromDatabaseFinished();
         }
@@ -482,7 +496,8 @@ public class MessageLoaderHelper {
                 localMessage,
                 messageCryptoAnnotations,
                 messageViewInfoExtractor,
-                includePlainText
+                includePlainText,
+                sourceGeneration
             );
         }
 

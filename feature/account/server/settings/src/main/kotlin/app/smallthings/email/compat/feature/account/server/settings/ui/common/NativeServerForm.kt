@@ -331,8 +331,8 @@ internal class NativeServerForm(
             updateVisibleGroups()
         }
     }
-    fun collect(block: suspend CoroutineScope.() -> Unit) {
-        assembleGroups()
+    fun collect(joinIdentityRows: Boolean = false, block: suspend CoroutineScope.() -> Unit) {
+        if (joinIdentityRows) assembleIdentityGroup() else assembleGroups()
         var job: Job? = null
         val callback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() = back()
@@ -357,6 +357,21 @@ internal class NativeServerForm(
     private data class GroupBinding(
         val view: NativeGroupLayout, val rows: List<View>, val bindPalette: () -> Unit,
     )
+
+    private fun assembleIdentityGroup() {
+        if (groupsBuilt) return
+        groupsBuilt = true
+        val rows = List(body.childCount, body::getChildAt)
+        body.removeAllViews()
+        val fields = rows.filterIsInstance<NativeLabeledTextField>()
+        val joined = ui.appearance.joinedFields.createGroup(context, ui.colors, *fields.toTypedArray())
+        rows.forEachIndexed { index, row ->
+            if (row !is NativeLabeledTextField) joined.view.addRow(index, row, NativeGroupLayout.LayoutParams(-1, -2))
+        }
+        groups += GroupBinding(joined.view, rows) { joined.bindPalette(ui.colors) }
+        body.addView(joined.view, itemLayout())
+        updateVisibleGroups()
+    }
 
     private fun assembleGroups() {
         if (groupsBuilt) return
@@ -395,14 +410,22 @@ internal class NativeServerForm(
     private fun updateVisibleGroups() {
         groups.forEach { group ->
             var hasVisibleRow = false
+            var dividersChanged = false
             group.rows.forEach { row ->
                 val visible = row.visibility != View.GONE
-                (row.layoutParams as NativeGroupLayout.LayoutParams).dividerTop = visible && hasVisibleRow
+                val params = row.layoutParams as NativeGroupLayout.LayoutParams
+                val divider = visible && hasVisibleRow
+                if (params.dividerTop != divider) {
+                    params.dividerTop = divider
+                    dividersChanged = true
+                }
                 if (visible) hasVisibleRow = true
             }
             group.view.visibility = if (hasVisibleRow) View.VISIBLE else View.GONE
-            group.view.requestLayout()
-            group.view.invalidate()
+            if (dividersChanged) {
+                group.view.requestLayout()
+                group.view.invalidate()
+            }
         }
     }
 

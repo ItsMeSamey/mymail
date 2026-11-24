@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.preferences
 
 import app.smallthings.email.core.preference.FixedSettingsPolicy
 import app.smallthings.email.core.preference.PreferenceChangePublisher
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
+import app.smallthings.email.core.preference.display.coreSettings.withDisplayCoreWrite
 import app.smallthings.email.core.preference.getPreferenceScope
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
@@ -21,12 +23,11 @@ internal class GeneralSettingsWriter(
 
         val editor = storageProvider.createStorageEditor()
 
-        // Use current general settings as base and overwrite with validated settings read from the import file.
-        val mergedSettings = GeneralSettingsDescriptions.getGlobalSettings(storageProvider.storage).toMutableMap()
-        mergedSettings.putAll(stringSettings)
-        mergedSettings.putAll(FixedSettingsPolicy.storageValues(generalSettingsManager.getConfig().platformConfigProvider.isDebug))
-
-        for ((key, value) in mergedSettings) {
+        // StorageEditor merges individual keys. Omitted backup properties must retain current edits.
+        val policy = FixedSettingsPolicy.storageValues(generalSettingsManager.getConfig().platformConfigProvider.isDebug)
+        val changes = stringSettings + policy
+        val importedDisplay = DisplayCoreSettingKey.entries.filterTo(mutableSetOf()) { it.value in stringSettings }
+        for ((key, value) in changes) {
             editor.putStringWithLogging(
                 key,
                 value,
@@ -35,14 +36,18 @@ internal class GeneralSettingsWriter(
             )
         }
 
-        return if (editor.commit()) {
+        val committed = storageProvider.withDisplayCoreWrite {
+            editor.commit().also { success ->
+                if (success && importedDisplay.isNotEmpty()) {
+                    generalSettingsManager.reloadImportedDisplay(importedDisplay)
+                }
+            }
+        }
+        return if (committed) {
             Log.v(TAG, "Committed general settings to the preference storage.")
 
             generalSettingsManager.loadSettings()
-            mergedSettings.keys.forEach {
-                val preferenceScope = getPreferenceScope(it)
-                changePublisher.publish(scope = preferenceScope)
-            }
+            changes.keys.map(::getPreferenceScope).distinct().forEach(changePublisher::publish)
 
             true
         } else {

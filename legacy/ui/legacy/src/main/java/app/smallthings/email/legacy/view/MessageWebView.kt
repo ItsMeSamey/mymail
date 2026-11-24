@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.view
 
 import android.content.Context
+import android.graphics.Color
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.util.AttributeSet
@@ -27,6 +28,11 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
 
     private val webViewClientFactory: WebViewClientFactory by inject()
     private val cssVariableNameProvider: CssVariableNameProvider by inject()
+
+    private var readerClient: LegacyMailWebViewClient? = null
+    private var readerSerial = 0L
+    var committedReaderDocumentUrl: String? = null
+        private set
 
     override var loadWithOverviewMode: Boolean
         get() = settings.loadWithOverviewMode
@@ -59,9 +65,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             builtInZoomControls = true
             useWideViewPort = true
 
-            if (config.autoFitWidth) {
-                loadWithOverviewMode = true
-            }
+            loadWithOverviewMode = config.autoFitWidth
 
             disableDisplayZoomControls()
 
@@ -108,6 +112,50 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     ) {
         setWebViewClient(attachmentResolver, onPageFinishedListener)
         setHtmlContent(htmlText)
+    }
+
+    internal fun displayReaderDocument(html: String, resolver: AttachmentResolver?, onCommit: () -> Unit) {
+        committedReaderDocumentUrl = null
+        readerClient?.retire()
+        val client = webViewClientFactory.create(resolver, null)
+        readerClient = client
+        // An opaque about: URL keeps relative references off the network. Both virtual history URL
+        // and base identify this navigation on providers that report either in the commit callback.
+        val documentUrl = "about:blank?email-reader=" + (++readerSerial)
+        client.onReaderCommit = { url ->
+            if (readerClient === client && url == documentUrl) {
+                client.onReaderCommit = null
+                committedReaderDocumentUrl = url
+                onCommit()
+            }
+        }
+        webViewClient = client
+        setBackgroundColor(Color.TRANSPARENT)
+        val colors = context.nativeColorScheme()
+        val readerHtml = MessageHtmlThemeSlot.projectReader(html, NativeMessageHtmlTheme.readerCanvas(colors)) {
+            NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, reader = true)
+        }
+        loadDataWithBaseURL(documentUrl, readerHtml, "text/html", "utf-8", documentUrl)
+        resumeTimers()
+    }
+
+    internal fun setReaderNetworkAllowed(allow: Boolean) {
+        // The image setting also covers HTTP images already in the provider cache; cid: remains local.
+        settings.blockNetworkImage = !allow
+        blockNetworkData(!allow)
+    }
+
+    internal fun retireReaderDocument() {
+        visibility = INVISIBLE
+        committedReaderDocumentUrl = null
+        readerClient?.retire()
+        readerClient = null
+        setReaderNetworkAllowed(false)
+        stopLoading()
+        clearFocus()
+        setFindListener(null)
+        setOnLongClickListener(null)
+        setOnContextClickListener(null)
     }
 
     private fun setWebViewClient(

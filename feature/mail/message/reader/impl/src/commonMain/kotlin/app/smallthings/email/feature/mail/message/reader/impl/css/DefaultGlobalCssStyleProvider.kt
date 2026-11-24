@@ -29,6 +29,8 @@ internal class DefaultGlobalCssStyleProvider private constructor(
         |    box-sizing: border-box;
         |    width: 100%;
         |    overflow-wrap: break-word;
+        |  }
+        |  :where(html:not([data-email-reader])) .${cssClassNameProvider.rootClassName}.${cssClassNameProvider.mainContentClassName} {
         |    padding: 0 8px;
         |  }
         |  .${cssClassNameProvider.rootClassName}.${cssClassNameProvider.mainContentClassName} pre {
@@ -61,12 +63,12 @@ internal class LegacyGlobalCssStyleProvider(useDarkMode: Boolean) : GlobalCssSty
     override val style: String = if (useDarkMode) {
         """
         |<style type="text/css">
-        |  * {
+        |  :where(html:not([data-email-reader])) * {
         |    background: #121212 !important;
         |    color: #F3F3F3 !important
         |  }
-        |  :link, :link * { color: #CCFF33 !important }
-        |  :visited, :visited * { color: #551A8B !important }
+        |  :where(html:not([data-email-reader])) :link, :where(html:not([data-email-reader])) :link * { color: #CCFF33 !important }
+        |  :where(html:not([data-email-reader])) :visited, :where(html:not([data-email-reader])) :visited * { color: #551A8B !important }
         |</style>
         """.trimMargin()
     } else {

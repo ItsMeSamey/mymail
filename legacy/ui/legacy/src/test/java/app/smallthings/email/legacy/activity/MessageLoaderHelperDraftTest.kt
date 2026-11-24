@@ -72,6 +72,26 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun selectedAndFreshRawReadsKeepTheirOwnPreQueryGeneration() {
+        val cache = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared
+        val before = cache.currentGeneration()
+        val old = complete()
+        val fresh = complete()
+        val initial = app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead { old }
+        cache.clear()
+        whenever(controller.loadMessage(accountId, reference.folderId, reference.uid)).thenReturn(fresh)
+        val loader = app.smallthings.email.legacy.ui.message.LocalMessageLoader(
+            ApplicationProvider.getApplicationContext(), controller, accountId, reference, false, initial,
+        )
+
+        org.junit.Assert.assertSame(old, loader.loadInBackground())
+        org.junit.Assert.assertEquals(before, loader.readerGenerationFor(old))
+        org.junit.Assert.assertSame(fresh, loader.loadInBackground())
+        org.junit.Assert.assertEquals(cache.currentGeneration(), loader.readerGenerationFor(fresh))
+        org.junit.Assert.assertEquals(-1L, loader.readerGenerationFor(old))
+    }
+
+    @Test
     fun incompleteDraftRequestsFullBodyBeforeDecoderStarts() {
         helper.asyncStartOrResumeLoadingMessage(reference, null, true)
         deliverLocal(partial())

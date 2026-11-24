@@ -13,28 +13,46 @@ object MessageHtmlThemeSlot {
     const val STATUS_COLOR_VARIABLE = "--smallthings-email-generated-status-color"
 
     fun project(html: String, trustedCss: String): String {
+        var start = headContentStart(html) ?: return html
+        while (start < html.length && html[start].isWhitespace()) start++
+        if (!html.startsWith(HEAD_PREFIX_HTML, start)) return html
+
+        return html.replaceRange(start, start + HEAD_PREFIX_HTML.length, "$START<style>$trustedCss</style>$END")
+    }
+
+    /** Project onto one display copy. Author rules follow the low-specificity reader defaults. */
+    fun projectReader(html: String, canvasCss: String, generatedCss: () -> String): String {
+        val head = headContentStart(html) ?: return html
+        val root = html.lastIndexOf("<html", head) + "<html".length
+        val slot = skipWhitespace(html, head)
+        return buildString(html.length + canvasCss.length + 600) {
+            append(html, 0, root)
+            append(" data-email-reader")
+            append(html, root, head)
+            append("<style>").append(canvasCss).append("</style>")
+            if (html.startsWith(HEAD_PREFIX_HTML, slot)) {
+                append(html, head, slot)
+                append(START).append("<style>").append(generatedCss()).append("</style>").append(END)
+                append(html, slot + HEAD_PREFIX_HTML.length, html.length)
+            } else {
+                append(html, head, html.length)
+            }
+        }
+    }
+
+    private fun headContentStart(html: String): Int? {
         // HtmlProcessor also preserves the original document type before its generated shell.
         var rootStart = skipDocumentType(html, skipWhitespace(html, 0))
-        if (rootStart < 0) return html
+        if (rootStart < 0) return null
         rootStart = skipWhitespace(html, rootStart)
         val root = when {
             html.startsWith("<html>", rootStart) -> "<html>"
             html.startsWith("<html dir=\"auto\">", rootStart) -> "<html dir=\"auto\">"
-            else -> return html
+            else -> return null
         }
         var head = rootStart + root.length
         while (head < html.length && html[head].isWhitespace()) head++
-        if (!html.startsWith("<head>", head)) return html
-
-        var start = head + "<head>".length
-        while (start < html.length && html[start].isWhitespace()) start++
-        if (!html.startsWith(HEAD_PREFIX_HTML, start)) return html
-
-        return html.replaceRange(
-            start,
-            start + HEAD_PREFIX_HTML.length,
-            "$START<style>$trustedCss</style>$END",
-        )
+        return if (html.startsWith("<head>", head)) head + "<head>".length else null
     }
 
     private fun skipWhitespace(html: String, start: Int): Int {

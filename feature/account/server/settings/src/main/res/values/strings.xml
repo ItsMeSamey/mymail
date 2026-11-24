@@ -46,6 +46,7 @@
     <string name="account_server_settings_password_authentication_screen_lock_required">To view your password here, enable screen lock on this device.</string>
     <string name="account_server_settings_password_authentication_failed">Authentication failed!</string>
     <string name="account_server_settings_password_authentication_unable_to_start">Unable to start biometric prompt.</string>
+    <string name="account_server_settings_client_identity_title">Client identity</string>
     <string name="account_server_settings_client_profile">Client profile</string>
     <string name="account_server_settings_client_default">Default</string>
     <string name="account_server_settings_client_mobile">Mobile</string>

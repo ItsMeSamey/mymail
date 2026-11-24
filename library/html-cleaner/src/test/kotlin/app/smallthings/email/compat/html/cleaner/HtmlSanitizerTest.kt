@@ -9,6 +9,29 @@ class HtmlSanitizerTest {
     private val htmlSanitizer = HtmlSanitizer()
 
     @Test
+    fun readerInkFollowsSolidAuthorPaintAndRespectsInheritedForeground() {
+        val document = htmlSanitizer.sanitize(
+            """<body><table bgcolor="#fff"><tr><td id="dark" style="background-color: #202020">Text</td>
+                <td id="paired" style="background:white;color:navy">Text</td></tr></table>
+                <div style="color:green"><div id="inherited" style="background:#eee">Text</div></div>
+                <div id="transparent" style="background: transparent">Text</div>
+                <p id="forged" data-email-reader-ink="white">Text</p></body>""",
+        )
+        assertThat(document.select("[data-email-reader-ink]").map { it.tagName() to it.attr("data-email-reader-ink") })
+            .isEqualTo(listOf("table" to "black", "td" to "white"))
+    }
+
+    @Test
+    fun readerInkPreservesStylesheetCascadeAndLegacyBodyText() {
+        for (source in listOf(
+            """<style>body {color: navy}</style><body bgcolor="white">Message</body>""",
+            """<body bgcolor="white" text="navy"><div style="background:black">Message</div></body>""",
+        )) {
+            assertThat(htmlSanitizer.sanitize(source).select("[data-email-reader-ink]").size).isEqualTo(0)
+        }
+    }
+
+    @Test
     fun shouldRemoveMetaRefreshInHead() {
         val html =
             """

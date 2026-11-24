@@ -29,6 +29,15 @@ public class NativeRouteMotion {
     }
 
     public fun enter(view: View, forward: Boolean, layoutDirection: Int) {
+        enter(view, forward, layoutDirection, travelDp = 32f, durationMs = 220L)
+    }
+
+    /** A mailbox already supplies context for the selected message. Keep its reveal brief. */
+    public fun enterReader(view: View, layoutDirection: Int) {
+        enter(view, forward = true, layoutDirection = layoutDirection, travelDp = 12f, durationMs = 120L)
+    }
+
+    private fun enter(view: View, forward: Boolean, layoutDirection: Int, travelDp: Float, durationMs: Long) {
         finish()
         if (!view.isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) return
         target = view
@@ -37,12 +46,12 @@ public class NativeRouteMotion {
         originalTranslation = view.translationX
         val direction = (if (forward) 1f else -1f) *
             (if (layoutDirection == View.LAYOUT_DIRECTION_RTL) -1f else 1f)
-        val distance = 32f * view.resources.displayMetrics.density * direction
+        val distance = travelDp * view.resources.displayMetrics.density * direction
         view.alpha = 0f
         view.translationX = originalTranslation + distance
         val next = ValueAnimator.ofFloat(0f, 1f)
         animator = next
-        next.duration = 220L
+        next.duration = durationMs
         next.interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
         next.addUpdateListener {
             if (animator === next) {

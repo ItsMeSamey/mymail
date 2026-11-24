@@ -25,9 +25,24 @@ private const val TAG = "LegacyMailWebViewClient"
 @Suppress("TooManyFunctions")
 class LegacyMailWebViewClient(
     private val clipboardManager: ClipboardManager,
-    private val attachmentResolver: AttachmentResolver?,
+    attachmentResolver: AttachmentResolver?,
     private val onPageFinishedListener: OnPageFinishedListener?,
 ) : WebViewClient() {
+
+    @Volatile private var resolver = attachmentResolver
+    @Volatile private var retired = false
+    internal var onReaderCommit: ((String) -> Unit)? = null
+
+    internal fun retire() {
+        retired = true
+        resolver = null
+        onReaderCommit = null
+    }
+
+    override fun onPageCommitVisible(view: WebView, url: String) {
+        super.onPageCommitVisible(view, url)
+        if (!retired) onReaderCommit?.invoke(url)
+    }
 
     @Deprecated("Deprecated in parent class")
     override fun shouldOverrideUrlLoading(webView: WebView, url: String): Boolean {
@@ -39,6 +54,7 @@ class LegacyMailWebViewClient(
     }
 
     private fun shouldOverrideUrlLoading(webView: WebView, uri: Uri): Boolean {
+        if (retired) return true
         return when (uri.scheme) {
             CID_SCHEME -> {
                 false
@@ -77,6 +93,7 @@ class LegacyMailWebViewClient(
     }
 
     override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? {
+        if (retired) return RESULT_DUMMY_RESPONSE
         val uri = request.url
 
         return if (uri.scheme == CID_SCHEME) {
@@ -108,7 +125,7 @@ class LegacyMailWebViewClient(
 
     private fun getAttachmentUriFromCidUri(uri: Uri): Uri? {
         return uri.schemeSpecificPart
-            ?.let { cid -> attachmentResolver?.getAttachmentUriForContentId(cid) }
+            ?.let { cid -> resolver?.getAttachmentUriForContentId(cid) }
     }
 
     private fun WebResourceResponse.addCacheControlHeader() {
@@ -118,7 +135,7 @@ class LegacyMailWebViewClient(
     override fun onPageFinished(view: WebView, url: String) {
         super.onPageFinished(view, url)
 
-        onPageFinishedListener?.onPageFinished()
+        if (!retired) onPageFinishedListener?.onPageFinished()
     }
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

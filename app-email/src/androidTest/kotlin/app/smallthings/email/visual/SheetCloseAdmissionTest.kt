@@ -142,7 +142,8 @@ class SheetCloseAdmissionTest {
                 session.assertOwnedAccountsOnly()
             }
         } finally {
-            try { noLiveActivity() } finally { session.close() }
+            noLiveActivity()
+            session.close()
         }
         instrumentation.sendStatus(0, Bundle().apply { putString("sheetCloseAdmission", "pass") })
     }

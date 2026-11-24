@@ -22,6 +22,17 @@ class DefaultAccountEditNavigation : AccountEditNavigation {
                 viewModelStoreOwner = scope.viewModelStoreOwner,
             )
         }
+        navGraphBuilder.register(AccountEditRoute.ClientIdentity.BASE_PATH, listOf("accountId")) { scope ->
+            EditIncomingServerSettingsNavHost(
+                context = scope.context,
+                lifecycleOwner = scope.lifecycleOwner,
+                accountUuid = requireNotNull(scope.arguments.getString("accountId")),
+                onBack = onBack,
+                onFinish = onFinish,
+                viewModelStoreOwner = scope.viewModelStoreOwner,
+                clientIdentityOnly = true,
+            )
+        }
         navGraphBuilder.register(OutgoingServerSettings.BASE_PATH, listOf("accountId")) { scope ->
             EditOutgoingServerSettingsNavHost(
                 context = scope.context,

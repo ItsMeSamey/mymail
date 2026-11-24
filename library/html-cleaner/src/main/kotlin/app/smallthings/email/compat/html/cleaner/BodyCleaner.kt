@@ -1,6 +1,11 @@
 package app.smallthings.email.compat.html.cleaner
 
+import kotlin.math.pow
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.select.NodeTraversor
+import org.jsoup.select.NodeVisitor
 import org.jsoup.safety.Cleaner
 import org.jsoup.safety.Safelist
 
@@ -70,7 +75,67 @@ internal class BodyCleaner {
         copyDocumentType(dirtyDocument, cleanedDocument)
         copyBodyAttributes(dirtyDocument, cleanedDocument)
         moveStyleTagsOutOfAnchors(cleanedDocument)
+        // Sender stylesheets can supply inherited ink or change the effective background via the cascade.
+        // Only annotate unambiguous inline/HTML paint. The reader alone styles these private attributes.
+        if (dirtyDocument.selectFirst("style") == null) markSolidBackgrounds(cleanedDocument.body())
         return cleanedDocument
+    }
+
+    private fun markSolidBackgrounds(body: Element) {
+        var protectedDepth = Int.MAX_VALUE
+        NodeTraversor.traverse(object : NodeVisitor {
+            override fun head(node: Node, depth: Int) {
+                if (node !is Element || depth >= protectedDepth) return
+                val style = node.attr("style")
+                // Complex CSS, explicit text color, and native link ink belong to the sender.
+                if (node.hasAttr("text") || node.hasAttr("color") || node.tagName() == "a" ||
+                    style.any { it in COMPLEX_CSS } || FOREGROUND.containsMatchIn(style)
+                ) {
+                    protectedDepth = depth
+                    return
+                }
+                var paint = node.attr("bgcolor")
+                if (style.contains("background", ignoreCase = true)) {
+                    val declarations = BACKGROUND.findAll(style).iterator()
+                    if (!declarations.hasNext()) return
+                    paint = declarations.next().groupValues[1].trim()
+                    if (declarations.hasNext()) return
+                }
+                if (paint.isEmpty() || node.hasAttr("background")) return
+                val ink = contrastInk(paint) ?: return
+                node.attr("data-email-reader-ink", ink)
+            }
+
+            override fun tail(node: Node, depth: Int) {
+                if (depth == protectedDepth) protectedDepth = Int.MAX_VALUE
+            }
+        }, body)
+    }
+
+    private fun contrastInk(value: String): String? {
+        val hex = when (value.lowercase()) {
+            "white" -> "ffffff"
+            "black" -> "000000"
+            else -> if (value.startsWith('#')) value.drop(1) else return null
+        }
+        val rgb = when (hex.length) {
+            3 -> buildString { hex.forEach { append(it).append(it) } }
+            6 -> hex
+            else -> return null
+        }
+        if (!rgb.all { it in "0123456789abcdefABCDEF" }) return null
+        fun channel(index: Int): Double {
+            val srgb = rgb.substring(index, index + 2).toInt(16) / 255.0
+            return if (srgb <= 0.04045) srgb / 12.92 else ((srgb + 0.055) / 1.055).pow(2.4)
+        }
+        val luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)
+        return if ((luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)) "black" else "white"
+    }
+
+    private companion object {
+        const val COMPLEX_CSS = "'\"\\/(){}"
+        val FOREGROUND = Regex("""(?:^|;)\s*(?:color|all|-webkit-text-fill-color)\s*:""", RegexOption.IGNORE_CASE)
+        val BACKGROUND = Regex("""(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)""", RegexOption.IGNORE_CASE)
     }
 
     private fun copyDocumentType(dirtyDocument: Document, cleanedDocument: Document) {

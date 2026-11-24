@@ -8,6 +8,11 @@ import android.view.ViewGroup
 import androidx.core.view.MenuHost
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Observer
+import androidx.lifecycle.lifecycleScope
+import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -32,7 +37,7 @@ class MessageViewContainerFragment : Fragment() {
         set(value) {
             field = value
             setMenuVisibility(value)
-            if (value) messageViewFragment?.markMessageAsOpened()
+            if (value) messageViewFragment?.onReaderSelected()
             (requireActivity() as MenuHost).invalidateMenu()
         }
 
@@ -40,6 +45,37 @@ class MessageViewContainerFragment : Fragment() {
 
     lateinit var messageReference: MessageReference
         private set
+
+    private var initialRead: Pair<MessageReference, InitialRead>? = null
+
+    /** Start the selected disk read in parallel with mounting the pager. Flag changes stay in the active page. */
+    fun startSelectedMessageLoad(reference: MessageReference) {
+        val read = InitialRead {
+            MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
+        }
+        initialRead = reference to read
+        lifecycleScope.launch(Dispatchers.IO) { read.run() }
+    }
+
+    internal fun takeInitialRead(reference: MessageReference): InitialRead? {
+        val pending = initialRead ?: return null
+        if (pending.first != reference) return null
+        initialRead = null
+        return pending.second
+    }
+
+    internal fun nextInFolder(reference: MessageReference): MessageReference? {
+        if (!isActive || messageReference != reference) return null
+        return adapter.getMessageReference(viewPager.currentItem + 1)?.takeIf {
+            it.accountId == reference.accountId && it.folderId == reference.folderId
+        }
+    }
+
+    override fun onDestroy() {
+        initialRead?.second?.cancel(false)
+        initialRead = null
+        super.onDestroy()
+    }
 
     private var activeMessageReference: MessageReference? = null
     private var restoredPage: MessageReaderPage? = null
@@ -207,6 +243,7 @@ class MessageViewContainerFragment : Fragment() {
         messageReference = newMessageReference
         activeMessageReference = newMessageReference
         fragmentListener.setActiveMessage(newMessageReference)
+        if (isActive) messageViewFragment?.onReaderSelected()
     }
 
     fun showPreviousMessage(): Boolean {

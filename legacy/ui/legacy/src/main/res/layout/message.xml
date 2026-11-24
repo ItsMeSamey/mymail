@@ -52,12 +52,6 @@ the 'message view theme' setting).
 
             </FrameLayout>
 
-            <Space
-                android:id="@+id/line_of_death"
-                android:layout_width="match_parent"
-                android:layout_height="8dp"
-                />
-
             <app.smallthings.email.legacy.view.ToolableViewAnimator
                 android:id="@+id/message_layout_animator"
                 android:layout_width="match_parent"
