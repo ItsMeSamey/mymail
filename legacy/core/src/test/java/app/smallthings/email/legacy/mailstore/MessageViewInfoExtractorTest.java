@@ -56,6 +56,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 
@@ -140,7 +141,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     @Test
     public void testTextPlainFormatFlowed() throws MessagingException {
         // Create text/plain body
-        Body body = new BinaryMemoryBody(BODY_TEXT_FLOWED.getBytes(StandardCharsets.UTF_8), "utf-8");
+        Body body = spy(new BinaryMemoryBody(BODY_TEXT_FLOWED.getBytes(StandardCharsets.UTF_8), "utf-8"));
 
         // Create message
         MimeMessage message = new MimeMessage();
@@ -164,6 +165,8 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
 
         assertEquals(expectedText, container.text);
         assertEquals(expectedHtml, container.html);
+        assertEquals(expectedHtml, container.getFormattedPlainText());
+        verify(body).getInputStream();
     }
 
     @Test

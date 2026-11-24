@@ -1,7 +1,5 @@
 package app.smallthings.email.legacy.ui.messageview
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -24,7 +22,6 @@ import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
-import app.smallthings.email.legacy.ui.messageview.MessageContainerView.OnRenderingFinishedListener
 import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
@@ -37,7 +34,6 @@ import app.smallthings.email.core.common.mail.EmailAddress
 import app.smallthings.email.core.common.mail.toEmailAddressOrNull
 import app.smallthings.email.core.preference.BodyContentType
 import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettingsPreferenceManager
-import app.smallthings.email.core.ui.animation.manager.AnimationManager
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -49,7 +45,6 @@ class MessageTopView(
 
     private val contactRepository: ContactRepository by inject()
     private val visualSettingsPrefManager: DisplayVisualSettingsPreferenceManager by inject()
-    private val animationManager: AnimationManager by inject()
 
     private lateinit var layoutInflater: LayoutInflater
 
@@ -81,10 +76,6 @@ class MessageTopView(
         layoutInflater = LayoutInflater.from(context)
 
         viewAnimator = findViewById(R.id.message_layout_animator)
-        if (!animationManager.shouldShowAnimations()) {
-            viewAnimator.inAnimation = null
-            viewAnimator.outAnimation = null
-        }
         progressBar = findViewById(R.id.message_progress)
         progressText = findViewById(R.id.message_progress_text)
 
@@ -158,10 +149,6 @@ class MessageTopView(
     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) {
         resetAndPrepareMessageView(messageViewInfo)
 
-        val showPicturesSetting = account.showPictures
-        val loadPictures = shouldAutomaticallyLoadPictures(showPicturesSetting, messageViewInfo.message) ||
-            showPicturesButtonClicked
-
         val view = layoutInflater.inflate(
             R.layout.message_container,
             containerView,
@@ -173,12 +160,9 @@ class MessageTopView(
         view.displayMessageViewContainer(
             messageViewInfo,
             renderPlainFormat,
-            object : OnRenderingFinishedListener {
-                override fun onLoadFinished() {
-                    if (view.parent === containerView) displayViewOnLoadFinished(true)
-                }
+            allowRemotePictures = {
+                showPicturesButtonClicked || shouldAutomaticallyLoadPictures(account.showPictures, messageViewInfo.message)
             },
-            loadPictures,
             hideUnsignedTextDivider,
             attachmentCallback,
             messageReaderViewModel,
@@ -190,6 +174,8 @@ class MessageTopView(
             hideShowPicturesButton()
         }
 
+        // Give WebView layout and drawing time while the document and its resources are loading.
+        showContent()
         updateAttachmentSummary(messageViewInfo)
     }
 
@@ -239,7 +225,7 @@ class MessageTopView(
         val view = layoutInflater.inflate(R.layout.message_content_crypto_incomplete, containerView, false)
         setCryptoProviderIcon(providerIcon, view)
         containerView.addView(view)
-        displayViewOnLoadFinished(false)
+        showContent()
     }
 
     fun showMessageCryptoErrorView(messageViewInfo: MessageViewInfo, providerIcon: Drawable?) {
@@ -254,7 +240,7 @@ class MessageTopView(
         }
 
         containerView.addView(view)
-        displayViewOnLoadFinished(false)
+        showContent()
     }
 
     fun showMessageCryptoCancelledView(messageViewInfo: MessageViewInfo, providerIcon: Drawable?) {
@@ -266,7 +252,7 @@ class MessageTopView(
             .setOnClickListener { messageCryptoPresenter?.onClickRetryCryptoOperation() }
 
         containerView.addView(view)
-        displayViewOnLoadFinished(false)
+        showContent()
     }
 
     fun showCryptoProviderNotConfigured(messageViewInfo: MessageViewInfo) {
@@ -277,7 +263,7 @@ class MessageTopView(
             .setOnClickListener { messageCryptoPresenter?.onClickConfigureProvider() }
 
         containerView.addView(view)
-        displayViewOnLoadFinished(false)
+        showContent()
     }
 
     private fun setCryptoProviderIcon(openPgpApiProviderIcon: Drawable?, view: View) {
@@ -373,27 +359,8 @@ class MessageTopView(
         }
     }
 
-    @SuppressLint("ObjectAnimatorBinding")
-    fun displayViewOnLoadFinished(finishProgressBar: Boolean) {
-        if (!finishProgressBar || !isShowingProgress) {
-            viewAnimator.displayedChild = 2
-            return
-        }
-        val animator = ObjectAnimator.ofInt(
-            progressBar,
-            "progress",
-            progressBar.progress,
-            PROGRESS_MAX,
-        )
-        animator.addListener(
-            object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animator: Animator) {
-                    viewAnimator.displayedChild = 2
-                }
-            },
-        )
-        animator.duration = PROGRESS_STEP_DURATION.toLong()
-        animator.start()
+    private fun showContent() {
+        viewAnimator.displayedChild = 2
     }
 
     fun setToLoadingState() {
@@ -409,7 +376,7 @@ class MessageTopView(
             isShowingProgress = true
             return
         }
-        val newPosition = (progress / max.toFloat() * PROGRESS_MAX_WITH_MARGIN).toInt()
+        val newPosition = (progress / max.toFloat() * PROGRESS_MAX).toInt()
         val currentPosition = progressBar.progress
         if (newPosition > currentPosition) {
             ObjectAnimator.ofInt(progressBar, "progress", currentPosition, newPosition)
@@ -469,7 +436,6 @@ class MessageTopView(
 
     companion object {
         const val PROGRESS_MAX = 1000
-        const val PROGRESS_MAX_WITH_MARGIN = 950
         const val PROGRESS_STEP_DURATION = 180
     }
 }

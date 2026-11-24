@@ -81,7 +81,8 @@ User instructions take precedence over inherited upstream conventions.
   active agents; avoid simultaneous edits to shared build, navigation or resources.
 - Edit source in the connected CM/Termux checkout and push committed revisions to Git.
   Build only on RD in /mnt/downloads/dev/ai/email; keep each running build on its exact
-  checked-out revision. Transfer APKs back to CM for signing, installation and testing.
+  checked-out revision. Run Android tests on the physical ADB device attached to RD/DC.
+  Transfer the final APK to CM for signing and installation for user review.
   Keep signing keys on CM. Do not modify Injector, Control or shared library checkouts.
 - Keep changes focused and reviewable. Delete obsolete modules only after removing
   callers, dependency edges and build includes.
@@ -101,7 +102,8 @@ User instructions take precedence over inherited upstream conventions.
   `-PoptimizeDebug=true` for the optimized debug artifact; ordinary debug remains unminified.
 - Verify APK SHA-256 after RD-to-CM transfer. Sign on CM with the existing key and
   preserve package, certificate, version and user data when updating the installed app.
-  Use the physical CM device for Android runtime/UI testing; do not use emulators.
+  Use the physical ADB device attached to RD/DC for Android runtime/UI testing;
+  reserve CM for the final installation. Do not use emulators.
 - Use focused tests for changed state transitions, serialization, account data,
   authentication, import/export and lifecycle behavior. Add regressions for real
   bugs; do not spend early cycles mirroring trivial implementation details.

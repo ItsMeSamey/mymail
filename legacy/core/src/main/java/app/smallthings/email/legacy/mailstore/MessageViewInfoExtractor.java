@@ -153,7 +153,7 @@ public class MessageViewInfoExtractor {
         UnsubscribeUri preferredUnsubscribeUri = ListUnsubscribeHelper.INSTANCE.getPreferredListUnsubscribeUri(message);
 
         return MessageViewInfo.createWithExtractedContent(
-                message, contentPart, isMessageIncomplete, viewable.html, HtmlConverter.textToHtml(viewable.text), attachmentInfos, attachmentResolver,
+                message, contentPart, isMessageIncomplete, viewable.html, viewable.getFormattedPlainText(), attachmentInfos, attachmentResolver,
                 preferredUnsubscribeUri);
     }
 
@@ -194,13 +194,21 @@ public class MessageViewInfoExtractor {
 
             StringBuilder text = new StringBuilder();
             StringBuilder html = new StringBuilder();
+            String formattedPlainText = null;
 
             for (Viewable viewable : viewables) {
                 if (viewable instanceof Textual) {
-                    // This is either a text/plain or text/html part. Fill the variables 'text' and
-                    // 'html', converting between plain text and HTML as necessary.
-                    text.append(buildText(viewable, !hideDivider));
-                    html.append(buildHtml(viewable, !hideDivider));
+                    Part part = ((Textual) viewable).getPart();
+                    addTextDivider(text, part, !hideDivider);
+                    addHtmlDivider(html, part, !hideDivider);
+                    String decoded = getTextFromPart(part);
+                    text.append(asPlainText(viewable, decoded));
+                    String htmlPart = asHtml(viewable, decoded);
+                    html.append(htmlPart);
+                    if (viewables.size() == 1 && viewable instanceof Text && decoded != null) {
+                        // Switching to plain display uses the same formatted fragment for this MIME shape.
+                        formattedPlainText = htmlPart;
+                    }
                     hideDivider = false;
                 } else if (viewable instanceof MessageHeader) {
                     MessageHeader header = (MessageHeader) viewable;
@@ -249,7 +257,7 @@ public class MessageViewInfoExtractor {
                     htmlProcessor.processGeneratedContentForDisplay(html.toString()) :
                     htmlProcessor.processForDisplay(html.toString());
 
-            return new ViewableExtractedText(text.toString(), sanitizedHtml);
+            return new ViewableExtractedText(text.toString(), sanitizedHtml, formattedPlainText);
         } catch (Exception e) {
             throw new MessagingException("Couldn't extract viewable parts", e);
         }
@@ -280,6 +288,20 @@ public class MessageViewInfoExtractor {
         return true;
     }
 
+    private String asHtml(Viewable viewable, @Nullable String decoded) {
+        if (decoded == null) return "";
+        if (viewable instanceof Text) return HtmlConverter.textToHtml(decoded);
+        if (viewable instanceof Html) return decoded;
+        throw new IllegalStateException("unhandled textual viewable");
+    }
+
+    private String asPlainText(Viewable viewable, @Nullable String decoded) {
+        if (decoded == null) return "";
+        if (viewable instanceof Html) return HtmlConverter.htmlToText(decoded);
+        if (viewable instanceof Text) return decoded;
+        throw new IllegalStateException("unhandled textual viewable");
+    }
+
     /**
      * Use the contents of a {@link app.smallthings.email.legacy.mail.internet.Viewable} to create the HTML to be displayed.
      *
@@ -302,15 +324,7 @@ public class MessageViewInfoExtractor {
             Part part = ((Textual)viewable).getPart();
             addHtmlDivider(html, part, prependDivider);
 
-            String t = getTextFromPart(part);
-            if (t == null) {
-                t = "";
-            } else if (viewable instanceof Text) {
-                t = HtmlConverter.textToHtml(t);
-            } else if (!(viewable instanceof Html)) {
-                throw new IllegalStateException("unhandled case!");
-            }
-            html.append(t);
+            html.append(asHtml(viewable, getTextFromPart(part)));
         } else if (viewable instanceof Alternative) {
             // That's odd - an Alternative as child of an Alternative; go ahead and try to use the
             // text/html child; fall-back to the text/plain part.
@@ -335,15 +349,7 @@ public class MessageViewInfoExtractor {
             Part part = ((Textual)viewable).getPart();
             addTextDivider(text, part, prependDivider);
 
-            String t = getTextFromPart(part);
-            if (t == null) {
-                t = "";
-            } else if (viewable instanceof Html) {
-                t = HtmlConverter.htmlToText(t);
-            } else if (!(viewable instanceof Text)) {
-                throw new IllegalStateException("unhandled case!");
-            }
-            text.append(t);
+            text.append(asPlainText(viewable, getTextFromPart(part)));
         } else if (viewable instanceof Alternative) {
             // That's odd - an Alternative as child of an Alternative; go ahead and try to use the
             // text/plain child; fall-back to the text/html part.
@@ -583,9 +589,16 @@ public class MessageViewInfoExtractor {
         public final String text;
         public final String html;
 
-        ViewableExtractedText(String text, String html) {
+        @Nullable private final String formattedPlainText;
+
+        ViewableExtractedText(String text, String html, @Nullable String formattedPlainText) {
             this.text = text;
             this.html = html;
+            this.formattedPlainText = formattedPlainText;
+        }
+
+        String getFormattedPlainText() {
+            return formattedPlainText != null ? formattedPlainText : HtmlConverter.textToHtml(text);
         }
     }
 }

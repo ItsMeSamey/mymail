@@ -62,8 +62,6 @@ the 'message view theme' setting).
                 android:id="@+id/message_layout_animator"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:inAnimation="@anim/fade_in"
-                android:outAnimation="@anim/fade_out"
                 app:previewInitialChild="1"
                 >
 

@@ -4,4 +4,5 @@
     <item name="app_bar_layout" type="id" />
     <item name="toolbar" type="id" />
     <item name="content_container" type="id" />
+    <item name="native_menu_destructive" type="id" />
 </resources>

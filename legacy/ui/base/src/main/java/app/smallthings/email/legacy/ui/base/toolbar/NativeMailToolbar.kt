@@ -251,6 +251,8 @@ class NativeMailToolbar @JvmOverloads constructor(
         actionViews.keys.filter { it !in ids }.toList().forEach {
             (actionViews.remove(it) as? NativeSearchView)?.let { search ->
                 search.onStateChanged = null
+                search.onExpandRequested = null
+                search.cancelNativeInput()
                 (search.presentation.parent as? ViewGroup)?.removeView(search.presentation)
             }
         }
@@ -267,6 +269,7 @@ class NativeMailToolbar @JvmOverloads constructor(
                         (surface.parent as? ViewGroup)?.removeView(surface)
                         headingHost.addView(surface, FrameLayout.LayoutParams(
                             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                        actionView.postPendingEditorFocus()
                     }
                 } else desired += surface
             } else if (!item.isActionViewExpanded && actionView == null && item.icon == null) {
@@ -322,8 +325,16 @@ class NativeMailToolbar @JvmOverloads constructor(
         val former = actionViews.put(item.itemId, search) as? NativeSearchView
         if (former != null && former !== search) {
             former.onStateChanged = null
+            former.onExpandRequested = null
             former.cancelNativeInput()
             (former.presentation.parent as? ViewGroup)?.removeView(former.presentation)
+        }
+        val collapsible = item is MenuItemImpl && item.hasCollapsibleActionView()
+        search.bindBackAction(collapsible)
+        search.onExpandRequested = {
+            if (admitted() && menuModel?.findItem(item.itemId) === item && item.isVisible && item.isEnabled) {
+                if (collapsible) item.expandActionView() else search.isIconified = false
+            }
         }
         search.onStateChanged = ::scheduleRefresh
     }
@@ -467,7 +478,7 @@ class NativeMailToolbar @JvmOverloads constructor(
             if (expanded.parent !== this) {
                 (expanded.parent as? ViewGroup)?.removeView(expanded)
                 super.addView(expanded)
-                actionView.requestEditorFocus()
+                actionView.postPendingEditorFocus()
             }
             expandedSearchSurface = expanded
             actionView.visibility = View.GONE
@@ -574,7 +585,10 @@ class NativeMailToolbar @JvmOverloads constructor(
         (menuModel as? MenuBuilder)?.removeMenuPresenter(menuObserver)
         lifecycle?.removeObserver(lifecycleObserver)
         lifecycle = null
-        actionViews.values.filterIsInstance<NativeSearchView>().forEach { it.onStateChanged = null }
+        actionViews.values.filterIsInstance<NativeSearchView>().forEach {
+            it.onStateChanged = null
+            it.onExpandRequested = null
+        }
         textButtons.values.forEach { it.close() }
         textButtons.clear()
         navigationListener = null

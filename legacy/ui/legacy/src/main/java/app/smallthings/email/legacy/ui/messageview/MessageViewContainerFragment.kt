@@ -15,6 +15,7 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.MarginPageTransformer
 import androidx.viewpager2.widget.ViewPager2
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.common.view.prepareWebViewProvider
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
@@ -79,6 +80,7 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onAttach(context: Context) {
         super.onAttach(context)
+        prepareWebViewProvider(context)
 
         fragmentListener = try {
             context as MessageViewContainerListener

@@ -1,0 +1,231 @@
+package app.smallthings.email.legacy.ui.toolbar
+
+import android.os.Looper
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import androidx.appcompat.app.AppCompatActivity
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
+import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadows.ShadowChoreographer
+import smallthingz.ui.components.NativeTopBarAction
+
+@RunWith(RobolectricTestRunner::class)
+@LooperMode(LooperMode.Mode.PAUSED)
+@Config(sdk = [28])
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class NativeSearchViewTest {
+    @get:Rule
+    val visibleWindow = RobolectricVisibleWindowRule()
+
+    private var choreographerState: Pair<Boolean, Duration>? = null
+    private lateinit var controller: ActivityController<AppCompatActivity>
+    private lateinit var activity: AppCompatActivity
+    private lateinit var toolbar: NativeMailToolbar
+    private lateinit var search: NativeSearchView
+    private val changes = mutableListOf<String>()
+    private val submissions = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        choreographerState = ShadowChoreographer.isPaused() to ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        activity = controller.get()
+        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        try {
+            ShadowChoreographer.setPaused(false)
+            controller.setup().visible().windowFocusChanged(true)
+        } finally {
+            ShadowChoreographer.setPaused(true)
+        }
+        toolbar = NativeMailToolbar(activity)
+        activity.setContentView(toolbar)
+        activity.setSupportActionBar(toolbar)
+        refresh()
+        search = NativeSearchView(activity)
+        search.queryHint = "Search"
+        search.setOnQueryTextListener(object : NativeSearchView.OnQueryTextListener {
+            override fun onQueryTextChange(query: String): Boolean {
+                changes.add(query)
+                return true
+            }
+
+            override fun onQueryTextSubmit(query: String): Boolean {
+                submissions.add(query)
+                return true
+            }
+        })
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            if (::toolbar.isInitialized) toolbar.close()
+        } finally {
+            try {
+                if (::controller.isInitialized) controller.pause().stop().destroy()
+            } finally {
+                choreographerState?.let { (paused, frameDelay) ->
+                    try {
+                        ShadowChoreographer.setFrameDelay(frameDelay)
+                    } finally {
+                        ShadowChoreographer.setPaused(paused)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun collapsedActionUsesItsOwnerAndBackClearsItsDraft() {
+        val item = addSearch(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
+        var allowExpansion = false
+        var expansionRequests = 0
+        var collapses = 0
+        item.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+                expansionRequests++
+                return allowExpansion
+            }
+
+            override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                collapses++
+                return true
+            }
+        })
+
+        click("Search")
+        assertEquals(1, expansionRequests)
+        assertTrue(search.isIconified)
+        assertFalse(item.isActionViewExpanded)
+
+        allowExpansion = true
+        click("Search")
+        assertEquals(2, expansionRequests)
+        assertTrue(item.isActionViewExpanded)
+        assertNull(action(clearLabel()))
+        val editor = focusedEditor()
+        editor.append("Theme")
+        assertEquals(listOf("Theme"), changes)
+
+        click(clearLabel())
+        assertEquals("", search.query.toString())
+        assertTrue(item.isActionViewExpanded)
+        assertTrue(editor.hasFocus())
+
+        editor.append("Display")
+        val back = toolbar.collapseContentDescription?.toString() ?: activity.getString(
+            androidx.appcompat.R.string.abc_action_bar_up_description,
+        )
+        click(back)
+        assertEquals(1, collapses)
+        assertFalse(item.isActionViewExpanded)
+        assertTrue(search.isIconified)
+        assertEquals(listOf("Theme", "", "Display", ""), changes)
+    }
+
+    @Test
+    fun inlineSearchFocusesAfterMovingToHeadingAndSubmitsEditorText() {
+        addSearch(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        click("Search")
+        val editor = focusedEditor()
+        editor.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        assertTrue(submissions.isEmpty())
+
+        editor.append("Subject")
+        editor.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        assertEquals(listOf("Subject"), submissions)
+        assertEquals("Subject", search.query.toString())
+        click(clearLabel())
+        assertEquals("", search.query.toString())
+        assertTrue(editor.hasFocus())
+
+        click(activity.getString(androidx.appcompat.R.string.abc_action_mode_done))
+        assertTrue(search.isIconified)
+        assertEquals(listOf("Subject", ""), changes)
+    }
+
+    @Test
+    fun explicitFocusClearIsHonoredWhileMovingTheInlineSearch() {
+        addSearch(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        assertTrue(checkNotNull(action("Search")).performClick())
+        search.clearFocus()
+        refresh()
+
+        assertFalse(search.isIconified)
+        assertFalse(visibleEditor().hasFocus())
+    }
+
+    private fun addSearch(flags: Int) = toolbar.menu.add(Menu.NONE, 31, Menu.NONE, "Search").apply {
+        setShowAsAction(flags)
+        actionView = search
+        refresh()
+    }
+
+    private fun refresh() {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        toolbar.measure(
+            View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.AT_MOST),
+        )
+        toolbar.layout(0, 0, toolbar.measuredWidth, toolbar.measuredHeight)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+    }
+
+    private fun visibleEditor(): EditText = descendants(toolbar).filterIsInstance<EditText>().single { it.isShown }
+
+    private fun focusedEditor(): EditText = visibleEditor().also { assertTrue(it.hasFocus()) }
+
+    private fun click(label: String) {
+        assertTrue(checkNotNull(action(label)) { "Missing action named $label" }.performClick())
+        refresh()
+    }
+
+    private fun action(label: String): View? = descendants(toolbar)
+        .filterIsInstance<NativeTopBarAction>()
+        .filter { it.isShown }
+        .map { it.accessibilityAction }
+        .singleOrNull { action ->
+            val node = action.createAccessibilityNodeInfo()
+            try {
+                node?.contentDescription?.toString() == label
+            } finally {
+                node?.recycle()
+            }
+        }
+
+    private fun clearLabel() = activity.getString(androidx.appcompat.R.string.abc_searchview_description_clear)
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+        }
+    }
+}
