@@ -359,8 +359,8 @@ open class MessageHomeActivity :
                 threadedList = generalSettingsManager.getConfig()
                     .display
                     .inboxSettings
-                    .isThreadedViewEnabled &&
-                    !noThreading,
+                    .isThreadedViewEnabled,
+                allowThreading = !noThreading,
             )
             fragmentTransaction.add(R.id.message_list_container, messageListFragment as Fragment)
             fragmentTransaction.commitNow()
@@ -934,6 +934,7 @@ open class MessageHomeActivity :
             search = search,
             isThreadDisplay = false,
             threadedList = generalSettingsManager.getConfig().display.inboxSettings.isThreadedViewEnabled,
+            allowThreading = true,
         )
         openFolderTransaction.replace(R.id.message_list_container, messageListFragment as Fragment)
 
@@ -1352,6 +1353,7 @@ open class MessageHomeActivity :
             search = tmpSearch,
             isThreadDisplay = true,
             threadedList = false,
+            allowThreading = false,
         )
         addMessageListFragment(fragment)
     }

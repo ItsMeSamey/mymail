@@ -329,8 +329,7 @@ open class LegacyMessageListFragment :
             .drop(1)
             .onEach { generalSettings ->
                 val isThreadedViewEnabled = generalSettings.display.inboxSettings.isThreadedViewEnabled
-                if (showingThreadedList != isThreadedViewEnabled) {
-                    showingThreadedList = isThreadedViewEnabled
+                if (applyThreadingPreference(isThreadedViewEnabled)) {
                     loadMessageList(forceUpdate = true)
                 }
 
@@ -362,10 +361,23 @@ open class LegacyMessageListFragment :
         rememberedSelected = savedInstanceState.getLongArray(STATE_SELECTED_MESSAGES)?.toSet()
     }
 
+    internal fun applyThreadingPreference(enabled: Boolean): Boolean {
+        val arguments = requireArguments()
+        // Older saved flat routes did not record whether they allowed grouping.
+        val allowThreading = arguments.getBoolean(
+            ARG_ALLOW_THREADING,
+            arguments.getBoolean(ARG_THREADED_LIST, false),
+        )
+        val threaded = enabled && allowThreading && !arguments.getBoolean(ARG_IS_THREAD_DISPLAY, false)
+        if (showingThreadedList == threaded) return false
+        showingThreadedList = threaded
+        return true
+    }
+
     private fun decodeArguments(): Error? {
         val arguments = requireArguments()
-        showingThreadedList = arguments.getBoolean(ARG_THREADED_LIST, false)
         isThreadDisplay = arguments.getBoolean(ARG_IS_THREAD_DISPLAY, false)
+        applyThreadingPreference(arguments.getBoolean(ARG_THREADED_LIST, false))
 
         localSearch = arguments.getByteArray(ARG_SEARCH)?.let {
             LocalMessageSearchSerializer.deserialize(it)
@@ -1031,7 +1043,7 @@ open class LegacyMessageListFragment :
         }
     }
 
-    private fun onDeleteConfirmed(messages: List<MessageReference>) {
+    internal fun onDeleteConfirmed(messages: List<MessageReference>) {
         if (isOutbox) {
             performOutboxDeleteIfAvailable(messagingController, messages) { deleteConfirmedMessages(messages) }
         } else {
@@ -1657,7 +1669,10 @@ open class LegacyMessageListFragment :
 
     private fun onArchive(messages: List<MessageReference>) {
         if (!checkCopyOrMovePossible(messages, FolderOperation.MOVE)) return
+        archiveAfterValidation(messages)
+    }
 
+    internal fun archiveAfterValidation(messages: List<MessageReference>) {
         if (showingThreadedList) {
             messagingController.archiveThreads(messages)
         } else {
@@ -2771,6 +2786,7 @@ open class LegacyMessageListFragment :
             search: LocalMessageSearch,
             isThreadDisplay: Boolean,
             threadedList: Boolean,
+            allowThreading: Boolean,
         ): LegacyMessageListFragment {
             val searchBytes = LocalMessageSearchSerializer.serialize(search)
 
@@ -2778,7 +2794,8 @@ open class LegacyMessageListFragment :
                 arguments = Bundle().apply {
                     putByteArray(ARG_SEARCH, searchBytes)
                     putBoolean(ARG_IS_THREAD_DISPLAY, isThreadDisplay)
-                    putBoolean(ARG_THREADED_LIST, threadedList)
+                    putBoolean(ARG_THREADED_LIST, threadedList && allowThreading && !isThreadDisplay)
+                    putBoolean(ARG_ALLOW_THREADING, allowThreading)
                 }
             }
         }
@@ -2787,6 +2804,7 @@ open class LegacyMessageListFragment :
     companion object {
         protected const val ARG_SEARCH = "searchObject"
         protected const val ARG_THREADED_LIST = "showingThreadedList"
+        private const val ARG_ALLOW_THREADING = "allowThreading"
         protected const val ARG_IS_THREAD_DISPLAY = "isThreadedDisplay"
 
         protected const val STATE_SELECTED_MESSAGES = "selectedMessages"
