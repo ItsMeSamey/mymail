@@ -1,6 +1,8 @@
 package app.smallthings.email.visual
 
+import android.graphics.Rect
 import android.view.View
+import androidx.appcompat.widget.Toolbar
 import android.view.ViewGroup
 import androidx.core.view.GravityCompat
 import androidx.core.view.children
@@ -19,6 +21,8 @@ import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsFragment
+import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
+import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
@@ -156,11 +160,61 @@ class StarCountBehaviorTest {
             checkDrawer(2)
 
             click(home, decor(), firstTitle)
+            fun actionSnapshot(): String = runCatching {
+                val allowed = HomeOverviewVisualFixtures.expectedInboxMessageIds
+                val container = home.supportFragmentManager.fragments.filterIsInstance<MessageViewContainerFragment>().singleOrNull { it.isAdded }
+                val selected = container?.messageReference?.uid?.takeIf { it in allowed }
+                val resumed = container?.childFragmentManager?.fragments?.filterIsInstance<MessageViewFragment>()
+                    ?.filter { it.isResumed }?.mapNotNull { it.messageReference.uid.takeIf { uid -> uid in allowed } }
+                val toggleId = res("toggle_unread")
+                val toggle = home.findViewById<View>(toggleId)
+                val bounds = Rect().also { toggle?.getGlobalVisibleRect(it) }
+                val item = home.findViewById<Toolbar>(res("toolbar"))?.menu?.findItem(toggleId)
+                "selected=$selected resumed=$resumed parentActive=${container?.isActive} " +
+                    "buttonDescription=${toggle?.contentDescription} buttonBounds=$bounds " +
+                    "itemIdentity=${System.identityHashCode(item)} itemVisible=${item?.isVisible} " +
+                    "itemEnabled=${item?.isEnabled} itemTitle=${item?.title} " +
+                    "listVisible=${home.findViewById<RecyclerView>(res("message_list"))?.let(::visible)}"
+            }.getOrElse { "snapshot unavailable: " + it.javaClass.simpleName }
+            var beforeTap = "target not reached"
             tap(home, decor()) {
                 val page = home.findViewById<ViewGroup>(res("message_view_container"))
-                if (page != null && label(page, firstTitle) != null) home.findViewById(res("toggle_unread")) else null
+                if (page != null && label(page, firstTitle) != null) home.findViewById<View>(res("toggle_unread"))
+                    ?.also { beforeTap = actionSnapshot() } else null
             }
-            assertStore(starredThread, unread = setOf(firstUid))
+            val afterTap = capture.onMain { actionSnapshot() }
+            try {
+                assertStore(starredThread, unread = setOf(firstUid))
+            } catch (failure: IllegalStateException) {
+                // Report only messages from the fixed local DemoBackend fixture. Preserve the primary assertion.
+                runCatching {
+                    guard()
+                    val rows = folder.messages
+                    val allowed = HomeOverviewVisualFixtures.expectedInboxMessageIds
+                    check(rows.all { it.uid in allowed })
+                    val actualUnread = rows.filterNot { it.isSet(Flag.SEEN) }.map { it.uid }.sorted()
+                    val actualStarred = rows.filter { it.isSet(Flag.FLAGGED) }.map { it.uid }.sorted()
+                    val primary = counts.getMessageCounts(first.accountId)
+                    val other = counts.getMessageCounts(second)
+                    val state = capture.onMain {
+                        IsolatedVisualDisplay.checkActivity(home)
+                        val reader = home.findViewById<ViewGroup>(res("message_view_container"))
+                        val list = home.findViewById<RecyclerView>(res("message_list"))
+                        val toggle = home.findViewById<View>(res("toggle_unread"))
+                        "listVisible=${list?.let(::visible)} readerVisible=${reader?.let(::visible)} " +
+                            "firstTitleVisible=${reader?.let { label(it, firstTitle) != null }} " +
+                            "toggleVisible=${toggle?.let(::visible)} focused=${home.window.decorView.hasWindowFocus()}"
+                    }
+                    val navigation = settings.getConfig().interaction.messageViewPostMarkAsUnreadNavigation
+                    failure.addSuppressed(AssertionError(
+                        "Synthetic inbox rows=${rows.size}/${allowed.size}, expectedUnread=$firstUid actualUnread=$actualUnread, " +
+                            "expectedStarred=${starredThread.sorted()} actualStarred=$actualStarred, " +
+                            "primaryStarred=${primary.starred} primaryUnread=${primary.unread} " +
+                            "secondaryStarred=${other.starred} secondaryUnread=${other.unread} navigation=$navigation $state before=[$beforeTap] after=[$afterTap]",
+                    ))
+                }.onFailure { failure.addSuppressed(it) }
+                throw failure
+            }
             until("manual unread returns to the inbox") { capture.onMain {
                 home.findViewById<RecyclerView>(res("message_list"))?.let(::visible) == true
             } }

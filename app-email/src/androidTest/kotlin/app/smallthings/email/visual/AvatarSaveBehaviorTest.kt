@@ -51,8 +51,12 @@ class AvatarSaveBehaviorTest {
         }
         fun close(sheet: ViewGroup, key: String, captureId: String? = null) {
             val actionName = string(key)
+            // Header close and footer Cancel share accessibility wording. Pick the visible text in the footer.
+            fun actionTarget(): View? = if (captureId == null) label(sheet, actionName) else {
+                sheet.descendants.firstOrNull { view -> visible(view) && text(view) == actionName }
+            }
             var swipes = 0
-            while (capture.onMain { label(sheet, actionName) == null } && swipes < 8) {
+            while (capture.onMain { actionTarget() == null } && swipes < 8) {
                 val down = SystemClock.uptimeMillis()
                 for (step in 0..12) {
                     val action = when (step) {
@@ -74,9 +78,9 @@ class AvatarSaveBehaviorTest {
                 swipes++
                 instrumentation.waitForIdleSync()
             }
-            check(capture.onMain { label(sheet, actionName) != null }) { "Avatar action unreachable after sheet scrolling" }
+            check(capture.onMain { actionTarget() != null }) { "Avatar action unreachable after sheet scrolling" }
             if (captureId != null) capture.captureViewWindow(host, sheet, captureId)
-            click(host, sheet, actionName)
+            tap(host, sheet) { actionTarget() }
             until("closed profile editor") { capture.onMain { !sheet.isAttachedToWindow && host.window.decorView.hasWindowFocus() } }
         }
         fun reopen() {

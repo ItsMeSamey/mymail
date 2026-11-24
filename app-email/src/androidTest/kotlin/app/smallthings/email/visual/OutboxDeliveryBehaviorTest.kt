@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ListView
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
@@ -18,6 +19,7 @@ import app.smallthings.email.legacy.mailstore.SendState
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import smallthingz.ui.components.NativeActionSheet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -240,7 +242,20 @@ class OutboxDeliveryBehaviorTest {
                 }
                 check(fixture.label(window, host.getString(android.R.string.cancel)) != null)
             }
-            if (caption != null) fixture.capture.captureViewWindow(host, window, caption)
+            if (caption != null) {
+                val dialog = fixture.capture.onMain {
+                    IsolatedVisualDisplay.checkActivity(host)
+                    val sheet = window.findViewTreeOnBackPressedDispatcherOwner() as? NativeActionSheet
+                        ?: error("Expected the native delivery sheet on the focused window")
+                    check(sheet.isShowing && sheet.window?.decorView === window && window.hasWindowFocus())
+                    // Production creates this sheet with requireActivity().window.decorView as its anchor.
+                    val field = NativeActionSheet::class.java.getDeclaredField("anchor").apply { isAccessible = true }
+                    check(field.get(sheet) === host.window.decorView)
+                    check(window.display?.displayId == host.display?.displayId && window.context.packageName == host.packageName)
+                    sheet
+                }
+                fixture.capture.captureDialog(host, dialog, caption)
+            }
             return window
         }
 
