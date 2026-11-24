@@ -61,6 +61,8 @@ class StoreSchemaDefinition implements SchemaDefinition {
                 "WHERE state IN ('prepared','queued') AND draft_id IS NOT NULL");
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS compose_active_session ON compose_actions(session_id) " +
                 "WHERE state IN ('prepared','queued')");
+        db.execSQL("CREATE INDEX IF NOT EXISTS compose_recovery_session ON compose_actions(session_id,state)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS compose_recovery_draft ON compose_actions(draft_id,state)");
         db.execSQL("CREATE TABLE IF NOT EXISTS compose_draft_revision (draft_id INTEGER PRIMARY KEY, root INTEGER NOT NULL, revision TEXT NOT NULL)");
         db.execSQL("CREATE TRIGGER IF NOT EXISTS compose_draft_removed AFTER DELETE ON messages BEGIN " +
                 "DELETE FROM compose_draft_revision WHERE draft_id = OLD.id; END");
