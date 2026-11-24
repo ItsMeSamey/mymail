@@ -7,6 +7,7 @@ import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDisc
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateConfigurationApproval
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateEmailAddress
 import app.smallthings.email.core.validation.ValidationError
+import app.smallthings.email.compat.feature.account.server.settings.R as ServerSettingsR
 
 internal fun AutoDiscoveryConnectionSecurity.toAutoDiscoveryConnectionSecurityString(resources: Resources): String {
     return when (this) {
@@ -65,6 +66,9 @@ private fun ValidatePassword.ValidatePasswordError.toPasswordErrorString(resourc
     return when (this) {
         ValidatePassword.ValidatePasswordError.EmptyPassword -> resources.getString(
             R.string.account_setup_auto_discovery_validation_error_password_required,
+        )
+        ValidatePassword.ValidatePasswordError.ContainsLineBreak -> resources.getString(
+            ServerSettingsR.string.account_server_settings_validation_error_password_line_break,
         )
     }
 }

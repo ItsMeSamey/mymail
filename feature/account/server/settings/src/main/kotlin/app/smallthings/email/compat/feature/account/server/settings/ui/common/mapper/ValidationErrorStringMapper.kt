@@ -57,6 +57,9 @@ private fun ValidatePasswordError.toPasswordErrorString(resources: Resources): S
         ValidatePasswordError.EmptyPassword -> resources.getString(
             R.string.account_server_settings_validation_error_password_required,
         )
+        ValidatePasswordError.ContainsLineBreak -> resources.getString(
+            R.string.account_server_settings_validation_error_password_line_break,
+        )
     }
 }
 

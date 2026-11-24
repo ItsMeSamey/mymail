@@ -63,7 +63,7 @@ internal fun State.toServerSettings(): ServerSettings {
         connectionSecurity = security.toMailConnectionSecurity(),
         authenticationType = authenticationType.toAuthType(),
         username = username.value.trim(),
-        password = if (authenticationType.isPasswordRequired) password.value.trim() else null,
+        password = if (authenticationType.isPasswordRequired) password.value else null,
         clientCertificateAlias = clientCertificateAlias,
         extra = createExtras(),
     )

@@ -86,7 +86,7 @@ class IncomingServerSettingsStateMapperKtTest {
     }
 
     @Test
-    fun `should map from state to IMAP server settings and trim`() {
+    fun `maps state to IMAP settings with exact password bytes`() {
         val incomingState = INCOMING_IMAP_STATE.copy(
             server = StringInputField(value = " imap.example.org "),
             username = StringInputField(value = " user "),
@@ -96,7 +96,7 @@ class IncomingServerSettingsStateMapperKtTest {
 
         val result = incomingState.toServerSettings()
 
-        assertThat(result).isEqualTo(IMAP_SERVER_SETTINGS)
+        assertThat(result).isEqualTo(IMAP_SERVER_SETTINGS.copy(password = " password "))
     }
 
     @Test
@@ -111,7 +111,7 @@ class IncomingServerSettingsStateMapperKtTest {
     }
 
     @Test
-    fun `should map from state to POP3 server settings and trim`() {
+    fun `maps state to POP3 settings with exact password bytes`() {
         val incomingState = INCOMING_POP3_STATE.copy(
             server = StringInputField(value = " pop3.example.org "),
             username = StringInputField(value = " user "),
@@ -120,9 +120,31 @@ class IncomingServerSettingsStateMapperKtTest {
 
         val result = incomingState.toServerSettings()
 
-        assertThat(result).isEqualTo(POP3_SERVER_SETTINGS)
+        assertThat(result).isEqualTo(POP3_SERVER_SETTINGS.copy(password = " password "))
     }
 
+
+    @Test
+    fun changingHostPreservesUntouchedIncomingPassword() {
+        val password = " \tsynthetic password\t "
+        for (original in listOf(IMAP_SERVER_SETTINGS, POP3_SERVER_SETTINGS)) {
+            val account = AccountState(incomingServerSettings = original.copy(password = password))
+            val edited = account.toIncomingServerSettingsState().copy(
+                server = StringInputField(value = "changed.example.org"),
+            )
+
+            assertThat(edited.toServerSettings()).isEqualTo(
+                original.copy(host = "changed.example.org", password = password),
+            )
+        }
+    }
+
+    @Test
+    fun changingIncomingAuthenticationToOAuthClearsPassword() {
+        val state = INCOMING_IMAP_STATE.copy(authenticationType = AuthenticationType.OAuth2)
+
+        assertThat(state.toServerSettings().password).isNull()
+    }
 
     @Test
     fun `new accounts select Mobile explicitly`() {
