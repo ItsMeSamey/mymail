@@ -11,6 +11,7 @@ import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
+import app.smallthings.email.legacy.activity.compose.ComposeCryptoStatus.SendErrorState
 import app.smallthings.email.legacy.activity.compose.RecipientMvpView.CryptoSpecialModeDisplayType
 import app.smallthings.email.legacy.activity.compose.RecipientMvpView.CryptoStatusDisplayType
 import app.smallthings.email.legacy.activity.compose.RecipientPresenter.CryptoMode
@@ -26,7 +27,9 @@ import app.smallthings.email.legacy.message.AutocryptStatusInteractor.RecipientA
 import app.smallthings.email.legacy.message.AutocryptStatusInteractor.RecipientAutocryptStatusType
 import app.smallthings.email.legacy.message.ComposePgpEnableByDefaultDecider
 import app.smallthings.email.legacy.message.ComposePgpInlineDecider
+import app.smallthings.email.legacy.message.MessageBuilder
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient
+import app.smallthings.email.legacy.view.RecipientSelectView.RecipientCryptoStatus
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.testing.RobolectricPendingWorkRule
 import org.junit.Before
@@ -37,11 +40,11 @@ import org.koin.test.inject
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.verify
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyVararg
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.never
 import org.mockito.kotlin.refEq
 import org.mockito.kotlin.stubbing
 import org.openintents.openpgp.OpenPgpApiManager
@@ -300,133 +303,215 @@ class RecipientPresenterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun lateAutomaticBccFromPriorAccountIsIgnoredWhileCurrentResultApplies() {
+    fun priorAccountMetadataCannotReplaceCurrentBccTokens() {
         val old = Address("previous@example.invalid")
         val current = Address("current@example.invalid")
-        stubbing(account) { on { alwaysBcc } doReturn old.address }
+        val tokens = trackBccTokens()
+        stubbing(account) {
+            on { alwaysBcc } doReturn old.address
+            on { openPgpProvider } doReturn CRYPTO_PROVIDER
+        }
         recipientPresenter.startAlwaysBccLookup()
+        val previousToken = tokens.single()
         val oldLoader = alwaysBccLoaders.single()
         val previousCallback = lookupCallback(oldLoader)
 
-        val nextAccount = mock<LegacyAccount> { on { alwaysBcc } doReturn current.address }
+        val nextAccount = mock<LegacyAccount> {
+            on { alwaysBcc } doReturn current.address
+            on { openPgpProvider } doReturn CRYPTO_PROVIDER
+        }
         recipientPresenter.onSwitchAccount(nextAccount)
+        val currentToken = tokens.single()
         val currentLoader = alwaysBccLoaders.last()
         val currentCallback = lookupCallback(currentLoader)
         verify(oldLoader).cancelLoad()
-        verify(oldLoader).stopLoading()
-        verify(oldLoader).abandon()
 
-        previousCallback.onLoadComplete(oldLoader, listOf(Recipient(old)))
-        currentCallback.onLoadComplete(currentLoader, listOf(Recipient(current)))
+        previousCallback.onLoadComplete(oldLoader, listOf(trustedRecipient(old)))
+        currentCallback.onLoadComplete(currentLoader, listOf(trustedRecipient(current)))
 
-        verify(recipientMvpView, never()).silentlyAddBccAddresses(Recipient(old))
-        verify(recipientMvpView).silentlyAddBccAddresses(Recipient(current))
+        assertThat(tokens.map { it.address }).isEqualTo(listOf(current))
+        assertThat(previousToken.cryptoStatus).isEqualTo(RecipientCryptoStatus.UNDEFINED)
+        assertThat(currentToken.cryptoStatus).isEqualTo(RecipientCryptoStatus.AVAILABLE_TRUSTED)
         verify(currentLoader).unregisterListener(currentCallback)
     }
 
     @Test
-    fun lateAutomaticBccAfterRetirementIsIgnored() {
+    fun retiredPresenterRejectsLateBccMetadata() {
         val automatic = Address("automatic@example.invalid")
-        stubbing(account) { on { alwaysBcc } doReturn automatic.address }
+        val tokens = trackBccTokens()
+        stubbing(account) {
+            on { alwaysBcc } doReturn automatic.address
+            on { openPgpProvider } doReturn CRYPTO_PROVIDER
+        }
         recipientPresenter.startAlwaysBccLookup()
+        val token = tokens.single()
         val loader = alwaysBccLoaders.single()
         val callback = lookupCallback(loader)
 
-        recipientPresenter.closeAlwaysBccLookup()
-        callback.onLoadComplete(loader, listOf(Recipient(automatic)))
+        recipientPresenter.close()
+        callback.onLoadComplete(loader, listOf(trustedRecipient(automatic)))
 
         verify(loader).unregisterListener(callback)
         verify(loader).cancelLoad()
-        verify(recipientMvpView, never()).silentlyAddBccAddresses(Recipient(automatic))
+        assertThat(token.cryptoStatus).isEqualTo(RecipientCryptoStatus.UNDEFINED)
     }
 
     @Test
-    fun explicitlyRemovedAndReaddedBccRemainUserControlled() {
+    fun metadataForRemovedTokenDoesNotAffectAnExplicitReplacement() {
         val automatic = Address("automatic@example.invalid")
-        val alreadyPresent = Address("explicit@example.invalid")
-        stubbing(account) { on { alwaysBcc } doReturn "${automatic.address}, ${alreadyPresent.address}" }
-        stubbing(recipientMvpView) { on { bccAddresses } doReturn listOf(alreadyPresent) }
+        val tokens = trackBccTokens()
+        stubbing(account) {
+            on { alwaysBcc } doReturn automatic.address
+            on { openPgpProvider } doReturn CRYPTO_PROVIDER
+        }
         recipientPresenter.startAlwaysBccLookup()
         val loader = alwaysBccLoaders.single()
-
-        recipientPresenter.onBccTokenRemoved(Recipient(automatic))
-        lookupCallback(loader).onLoadComplete(loader, listOf(Recipient(automatic), Recipient(alreadyPresent)))
-        verify(recipientMvpView, never()).silentlyAddBccAddresses(Recipient(automatic))
-        verify(recipientMvpView, never()).silentlyAddBccAddresses(Recipient(alreadyPresent))
-
-        stubbing(recipientMvpView) { on { bccAddresses } doReturn listOf(alreadyPresent, automatic) }
+        val removed = tokens.removeAt(0)
+        recipientPresenter.onBccTokenRemoved(removed)
+        val replacement = Recipient(automatic).also(tokens::add)
         recipientPresenter.onBccTokenAdded()
+
+        lookupCallback(loader).onLoadComplete(loader, listOf(trustedRecipient(automatic)))
         recipientPresenter.onSwitchAccount(mock())
 
-        verify(recipientMvpView, never()).silentlyRemoveBccAddresses(any())
+        assertThat(tokens.single()).isEqualTo(replacement)
+        assertThat(replacement.cryptoStatus).isEqualTo(RecipientCryptoStatus.UNDEFINED)
     }
 
     @Test
-    fun replacingAnAppliedAutomaticTokenMakesItsReplacementExplicit() {
-        val automatic = Address("automatic@example.invalid")
-        stubbing(account) { on { alwaysBcc } doReturn automatic.address }
-        recipientPresenter.startAlwaysBccLookup()
-        val loader = alwaysBccLoaders.single()
-        lookupCallback(loader).onLoadComplete(loader, listOf(Recipient(automatic)))
-        verify(recipientMvpView).silentlyAddBccAddresses(Recipient(automatic))
-
-        recipientPresenter.onBccTokenRemoved(Recipient(automatic))
-        stubbing(recipientMvpView) { on { bccAddresses } doReturn listOf(automatic) }
-        recipientPresenter.onBccTokenAdded()
-        recipientPresenter.onSwitchAccount(mock())
-
-        verify(recipientMvpView, never()).silentlyRemoveBccAddresses(any())
-    }
-
-    @Test
-    fun pendingExplicitAddressPreventsAutomaticOwnershipOfTheSameMailbox() {
+    fun explicitBccBeforeDefaultInitializationIsNotOwnedByTheAccount() {
         val address = Address("explicit@example.invalid")
+        val tokens = trackBccTokens()
         stubbing(account) { on { alwaysBcc } doReturn address.address }
-        recipientPresenter.startAlwaysBccLookup()
-        val loader = alwaysBccLoaders.single()
 
         recipientPresenter.initFromMailto(MailTo.parse(Uri.parse("mailto:?bcc=${address.address}")))
-        lookupCallback(loader).onLoadComplete(loader, listOf(Recipient(address)))
+        recipientPresenter.startAlwaysBccLookup()
         recipientPresenter.onSwitchAccount(mock())
 
-        verify(recipientMvpView, never()).silentlyAddBccAddresses(Recipient(address))
-        verify(recipientMvpView, never()).silentlyRemoveBccAddresses(any())
+        assertThat(tokens.map { it.address }).isEqualTo(listOf(address))
     }
 
     @Test
-    fun explicitAddressTakesPrecedenceOverAnAlreadyAppliedAutomaticAddress() {
+    fun explicitBccAfterDefaultInitializationReassignsTheSameToken() {
         val address = Address("explicit@example.invalid")
+        val tokens = trackBccTokens()
         stubbing(account) { on { alwaysBcc } doReturn address.address }
         recipientPresenter.startAlwaysBccLookup()
-        val loader = alwaysBccLoaders.single()
 
-        lookupCallback(loader).onLoadComplete(loader, listOf(Recipient(address)))
-        verify(recipientMvpView).silentlyAddBccAddresses(Recipient(address))
         recipientPresenter.initFromMailto(MailTo.parse(Uri.parse("mailto:?bcc=${address.address}")))
         recipientPresenter.onSwitchAccount(mock())
 
-        verify(recipientMvpView, never()).silentlyRemoveBccAddresses(any())
+        assertThat(tokens.map { it.address }).isEqualTo(listOf(address))
     }
 
     @Test
     fun restoredAutomaticBccRemainsOwnedByItsAccount() {
         val automatic = Address("automatic@example.invalid")
+        val tokens = trackBccTokens()
         stubbing(account) { on { alwaysBcc } doReturn automatic.address }
         recipientPresenter.startAlwaysBccLookup()
-        val loader = alwaysBccLoaders.single()
-        lookupCallback(loader).onLoadComplete(loader, listOf(Recipient(automatic)))
         val state = Bundle()
         recipientPresenter.onSaveInstanceState(state)
-        recipientPresenter.closeAlwaysBccLookup()
+        recipientPresenter.close()
 
         recipientPresenter = newPresenter()
-        stubbing(recipientMvpView) { on { bccAddresses } doReturn listOf(automatic) }
         recipientPresenter.onRestoreInstanceState(state)
         recipientPresenter.startAlwaysBccLookup()
         recipientPresenter.onSwitchAccount(mock())
 
-        verify(recipientMvpView).silentlyRemoveBccAddresses(arrayOf(automatic))
+        assertThat(tokens.isEmpty()).isTrue()
     }
+
+    @Test
+    fun localBuilderSeesDefaultAndExplicitBccWithoutWaitingForMetadata() {
+        val automatic = Address("automatic@example.invalid")
+        val explicit = Address("explicit@example.invalid")
+        trackBccTokens()
+        stubbing(account) {
+            on { alwaysBcc } doReturn automatic.address
+            on { openPgpProvider } doReturn CRYPTO_PROVIDER
+        }
+        recipientPresenter.startAlwaysBccLookup()
+        recipientPresenter.initFromMailto(MailTo.parse(Uri.parse("mailto:?bcc=${explicit.address}")))
+        assertThat(alwaysBccLoaders.size).isEqualTo(2)
+        assertThat(recipientPresenter.bccAddresses).isEqualTo(listOf(automatic, explicit))
+
+        val builder = mock<MessageBuilder>()
+        recipientPresenter.builderSetProperties(builder)
+
+        verify(builder).setBcc(listOf(automatic, explicit))
+    }
+
+    @Test
+    fun staleCryptoResultCannotAuthorizeSendWhileCurrentBccIsBeingChecked() {
+        val automatic = Address("automatic@example.invalid")
+        trackBccTokens()
+        stubbing(recipientMvpView) { on { toRecipients } doReturn listOf(Recipient(TO_ADDRESS)) }
+        stubbing(account) {
+            on { alwaysBcc } doReturn automatic.address
+            on { openPgpProvider } doReturn CRYPTO_PROVIDER
+            on { openPgpKey } doReturn CRYPTO_KEY_ID
+        }
+
+        val previousApi = mock<OpenPgpApi>()
+        val currentApi = mock<OpenPgpApi>()
+        stubbing(openPgpApiManager) {
+            on { openPgpApi } doReturn previousApi
+            on { openPgpProviderState } doReturn OpenPgpProviderState.OK
+        }
+        val queries = mutableListOf<Pair<OpenPgpApi, List<String>>>()
+        stubbing(autocryptStatusInteractor) {
+            on { retrieveCryptoProviderRecipientStatus(any(), any()) } doAnswer { invocation ->
+                val api = invocation.getArgument<OpenPgpApi>(0)
+                val addresses = invocation.getArgument<Array<String>>(1).toList()
+                queries.add(api to addresses)
+                val type = if (automatic.address in addresses) {
+                    RecipientAutocryptStatusType.UNAVAILABLE
+                } else {
+                    RecipientAutocryptStatusType.AVAILABLE_CONFIRMED
+                }
+                RecipientAutocryptStatus(type, null)
+            }
+        }
+
+        recipientPresenter.onCryptoModeChanged(CryptoMode.CHOICE_ENABLED)
+        stubbing(openPgpApiManager) { on { openPgpApi } doReturn currentApi }
+        recipientPresenter.startAlwaysBccLookup()
+
+        assertThat(recipientPresenter.currentCachedCryptoStatus).isNull()
+        pendingWork.runNextTask()
+        assertThat(queries).isEqualTo(listOf(previousApi to listOf(TO_ADDRESS.address)))
+        assertThat(recipientPresenter.currentCachedCryptoStatus).isNull()
+
+        pendingWork.runNextTask()
+        val expectedAddresses = listOf(TO_ADDRESS.address, automatic.address)
+        assertThat(queries.last()).isEqualTo(currentApi to expectedAddresses)
+        val latest = checkNotNull(recipientPresenter.currentCachedCryptoStatus)
+        assertThat(latest.recipientAddresses).isEqualTo(expectedAddresses)
+        assertThat(latest.isEncryptionEnabled).isTrue()
+        assertThat(latest.getBuildErrorStateOrNull(isDraft = false)).isEqualTo(SendErrorState.ENABLED_ERROR)
+    }
+
+    private fun trackBccTokens(): MutableList<Recipient> {
+        val tokens = mutableListOf<Recipient>()
+        stubbing(recipientMvpView) {
+            on { bccRecipients } doAnswer { tokens.toList() }
+            on { bccAddresses } doAnswer { tokens.map { it.address } }
+            on { silentlyAddBccAddresses(anyVararg<Recipient>()) } doAnswer { invocation ->
+                tokens.addAll(invocation.arguments.filterIsInstance<Recipient>())
+                Unit
+            }
+            on { silentlyRemoveBccAddresses(any()) } doAnswer { invocation ->
+                val addresses = invocation.getArgument<Array<Address>>(0).toSet()
+                tokens.removeAll { it.address in addresses }
+                Unit
+            }
+        }
+        return tokens
+    }
+
+    private fun trustedRecipient(address: Address) =
+        Recipient(address).apply { cryptoStatus = RecipientCryptoStatus.AVAILABLE_TRUSTED }
 
     private fun lookupCallback(loader: RecipientLoader): Loader.OnLoadCompleteListener<List<Recipient>> {
         val listener = argumentCaptor<Loader.OnLoadCompleteListener<List<Recipient>>>()
