@@ -113,6 +113,42 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun rowPositionTracksMessageIdentityThroughFormattingAndReordering() {
+        val adapter = createAdapter()
+        val first = createMessageListItem(uniqueId = 8, messageUid = "first")
+        val second = createMessageListItem(uniqueId = 9, messageUid = "second")
+        adapter.viewItems = listOf(
+            MessageListViewItem.InAppNotificationBannerList,
+            MessageListViewItem.Message(first),
+            MessageListViewItem.Message(second),
+        )
+        assertThat(adapter.getPosition(first.copy(displayMessageDateTime = "07:00"))).isEqualTo(1)
+
+        adapter.viewItems = listOf(
+            MessageListViewItem.Message(second),
+            MessageListViewItem.Message(first),
+            MessageListViewItem.Footer("More"),
+        )
+        assertThat(adapter.getPosition(first)).isEqualTo(1)
+        assertThat(adapter.getPosition(second)).isEqualTo(0)
+        assertThat(adapter.getPosition(second.copy(messageUid = "another-message"))).isNull()
+    }
+
+    @Test
+    fun selectedThreadCountUpdatesWhenTheListRefreshes() {
+        val adapter = createAdapter()
+        val item = createMessageListItem(uniqueId = 8, threadCount = 2)
+        adapter.viewItems = listOf(MessageListViewItem.Message(item))
+        adapter.selectMessage(item)
+        assertThat(adapter.selectedCount).isEqualTo(2)
+
+        val updated = item.copy(threadCount = 3)
+        adapter.viewItems = listOf(MessageListViewItem.Message(updated))
+        assertThat(adapter.selectedCount).isEqualTo(3)
+        assertThat(adapter.selectedMessages).isEqualTo(listOf(updated))
+    }
+
+    @Test
     fun withoutShowAccountIndicator_shouldHideAccountIndicator() {
         val adapter = createAdapter(showAccountIndicator = false)
 

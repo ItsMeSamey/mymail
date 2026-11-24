@@ -358,12 +358,11 @@ class MessageViewFragment :
 
     override fun onDestroyView() {
         dismissReaderDialog()
+        messageTopView.releaseMessageContent()
         super.onDestroyView()
     }
 
     private fun loadMessage(messageReference: MessageReference) {
-        Log.d(TAG, "MessageViewFragment displaying message %s", messageReference)
-
         account = accountManager.findById(messageReference.accountId)
             ?: error("Account ${messageReference.accountId} not found")
 

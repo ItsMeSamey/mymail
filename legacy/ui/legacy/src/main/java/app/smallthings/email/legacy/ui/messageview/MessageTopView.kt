@@ -145,8 +145,14 @@ class MessageTopView(
 
     private fun resetAndPrepareMessageView(messageViewInfo: MessageViewInfo) {
         downloadRemainderButton.visibility = GONE
-        containerView.removeAllViews()
+        releaseMessageContent()
         setShowDownloadButton(messageViewInfo)
+    }
+
+    fun releaseMessageContent() {
+        val content = containerView.getChildAt(0) as? MessageContainerView
+        containerView.removeAllViews()
+        content?.release()
     }
 
     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) {
@@ -169,7 +175,7 @@ class MessageTopView(
             renderPlainFormat,
             object : OnRenderingFinishedListener {
                 override fun onLoadFinished() {
-                    displayViewOnLoadFinished(true)
+                    if (view.parent === containerView) displayViewOnLoadFinished(true)
                 }
             },
             loadPictures,

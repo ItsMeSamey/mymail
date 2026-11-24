@@ -1241,10 +1241,6 @@ open class MessageHomeActivity :
         onBackPressedDispatcher.onBackPressed()
     }
 
-    override fun closeMessageView() {
-        returnToMessageList()
-    }
-
     override fun setActiveMessage(messageReference: MessageReference) {
         val messageListFragment = checkNotNull(messageListFragment)
 
