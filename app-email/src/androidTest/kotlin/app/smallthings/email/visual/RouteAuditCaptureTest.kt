@@ -167,10 +167,12 @@ class RouteAuditCaptureTest {
         val list = requireNotNull(host.findViewById<RecyclerView>(R.id.folderList))
         await("populated local folders") { capture.onMain { (list.adapter?.itemCount ?: 0) > 0 } }
         val count = capture.onMain { list.adapter!!.itemCount }
-        val action = awaitView("folder filter action", capture) {
-            decor.descendants.firstOrNull { visible(it) && (it.id == R.id.filter_folders || it.contentDescription == text("filter_folders_action")) }
-        }
-        capture.onMain { click(host, decor, action) }
+        await("folder filter menu action") { capture.onMain {
+            val item = decor.descendants.filterIsInstance<androidx.appcompat.widget.Toolbar>()
+                .mapNotNull { it.menu.findItem(R.id.filter_folders) }.firstOrNull() ?: return@onMain false
+            IsolatedVisualDisplay.beforeLocalInput(host, decor)
+            item.isActionViewExpanded || item.expandActionView()
+        } }
         val editor = awaitView("expanded folder filter editor", capture) {
             decor.descendants.filterIsInstance<EditText>().firstOrNull { visible(it) && it.hint?.toString() == text("folder_list_filter_hint") }
         } as EditText

@@ -223,7 +223,6 @@ private class NotificationActionsSettingsView(
                     setOnTouchListener { _, event ->
                         if (event.actionMasked == MotionEvent.ACTION_DOWN && bindingAdapterPosition != RecyclerView.NO_POSITION) {
                             touchHelper.startDrag(this@ActionHolder)
-                            parent?.requestDisallowInterceptTouchEvent(true)
                         }
                         true
                     }

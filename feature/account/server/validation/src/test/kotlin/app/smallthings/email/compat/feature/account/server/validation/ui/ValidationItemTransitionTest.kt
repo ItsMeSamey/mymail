@@ -239,7 +239,14 @@ class ValidationItemTransitionTest {
 
     private fun ghosts() = (0 until host.childCount).map(host::getChildAt).filterIsInstance<ImageView>()
     private fun advance(milliseconds: Long) {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(milliseconds))
+        // A paused display receiver emits at most one vsync per clock tick.
+        val main = shadowOf(Looper.getMainLooper())
+        var remaining = milliseconds
+        while (remaining > 0) {
+            val step = minOf(remaining, 16L)
+            main.idleFor(Duration.ofMillis(step))
+            remaining -= step
+        }
         assertEquals(200, viewport.width)
         assertEquals(100, viewport.height)
         assertEquals(400, host.height)

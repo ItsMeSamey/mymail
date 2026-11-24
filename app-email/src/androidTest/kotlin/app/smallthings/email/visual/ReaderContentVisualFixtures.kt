@@ -267,8 +267,16 @@ object ReaderContentVisualFixtures {
         val formattedPlain = HtmlConverter.textToHtml(PLAIN_BODY)
         val renderedHtml = html.wrapMessageContent(HTML_BODY)
         // CSS produced by the real wrapper must remain self-contained, too.
+        val trustedClearfix = """
+            |  .clear:after {
+            |    content: "";
+            |    clear: both;
+            |    display: block;
+            |  }
+        """.trimMargin()
         for (text in listOf(formattedPlain, renderedHtml)) {
-            check(!Regex("(?i)(?:https?:|file:|content:|data:|javascript:|url\\s*\\(|@import|<(?:script|iframe|img|link)\\b)").containsMatchIn(text))
+            val inspected = text.replace(trustedClearfix, "")
+            check(!Regex("(?i)(?:https?:|file:|content:|data:|javascript:|url\\s*\\(|@import|<(?:script|iframe|img|link)\\b)").containsMatchIn(inspected))
         }
         return MessageViewInfo(
             message, false, message, SUBJECT, false, renderedHtml, formattedPlain,

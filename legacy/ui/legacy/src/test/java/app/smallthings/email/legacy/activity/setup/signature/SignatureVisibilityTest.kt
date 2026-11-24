@@ -99,7 +99,16 @@ class SignatureVisibilityTest : RobolectricTest() {
         root.layout(0, 0, 400, 800)
     }
 
-    private fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    private fun advance(milliseconds: Long) {
+        // A paused display receiver emits at most one vsync per clock tick.
+        val main = shadowOf(Looper.getMainLooper())
+        var remaining = milliseconds
+        while (remaining > 0) {
+            val step = minOf(remaining, 16L)
+            main.idleFor(Duration.ofMillis(step))
+            remaining -= step
+        }
+    }
 
     @Test fun zeroScaleSettlesBothDirectionsImmediately() {
         val (host, child) = host(slides = true)
