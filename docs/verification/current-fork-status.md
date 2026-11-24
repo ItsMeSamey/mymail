@@ -1,5 +1,31 @@
 # Current fork status
 
+Email remains **0.1.0**, version code **4**. The installed optimized FOSS
+debug app was built from `1c82d8d92249`; its production changes are
+`d7726f8230a7`. Later changes add test diagnostics and verification records.
+
+Menus now use matching semantic icons and normal ink for non-destructive
+commands. Search has a flat inline field and correct screen expansion/focus
+handling. The reader avoids duplicate document loading and unnecessary
+completion/fade gates.
+
+All 64 focused JVM cases passed, and the optimized package and static
+serialization audits passed. Runtime testing used the DC-connected physical
+ADB device; CM received the final signed installation for user review.
+In the same synthetic visual-debug reader comparison, median verified settled
+body latency improved from 1,068 to 741 ms on fresh-process opens and from
+755 to 472 ms on same-process reopens. This does not measure the optimized
+variant, live downloads or all message types.
+
+The signed installed APK is **13,194,125 bytes**. Its signer, UID, version,
+first-install time and existing data directory were retained. The source is
+published on the sole remote branch, `main`.
+
+The [follow-up verification](menu-search-reader.md) records exact revisions,
+artifacts, UI evidence, failures, raw timings and remaining limits.
+
+## Previous mail navigation and settings increment
+
 Email remains **0.1.0**, version code **4**. The installed app was built
 from `df2d255ac4`. The optimized FOSS debug build and packaged APK audit
 passed.

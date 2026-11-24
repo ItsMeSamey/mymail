@@ -1,11 +1,22 @@
-# Mail navigation and settings increment
+# Menu, search and reader follow-up
+
+The installed optimized FOSS debug app is `1c82d8d92249`, version
+**0.1.0/code 4**. It includes consistent menu icons, inline toolbar search
+and faster settled reader-body display in the measured synthetic case.
+All 64 focused JVM tests passed. Runtime checks ran on the DC-connected
+physical ADB device; CM received the signed update for user review.
+
+See [the complete follow-up record](menu-search-reader.md) for the 18-opening
+comparison, physical UI results, exact artifacts, retained failures and limits.
+
+## Mail navigation and settings increment
 
 Email remains **0.1.0**, version code **4**. The installed app was built from
 `df2d255ac4685a0f12fa8dda5971a768bc288061` (tree
 `4eb0ae3dde06183eee454371a4bc280e2d0b96a1`).
 Build, test and device evidence below carries its own revision.
 
-## Changes
+### Changes
 
 - Updated the vendored SmallThingz Native UI source. The manifest records
   library commit `b813794d77524592e9db9089dd5513c0d656093f`.
@@ -22,7 +33,7 @@ Build, test and device evidence below carries its own revision.
   when quoting is enabled and keeps replies above the quoted text across
   runtime, storage and compatible import.
 
-## Verification
+### Verification
 
 | Scope | Result |
 | --- | --- |
@@ -92,7 +103,7 @@ mail sends. A same-device baseline speed improvement was not measured.
 Historical APK sizes, visual captures and serialization proof remain attached
 to their original revisions.
 
-## Historical Google and settings increment
+### Historical Google and settings increment
 
 The application revision built in this increment was `b41b3dbd`. The later
 commits in that increment updated dependency baselines and documentation.
@@ -100,7 +111,7 @@ The version was **0.1.0/code 4**.
 The optimized debug update was installed on CM, and all eight QA packages
 were removed after that run.
 
-### Changes
+#### Changes
 
 - **Sign in with Google** uses trusted Google discovery to launch the existing
   browser OAuth flow once, including hosted domains. Client IDs, profiles and
@@ -126,7 +137,7 @@ mail/account data, compatible `.k9s` import/export and requested OAuth/client
 identity values remain preserved. Six dependency baselines were regenerated
 with the official offline task; the metadata update does not rebuild the APK.
 
-### Actual final qualification
+#### Actual final qualification
 
 | Scope | Result |
 | --- | --- |
@@ -144,7 +155,7 @@ The compatibility proof covers synthetic serialization, not live account data
 or Application/Activity/View lifecycle. No new runtime tests ran inside the
 build; the historical nine toolbar cases retain their bounded evidence scope.
 
-### Artifacts
+#### Artifacts
 
 | Artifact | Signed bytes | SHA-256 |
 | --- | ---: | --- |
@@ -162,7 +173,7 @@ none of the checked Compose, Glance, Google Material or NavigationUI families.
 Packaged DEX/R8 checks and exact legal-asset checks passed for release/debug;
 no fresh debug dependency graph is claimed.
 
-### Earlier evidence and preserved failures
+#### Earlier evidence and preserved failures
 
 - `4a1cf067`: nine JUnit invocations, six passes/three failures. Home, mailbox
   privacy, Display, Interaction, later Google OAuth and initial Google entry
@@ -183,7 +194,7 @@ Home/mailbox/initial-Google evidence remains `4a1cf067`; the later Google
 renderer evidence remains `4894cc1`. No full current-revision UI cohort or
 animation pass is inferred.
 
-### Receipts and remaining limits
+#### Receipts and remaining limits
 
 The historical main records are in `build/termux/evidence/rd-qualification-b41b3db-main/`:
 `extracted/completed-receipt.json` (SHA-256 `9953ae89d6bc382e89c4d034ca9edafcde6d69ee999fd3cfe7daba5733b9562c`),
