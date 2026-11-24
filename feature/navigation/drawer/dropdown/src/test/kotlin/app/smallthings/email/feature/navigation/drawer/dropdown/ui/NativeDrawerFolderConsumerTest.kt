@@ -441,6 +441,65 @@ class NativeDrawerFolderConsumerTest {
         }
     }
 
+    @Test fun `picker cancellation and recreation restore the same folder only for its account`() {
+        val accounts = (listOf(account) + (1..32).map {
+            account.copy(id = AccountIdFactory.create(), name = "Account $it")
+        }).toPersistentList()
+        withDrawer((0..70).map { tree("folder-$it") }) { f ->
+            val folders = f.state.copy(accounts = accounts)
+            val picker = folders.copy(showAccountSelection = true)
+            fun list(drawer: NativeDrawerView) =
+                drawer.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
+            fun show(drawer: NativeDrawerView, state: DrawerContract.State) {
+                drawer.render(state)
+                idle(600)
+                layout(drawer)
+            }
+            fun scroll(drawer: NativeDrawerView, index: Int, offset: Int) {
+                (list(drawer).layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, offset)
+                layout(drawer)
+            }
+            fun checkRow(drawer: NativeDrawerView, key: String, offset: Int) {
+                val current = list(drawer)
+                val manager = current.layoutManager as LinearLayoutManager
+                val first = manager.findFirstVisibleItemPosition()
+                assertEquals(key.hashCode().toLong(), current.adapter!!.getItemId(first))
+                assertEquals(offset, manager.getDecoratedTop(requireNotNull(manager.findViewByPosition(first))) -
+                    current.paddingTop)
+            }
+
+            show(f.drawer, folders)
+            scroll(f.drawer, 35, -11)
+            show(f.drawer, picker)
+            checkRow(f.drawer, "account:" + account.id, 0)
+            scroll(f.drawer, 12, -7)
+            show(f.drawer, folders)
+            checkRow(f.drawer, "folder-35", -11)
+            show(f.drawer, picker)
+            scroll(f.drawer, 14, -5)
+            val saved = SparseArray<Parcelable>()
+            f.drawer.saveHierarchyState(saved)
+            (f.drawer.parent as ViewGroup).removeView(f.drawer)
+
+            val activity = f.drawer.context as Activity
+            val restored = NativeDrawerView(activity, f.events::add)
+            try {
+                restored.setViewTreeLifecycleOwner(f.owner)
+                activity.setContentView(restored, ViewGroup.LayoutParams(320, 800))
+                restored.restoreHierarchyState(saved)
+                show(restored, picker)
+                checkRow(restored, "account:" + accounts[14].id, -5)
+                show(restored, folders)
+                checkRow(restored, "folder-35", -11)
+                show(restored, picker)
+                show(restored, folders.copy(selectedAccountId = accounts[1].id))
+                checkRow(restored, "folder-0", 0)
+            } finally {
+                (restored.parent as? ViewGroup)?.removeView(restored)
+            }
+        }
+    }
+
     @Test fun `late unfocused selector update settles without replay after focus returns`() {
         withDrawer(listOf(tree("root"))) { f ->
             val previous = f.list.parent as View

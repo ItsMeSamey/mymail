@@ -90,6 +90,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     private var nativeMotionVisible = false
     private val folderHeightPayload = Any()
     private var folderHierarchyRestored = true
+    private var savedPickerScroll: Bundle? = null
     private var pendingSavedFolderAnchor: SavedFolderAnchor? = null
 
     private fun canAnimateNativeRows(): Boolean = canAnimateDrawer()
@@ -116,6 +117,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         val rows = DrawerAdapter()
         val list = RecyclerView(context).apply {
             id = DrawerApiR.id.navigation_drawer_native_list
+            // The two panes share a view ID but their adapters have different identities.
+            isSaveFromParentEnabled = false
             layoutManager = LinearLayoutManager(context)
             adapter = rows
             clipToPadding = false
@@ -216,13 +219,15 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         val animateFolderRefresh = hasRendered && !selectorChanged && !next.showAccountSelection &&
             state.selectedAccountId != null && state.selectedAccountId == next.selectedAccountId &&
             rows.hasFolderRows() && canAnimateNativeRows()
+        if (selectorChanged && next.showAccountSelection) {
+            pendingSavedFolderAnchor = pendingSavedFolderAnchor ?: rows.captureBoundFolderAnchor()
+        }
         pendingSavedFolderAnchor?.let { saved ->
-            if (next.showAccountSelection || (next.accounts.isNotEmpty() && next.selectedAccountId != null &&
-                next.selectedAccountId.toString() != saved.account)) pendingSavedFolderAnchor = null
+            if (next.accounts.isNotEmpty() && next.selectedAccountId != null &&
+                next.selectedAccountId.toString() != saved.account) pendingSavedFolderAnchor = null
         }
         val previousPane = contentPane
         val previousOffset = previousPane.translationY
-        val previousScroll = if (selectorChanged) previousPane.list.layoutManager?.onSaveInstanceState() else null
         if (selectorChanged) {
             contentMotion.finish()
             previousPane.retire()
@@ -248,9 +253,10 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         if (!hasRendered || selectorChanged || rowsChanged || previous.config.showStarredCount != next.config.showStarredCount) {
             renderRows(animateFolders = animateFolderRefresh)
         }
+        if (previous.showAccountSelection && !next.showAccountSelection) savedPickerScroll = null
+        restorePickerScroll()
         renderFooter()
         if (selectorChanged) {
-            list.layoutManager?.onRestoreInstanceState(previousScroll)
             contentMotion.start(previousPane, contentPane, opening = next.showAccountSelection,
                 startOffset = previousOffset, animate = canAnimateDrawer())
         }
@@ -297,7 +303,12 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     }
 
     override fun onSaveInstanceState(): Parcelable = Bundle().apply {
-        val anchor = if (!state.showAccountSelection) rows.captureBoundFolderAnchor() ?: pendingSavedFolderAnchor else null
+        val anchor = pendingSavedFolderAnchor ?: if (!state.showAccountSelection) rows.captureBoundFolderAnchor() else null
+        val picker = savedPickerScroll ?: if (state.showAccountSelection && state.accounts.isNotEmpty()) Bundle().apply {
+            putStringArrayList("ids", ArrayList(state.accounts.map { it.id.toString() }))
+            putParcelable("layout", list.layoutManager?.onSaveInstanceState())
+        } else null
+        putBundle("pickerScroll", picker)
         finishMotions()
         anchor?.let { putBundle("folderScrollAnchor", it.bundle()) }
         putParcelable("super", super.onSaveInstanceState())
@@ -311,11 +322,23 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         super.dispatchRestoreInstanceState(container)
         folderHierarchyRestored = true
         rows.restoreSavedFolderAnchor()
+        restorePickerScroll()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun restorePickerScroll() {
+        val saved = savedPickerScroll ?: return
+        if (!folderHierarchyRestored || !state.showAccountSelection || state.accounts.isEmpty()) return
+        savedPickerScroll = null
+        if (saved.getStringArrayList("ids") == state.accounts.map { it.id.toString() }) {
+            list.layoutManager?.onRestoreInstanceState(saved.getParcelable<Parcelable>("layout"))
+        }
     }
 
     @Suppress("DEPRECATION")
     override fun onRestoreInstanceState(savedState: Parcelable?) {
         pendingSavedFolderAnchor = null
+        savedPickerScroll = null
         folderHierarchyRestored = false
         finishMotions()
         if (savedState !is Bundle) {
@@ -324,6 +347,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
         super.onRestoreInstanceState(savedState.getParcelable<Parcelable>("super"))
         pendingSavedFolderAnchor = readSavedFolderAnchor(savedState.getBundle("folderScrollAnchor"))
+        savedPickerScroll = savedState.getBundle("pickerScroll")
         displayedAccount = savedState.getString("account")
         expandByDefault = savedState.getBoolean("expandDefault")
         expandedFolders.clear()
@@ -340,7 +364,6 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             displayedAccount = state.selectedAccountId?.toString()
             expandByDefault = state.config.expandAllFolder
         }
-        // The child RecyclerView restores its own saved position once rows become available.
         renderRows()
     }
 
@@ -696,7 +719,9 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             }
             override fun onScrollStateChanged(view: RecyclerView, newState: Int) {
                 scrollEpoch++
-                if (newState != RecyclerView.SCROLL_STATE_IDLE) pendingSavedFolderAnchor = null
+                if (newState != RecyclerView.SCROLL_STATE_IDLE && !state.showAccountSelection && rows === this@DrawerAdapter) {
+                    pendingSavedFolderAnchor = null
+                }
             }
         }
         private val attachedHolders = mutableSetOf<RowHolder>()
@@ -937,17 +962,17 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
         fun restoreSavedFolderAnchor() {
             val saved = pendingSavedFolderAnchor ?: return
-            if (!folderHierarchyRestored || publishing || pendingRows != null || finishQueued) return
+            if (rows !== this || !folderHierarchyRestored || publishing || pendingRows != null || finishQueued) return
             val view = recycler ?: return
             if (view.isComputingLayout) { scheduleDrain(); return }
             // Unknown/loading selection is not an account change.
             val account = state.selectedAccountId?.toString() ?: return
             if (state.accounts.isEmpty()) return
-            if (state.showAccountSelection || account != saved.account) {
+            if (account != saved.account) {
                 pendingSavedFolderAnchor = null
                 return
             }
-            if (!hasFolderRows()) return
+            if (state.showAccountSelection || !hasFolderRows()) return
             if (projection.running) {
                 finishQueued = true
                 scheduleDrain()
@@ -970,7 +995,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         fun hasFolderRows(): Boolean = boundItems.values.any { it.item.account == null }
 
         fun activate(key: String, expand: Boolean = false) {
-            pendingSavedFolderAnchor = null
+            if (!state.showAccountSelection) pendingSavedFolderAnchor = null
             val current = items[key] ?: return
             if (expand) current.expand?.invoke() else current.action()
         }
@@ -1014,7 +1039,11 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         private var boundKey: String? = null
         private var boundIdentity: NativeDrawerFolderProjection.Identity? = null
         private var boundAncestors = emptyList<String>()
-        init { viewport.onUserInteraction = { pendingSavedFolderAnchor = null } }
+        init {
+            viewport.onUserInteraction = {
+                if (!state.showAccountSelection && rows === owner) pendingSavedFolderAnchor = null
+            }
+        }
 
         fun frameAnchor(epoch: Long): FolderAnchor? = boundIdentity?.let {
             FolderAnchor(it, epoch, boundAncestors)
