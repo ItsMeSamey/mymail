@@ -7,6 +7,17 @@ import app.smallthings.email.core.common.exception.MessagingException
 internal class CommandDelete(private val imapStore: ImapStore) {
 
     @Throws(MessagingException::class)
+    fun deleteDraftIfIdentityMatches(folderServerId: String, messageId: String, expectedUid: String) {
+        val remoteFolder = imapStore.getFolder(folderServerId)
+        try {
+            remoteFolder.open(OpenMode.READ_WRITE)
+            remoteFolder.deleteDraftIfIdentityMatches(messageId, expectedUid)
+        } finally {
+            remoteFolder.close()
+        }
+    }
+
+    @Throws(MessagingException::class)
     fun deleteMessages(folderServerId: String, messageServerIds: List<String>) {
         val remoteFolder = imapStore.getFolder(folderServerId)
         try {

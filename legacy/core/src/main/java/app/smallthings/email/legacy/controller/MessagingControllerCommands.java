@@ -210,16 +210,25 @@ public class MessagingControllerCommands {
         public final long folderId;
         public final long uploadMessageId;
         public final long deleteMessageId;
+        public final String uploadLocalUid;
+        public final String uploadMessageIdentity;
+        public final String deleteMessageIdentity;
 
 
-        public static PendingReplace create(long folderId, long uploadMessageId, long deleteMessageId) {
-            return new PendingReplace(folderId, uploadMessageId, deleteMessageId);
+        public static PendingReplace create(long folderId, long uploadMessageId, long deleteMessageId,
+                String uploadLocalUid, String uploadMessageIdentity, String deleteMessageIdentity) {
+            return new PendingReplace(folderId, uploadMessageId, deleteMessageId, uploadLocalUid,
+                    uploadMessageIdentity, deleteMessageIdentity);
         }
 
-        private PendingReplace(long folderId, long uploadMessageId, long deleteMessageId) {
+        private PendingReplace(long folderId, long uploadMessageId, long deleteMessageId, String uploadLocalUid,
+                String uploadMessageIdentity, String deleteMessageIdentity) {
             this.folderId = folderId;
             this.uploadMessageId = uploadMessageId;
             this.deleteMessageId = deleteMessageId;
+            this.uploadLocalUid = uploadLocalUid;
+            this.uploadMessageIdentity = uploadMessageIdentity;
+            this.deleteMessageIdentity = deleteMessageIdentity;
         }
 
         @Override

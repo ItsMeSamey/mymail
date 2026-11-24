@@ -89,6 +89,10 @@ class ImapBackend(
         commandExpunge.expunge(folderServerId)
     }
 
+    override fun deleteDraftIfIdentityMatches(folderServerId: String, messageId: String, expectedUid: String) {
+        commandDelete.deleteDraftIfIdentityMatches(folderServerId, messageId, expectedUid)
+    }
+
     override fun deleteMessages(folderServerId: String, messageServerIds: List<String>) {
         commandDelete.deleteMessages(folderServerId, messageServerIds)
     }
@@ -161,6 +165,10 @@ class ImapBackend(
             part = part,
             bodyFactory = bodyFactory,
         )
+    }
+
+    override fun findDraftByMessageId(folderServerId: String, messageId: String): String? {
+        return commandFindByMessageId.findDraftByMessageId(folderServerId, messageId)
     }
 
     override fun findByMessageId(folderServerId: String, messageId: String): String? {

@@ -294,6 +294,17 @@ public class LocalMessage extends MimeMessage {
         this.localStore.notifyChange();
     }
 
+    /** Hides a superseded revision without removing MIME data needed by in-flight upload or rollback. */
+    public void markDraftSuperseded() throws MessagingException {
+        localStore.getDatabase().execute(false, db -> {
+            ContentValues values = new ContentValues();
+            values.put("deleted", 1);
+            db.update("messages", values, "id = ?", new String[] { Long.toString(databaseId) });
+            return null;
+        });
+        localStore.notifyChange();
+    }
+
     /*
      * If a message is being marked as deleted we want to clear out its content. Delete will not actually remove the
      * row since we need to retain the UID for synchronization purposes.

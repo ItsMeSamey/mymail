@@ -317,6 +317,19 @@ public class LocalStore {
         });
     }
 
+    public void replacePendingCommand(PendingCommand existing, PendingCommand replacement) throws MessagingException {
+        ContentValues values = new ContentValues();
+        values.put("data", pendingCommandSerializer.serialize(replacement));
+        database.execute(false, db -> {
+            int updated = db.update("pending_commands", values, "id = ? AND command = ?",
+                    new String[] { Long.toString(existing.databaseId), existing.getCommandName() });
+            if (updated != 1) {
+                throw new MessagingException("Pending draft successor changed");
+            }
+            return null;
+        });
+    }
+
     public void removePendingCommand(final PendingCommand command) throws MessagingException {
         database.execute(false, new DbCallback<Void>() {
             @Override
