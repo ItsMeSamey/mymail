@@ -9,7 +9,6 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -23,8 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import smallthingz.ui.components.NativeMenuAction
+import smallthingz.ui.components.NativeMenuCheckState
 import smallthingz.ui.components.NativeMenuColors
-import smallthingz.ui.components.NativeMenuIcons
+import smallthingz.ui.components.NativeCheckableMenuIcons
 import smallthingz.ui.components.NativePopupMenu
 import smallthingz.ui.platform.AndroidUiFrameClock
 import smallthingz.ui.scroll.NativeVerticalScrollState
@@ -97,10 +97,10 @@ class NativeMailMenu @JvmOverloads constructor(
         val window = NativePopupMenu(
             anchor, ui.textDensity, ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.fontResolver,
             colors, NativeVerticalScrollState(), AndroidUiFrameClock(Choreographer.getInstance()), scope,
-            object : NativeMenuIcons<MenuIcon?> {
+            object : NativeCheckableMenuIcons<MenuIcon?> {
+                override fun checkState(icon: MenuIcon?): NativeMenuCheckState? = icon?.checkState
                 override val check = MenuIcon(
                     ContextCompat.getDrawable(anchor.context, R.drawable.native_menu_check),
-                    checkable = true, checked = true,
                 )
                 override fun create(context: Context, icon: MenuIcon?, color: Int): View =
                     MenuIconView(context).also { it.bind(icon, color) }
@@ -176,11 +176,11 @@ class NativeMailMenu @JvmOverloads constructor(
                         row.item.groupId == R.id.native_menu_destructive -> colors.error
                         else -> colors.ink
                     }
-                    val icon = if (row.checkable && row.checked)
-                        ContextCompat.getDrawable(anchor.context, R.drawable.native_menu_check) else row.icon
                     add(NativeMenuAction<MenuIcon?>(
                         label = row.label,
-                        icon = MenuIcon(icon, row.checkable, row.checked),
+                        icon = MenuIcon(row.icon, if (row.checkable) NativeMenuCheckState(
+                            checked = row.checked, exclusive = row.item.groupId == R.id.native_menu_single_choice,
+                        ) else null),
                         textColor = ink,
                         iconColor = if (row.enabled && row.checkable && row.checked) colors.primary else ink,
                         enabled = row.enabled,
@@ -215,38 +215,15 @@ class NativeMailMenu @JvmOverloads constructor(
         val checked: Boolean,
     )
 
-    private data class MenuIcon(val drawable: Drawable?, val checkable: Boolean = false, val checked: Boolean = false)
+    private data class MenuIcon(val drawable: Drawable?, val checkState: NativeMenuCheckState? = null)
 
-    /**
-     * NativeMenuIcons owns the row's icon. The pinned native menu places it directly in its
-     * accessible row; attach a delegate there to supply framework MenuItem checked semantics.
-     * The native row still owns click admission, focus, enabled state and input cancellation.
-     */
-    // Native menu icon payload; its row owns palette, input and checked semantics.
     @SuppressLint("AppCompatCustomView")
     private class MenuIconView(context: Context) : ImageView(context) {
-        private var bound: MenuIcon? = null
-        private val semantics = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.isCheckable = bound?.checkable == true
-                info.isChecked = bound?.checkable == true && bound?.checked == true
-                if (bound?.checkable == true) info.className = "android.widget.CheckBox"
-            }
-        }
-
         init { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
         fun bind(icon: MenuIcon?, color: Int) {
-            bound = icon
             setImageDrawable(icon?.drawable?.let { it.constantState?.newDrawable(resources)?.mutate() ?: it.mutate() })
             setColorFilter(color)
-            (parent as? View)?.accessibilityDelegate = semantics
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            (parent as? View)?.accessibilityDelegate = semantics
         }
     }
 

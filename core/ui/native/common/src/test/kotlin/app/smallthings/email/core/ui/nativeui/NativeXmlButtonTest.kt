@@ -57,6 +57,24 @@ class NativeXmlButtonTest {
     }
 
     @Test
+    fun bindingAnUnchangedLabelOrEnabledStateKeepsMeasuredText() {
+        withButton { controller, _, button ->
+            button.text = "Save"
+            layoutWindow(controller.get())
+            assertFalse(button.label.isLayoutRequested)
+            button.text = "Save"
+            button.isEnabled = true
+            assertFalse(button.label.isLayoutRequested)
+            val editable = StringBuilder("Save").append(" draft")
+            button.text = editable
+            assertEquals("Save draft", button.label.getText())
+            editable.append(" now")
+            button.text = editable
+            assertEquals("Save draft now", button.label.getText())
+        }
+    }
+
+    @Test
     fun xmlLabelIdentityVisibilityAndDisabledStateReachNativeView() {
         val attrs = Robolectric.buildAttributeSet()
             .addAttribute(android.R.attr.id, "@android:id/button1")

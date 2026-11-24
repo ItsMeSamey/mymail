@@ -22,13 +22,11 @@ import android.graphics.Rect;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.webkit.WebView;
 import android.widget.ScrollView;
 
-import java.util.ArrayList;
-import java.util.List;
+import app.smallthings.email.legacy.ui.R;
 
 /**
  * A {@link ScrollView} that will never lock scrolling in a particular direction.
@@ -51,22 +49,28 @@ public class NonLockingScrollView extends ScrollView {
         super(context, attrs, defStyle);
     }
 
-    /**
-     * Whether or not the contents of this view is being dragged by one of the children in
-     * {@link #mChildrenNeedingAllTouches}.
-     */
-    private boolean mInCustomDrag = false;
-
-    /**
-     * The list of children who should always receive touch events, and not have them intercepted.
-     */
-    private final List<View> mChildrenNeedingAllTouches = new ArrayList<>();
+    private boolean mInCustomDrag;
+    private boolean mStartedOnWeb;
+    private final Rect mHitRect = new Rect();
 
     private boolean mSkipWebViewScroll = true;
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        final int action = getActionMasked(ev);
+        final int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mInCustomDrag = false;
+            WebView web = findViewById(R.id.message_content);
+            mStartedOnWeb = false;
+            if (web != null && web.isShown()) {
+                web.getDrawingRect(mHitRect);
+                offsetDescendantRectToMyCoords(web, mHitRect);
+                mStartedOnWeb = mHitRect.contains((int) ev.getX() + getScrollX(), (int) ev.getY() + getScrollY());
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            mInCustomDrag = false;
+            mStartedOnWeb = false;
+        }
         final boolean isUp = action == MotionEvent.ACTION_UP;
 
         if (isUp && mInCustomDrag) {
@@ -77,7 +81,7 @@ public class NonLockingScrollView extends ScrollView {
             return true;
         }
 
-        if (!mInCustomDrag && !isEventOverChild(ev, mChildrenNeedingAllTouches)) {
+        if (!mInCustomDrag && !mStartedOnWeb) {
             return super.onInterceptTouchEvent(ev);
         }
 
@@ -90,49 +94,6 @@ public class NonLockingScrollView extends ScrollView {
 
         // Don't intercept events - pass them on to children as normal.
         return false;
-    }
-
-    private int getActionMasked(MotionEvent ev) {
-        // Equivalent to MotionEvent.getActionMasked() which is in API 8+
-        return ev.getAction() & MotionEvent.ACTION_MASK;
-    }
-
-    @Override
-    protected void onFinishInflate() {
-        super.onFinishInflate();
-        setupDelegationOfTouchAndHierarchyChangeEvents();
-    }
-    
-    private void setupDelegationOfTouchAndHierarchyChangeEvents() {
-        OnHierarchyChangeListener listener = new HierarchyTreeChangeListener();
-        setOnHierarchyChangeListener(listener);
-        for (int i = 0, childCount = getChildCount(); i < childCount; i++) {
-            listener.onChildViewAdded(this, getChildAt(i));
-        }
-    }
-
-    private final Rect sHitFrame = new Rect();
-    private boolean isEventOverChild(MotionEvent ev, List<View> children) {
-        final int actionIndex = ev.getActionIndex();
-        final float x = ev.getX(actionIndex) + getScrollX();
-        final float y = ev.getY(actionIndex) + getScrollY();
-
-        for (View child : children) {
-            if (!canViewReceivePointerEvents(child)) {
-                continue;
-            }
-            child.getHitRect(sHitFrame);
-
-            // child can receive the motion event.
-            if (sHitFrame.contains((int) x, (int) y)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean canViewReceivePointerEvents(View child) {
-        return child.getVisibility() == VISIBLE || (child.getAnimation() != null);
     }
 
     @Override
@@ -157,31 +118,4 @@ public class NonLockingScrollView extends ScrollView {
         }
     }
 
-    class HierarchyTreeChangeListener implements OnHierarchyChangeListener {
-        @Override
-        public void onChildViewAdded(View parent, View child) {
-            if (child instanceof WebView) {
-                mChildrenNeedingAllTouches.add(child);                
-            } else if (child instanceof ViewGroup) {
-                ViewGroup childGroup = (ViewGroup) child;
-                childGroup.setOnHierarchyChangeListener(this);
-                for (int i = 0, childCount = childGroup.getChildCount(); i < childCount; i++) {
-                    onChildViewAdded(childGroup, childGroup.getChildAt(i));
-                }
-            }
-        }
-
-        @Override
-        public void onChildViewRemoved(View parent, View child) {
-            if (child instanceof WebView) {
-                mChildrenNeedingAllTouches.remove(child);
-            } else if (child instanceof ViewGroup) {
-                ViewGroup childGroup = (ViewGroup) child;
-                for (int i = 0, childCount = childGroup.getChildCount(); i < childCount; i++) {
-                    onChildViewRemoved(childGroup, childGroup.getChildAt(i));
-                }
-                childGroup.setOnHierarchyChangeListener(null);
-            }
-        }
-    }
 }

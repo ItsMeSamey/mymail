@@ -179,6 +179,22 @@ class RelativeDateTimeFormatterTest : RobolectricTest() {
         assertThat(displayDate).isEqualTo("2019-12-31 23:59")
     }
 
+    @Test
+    fun cachedCalendarDateChangesAtTheWeekBoundaryAndInAnotherZone() {
+        val timestamp = "2020-05-16T01:30".toEpochMillis()
+        setClockTo("2020-05-17T15:42")
+        assertThat(dateTimeFormatter.formatDate(timestamp, contextualDateTimeFormat)).isEqualTo("Sat")
+
+        setClockTo("2020-05-23T15:42")
+        assertThat(dateTimeFormatter.formatDate(timestamp, contextualDateTimeFormat)).isEqualTo("May 16")
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+            assertThat(dateTimeFormatter.formatDate(timestamp, contextualDateTimeFormat)).isEqualTo("May 15")
+        } finally {
+            TimeZone.setDefault(TimeZone.getTimeZone(zoneId))
+        }
+    }
+
     private fun setClockTo(time: String) {
         val dateTime = LocalDateTime.parse(time)
         val timeInMillis = dateTime.toEpochMillis()

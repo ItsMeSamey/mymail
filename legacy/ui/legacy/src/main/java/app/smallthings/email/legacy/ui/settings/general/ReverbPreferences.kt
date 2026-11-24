@@ -8,7 +8,8 @@ import android.widget.FrameLayout
 import androidx.preference.*
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.common.DropdownContent
 import smallthingz.ui.common.DropdownField
@@ -83,16 +84,43 @@ internal fun bindNative(holder: PreferenceViewHolder, preference: Preference, fo
     holder.itemView.isFocusable = false
     holder.itemView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
-    val content = (container.getChildAt(0) as? ReverbPreferenceContent) ?: ReverbPreferenceContent(container.context, holder.itemView).also {
+    val content = (container.getChildAt(0) as? ReverbPreferenceContent) ?: ReverbPreferenceContent(
+        container.context, holder.itemView, holder.initialRowAppearance(container.context),
+    ).also {
         container.removeAllViews()
         container.addView(it, FrameLayout.LayoutParams(-1, -2))
     }
-    val dropdownOwner = holder.itemView.getTag(R.id.reverb_preference_dropdown_owner) as? ReverbDropdownOwner
-    content.bind(preference, forceAction, dropdownOwner)
+    content.bind(preference, forceAction, holder.rowBindings()?.dropdowns)
 }
 
-internal fun bindReverbDropdownOwner(holder: PreferenceViewHolder, owner: ReverbDropdownOwner?) {
-    holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, owner)
+/** Adapter-owned. Hold just the current row context until its adapter and view are retired. */
+internal class PreferenceRowBindings {
+    var dropdowns: ReverbDropdownOwner? = null
+    private var context: Context? = null
+    private var appearance: SettingsRowAppearance? = null
+
+    fun current(context: Context): ReverbUiEnvironment {
+        val cached = appearance
+        if (cached != null && this.context === context) {
+            cached.refresh(checkColors = true)
+            return cached.ui
+        }
+        this.context = context
+        return SettingsRowAppearance(context).also { appearance = it }.ui
+    }
+}
+
+private fun PreferenceViewHolder.rowBindings(): PreferenceRowBindings? =
+    itemView.getTag(R.id.reverb_preference_dropdown_owner) as? PreferenceRowBindings
+
+internal fun PreferenceViewHolder.initialRowAppearance(context: Context): ReverbUiEnvironment? =
+    rowBindings()?.current(context)
+
+internal fun bindReverbDropdownOwner(
+    holder: PreferenceViewHolder, owner: ReverbDropdownOwner?, bindings: PreferenceRowBindings = PreferenceRowBindings(),
+) {
+    bindings.dropdowns = owner
+    holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, bindings)
 }
 
 internal fun bindNativePreferenceEdges(holder: PreferenceViewHolder, first: Boolean, last: Boolean) {
@@ -103,8 +131,11 @@ internal fun bindNativePreferenceEdges(holder: PreferenceViewHolder, first: Bool
 private class ReverbPreferenceContent(
     context: Context,
     private val preferenceView: View,
+    initial: ReverbUiEnvironment?,
 ) : FrameLayout(context), ReverbPanelContent {
-    private var ui = context.reverbUiEnvironment()
+    private val appearance = SettingsRowAppearance(context, initial)
+    private val ui get() = appearance.ui
+    private var returning = false
     private var preference: Preference? = null
     private var currentKind: String? = null
     private var actionOnly = false
@@ -122,8 +153,8 @@ private class ReverbPreferenceContent(
 
     init { filterTouchesWhenObscured = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-    fun bind(next: Preference, forceAction: Boolean, nextOwner: ReverbDropdownOwner?) {
-        if (preference !== next || dropdownOwner !== nextOwner) retire()
+    fun bind(next: Preference, forceAction: Boolean, nextOwner: ReverbDropdownOwner?, forceAppearance: Boolean = false) {
+        val changedOwner = preference !== next || dropdownOwner !== nextOwner
         preference = next
         actionOnly = forceAction
         dropdownOwner = nextOwner
@@ -140,8 +171,15 @@ private class ReverbPreferenceContent(
             choice != null -> "read_only"
             else -> "action"
         }
-        if (currentKind != kind || group == null) { retire(); currentKind = kind; create(kind) }
-        paint()
+        val rebuild = changedOwner || currentKind != kind || group == null
+        val changedAppearance = (forceAppearance || group != null) && appearance.refresh(checkColors = true)
+        if (changedAppearance) nextOwner?.bindTheme(ui)
+        if (rebuild) {
+            if (group != null) retire()
+            currentKind = kind
+            create(kind)
+        }
+        paint(appearanceChanged = rebuild || changedAppearance)
     }
 
     override fun bindEdges(first: Boolean, last: Boolean) {
@@ -153,7 +191,7 @@ private class ReverbPreferenceContent(
     }
 
     private fun dispatchPreferenceClick() {
-        if (preference?.isEnabled != true) return
+        if (!isAttachedToWindow || !isShown || preference?.isEnabled != true) return
         // AndroidX installed this listener during onBindViewHolder; it owns the complete guarded click pipeline.
         // The native control already emits click feedback, so do not call the parent's performClick().
         preferenceView.callOnClick()
@@ -216,26 +254,28 @@ private class ReverbPreferenceContent(
         }
     }
 
-    private fun paint() {
+    private fun paint(appearanceChanged: Boolean = false) {
         val selected = preference ?: return
-        group?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
-        bindPanel()
+        if (appearanceChanged) {
+            group?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
+            bindPanel()
+            title?.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
+            title?.animateTextColor(ui.colors.ink)
+            detail?.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
+            detail?.animateTextColor(ui.colors.muted)
+            action?.applyPalette(ui.colors.settingsControls)
+        }
         isEnabled = selected.isEnabled
         title?.apply {
             setText(selected.title?.toString().orEmpty())
-            setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            animateTextColor(ui.colors.ink)
         }
         detail?.apply {
             setText(selected.summary?.toString().orEmpty())
             visibility = if (selected.summary.isNullOrEmpty()) View.GONE else View.VISIBLE
-            setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
-            animateTextColor(ui.colors.muted)
         }
         if (selected is TwoStatePreference) toggle?.bindToggle(selected.isChecked, selected.isEnabled,
             ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
         action?.apply {
-            applyPalette(ui.colors.settingsControls)
             when (currentKind) {
                 "segments" -> bind(selected.title ?: "", icon = selected.icon)
                 "read_only" -> {
@@ -243,7 +283,7 @@ private class ReverbPreferenceContent(
                         icon = selected.icon)
                 }
                 else -> bind(selected.title ?: "", detail = selected.summary, icon = selected.icon) {
-                    dispatchPreferenceClick()
+                    if (this@apply === action && preference === selected) dispatchPreferenceClick()
                 }
             }
             isEnabled = selected.isEnabled
@@ -296,20 +336,23 @@ private class ReverbPreferenceContent(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (group == null) {
-            ui = context.reverbUiEnvironment()
-            preference?.let { bind(it, actionOnly, dropdownOwner) }
+        if (returning) {
+            returning = false
+            preference?.let { bind(it, actionOnly, dropdownOwner, forceAppearance = true) }
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        ui = context.reverbUiEnvironment()
-        dropdownOwner?.bindTheme(ui)
-        preference?.let { bind(it, actionOnly, dropdownOwner) }
+        preference?.let { bind(it, actionOnly, dropdownOwner, forceAppearance = true) }
     }
 
-    override fun onDetachedFromWindow() { retire(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        returning = true
+        // Native controls cancel input on detach. A popup must release its field and session as well.
+        if (dropdown != null) retire()
+        super.onDetachedFromWindow()
+    }
     private fun retire() {
         target?.close()
         dropdown?.close()

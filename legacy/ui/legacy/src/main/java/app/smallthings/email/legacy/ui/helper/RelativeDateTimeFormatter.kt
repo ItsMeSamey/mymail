@@ -1,6 +1,11 @@
 package app.smallthings.email.legacy.ui.helper
 
 import android.content.Context
+import android.util.LruCache
+import androidx.core.os.ConfigurationCompat
+import androidx.core.os.LocaleListCompat
+import java.util.Locale
+import kotlinx.datetime.LocalDate
 import android.text.format.DateUtils
 import android.text.format.DateUtils.FORMAT_ABBREV_MONTH
 import android.text.format.DateUtils.FORMAT_ABBREV_WEEKDAY
@@ -28,6 +33,17 @@ class RelativeDateTimeFormatter(
     private val context: Context,
     private val clock: Clock,
 ) {
+    private data class CalendarLabel(
+        val date: LocalDate,
+        val flags: Int,
+        val timeZone: TimeZone,
+        val locales: LocaleListCompat,
+        val defaultLocale: Locale,
+    )
+
+    // The formatter belongs to this screen. Date-only rows on the same local day share one ICU result.
+    private val calendarLabels = LruCache<CalendarLabel, String>(64)
+
     /**
      * Format a date using the given [dateTimeFormat].
      *
@@ -38,42 +54,27 @@ class RelativeDateTimeFormatter(
         timestamp: Long,
         dateTimeFormat: MessageListDateTimeFormat,
     ): String {
+        if (dateTimeFormat == MessageListDateTimeFormat.Full) {
+            val flags = FORMAT_SHOW_TIME or FORMAT_SHOW_DATE or FORMAT_SHOW_YEAR or FORMAT_NUMERIC_DATE
+            return DateUtils.formatDateRange(context, timestamp, timestamp, flags)
+        }
+
         val timeZone = TimeZone.currentSystemDefault()
-        val now = clock.now().toLocalDateTime(timeZone)
-
-        return formatDate(
-            timestamp = timestamp,
-            dateTimeFormat = dateTimeFormat,
-            now = now,
-            timeZone = timeZone,
-        )
-    }
-
-    private fun formatDate(
-        timestamp: Long,
-        dateTimeFormat: MessageListDateTimeFormat,
-        now: LocalDateTime,
-        timeZone: TimeZone,
-    ): String {
         val date = Instant.fromEpochMilliseconds(timestamp).toLocalDateTime(timeZone)
+        if (dateTimeFormat == MessageListDateTimeFormat.ISO) return isoDateTimeFormat.format(date)
 
-        return when (dateTimeFormat) {
-            MessageListDateTimeFormat.Contextual -> {
-                val flags = when {
-                    date.isSameDayAs(now) -> FORMAT_SHOW_TIME
-                    date.isWithinPastSevenDaysOf(now) -> FORMAT_SHOW_WEEKDAY or FORMAT_ABBREV_WEEKDAY
-                    date.isSameYearAs(now) -> FORMAT_SHOW_DATE or FORMAT_ABBREV_MONTH
-                    else -> FORMAT_SHOW_DATE or FORMAT_SHOW_YEAR or FORMAT_NUMERIC_DATE
-                }
-                DateUtils.formatDateRange(context, timestamp, timestamp, flags)
-            }
-            MessageListDateTimeFormat.Full -> {
-                val flags = FORMAT_SHOW_TIME or FORMAT_SHOW_DATE or FORMAT_SHOW_YEAR or FORMAT_NUMERIC_DATE
-                DateUtils.formatDateRange(context, timestamp, timestamp, flags)
-            }
-            MessageListDateTimeFormat.ISO -> {
-                isoDateTimeFormat.format(date)
-            }
+        val now = clock.now().toLocalDateTime(timeZone)
+        val flags = when {
+            date.isSameDayAs(now) -> return DateUtils.formatDateRange(context, timestamp, timestamp, FORMAT_SHOW_TIME)
+            date.isWithinPastSevenDaysOf(now) -> FORMAT_SHOW_WEEKDAY or FORMAT_ABBREV_WEEKDAY
+            date.isSameYearAs(now) -> FORMAT_SHOW_DATE or FORMAT_ABBREV_MONTH
+            else -> FORMAT_SHOW_DATE or FORMAT_SHOW_YEAR or FORMAT_NUMERIC_DATE
+        }
+        val key = CalendarLabel(
+            date.date, flags, timeZone, ConfigurationCompat.getLocales(context.resources.configuration), Locale.getDefault(),
+        )
+        return calendarLabels.get(key) ?: DateUtils.formatDateRange(context, timestamp, timestamp, flags).also {
+            calendarLabels.put(key, it)
         }
     }
 

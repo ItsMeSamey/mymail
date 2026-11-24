@@ -229,16 +229,33 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         val firstDropPosition = itemAdapter.adapterItems.indexOfFirst { it is AccountItem }
         val lastDropPosition = itemAdapter.adapterItems.indexOfLast { it is AccountItem }
 
-        return if (newPosition in firstDropPosition..lastDropPosition) {
-            moveSettingsListItem(itemAdapter, oldPosition, newPosition)
-            updateNativeSettingsPanelEdges(itemAdapter.adapterItems)
-            view?.findViewById<RecyclerView>(R.id.settings_list)?.adapter?.notifyItemRangeChanged(
-                firstDropPosition, lastDropPosition - firstDropPosition + 1,
-            )
-            true
-        } else {
-            false
+        val accountPositions = firstDropPosition..lastDropPosition
+        if (firstDropPosition < 0 || oldPosition !in accountPositions || newPosition !in accountPositions) return false
+        if (oldPosition == newPosition) return true
+
+        moveSettingsListItem(itemAdapter, oldPosition, newPosition)
+        if (oldPosition == firstDropPosition || newPosition == firstDropPosition ||
+            oldPosition == lastDropPosition || newPosition == lastDropPosition
+        ) {
+            val items = itemAdapter.adapterItems
+            val adapter = view?.findViewById<RecyclerView>(R.id.settings_list)?.adapter
+            for (position in minOf(oldPosition, newPosition)..maxOf(oldPosition, newPosition)) {
+                val item = items[position] as AccountItem
+                val canMoveUp = item.isDraggable && position > firstDropPosition
+                val canMoveDown = item.isDraggable && position < lastDropPosition
+                val panelFirst = items.getOrNull(position - 1) !is NativeSettingsPanelItem
+                val panelLast = items.getOrNull(position + 1) !is NativeSettingsPanelItem
+                if (item.canMoveUp == canMoveUp && item.canMoveDown == canMoveDown &&
+                    item.panelFirst == panelFirst && item.panelLast == panelLast
+                ) continue
+                item.canMoveUp = canMoveUp
+                item.canMoveDown = canMoveDown
+                item.panelFirst = panelFirst
+                item.panelLast = panelLast
+                adapter?.notifyItemChanged(position, AccountItem.ORDER_CHANGED)
+            }
         }
+        return true
     }
 
     override fun itemTouchDropped(oldPosition: Int, newPosition: Int) {

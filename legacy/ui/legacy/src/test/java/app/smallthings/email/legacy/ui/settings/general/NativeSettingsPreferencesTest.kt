@@ -122,6 +122,41 @@ class NativeSettingsPreferencesTest {
     }
 
     @Test
+    fun `scroll detach retains the native action while a recycled owner cannot receive stale clicks`() {
+        var firstClicks = 0
+        var nextClicks = 0
+        val first = ReverbActionPreference(context()).apply {
+            title = "First"
+            onPreferenceClickListener = Preference.OnPreferenceClickListener { firstClicks++; true }
+        }
+        val holder = bind(first)
+        fun currentRow() = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
+        val original = currentRow()
+        val parent = holder.itemView.parent as ViewGroup
+        parent.removeView(holder.itemView)
+        first.title = "Updated while detached"
+        original.performClick()
+        assertEquals(0, firstClicks)
+        parent.addView(holder.itemView)
+        assertSame(original, currentRow())
+        assertEquals(first.title, original.titleView.text.toString())
+        original.performClick()
+        assertEquals(1, firstClicks)
+
+        val next = ReverbActionPreference(context()).apply {
+            title = "Next"
+            onPreferenceClickListener = Preference.OnPreferenceClickListener { nextClicks++; true }
+        }
+        next.onBindViewHolder(holder)
+        assertNotSame(original, currentRow())
+        original.performClick()
+        assertEquals(1, firstClicks)
+        assertEquals(0, nextClicks)
+        currentRow().performClick()
+        assertEquals(1, nextClicks)
+    }
+
+    @Test
     fun `specialized provider click remains authoritative after the ordinary toggle`() {
         var clicks = 0
         val preference = ReverbCheckBoxPreference(context()).apply {

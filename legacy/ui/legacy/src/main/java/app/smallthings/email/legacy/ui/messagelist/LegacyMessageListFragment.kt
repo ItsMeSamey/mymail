@@ -85,6 +85,7 @@ import java.util.concurrent.Future
 import kotlin.time.ExperimentalTime
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -316,10 +317,6 @@ open class LegacyMessageListFragment :
             return
         }
 
-        legacyViewModel.getMessageListLiveData().observe(this) { messageListInfo: MessageListInfo ->
-            setMessageList(messageListInfo)
-        }
-
         adapter = createMessageListAdapter()
 
         var observedDateTimeFormat = messageListSettings.dateTimeFormat
@@ -468,6 +465,7 @@ open class LegacyMessageListFragment :
         )
 
         if (error == null) {
+            legacyViewModel.getMessageListLiveData().observe(viewLifecycleOwner, ::setMessageList)
             initializeMessageListLayout(view)
         } else {
             initializeErrorLayout(view)
@@ -476,6 +474,7 @@ open class LegacyMessageListFragment :
 
     private fun bindNativeHomePalette(view: View) {
         val ui = view.context.reverbUiEnvironment()
+        if (::adapter.isInitialized) adapter.bindWindowPalette(view.context, ui.colors)
         val retained = nativeHomeBackdrop
         if (retained == null) {
             nativeHomeBackdrop = ui.appearance.backdrops.attachPage(view, ui.colors)
@@ -837,6 +836,9 @@ open class LegacyMessageListFragment :
     }
 
     override fun onDestroyView() {
+        listUpdate?.cancel()
+        listUpdate = null
+        if (::adapter.isInitialized) adapter.clearWindowPalette()
         nativeHomeBackdrop = null
         coordinatorLayout = null
         recyclerView = null
@@ -874,22 +876,22 @@ open class LegacyMessageListFragment :
     }
 
     private val messageListAppearance: MessageListAppearance
-        get() = MessageListAppearance(
-            fontSizes = LegacyMail.fontSizes,
-            previewLines = messageListSettings.previewLines,
-            stars = !isOutbox && generalSettingsManager.getConfig().display.inboxSettings.isShowMessageListStars,
-            senderAboveSubject = generalSettingsManager
-                .getConfig()
-                .display
-                .inboxSettings
-                .isMessageListSenderAboveSubject,
-            showContactPicture = messageListSettings.isShowContactPicture,
-            showingThreadedList = showingThreadedList,
-            backGroundAsReadIndicator = messageListSettings.isUseBackgroundAsUnreadIndicator,
-            showAccountIndicator = isShowAccountIndicator,
-            density = messageListSettings.uiDensity,
-            dateTimeFormat = messageListSettings.dateTimeFormat,
-        )
+        get() {
+            val display = generalSettingsManager.getConfig().display
+            val settings = display.visualSettings.messageListSettings
+            return MessageListAppearance(
+                fontSizes = LegacyMail.fontSizes,
+                previewLines = settings.previewLines,
+                stars = !isOutbox && display.inboxSettings.isShowMessageListStars,
+                senderAboveSubject = display.inboxSettings.isMessageListSenderAboveSubject,
+                showContactPicture = settings.isShowContactPicture,
+                showingThreadedList = showingThreadedList,
+                backGroundAsReadIndicator = settings.isUseBackgroundAsUnreadIndicator,
+                showAccountIndicator = isShowAccountIndicator,
+                density = settings.uiDensity,
+                dateTimeFormat = settings.dateTimeFormat,
+            )
+        }
 
     private fun getFolderInfoHolder(account: LegacyAccount, folderId: Long): FolderInfoHolder {
         val localStore = localStoreProvider.getInstance(account.id)
@@ -1421,20 +1423,11 @@ open class LegacyMessageListFragment :
     }
 
     override fun updateFooterText(text: String?) {
-        val currentItems = adapter
-            .viewItems
-            .filter { it !is MessageListViewItem.Footer }
-            .toMutableList()
-
-        if (!text.isNullOrEmpty()) {
-            currentItems.add(MessageListViewItem.Footer(text))
-        }
-
-        adapter.viewItems = currentItems
+        adapter.updateFooter(text)
     }
 
     private fun selectAll() {
-        if (adapter.viewItems.isEmpty()) {
+        if (adapter.itemCount == 0) {
             // Nothing to do if there are no messages
             return
         }
@@ -2012,13 +2005,29 @@ open class LegacyMessageListFragment :
         return fragmentListener.startSearch(query, account?.id, folderId)
     }
 
+    private var listUpdate: Job? = null
+
     private fun setMessageList(messageListInfo: MessageListInfo) {
+        listUpdate?.cancel()
         val messageListItems = messageListInfo.messageListItems
         if (isThreadDisplay && messageListItems.isEmpty()) {
             goBack()
             return
         }
 
+        val rows = buildList {
+            if (featureFlagProvider.provide(GeneratedFeatureFlagKey.DISPLAY_IN_APP_NOTIFICATIONS).isEnabled()) {
+                add(MessageListViewItem.InAppNotificationBannerList)
+            }
+            messageListItems.forEach { add(MessageListViewItem.Message(it)) }
+        }
+        listUpdate = viewLifecycleOwner.lifecycleScope.launch {
+            if (adapter.submitMessages(rows)) displayCommittedList(messageListInfo)
+        }
+    }
+
+    private fun displayCommittedList(messageListInfo: MessageListInfo) {
+        val messageListItems = messageListInfo.messageListItems
         hasRemoteFolders = messageListInfo.hasRemoteFolders
         swipeRefreshLayout?.let { swipeRefreshLayout ->
             swipeRefreshLayout.isRefreshing = false
@@ -2039,12 +2048,6 @@ open class LegacyMessageListFragment :
             }
         }
 
-        adapter.viewItems = buildList {
-            if (featureFlagProvider.provide(GeneratedFeatureFlagKey.DISPLAY_IN_APP_NOTIFICATIONS).isEnabled()) {
-                add(MessageListViewItem.InAppNotificationBannerList)
-            }
-            addAll(messageListItems.map { MessageListViewItem.Message(it) })
-        }
         updateEmptyState(messageListInfo)
 
         rememberedSelected?.let {
@@ -2052,10 +2055,8 @@ open class LegacyMessageListFragment :
             adapter.restoreSelected(it)
         }
 
-        messageListItems
-            .map { it.account }
-            .toSet()
-            .forEach { account -> messagingController.checkAuthenticationProblem(account.id) }
+        messageListItems.mapTo(mutableSetOf()) { it.account.id }
+            .forEach { accountId -> messagingController.checkAuthenticationProblem(accountId) }
 
         resetActionMode()
         computeBatchDirection()

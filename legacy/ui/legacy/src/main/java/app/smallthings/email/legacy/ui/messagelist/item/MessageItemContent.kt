@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.ui.messagelist.item
 
 import android.content.Context
+import smallthingz.ui.components.NativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import android.text.Spanned
 import android.text.SpannedString
 import app.smallthings.email.legacy.FontSizes
@@ -38,6 +40,7 @@ internal fun MessageItemContent(
     onFavouriteClick: (Boolean) -> Unit,
     appearance: MessageListAppearance,
     recycledView: NativeMessageItemView? = null,
+    resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
 ): NativeMessageItemView {
     val avatar = when {
         !appearance.showContactPicture -> null
@@ -75,6 +78,7 @@ internal fun MessageItemContent(
         context = context, state = state, preferences = preferences, accountIndicator = accountIndicator,
         onClick = onClick, onLongClick = onLongClick, onAvatarClick = onAvatarClick,
         onFavouriteChange = onFavouriteClick, firstLineContentDescription = firstLineContentDescription,
+        resolveColors = resolveColors,
     )
 }
 
