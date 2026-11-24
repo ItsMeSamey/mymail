@@ -1,13 +1,38 @@
 # Current fork status
 
-The built application revision is `b41b3dbd`; subsequent changes are limited
-to dependency baselines and documentation. Version remains **0.1.0/code 4**.
+Email remains **0.1.0**, version code **4**. The installed app was built
+from `df2d255ac4`. The optimized FOSS debug build and packaged APK audit
+passed.
+Twelve isolated physical fixtures exercised Inbox, sort, drawer, reader,
+general and account settings, dropdown options, retained list restoration
+and mailbox privacy. The three corrected JVM test classes passed 31 cases
+with zero failures, errors or skips.
+
+The signed optimized debug APK is **13,189,802 bytes** and installed
+successfully over the existing package with the signer, UID, version and
+first install time retained. The isolated QA packages were removed after
+preserving their evidence. GitHub has one remote branch, `main`, and
+18 archive tags preserve the former branch tips.
+
+The isolated private display did not expose an accessibility service root.
+No live provider login, real mail sends or same-device baseline performance
+comparison occurred. The historical serialization replay requires its
+producer APK and compiled verifier, which were absent.
+
+The [latest increment](latest-increment.md) records build, tests, artifacts,
+device verification and their remaining limits.
+
+## Previous qualified increment
+
+The application revision built in the previous increment was `b41b3dbd`.
+The later commits in that increment updated dependency baselines and
+documentation. The version was **0.1.0/code 4**.
 All five APK assemblies passed across the QA/main phases; full release lint
 passed with zero errors, 4,087 warnings and two hints.
 
 The signed release is **7,619,047 bytes**. The **13,144,044-byte** signed
 optimized debug passed its actual Java/nested-Bundle compatibility proof and
-is installed on CM with the same package, certificate, UID and version.
+was installed on CM with the same package, certificate, UID and version.
 The update did not clear data or launch the personal app. All eight QA packages
 were verified absent afterward.
 
@@ -26,7 +51,8 @@ Earlier evidence remains tied to its revision:
 - `b41b3dbd`: one actual Interaction invocation passed and its appearance
   was accepted; other screens were not relabeled as current-revision runs.
 
-The [latest increment](latest-increment.md) records receipts and limits;
+The [historical Google and settings increment](latest-increment.md#historical-google-and-settings-increment)
+records the corresponding receipts and limits;
 the [settings ledger](settings-simplification.md) lists removed, automatic
 and moved controls. Licensing, compatible backups/current-format data and
 requested OAuth identities remain preserved. Live Google completion, complete

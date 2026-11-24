@@ -1,11 +1,106 @@
-# Google and settings increment
+# Mail navigation and settings increment
 
-The built application revision is `b41b3dbd`; subsequent changes are limited
-to dependency baselines and documentation. Version remains **0.1.0/code 4**.
-The optimized debug update is installed on CM, and all eight QA packages
-have been removed.
+Email remains **0.1.0**, version code **4**. The installed app was built from
+`df2d255ac4685a0f12fa8dda5971a768bc288061` (tree
+`4eb0ae3dde06183eee454371a4bc280e2d0b96a1`).
+Build, test and device evidence below carries its own revision.
 
 ## Changes
+
+- Updated the vendored SmallThingz Native UI source. The manifest records
+  library commit `b813794d77524592e9db9089dd5513c0d656093f`.
+- Updated the home toolbar and menu, search focus, drawer, message rows and
+  selection footer. Folder navigation preserves its reader/list relationship
+  through restored state. The message reader keeps the selected message
+  visible, reuses adjacent page containers and releases detached resources.
+  Native XML reader labels initialize Android scrollbars only when requested.
+- General Settings loads the selected page and keeps search destinations
+  aligned with the split preference resources. Adaptive dropdowns and
+  dependent controls follow native settings styling and system animation settings.
+- Account Settings exposes mailbox name, avatar, reading and search controls,
+  notifications and folder destinations. Composition shows quote options
+  when quoting is enabled and keeps replies above the quoted text across
+  runtime, storage and compatible import.
+
+## Verification
+
+| Scope | Result |
+| --- | --- |
+| Optimized debug build | `df2d255ac4` FOSS debug assembly exited 0 in 40s. The packaging task was rerun. The packaged APK passed its static audit with zero ZIP gaps. |
+| Focused JVM tests | `0f1f1f68f4`: 16 legacy storage and eight account-settings writer cases passed. `12cb386d9a`: 56 account-settings, 35 drawer and four native button cases passed. `d11864438a`: 104 of 106 legacy UI cases and 23 of 24 native UI common cases passed. `df2d255ac4`: 31 passed in 19s with zero failures, errors or skips. This retry covered one MessageListLiveData, ten NativeAttachmentRefresh and twenty NativeXmlTextView cases. |
+| Isolated physical Android | Twelve `d11864438a` fixtures passed: reader, sort, Display, Interaction, drawer, account root and notifications, avatar editor, quote controls, Inbox, main Settings, retained list restoration and mailbox privacy. The two isolated QA packages were removed after preserving the evidence archive. |
+| Personal installation | The signed optimized update installed successfully over `app.smallthings.email.debug`. The signer, UID 10605, version 0.1.0/code 4 and first install time (2026-11-23 06:37:19) were retained. |
+| GitHub | GitHub and Git remote HEAD both identified `main` as the default and only remote branch after publishing the tested code. Eighteen `archive/` tags preserve the exact former branch tips. All 15 routine Dependabot PRs were closed. Routine version-update PRs are disabled. Security alerts and automatic security updates remain enabled. |
+
+The reader test verified the visible subject and exact synthetic body.
+The Display test selected Full, restored Contextual and exercised dependent
+contact-picture controls. The Interaction test selected Previous and restored
+Message list. Reviewed `d11864438a` PNGs show the reader, Display including
+its split-screen dropdown, and the date-format popup. Sort, drawer, account
+root and avatar editor PNGs were reviewed at `12cb386d9a`. The private display
+did not expose a service accessibility root to the fixture. Service-level
+accessibility behavior remains unverified.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Optimized FOSS debug, unsigned, `df2d255ac4` | 13,118,007 | `85e5498fbfbe0e6cdffe7458e62e51d0577ad608d88a29f32ee480e1b05a6b01` |
+| Optimized FOSS debug, signed and installed, `df2d255ac4` | 13,189,802 | `7e4c1806c29e3354fc5aab6a943f04e0f7e81f0fc2f220e1a953613ec7f6f4cc` |
+| R8 mapping, `df2d255ac4` | 65,090,263 | `b320f7cf3b056436f1a79b1908cd2a56ae9d799d90fabafca92bf7fba737ef07` |
+| Visual app, `d11864438a` | 60,254,678 | `27d375fcad79a0243993fb374e8a12b55da2d8bee99427d42fd31c0a01d9de64` |
+| Visual AndroidTest, `d11864438a` | 10,342,858 | `fbaf6f4628f29da540f21c1d2aae229a4eb1f3db8a176bccf88e4fb67bf07fbc` |
+| `d118-device-evidence.tar.gz` | 6,023,250 | `dc0f3bd9a2022d0ef026b31717db4debbec8ba3d194470f8788b0b46dcbf4cc8` |
+
+The `df2d255ac4` package audit checked native XML constructors and layouts
+and the recorded Java serialization names in packaged DEX and R8 output.
+Build validation manifest `validation-manifest-df2d255ac468.json` has
+SHA-256 `b1c07d0bb7b8bf67088d0471fb866eb8f249a45bcb8ad75cd94ae0bb5dc9deb2`.
+
+The initial `8e91230c4b` compile failed to resolve NativeXmlButton resource
+attributes (exit 1, 7m 8s). `0f1f1f68f4` resolved them and assembled the
+isolated visual APK and its instrumentation APK (exit 0, 12m 11s). Its
+combined optimized-build and focused-test command failed (exit 1, 4m 23s).
+The account-settings and legacy UI unit-test sources failed compilation.
+Three of four NativeXmlButton cases failed. `1d354d8ec2` corrected the
+message-list fixture and composition assertions.
+
+The `12cb386d9a` visual and focused-test command finished in 11m 38s. The
+legacy UI test task reported eight completed cases, with one failed and one
+skipped. A thread dump from the test worker showed a simulated animation
+loop in which the clock never advanced. The worker was deliberately stopped
+and exited 143. The failure at `MessageListAdapterTest.kt:693` was the
+multiline preview height assertion. `d11864438a` corrected the fixture
+clock, switched the wrapping fixture to native text rendering and added a
+bitmap-backed regression for foreground drawing.
+
+The `d11864438a` focused command exited 1 after 1m 26s. Native UI common
+reported one failed case out of 24 (fixed line-height test fixture).
+Legacy UI reported two failed cases out of 106. One failed a message-list
+coalescing expectation. The other encountered an uninitialized logger in
+the attachment test fixture.
+
+The only changes from `d11864438a` to `df2d255ac4` are the three
+JVM test fixtures listed above. The production and AndroidTest trees have
+no changes between those revisions.
+
+The historical old-producer ART Java and nested Bundle/Parcel check was
+unavailable for replay. Its producer APK and compiled v2 verifier were
+absent from the documented CM and RD locations. The earlier compatibility
+results retain their original build labels. [Historical serialization proof](../release-verification/recipient-serialization-r8.md)
+
+The physical runs used synthetic accounts, with no live provider login or
+mail sends. A same-device baseline speed improvement was not measured.
+Historical APK sizes, visual captures and serialization proof remain attached
+to their original revisions.
+
+## Historical Google and settings increment
+
+The application revision built in this increment was `b41b3dbd`. The later
+commits in that increment updated dependency baselines and documentation.
+The version was **0.1.0/code 4**.
+The optimized debug update was installed on CM, and all eight QA packages
+were removed after that run.
+
+### Changes
 
 - **Sign in with Google** uses trusted Google discovery to launch the existing
   browser OAuth flow once, including hosted domains. Client IDs, profiles and
@@ -31,7 +126,7 @@ mail/account data, compatible `.k9s` import/export and requested OAuth/client
 identity values remain preserved. Six dependency baselines were regenerated
 with the official offline task; the metadata update does not rebuild the APK.
 
-## Actual final qualification
+### Actual final qualification
 
 | Scope | Result |
 | --- | --- |
@@ -49,7 +144,7 @@ The compatibility proof covers synthetic serialization, not live account data
 or Application/Activity/View lifecycle. No new runtime tests ran inside the
 build; the historical nine toolbar cases retain their bounded evidence scope.
 
-## Artifacts
+### Artifacts
 
 | Artifact | Signed bytes | SHA-256 |
 | --- | ---: | --- |
@@ -67,7 +162,7 @@ none of the checked Compose, Glance, Google Material or NavigationUI families.
 Packaged DEX/R8 checks and exact legal-asset checks passed for release/debug;
 no fresh debug dependency graph is claimed.
 
-## Earlier evidence and preserved failures
+### Earlier evidence and preserved failures
 
 - `4a1cf067`: nine JUnit invocations, six passes/three failures. Home, mailbox
   privacy, Display, Interaction, later Google OAuth and initial Google entry
@@ -88,9 +183,9 @@ Home/mailbox/initial-Google evidence remains `4a1cf067`; the later Google
 renderer evidence remains `4894cc1`. No full current-revision UI cohort or
 animation pass is inferred.
 
-## Receipts and remaining limits
+### Receipts and remaining limits
 
-Current main records are in `build/termux/evidence/rd-qualification-b41b3db-main/`:
+The historical main records are in `build/termux/evidence/rd-qualification-b41b3db-main/`:
 `extracted/completed-receipt.json` (SHA-256 `9953ae89d6bc382e89c4d034ca9edafcde6d69ee999fd3cfe7daba5733b9562c`),
 `signing-index.json`, `signed-size-summary.json` and `installed-receipt.json`.
 The installation receipt is `e6d7e674575ff4e52c98d9f85242f7d2c8c8ecc47b2763fb36a6e5f6a9c2cfe5`.

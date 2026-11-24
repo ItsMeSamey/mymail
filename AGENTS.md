@@ -116,36 +116,19 @@ User instructions take precedence over inherited upstream conventions.
 
 ## Current state
 
-The built application revision is b41b3dbd; subsequent changes are limited to
-dependency baselines and documentation. Version remains 0.1.0/code 4. All five
-APK assemblies succeeded across the QA/main phases. Main finished exit 0 in
-28m1s; full release lint passed with zero errors, 4,087 warnings and two hints.
-The build ran no new runtime tests; retain the historical nine toolbar cases
-only within their recorded bounded source-equivalence scope.
+Email remains 0.1.0, version code 4. The installed app was built from df2d255ac4.
+Isolated physical runs checked inbox and reader rendering, sort, drawer,
+and general and account settings controls at their recorded revisions.
+The optimized FOSS debug build and packaged APK audit passed at df2d255ac4,
+as did the 31-case JVM rerun. The 13,189,802-byte signed optimized APK was
+installed with the existing package, signer, UID and version retained.
+GitHub's default and only remote branch is main. Former tips have archive tags.
+The historical ART serialization replay requires a producer APK and
+compiled verifier that were absent from the available checkout artifacts.
 
-Signed release is 7,619,047 bytes. Signed optimized debug is 13,144,044 bytes
-(SHA-256 5d39ab3ffede1b8ad1c85a9884c1d868edd0ef13eaa46e0852a33f2eb6b6176f).
-That debug APK passed one actual Java/nested-Bundle compatibility run and was
-installed using pm install -r. Package, signer, UID 10605 and version were retained;
-no data clear, uninstall, new app or personal-app launch occurred. All eight QA
-packages were verified absent after the update. Callback resolution matched
-exactly one expected AppAuth receiver; this is registration evidence, not live login.
-
-The b41 Interaction capture passed and root/council accepted its full-width
-native dropdown rows in the observed dark 360x504dp/font0.9/en-AU/API 36 view.
-Popup selection, below-fold Notification actions and full UI remain unqualified.
-Earlier 4a1cf067 and 4894cc1 captures retain their own labels; the latter's
-Interaction capture passed but visual crowding prompted the final correction.
-Back centering came from the 3705 local-origin painter; crisp dropdown chevrons
-came from 4894's shared vector. The 4a Motion capture failed and is not animation proof.
-
-Six dependency baselines were regenerated with the official offline task;
-this metadata-only update does not create new APKs. The interrupted 4894 main
-build has unknown exit/full-lint status; its stale release/MCP APKs are not
-4894 outputs. Preserve licensing, current-format data, compatible backups and
-requested OAuth values. Live Google completion, full UI/animation coverage,
-all-bug resolution and speed/memory gains remain unverified.
-See docs/verification/latest-increment.md and current-fork-status.md.
+Preserve licensing, current-format data, compatible backups and requested
+OAuth values. Build, test, device and historical receipts are in
+docs/verification/latest-increment.md and docs/verification/current-fork-status.md.
 
 ## Commit attribution
 
