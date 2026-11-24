@@ -225,7 +225,7 @@ class MessagingControllerLocalTransactionTest : KoinComponent {
     @Test
     fun acknowledgedSendPreservesRevisionEditedBeforeCleanup() {
         controller.stop()
-        val draftId = requireNotNull(controller.saveComposerDraft(accountId, mail("Original"), null, null, "revision"))
+        val draftId = kotlin.requireNotNull(controller.saveComposerDraft(accountId, mail("Original"), null, null, "revision"))
         val prepared = controller.prepareComposerSend(accountId, "action", "session", draftId, "revision")
         assertTrue(controller.queueComposerSend(accountId, prepared.id, prepared.session, mail("Original"), null))
         assertEquals(draftId, controller.saveComposerDraft(accountId, mail("New revision"), draftId, null, "replacement"))
@@ -237,13 +237,31 @@ class MessagingControllerLocalTransactionTest : KoinComponent {
     @Test
     fun pendingReplacementWithBoundServerUidPreservesDraftAndCleanupDebt() {
         controller.stop()
-        val draft = requireNotNull(controller.saveComposerDraft(accountId, mail("Source"), null, null, "source generation"))
+        val previousUid = "41"
+        val previous = mail("Previous draft").apply {
+            setMessageId("<previous-draft@example.test>")
+            setFlag(Flag.DRAFT, true)
+        }
+        store.saveRemoteMessage(
+            draftsFolderId, previousUid, saveData.createSaveMessageData(previous, MessageDownloadState.FULL, "Previous draft"),
+        )
+        val predecessor = kotlin.requireNotNull(localStore.getFolder(draftsFolderId).getMessage(previousUid)).databaseId
+        val source = mail("Source").apply {
+            setMessageId("<source-draft@example.test>")
+            setFlag(Flag.DRAFT, true)
+        }
+        val draft = kotlin.requireNotNull(controller.saveComposerDraft(accountId, source, null, null, "source generation"))
+        val uploadUid = kotlin.requireNotNull(store.getMessageServerId(draft))
         val action = controller.prepareComposerSend(accountId, "send", "editor", draft, "source generation")
         assertTrue(controller.queueComposerSend(accountId, action.id, action.session, mail("Outgoing"), null))
         localStore.database.execute(true) { db ->
-            db.execSQL("UPDATE messages SET uid = ? WHERE id = ?", arrayOf("acknowledged-server-uid", draft))
+            db.execSQL("UPDATE messages SET uid = ? WHERE id = ?", arrayOf<Any>("acknowledged-server-uid", draft))
         }
-        localStore.addPendingCommand(MessagingControllerCommands.PendingReplace.create(draftsFolderId, draft, draft + 100))
+        localStore.addPendingCommand(
+            MessagingControllerCommands.PendingReplace.create(
+                draftsFolderId, draft, predecessor, uploadUid, source.messageId, loadDraft(predecessor).messageId,
+            ),
+        )
         assertFalse(controller.finishComposerSend(accountId, action.id))
         assertEquals("Source", loadDraft(draft).subject)
         assertEquals("queued", controller.composerRecovery(accountId, action.id).single().state)
