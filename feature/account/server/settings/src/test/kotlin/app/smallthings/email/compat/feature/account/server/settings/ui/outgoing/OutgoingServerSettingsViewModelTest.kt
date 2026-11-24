@@ -9,6 +9,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Interac
 import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePassword
+import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateUsername
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
@@ -303,6 +304,52 @@ class OutgoingServerSettingsViewModelTest {
                 )
             }
         }
+
+    @Test
+    fun `no-auth server settings submit with an empty username`() = runMviTest {
+        val initialState = State(
+            server = StringInputField(value = "smtp.example.org"),
+            authenticationType = AuthenticationType.None,
+        )
+        val repository = InMemoryAccountStateRepository()
+        val subject = createTestSubject(initialState, OutgoingServerSettingsValidator(), repository)
+        val turbines = turbinesWithInitialStateCheck(subject, initialState)
+
+        subject.event(Event.OnNextClicked)
+        turbines.awaitStateItem()
+
+        val settings = checkNotNull(repository.getState().outgoingServerSettings)
+        assertThat(settings.authenticationType).isEqualTo(AuthType.NONE)
+        assertThat(settings.username).isEqualTo("")
+        assertThat(settings.password).isNull()
+        assertThatAndMviTurbinesConsumed(turbines.awaitEffectItem(), turbines) { isEqualTo(Effect.NavigateNext) }
+    }
+
+    @Test
+    fun `switching to no auth clears a previous username error and allows submit`() = runMviTest {
+        val initialState = State(
+            server = StringInputField(value = "smtp.example.org"),
+            password = StringInputField(value = "synthetic-password"),
+        )
+        val repository = InMemoryAccountStateRepository()
+        val subject = createTestSubject(initialState, OutgoingServerSettingsValidator(), repository)
+        val turbines = turbinesWithInitialStateCheck(subject, initialState)
+
+        subject.event(Event.OnNextClicked)
+        assertThat(turbines.awaitStateItem().username.error).isEqualTo(ValidateUsername.ValidateUsernameError.EmptyUsername)
+        assertThat(repository.getState().outgoingServerSettings).isNull()
+
+        subject.event(Event.AuthenticationTypeChanged(AuthenticationType.None))
+        turbines.awaitStateItem()
+        subject.event(Event.OnNextClicked)
+        assertThat(turbines.awaitStateItem().username.error).isNull()
+
+        val settings = checkNotNull(repository.getState().outgoingServerSettings)
+        assertThat(settings.authenticationType).isEqualTo(AuthType.NONE)
+        assertThat(settings.username).isEqualTo("")
+        assertThat(settings.password).isNull()
+        assertThatAndMviTurbinesConsumed(turbines.awaitEffectItem(), turbines) { isEqualTo(Effect.NavigateNext) }
+    }
 
     @Test
     fun passwordWithALineBreakShowsValidationErrorWithoutSavingOrNavigating() = runMviTest {

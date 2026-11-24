@@ -11,6 +11,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.ViewModel
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
+import app.smallthings.email.core.validation.ValidationSuccess
 
 open class OutgoingServerSettingsViewModel(
     initialState: State = State(),
@@ -72,11 +73,15 @@ open class OutgoingServerSettingsViewModel(
     private fun submitConfig() = with(state.value) {
         val serverResult = validator.validateServer(server.value)
         val portResult = validator.validatePort(port.value)
-        val usernameResult = validator.validateUsername(username.value)
+        val usernameResult = if (authenticationType.isUsernameRequired) {
+            validator.validateUsername(username.value)
+        } else {
+            ValidationSuccess
+        }
         val passwordResult = if (authenticationType.isPasswordRequired) {
             validator.validatePassword(password.value)
         } else {
-            Outcome.Success(Unit)
+            ValidationSuccess
         }
 
         val hasError = listOf(serverResult, portResult, usernameResult, passwordResult)
