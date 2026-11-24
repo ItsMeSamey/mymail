@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.preferences
 import kotlin.time.ExperimentalTime
 import app.smallthings.email.core.preference.DefaultPreferenceChangeBroker
 import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.PendingPreferenceWrites
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangePublisher
 import app.smallthings.email.core.preference.clientid.ClientIdPreferenceManager
@@ -48,11 +49,13 @@ val preferencesModule = module {
         )
     }
     factory { FolderSettingsProvider(remoteFolderDetailsRepository = get()) }
+    single { PendingPreferenceWrites(storageProvider = get(), logger = get()) }
     single<PrivacySettingsPreferenceManager> {
         DefaultPrivacySettingsPreferenceManager(
             logger = get(),
             storageProvider = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single<NotificationPreferenceManager> {
@@ -60,6 +63,7 @@ val preferencesModule = module {
             logger = get(),
             storageProvider = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single<DisplayCoreSettingsPreferenceManager> {
@@ -74,6 +78,7 @@ val preferencesModule = module {
             logger = get(),
             storageProvider = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single<DisplayVisualSettingsPreferenceManager> {
@@ -82,6 +87,7 @@ val preferencesModule = module {
             storageProvider = get(),
             messageListPreferences = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single<DisplayMiscSettingsPreferenceManager> {
@@ -89,6 +95,7 @@ val preferencesModule = module {
             logger = get(),
             storageProvider = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single<InteractionSettingsPreferenceManager> {
@@ -96,6 +103,7 @@ val preferencesModule = module {
             logger = get(),
             storageProvider = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single<DisplaySettingsPreferenceManager> {
@@ -112,6 +120,7 @@ val preferencesModule = module {
             logger = get(),
             storageProvider = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single<NetworkSettingsPreferenceManager> {
@@ -119,6 +128,7 @@ val preferencesModule = module {
             logger = get(),
             storageProvider = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single<ClientIdPreferenceManager> {
@@ -135,6 +145,7 @@ val preferencesModule = module {
             debugLogConfigurator = get(),
             platformConfigProvider = get(),
             preferenceChangeBroker = get(),
+            writes = get(),
         )
     }
     single {
@@ -154,6 +165,7 @@ val preferencesModule = module {
             interactionSettingsPreferenceManager = get(),
             platformConfigProvider = get(),
             logger = get(),
+            pendingWrites = get(),
         )
     } bind GeneralSettingsManager::class
     single {
@@ -172,6 +184,7 @@ val preferencesModule = module {
             storageProvider = get(),
             generalSettingsManager = get(),
             changePublisher = get(),
+            pendingWrites = get(),
         )
     }
 

@@ -12,12 +12,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
-import app.smallthings.email.core.preference.OrderedPreferenceWrites
+import app.smallthings.email.core.preference.PendingPreferenceWrites
+import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageEditor
@@ -25,20 +25,15 @@ import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.core.preference.storage.getEnumOrDefault
 import app.smallthings.email.core.preference.storage.putEnum
 
-private const val TAG = "DefaultDisplayVisualSettingsPreferenceManager"
-
 class DefaultDisplayVisualSettingsPreferenceManager(
-    private val logger: Logger,
-    private val storageProvider: StorageProvider,
+    logger: Logger,
+    storageProvider: StorageProvider,
     private val messageListPreferences: MessageListPreferencesManager,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob()),
     preferenceChangeBroker: PreferenceChangeBroker,
+    private val writes: PendingPreferenceWrites = PendingPreferenceWrites(storageProvider, logger),
 ) : DisplayVisualSettingsPreferenceManager, PreferenceChangeSubscriber {
-
-    init {
-        preferenceChangeBroker.subscribe(this)
-    }
 
     private val internalConfigState = MutableStateFlow(value = loadConfig())
     private val configState: StateFlow<DisplayVisualSettings> = combine(
@@ -47,31 +42,78 @@ class DefaultDisplayVisualSettingsPreferenceManager(
     ) { config, messageListConfig ->
         config.copy(messageListSettings = messageListConfig)
     }.stateIn(scope = scope, started = SharingStarted.Eagerly, initialValue = internalConfigState.value)
+    private val policyKeys = FixedSettingsPolicy.storageValues(isDebugBuild = false).keys
     private val admissionLock = Any()
-    private val writes = OrderedPreferenceWrites(scope, ioDispatcher)
-    private val storage: Storage
-        get() = storageProvider.storage
+
+    init {
+        preferenceChangeBroker.subscribe(this)
+    }
 
     override fun save(config: DisplayVisualSettings) = synchronized(admissionLock) {
-        val effective = FixedSettingsPolicy.normalize(config)
-        if (effective.messageListSettings != messageListPreferences.getConfig()) {
-            messageListPreferences.save(effective.messageListSettings)
-        }
-        admitVisualSettings(effective)
+        messageListPreferences.save(config.messageListSettings)
+        admit(loadConfig(), config)
     }
 
-    override fun saveVisualSettings(config: DisplayVisualSettings) {
+    override fun saveChanges(previous: DisplayVisualSettings, next: DisplayVisualSettings) =
         synchronized(admissionLock) {
-            admitVisualSettings(FixedSettingsPolicy.normalize(config))
+            saveMessageListChanges(previous.messageListSettings, next.messageListSettings)
+            admit(previous, next)
         }
+
+    override fun saveVisualSettings(config: DisplayVisualSettings) = synchronized(admissionLock) {
+        admit(loadConfig(), config)
     }
 
-    private fun admitVisualSettings(config: DisplayVisualSettings) {
-        internalConfigState.update { config }
-        writeConfig(config)
+    override fun saveVisualSettingsChanges(previous: DisplayVisualSettings, next: DisplayVisualSettings) =
+        synchronized(admissionLock) { admit(previous, next) }
+
+    private fun saveMessageListChanges(previous: DisplayMessageListSettings, next: DisplayMessageListSettings) {
+        if (previous != next) messageListPreferences.saveChanges(previous, next)
     }
 
-    private fun loadConfig(): DisplayVisualSettings = DisplayVisualSettings(
+    private fun admit(previous: DisplayVisualSettings, next: DisplayVisualSettings) {
+        writes.admit(normalize(previous), normalize(next), ::encode, policyKeys)
+        internalConfigState.value = loadConfig()
+        writes.scheduleFlush(scope, ioDispatcher)
+    }
+
+    private fun normalize(value: DisplayVisualSettings): DisplayVisualSettings = FixedSettingsPolicy.normalize(value)
+
+    private fun encode(storageEditor: StorageEditor, config: DisplayVisualSettings) {
+        storageEditor.putEnum(DisplayVisualSettingKey.Animation.value, config.animationPreference)
+        storageEditor.putBoolean(
+            DisplayVisualSettingKey.MessageViewFixedWidthFont.value,
+            config.isUseMessageViewFixedWidthFont,
+        )
+        storageEditor.putBoolean(DisplayVisualSettingKey.AutoFitWidth.value, config.isAutoFitWidth)
+        storageEditor.putEnum(DisplayVisualSettingKey.MessageViewBodyContentType.value, config.bodyContentType)
+        storageEditor.putBoolean(
+            DisplayVisualSettingKey.DrawerExpandAllFolder.value,
+            config.drawerExpandAllFolder,
+        )
+        storageEditor.putBoolean(
+            DisplayVisualSettingKey.MessageViewArchiveActionVisible.value,
+            config.isMessageViewArchiveActionVisible,
+        )
+        storageEditor.putBoolean(
+            DisplayVisualSettingKey.MessageViewDeleteActionVisible.value,
+            config.isMessageViewDeleteActionVisible,
+        )
+        storageEditor.putBoolean(
+            DisplayVisualSettingKey.MessageViewMoveActionVisible.value,
+            config.isMessageViewMoveActionVisible,
+        )
+        storageEditor.putBoolean(
+            DisplayVisualSettingKey.MessageViewCopyActionVisible.value,
+            config.isMessageViewCopyActionVisible,
+        )
+        storageEditor.putBoolean(
+            DisplayVisualSettingKey.MessageViewSpamActionVisible.value,
+            config.isMessageViewSpamActionVisible,
+        )
+    }
+
+    private fun loadConfig(storage: Storage = writes.snapshot()): DisplayVisualSettings = DisplayVisualSettings(
         isUseMessageViewFixedWidthFont = storage.getBoolean(
             DisplayVisualSettingKey.MessageViewFixedWidthFont.value,
             DISPLAY_SETTINGS_DEFAULT_IS_USE_MESSAGE_VIEW_FIXED_WIDTH_FONT,
@@ -114,47 +156,6 @@ class DefaultDisplayVisualSettingsPreferenceManager(
         ),
     ).let { FixedSettingsPolicy.normalize(it) }
 
-    private fun writeConfig(config: DisplayVisualSettings) {
-        logger.debug(TAG) { "writeConfig() called with: config = $config" }
-        writes.enqueue {
-            val storageEditor = storageProvider.createStorageEditor()
-            storageEditor.putEnum(DisplayVisualSettingKey.Animation.value, config.animationPreference)
-            storageEditor.putBoolean(
-                DisplayVisualSettingKey.MessageViewFixedWidthFont.value,
-                config.isUseMessageViewFixedWidthFont,
-            )
-            storageEditor.putBoolean(DisplayVisualSettingKey.AutoFitWidth.value, config.isAutoFitWidth)
-            storageEditor.putEnum(DisplayVisualSettingKey.MessageViewBodyContentType.value, config.bodyContentType)
-            storageEditor.putBoolean(
-                DisplayVisualSettingKey.DrawerExpandAllFolder.value,
-                config.drawerExpandAllFolder,
-            )
-            storageEditor.putBoolean(
-                DisplayVisualSettingKey.MessageViewArchiveActionVisible.value,
-                config.isMessageViewArchiveActionVisible,
-            )
-            storageEditor.putBoolean(
-                DisplayVisualSettingKey.MessageViewDeleteActionVisible.value,
-                config.isMessageViewDeleteActionVisible,
-            )
-            storageEditor.putBoolean(
-                DisplayVisualSettingKey.MessageViewMoveActionVisible.value,
-                config.isMessageViewMoveActionVisible,
-            )
-            storageEditor.putBoolean(
-                DisplayVisualSettingKey.MessageViewCopyActionVisible.value,
-                config.isMessageViewCopyActionVisible,
-            )
-            storageEditor.putBoolean(
-                DisplayVisualSettingKey.MessageViewSpamActionVisible.value,
-                config.isMessageViewSpamActionVisible,
-            )
-            storageEditor.commit().also { commited ->
-                logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
-            }
-        }
-    }
-
     override fun getConfig(): DisplayVisualSettings = internalConfigState.value.copy(
         messageListSettings = messageListPreferences.getConfig(),
     )
@@ -162,12 +163,10 @@ class DefaultDisplayVisualSettingsPreferenceManager(
     override fun getConfigFlow(): Flow<DisplayVisualSettings> = configState
 
     override fun receive(scope: PreferenceScope) {
+        if (scope != PreferenceScope.ALL && scope != PreferenceScope.DISPLAY_VISUAL) return
+        writes.refreshCommitted()
         synchronized(admissionLock) {
-            // The admitted value is newer than a reload from storage while its write is pending.
-            if (writes.hasPendingWrites) return
-            if (scope == PreferenceScope.ALL || scope == PreferenceScope.DISPLAY_VISUAL) {
-                internalConfigState.update { loadConfig() }
-            }
+            internalConfigState.value = loadConfig()
         }
     }
 }

@@ -6,44 +6,38 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.common.notification.NotificationActionTokens
 import app.smallthings.email.core.preference.FixedSettingsPolicy
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
-import app.smallthings.email.core.preference.OrderedPreferenceWrites
+import app.smallthings.email.core.preference.PendingPreferenceWrites
 import app.smallthings.email.core.preference.storage.Storage
+import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.core.preference.storage.getEnumOrDefault
 import app.smallthings.email.core.preference.storage.putEnum
 
-private const val TAG = "DefaultNotificationPreferenceManager"
-
 class DefaultNotificationPreferenceManager(
-    private val logger: Logger,
-    private val storageProvider: StorageProvider,
+    logger: Logger,
+    storageProvider: StorageProvider,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private var scope: CoroutineScope = CoroutineScope(SupervisorJob()),
     preferenceChangeBroker: PreferenceChangeBroker,
+    private val writes: PendingPreferenceWrites = PendingPreferenceWrites(storageProvider, logger),
 ) : NotificationPreferenceManager, PreferenceChangeSubscriber {
+
+    private val policyKeys = FixedSettingsPolicy.storageValues(isDebugBuild = false).keys
+    private val admissionLock = Any()
+
+    private val configState = MutableStateFlow(value = loadConfig())
 
     init {
         preferenceChangeBroker.subscribe(this)
     }
-    private val admissionLock = Any()
-    private val writes = OrderedPreferenceWrites(scope, ioDispatcher)
-    private val storage: Storage
-        get() = storageProvider.storage
 
-    private val initialConfig: NotificationPreference
-        get() = getConfigFromStorage(storage)
-    private val configState = MutableStateFlow(
-        value = initialConfig,
-    )
-
-    private fun getConfigFromStorage(storage: Storage): NotificationPreference {
+    private fun loadConfig(storage: Storage = writes.snapshot()): NotificationPreference {
         val notificationQuickDeleteBehaviour = storage.getEnumOrDefault(
             key = NotificationSettingKey.NotificationQuickDeleteBehaviour.value,
             default = NOTIFICATION_PREFERENCE_DEFAULT_QUICK_DELETE_BEHAVIOUR,
@@ -98,55 +92,59 @@ class DefaultNotificationPreferenceManager(
     override fun getConfigFlow(): Flow<NotificationPreference> = configState
 
     override fun save(config: NotificationPreference) = synchronized(admissionLock) {
-        val effective = FixedSettingsPolicy.normalize(config)
-        logger.debug(TAG) { "writeConfig() called with: config = $effective" }
-        configState.update { effective }
-        writes.enqueue {
-            val storageEditor = storageProvider.createStorageEditor()
-            storageEditor.putString(NotificationSettingKey.QuietTimeEnds.value, effective.quietTimeEnds)
-            storageEditor.putString(NotificationSettingKey.QuietTimeStarts.value, effective.quietTimeStarts)
-            storageEditor.putBoolean(
-                NotificationSettingKey.QuietTimeEnabled.value,
-                effective.isQuietTimeEnabled,
-            )
-            storageEditor.putBoolean(
-                NotificationSettingKey.NotificationDuringQuietTimeEnabled.value,
-                effective.isNotificationDuringQuietTimeEnabled,
-            )
-            storageEditor.putString(
-                NotificationSettingKey.MessageActionsOrder.value,
-                NotificationActionTokens.serializeOrder(effective.messageActionsOrder),
-            )
-            storageEditor.putInt(NotificationSettingKey.MessageActionsCutoff.value, effective.messageActionsCutoff)
-            storageEditor.putBoolean(
-                NotificationSettingKey.IsSummaryDeleteActionEnabled.value,
-                effective.isSummaryDeleteActionEnabled,
-            )
-            storageEditor.putBoolean(
-                NotificationSettingKey.ShowContactPictureInNotification.value,
-                effective.isShowContactPictureInNotification,
-            )
-            storageEditor.putEnum(
-                NotificationSettingKey.NotificationQuickDeleteBehaviour.value,
-                effective.notificationQuickDeleteBehaviour,
-            )
-            storageEditor.putEnum(
-                NotificationSettingKey.LockScreenNotificationVisibility.value,
-                effective.lockScreenNotificationVisibility,
-            )
-            storageEditor.commit().also { commited ->
-                logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
-            }
-        }
+        admit(loadConfig(), config)
+    }
+
+    override fun saveChanges(previous: NotificationPreference, next: NotificationPreference) =
+        synchronized(admissionLock) { admit(previous, next) }
+
+    private fun admit(previous: NotificationPreference, next: NotificationPreference) {
+        writes.admit(normalize(previous), normalize(next), ::encode, policyKeys)
+        configState.value = loadConfig()
+        writes.scheduleFlush(scope, ioDispatcher)
+    }
+
+    private fun normalize(value: NotificationPreference): NotificationPreference = FixedSettingsPolicy.normalize(value)
+
+    private fun encode(storageEditor: StorageEditor, config: NotificationPreference) {
+        storageEditor.putString(NotificationSettingKey.QuietTimeEnds.value, config.quietTimeEnds)
+        storageEditor.putString(NotificationSettingKey.QuietTimeStarts.value, config.quietTimeStarts)
+        storageEditor.putBoolean(
+            NotificationSettingKey.QuietTimeEnabled.value,
+            config.isQuietTimeEnabled,
+        )
+        storageEditor.putBoolean(
+            NotificationSettingKey.NotificationDuringQuietTimeEnabled.value,
+            config.isNotificationDuringQuietTimeEnabled,
+        )
+        storageEditor.putString(
+            NotificationSettingKey.MessageActionsOrder.value,
+            NotificationActionTokens.serializeOrder(config.messageActionsOrder),
+        )
+        storageEditor.putInt(NotificationSettingKey.MessageActionsCutoff.value, config.messageActionsCutoff)
+        storageEditor.putBoolean(
+            NotificationSettingKey.IsSummaryDeleteActionEnabled.value,
+            config.isSummaryDeleteActionEnabled,
+        )
+        storageEditor.putBoolean(
+            NotificationSettingKey.ShowContactPictureInNotification.value,
+            config.isShowContactPictureInNotification,
+        )
+        storageEditor.putEnum(
+            NotificationSettingKey.NotificationQuickDeleteBehaviour.value,
+            config.notificationQuickDeleteBehaviour,
+        )
+        storageEditor.putEnum(
+            NotificationSettingKey.LockScreenNotificationVisibility.value,
+            config.lockScreenNotificationVisibility,
+        )
     }
 
     override fun receive(scope: PreferenceScope) {
+        if (scope != PreferenceScope.ALL && scope != PreferenceScope.NOTIFICATION) return
+        writes.refreshCommitted()
         synchronized(admissionLock) {
-            // The admitted value is newer than a reload from storage while its write is pending.
-            if (writes.hasPendingWrites) return
-            if (scope == PreferenceScope.ALL || scope == PreferenceScope.NOTIFICATION) {
-                configState.update { getConfigFromStorage(storage) }
-            }
+            configState.value = loadConfig()
         }
     }
 }

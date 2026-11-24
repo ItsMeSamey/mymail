@@ -14,6 +14,8 @@ import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.GeneralSettings
 import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.PendingPreferenceWrites
+import app.smallthings.email.core.preference.PreferenceManager
 import app.smallthings.email.core.preference.debugging.DebuggingSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.DisplaySettingsPreferenceManager
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
@@ -57,6 +59,7 @@ internal class DefaultGeneralSettingsManager(
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val platformConfigProvider: PlatformConfigProvider,
     private val logger: Logger,
+    private val pendingWrites: PendingPreferenceWrites,
 ) : GeneralSettingsManager {
     private val admissionLock = Any()
     private val generalSettings = privacySettingsPreferenceManager.getConfigFlow()
@@ -160,10 +163,13 @@ internal class DefaultGeneralSettingsManager(
     }
 
     override fun update(updater: (GeneralSettings) -> GeneralSettings) {
-        synchronized(admissionLock) {
+        val unchanged = synchronized(admissionLock) {
             val current = readConfig()
-            admitConfig(updater(current), current)
+            val next = updater(current)
+            if (next != current) admitConfig(next, current)
+            next == current
         }
+        if (unchanged) pendingWrites.scheduleFlush(coroutineScope, backgroundDispatcher)
     }
 
     override fun save(config: GeneralSettings) {
@@ -179,22 +185,28 @@ internal class DefaultGeneralSettingsManager(
         if (core != displayCoreSettingsPreferenceManager.getConfig() && core != oldDisplay?.coreSettings) {
             displayCoreSettingsPreferenceManager.save(core)
         }
-        if (config.privacy != previous?.privacy) privacySettingsPreferenceManager.save(config.privacy)
-        if (config.notification != previous?.notification) notificationPreferenceManager.save(config.notification)
-        if (display.inboxSettings != oldDisplay?.inboxSettings) {
-            displayInboxSettingsPreferenceManager.save(display.inboxSettings)
-        }
+        saveChanged(privacySettingsPreferenceManager, previous?.privacy, config.privacy)
+        saveChanged(notificationPreferenceManager, previous?.notification, config.notification)
+        saveChanged(displayInboxSettingsPreferenceManager, oldDisplay?.inboxSettings, display.inboxSettings)
         val visual = display.visualSettings
         val oldVisual = oldDisplay?.visualSettings
-        if (visual.messageListSettings != oldVisual?.messageListSettings) {
-            messageListPreferencesManager.save(visual.messageListSettings)
-        }
-        if (oldVisual == null || visual.copy(messageListSettings = oldVisual.messageListSettings) != oldVisual) {
+        saveChanged(messageListPreferencesManager, oldVisual?.messageListSettings, visual.messageListSettings)
+        if (oldVisual == null) {
             displayVisualSettingsPreferenceManager.saveVisualSettings(visual)
+        } else if (visual.copy(messageListSettings = oldVisual.messageListSettings) != oldVisual) {
+            displayVisualSettingsPreferenceManager.saveVisualSettingsChanges(oldVisual, visual)
         }
-        if (display.miscSettings != oldDisplay?.miscSettings) displayMiscSettingsPreferenceManager.save(display.miscSettings)
-        if (config.network != previous?.network) networkSettingsPreferenceManager.save(config.network)
-        if (config.debugging != previous?.debugging) debuggingSettingsPreferenceManager.save(config.debugging)
-        if (config.interaction != previous?.interaction) interactionSettingsPreferenceManager.save(config.interaction)
+        saveChanged(displayMiscSettingsPreferenceManager, oldDisplay?.miscSettings, display.miscSettings)
+        saveChanged(networkSettingsPreferenceManager, previous?.network, config.network)
+        saveChanged(debuggingSettingsPreferenceManager, previous?.debugging, config.debugging)
+        saveChanged(interactionSettingsPreferenceManager, previous?.interaction, config.interaction)
+    }
+
+    private fun <T : Any> saveChanged(manager: PreferenceManager<T>, previous: T?, next: T) {
+        if (previous == null) {
+            manager.save(next)
+        } else if (previous != next) {
+            manager.saveChanges(previous, next)
+        }
     }
 }

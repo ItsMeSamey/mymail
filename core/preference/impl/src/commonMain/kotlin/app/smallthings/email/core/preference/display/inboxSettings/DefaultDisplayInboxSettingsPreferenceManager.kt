@@ -6,48 +6,74 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.FixedSettingsPolicy
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
-import app.smallthings.email.core.preference.OrderedPreferenceWrites
+import app.smallthings.email.core.preference.PendingPreferenceWrites
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
 
-private const val TAG = "DefaultDisplayInboxSettingsPreferenceManager"
-
 class DefaultDisplayInboxSettingsPreferenceManager(
-    private val logger: Logger,
-    private val storageProvider: StorageProvider,
+    logger: Logger,
+    storageProvider: StorageProvider,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private var scope: CoroutineScope = CoroutineScope(SupervisorJob()),
     preferenceChangeBroker: PreferenceChangeBroker,
+    private val writes: PendingPreferenceWrites = PendingPreferenceWrites(storageProvider, logger),
 ) : DisplayInboxSettingsPreferenceManager, PreferenceChangeSubscriber {
+
+    private val configState: MutableStateFlow<DisplayInboxSettings> = MutableStateFlow(value = loadConfig())
+    private val policyKeys = FixedSettingsPolicy.storageValues(isDebugBuild = false).keys
+    private val admissionLock = Any()
 
     init {
         preferenceChangeBroker.subscribe(this)
     }
-    private val configState: MutableStateFlow<DisplayInboxSettings> = MutableStateFlow(value = loadConfig())
-    private val admissionLock = Any()
-    private val writes = OrderedPreferenceWrites(scope, ioDispatcher)
-    private val storage: Storage
-        get() = storageProvider.storage
 
     override fun getConfig(): DisplayInboxSettings = configState.value
 
     override fun getConfigFlow(): Flow<DisplayInboxSettings> = configState
 
     override fun save(config: DisplayInboxSettings) = synchronized(admissionLock) {
-        val effective = FixedSettingsPolicy.normalize(config)
-        logger.debug(TAG) { "save() called with: config = $effective" }
-        configState.update { effective }
-        writeConfig(effective)
+        admit(loadConfig(), config)
     }
 
-    private fun loadConfig(): DisplayInboxSettings = DisplayInboxSettings(
+    override fun saveChanges(previous: DisplayInboxSettings, next: DisplayInboxSettings) =
+        synchronized(admissionLock) { admit(previous, next) }
+
+    private fun admit(previous: DisplayInboxSettings, next: DisplayInboxSettings) {
+        writes.admit(normalize(previous), normalize(next), ::encode, policyKeys)
+        configState.value = loadConfig()
+        writes.scheduleFlush(scope, ioDispatcher)
+    }
+
+    private fun normalize(value: DisplayInboxSettings): DisplayInboxSettings = FixedSettingsPolicy.normalize(value)
+
+    private fun encode(storageEditor: StorageEditor, config: DisplayInboxSettings) {
+        storageEditor.putBoolean(
+            DisplayInboxSettingKey.MessageListSenderAboveSubject.value,
+            config.isMessageListSenderAboveSubject,
+        )
+        storageEditor.putBoolean(
+            DisplayInboxSettingKey.ShowMessageListStars.value,
+            config.isShowMessageListStars,
+        )
+        storageEditor.putBoolean(
+            DisplayInboxSettingKey.ShowComposeButtonOnMessageList.value,
+            config.isShowComposeButtonOnMessageList,
+        )
+        storageEditor.putBoolean(
+            DisplayInboxSettingKey.ThreadViewEnabled.value,
+            config.isThreadedViewEnabled,
+        )
+        storageEditor.putBoolean(DisplayInboxSettingKey.ShowUnifiedInbox.value, config.isShowUnifiedInbox)
+        storageEditor.putBoolean(DisplayInboxSettingKey.ShowStarCount.value, config.isShowStarredCount)
+    }
+
+    private fun loadConfig(storage: Storage = writes.snapshot()): DisplayInboxSettings = DisplayInboxSettings(
         isShowUnifiedInbox = storage.getBoolean(
             DisplayInboxSettingKey.ShowUnifiedInbox.value,
             DISPLAY_SETTINGS_DEFAULT_IS_SHOW_UNIFIED_INBOX,
@@ -74,41 +100,11 @@ class DefaultDisplayInboxSettingsPreferenceManager(
         ),
     ).let { FixedSettingsPolicy.normalize(it) }
 
-    private fun writeConfig(config: DisplayInboxSettings) {
-        logger.debug(TAG) { "writeConfig() called with: config = $config" }
-        writes.enqueue {
-            val storageEditor = storageProvider.createStorageEditor()
-            storageEditor.putBoolean(
-                DisplayInboxSettingKey.MessageListSenderAboveSubject.value,
-                config.isMessageListSenderAboveSubject,
-            )
-            storageEditor.putBoolean(
-                DisplayInboxSettingKey.ShowMessageListStars.value,
-                config.isShowMessageListStars,
-            )
-            storageEditor.putBoolean(
-                DisplayInboxSettingKey.ShowComposeButtonOnMessageList.value,
-                config.isShowComposeButtonOnMessageList,
-            )
-            storageEditor.putBoolean(
-                DisplayInboxSettingKey.ThreadViewEnabled.value,
-                config.isThreadedViewEnabled,
-            )
-            storageEditor.putBoolean(DisplayInboxSettingKey.ShowUnifiedInbox.value, config.isShowUnifiedInbox)
-            storageEditor.putBoolean(DisplayInboxSettingKey.ShowStarCount.value, config.isShowStarredCount)
-            storageEditor.commit().also { commited ->
-                logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
-            }
-        }
-    }
-
     override fun receive(scope: PreferenceScope) {
+        if (scope != PreferenceScope.ALL && scope != PreferenceScope.DISPLAY_INBOX) return
+        writes.refreshCommitted()
         synchronized(admissionLock) {
-            // The admitted value is newer than a reload from storage while its write is pending.
-            if (writes.hasPendingWrites) return
-            if (scope == PreferenceScope.ALL || scope == PreferenceScope.DISPLAY_INBOX) {
-                configState.update { loadConfig() }
-            }
+            configState.value = loadConfig()
         }
     }
 }
