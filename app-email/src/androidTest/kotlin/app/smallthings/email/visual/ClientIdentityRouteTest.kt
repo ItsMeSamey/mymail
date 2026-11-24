@@ -114,8 +114,12 @@ class ClientIdentityRouteTest {
                 }
                 c.onMain { IsolatedVisualDisplay.beforeLocalInput(host, decor)
                     check(option.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)) }
-                await("custom names", c) { true.takeIf { !pane.isAttachedToWindow && label("account_server_settings_client_name") != null &&
-                    label("account_server_settings_client_version") != null && decor.descendants.filterIsInstance<EditText>().count(::visible) >= 2 } }
+                val expectedHints = setOf(string("account_server_settings_client_name"), string("account_server_settings_client_version"))
+                await("custom name and version editors", c) {
+                    val editorHints = decor.descendants.filterIsInstance<EditText>().filter(::visible)
+                        .mapNotNull { it.createAccessibilityNodeInfo()?.hintText?.toString() }.toSet()
+                    true.takeIf { !pane.isAttachedToWindow && editorHints.containsAll(expectedHints) }
+                }
                 c.captureActivity(host, "client-identity-custom")
                 check(stored() == before)
                 c.onMain { IsolatedVisualDisplay.beforeLocalInput(host, decor); host.onBackPressedDispatcher.onBackPressed() }

@@ -689,6 +689,7 @@ class MessageViewFragment :
 
     private fun onDisplayPlainText() {
         messageTopView.renderPlainFormat = true
+        invalidateMenu()
         messageLoaderHelper.setIncludePlainText(true)
         val info = mMessageViewInfo
         if (info != null && (info.textPlainFormatted != null || info.text == null)) {
@@ -698,6 +699,7 @@ class MessageViewFragment :
 
     private fun onDisplayHTML() {
         messageTopView.renderPlainFormat = false
+        invalidateMenu()
         mMessageViewInfo?.let { showMessage(it) }
     }
 

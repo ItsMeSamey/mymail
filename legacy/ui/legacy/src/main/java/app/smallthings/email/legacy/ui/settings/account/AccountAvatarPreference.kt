@@ -15,7 +15,7 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
@@ -23,6 +23,8 @@ import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.account.avatar.ui.accountAvatarIconTint
 import app.smallthings.email.feature.account.settings.api.AvatarEditorTarget
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
+import app.smallthings.email.legacy.ui.settings.general.initialRowAppearance
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.text.view.NativeActionDescriptionView
@@ -60,7 +62,9 @@ class AccountAvatarPreference @JvmOverloads constructor(
         holder.isDividerAllowedBelow = false
 
         val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
-        val binding = (container.tag as? AccountAvatarHeader) ?: AccountAvatarHeader(container.context).also {
+        val binding = (container.tag as? AccountAvatarHeader) ?: AccountAvatarHeader(
+            container.context, holder.initialRowAppearance(container.context),
+        ).also {
             container.removeAllViews()
             container.addView(
                 it,
@@ -76,9 +80,10 @@ class AccountAvatarPreference @JvmOverloads constructor(
     }
 }
 
-private class AccountAvatarHeader(context: Context) : LinearLayout(context), DefaultLifecycleObserver {
-    private var ui = context.reverbUiEnvironment()
-    private var configuration = Configuration(resources.configuration)
+private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironment?) :
+    LinearLayout(context), DefaultLifecycleObserver {
+    private val appearance = SettingsRowAppearance(context, initialUi)
+    private val ui get() = appearance.ui
     private var hasBound = false
     private val editLabel = context.getString(R.string.account_settings_avatar)
     private val colorLabel = context.getString(R.string.account_settings_notification_light_account_color)
@@ -126,11 +131,12 @@ private class AccountAvatarHeader(context: Context) : LinearLayout(context), Def
     }
 
     fun bind(avatar: Avatar?, color: Int, onEdit: (AvatarEditorTarget) -> Boolean) {
+        this.onEdit = onEdit
+        val appearanceChanged = hasBound && appearance.refresh(checkColors = true)
+        if (hasBound && !appearanceChanged && this.avatar == avatar && this.color == color) return
+        hasBound = true
         this.avatar = avatar
         this.color = color
-        this.onEdit = onEdit
-        if (hasBound) updateEnvironment()
-        hasBound = true
         bindAppearance()
     }
 
@@ -179,21 +185,12 @@ private class AccountAvatarHeader(context: Context) : LinearLayout(context), Def
     }
 
     override fun onResume(owner: LifecycleOwner) {
-        if (updateEnvironment()) bindAppearance()
+        if (appearance.refresh(checkColors = true)) bindAppearance()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (updateEnvironment()) bindAppearance()
-    }
-
-    private fun updateEnvironment(): Boolean {
-        val next = context.reverbUiEnvironment()
-        val current = resources.configuration
-        if (configuration == current && ui.colors == next.colors && ui.darkTheme == next.darkTheme) return false
-        configuration = Configuration(current)
-        ui = next
-        return true
+        if (appearance.refresh(checkColors = true)) bindAppearance()
     }
 
     override fun onDestroy(owner: LifecycleOwner) {

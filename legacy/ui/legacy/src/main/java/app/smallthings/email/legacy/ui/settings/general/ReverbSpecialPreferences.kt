@@ -7,8 +7,9 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.preference.PreferenceViewHolder
 import androidx.preference.SeekBarPreference
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeSettingsRow
@@ -28,7 +29,7 @@ class ReverbSeekBarPreference @JvmOverloads constructor(
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
         val content = (container.getChildAt(0) as? ReverbSliderPreferenceView) ?:
-            ReverbSliderPreferenceView(container.context).also {
+            ReverbSliderPreferenceView(container.context, holder.initialRowAppearance(container.context)).also {
                 container.removeAllViews()
                 container.addView(it, FrameLayout.LayoutParams(-1, -2))
             }
@@ -37,12 +38,14 @@ class ReverbSeekBarPreference @JvmOverloads constructor(
         holder.isDividerAllowedBelow = false
         holder.itemView.isFocusable = false
         holder.itemView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        content.bindAppearance()
+        content.refreshAppearance(checkColors = true)
     }
 }
 
-private class ReverbSliderPreferenceView(context: Context) : FrameLayout(context), ReverbPanelContent {
-    private val initial = context.reverbUiEnvironment()
+private class ReverbSliderPreferenceView(context: Context, initialUi: ReverbUiEnvironment?) :
+    FrameLayout(context), ReverbPanelContent {
+    private val appearance = SettingsRowAppearance(context, initialUi)
+    private val initial = appearance.ui
     private val group = initial.appearance.groupSurfaces.settingsGroup.create(context)
     private val row = NativeSettingsRow(context, initial.colors.settingsControls)
     private val slider = NativeSlider(context, initial.colors.settingsControls)
@@ -63,21 +66,33 @@ private class ReverbSliderPreferenceView(context: Context) : FrameLayout(context
     }
 
     override fun bindEdges(first: Boolean, last: Boolean) {
+        if (first == edges.first && last == edges.last) return
         edges = NativeGroupEdges(first, last)
-        bindAppearance()
+        bindEdgesAndPadding()
     }
 
-    fun bindAppearance() {
-        val ui = context.reverbUiEnvironment()
+    fun refreshAppearance(checkColors: Boolean = false) {
+        if (appearance.refresh(checkColors)) bindAppearance()
+    }
+
+    private fun bindEdgesAndPadding() {
+        val ui = appearance.ui
         val layout = ui.appearance.settingsSelectors.retentionSection
         val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
         setPaddingRelative(side, 0, side, if (edges.last) (layout.stackedGapDp * ui.textDensity.density).toInt() else 0)
         val sliderParams = slider.layoutParams as NativeGroupLayout.LayoutParams
-        sliderParams.marginStart = side
-        sliderParams.marginEnd = side
-        slider.layoutParams = sliderParams
-        ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
+        if (sliderParams.marginStart != side || sliderParams.marginEnd != side) {
+            sliderParams.marginStart = side
+            sliderParams.marginEnd = side
+            slider.layoutParams = sliderParams
+        }
         group.setJoinedEdges(edges)
+    }
+
+    private fun bindAppearance() {
+        bindEdgesAndPadding()
+        val ui = appearance.ui
+        ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
         group.setJoinedSeparatorColor(ui.colors.border)
         row.applyPalette(ui.colors.settingsControls)
         slider.applyPalette(ui.colors.settingsControls)
@@ -85,6 +100,6 @@ private class ReverbSliderPreferenceView(context: Context) : FrameLayout(context
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        bindAppearance()
+        refreshAppearance(checkColors = true)
     }
 }

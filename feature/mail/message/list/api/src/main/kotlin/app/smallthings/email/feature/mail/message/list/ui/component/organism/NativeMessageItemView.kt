@@ -31,7 +31,7 @@ import com.bumptech.glide.request.target.DrawableImageViewTarget
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import app.smallthings.email.feature.mail.message.list.R
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
-import app.smallthings.email.core.ui.theme.api.nativePalette
+import smallthingz.ui.components.NativeColorScheme
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
@@ -39,7 +39,6 @@ import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.controls.ControlPalette
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Native controls retaining the classic two-line compact mail-row contract. */
@@ -53,21 +52,22 @@ class NativeMessageItemView(
     onAvatarClick: () -> Unit,
     onFavouriteChange: (Boolean) -> Unit,
     firstLineContentDescription: CharSequence? = null,
+    private val resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
 ) : FrameLayout(context) {
     private var unread = state.state != MessageItemUi.State.Read
-    private var colors = context.nativeColorScheme()
+    private var colors = resolveColors(context)
     private var foregroundColor = when {
         state.selected -> colors.onSurfaceVariant
         state.active -> colors.onSecondaryContainer
-        !unread -> colors.outline
+        !unread -> colors.onSurfaceVariant
         else -> colors.onSurface
     }
     private var previewColor = when {
         state.selected -> colors.onSurfaceVariant
-        state.active -> colors.onSecondary
-        else -> colors.outline
+        state.active -> colors.onSecondaryContainer
+        else -> colors.onSurfaceVariant
     }
-    private var palette = context.nativePalette().copy(content = foregroundColor, muted = previewColor)
+    private var palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
 
     private var hasBoundContent = true
     private var boundAccountIndicator = accountIndicator
@@ -144,9 +144,9 @@ class NativeMessageItemView(
             id = R.id.message_list_first_line
             contentDescription = firstLineContentDescription
         }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        header.addView(label(String.format(Locale.US, "%d", state.threadCount), preferences.typography.subjectSizeSp).apply {
+        header.addView(label(state.threadCount.toString(), preferences.typography.subjectSizeSp).apply {
             id = R.id.message_list_thread_count
-            setTextColor(colors.onSurfaceVariant)
+            setTextColor(previewColor)
             visibility = if (preferences.groupConversations && state.threadCount > 1) VISIBLE else GONE
             isFocusable = false
         }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) })
@@ -208,19 +208,19 @@ class NativeMessageItemView(
         boundFirstLineDescription = firstLineContentDescription
         hasBoundContent = true
         unread = state.state != MessageItemUi.State.Read
-        colors = context.nativeColorScheme()
+        colors = resolveColors(context)
         foregroundColor = when {
             state.selected -> colors.onSurfaceVariant
             state.active -> colors.onSecondaryContainer
-            !unread -> colors.outline
+            !unread -> colors.onSurfaceVariant
             else -> colors.onSurface
         }
         previewColor = when {
             state.selected -> colors.onSurfaceVariant
-            state.active -> colors.onSecondary
-            else -> colors.outline
+            state.active -> colors.onSecondaryContainer
+            else -> colors.onSurfaceVariant
         }
-        palette = context.nativePalette().copy(content = foregroundColor, muted = previewColor)
+        palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
         isSelected = state.selected
         isActivated = state.active
         val fill = when {
@@ -252,8 +252,8 @@ class NativeMessageItemView(
         val firstSize = if (preferences.senderAboveSubject) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
         updateLabel(R.id.message_list_first_line, boldWhenUnread(firstText), firstSize).contentDescription = firstLineContentDescription
         updateLabel(
-            R.id.message_list_thread_count, String.format(Locale.US, "%d", state.threadCount),
-            preferences.typography.subjectSizeSp, palette.copy(content = colors.onSurfaceVariant),
+            R.id.message_list_thread_count, state.threadCount.toString(),
+            preferences.typography.subjectSizeSp, palette.copy(content = previewColor),
         ).visibility = if (preferences.groupConversations && state.threadCount > 1) VISIBLE else GONE
         updateLabel(R.id.message_list_date, boldWhenUnread(state.formattedReceivedAt), preferences.typography.dateSizeSp)
         findViewById<ImageView>(R.id.message_list_attachment).apply {
@@ -355,7 +355,7 @@ class NativeMessageItemView(
     }
 
     private fun refreshBoundPalette() {
-        if (!hasBoundContent || colors == context.nativeColorScheme()) return
+        if (!hasBoundContent || colors == resolveColors(context)) return
         // Avoid a second content bind on normal RecyclerView attachment when the palette is unchanged.
         bind(state, preferences, boundAccountIndicator, boundFirstLineDescription)
     }

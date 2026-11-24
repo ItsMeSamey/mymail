@@ -27,7 +27,7 @@
         app:showAsAction="ifRoom"
         >
         <menu>
-            <group android:checkableBehavior="single">
+            <group android:id="@id/native_menu_single_choice" android:checkableBehavior="single">
                 <item
                     android:id="@+id/set_sort_date"
                     android:title="@string/sort_by_date"

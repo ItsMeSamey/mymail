@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.ui.compose
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.text.style.CharacterStyle
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +24,9 @@ class NativeRecipientDropdownRow private constructor(
 ) : EmailRecipientRow(context, chrome.theme, attrs) {
     @JvmOverloads
     constructor(context: Context, attrs: AttributeSet? = null) : this(context, attrs, RecipientChromePalette(context))
+
+    /** Each match has a distinct span range; the row owns a single live palette for all of them. */
+    fun createHighlightSpan(): CharacterStyle = NativeRecipientHighlightSpan(chrome)
 
     override fun onFinishInflate() {
         super.onFinishInflate()

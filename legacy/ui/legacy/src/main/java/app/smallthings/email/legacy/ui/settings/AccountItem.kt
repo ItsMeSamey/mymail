@@ -40,6 +40,7 @@ internal class AccountItem(
             dragHandle.filterTouchesWhenObscured = true
             native.setAccessory(dragHandle, FrameLayout.LayoutParams(size, size))
         }
+        private var boundItem: AccountItem? = null
         private var moveUpAction = View.NO_ID
         private var moveDownAction = View.NO_ID
         val name = row.titleView
@@ -47,19 +48,24 @@ internal class AccountItem(
 
         override fun bindView(item: AccountItem, payloads: List<Any>) {
             bindNativeSettingsPanel(itemView, item.panelFirst, item.panelLast)
-            row.bind(
-                title = item.account.name ?: item.account.email,
-                detail = item.account.email.takeIf { item.account.name != null },
-                icon = row.context.getDrawable(Icons.Outlined.Mail),
-            ) { itemView.performClick() }
-            if (moveUpAction != View.NO_ID) androidx.core.view.ViewCompat.removeAccessibilityAction(row, moveUpAction)
-            if (moveDownAction != View.NO_ID) androidx.core.view.ViewCompat.removeAccessibilityAction(row, moveDownAction)
+            val orderOnly = boundItem === item && payloads.isNotEmpty() && payloads.all { it === ORDER_CHANGED }
+            if (!orderOnly) bindAccount(item)
+            boundItem = item
+            clearMoveActions()
             moveUpAction = if (item.canMoveUp) androidx.core.view.ViewCompat.addAccessibilityAction(
                 row, row.context.getString(R.string.reverb_settings_move_account_up),
             ) { _, _ -> item.moveBy(-1) } else View.NO_ID
             moveDownAction = if (item.canMoveDown) androidx.core.view.ViewCompat.addAccessibilityAction(
                 row, row.context.getString(R.string.reverb_settings_move_account_down),
             ) { _, _ -> item.moveBy(1) } else View.NO_ID
+        }
+
+        private fun bindAccount(item: AccountItem) {
+            row.bind(
+                title = item.account.name ?: item.account.email,
+                detail = item.account.email.takeIf { item.account.name != null },
+                icon = row.context.getDrawable(Icons.Outlined.Mail),
+            ) { itemView.performClick() }
             dragHandle.isGone = !item.isDraggable
             dragHandle.contentDescription = row.context.getString(
                 R.string.reverb_settings_reorder_account, item.account.name ?: item.account.email,
@@ -67,8 +73,21 @@ internal class AccountItem(
         }
 
         override fun unbindView(item: AccountItem) {
+            boundItem = null
+            clearMoveActions()
             row.bind(title = "")
         }
+
+        private fun clearMoveActions() {
+            if (moveUpAction != View.NO_ID) androidx.core.view.ViewCompat.removeAccessibilityAction(row, moveUpAction)
+            if (moveDownAction != View.NO_ID) androidx.core.view.ViewCompat.removeAccessibilityAction(row, moveDownAction)
+            moveUpAction = View.NO_ID
+            moveDownAction = View.NO_ID
+        }
+    }
+
+    companion object {
+        val ORDER_CHANGED = Any()
     }
 }
 

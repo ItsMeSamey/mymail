@@ -2,12 +2,12 @@ package app.smallthings.email.legacy.activity.compose;
 
 
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import android.content.Context;
 import android.text.Spannable;
-import app.smallthings.email.legacy.ui.compose.NativeRecipientHighlightSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -19,6 +19,7 @@ import app.smallthings.email.legacy.ui.NativeContactAvatarView;
 
 import app.smallthings.email.legacy.activity.misc.ContactPicture;
 import app.smallthings.email.legacy.ui.R;
+import app.smallthings.email.legacy.ui.compose.NativeRecipientDropdownRow;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
 import app.smallthings.email.legacy.view.RecipientSelectView.RecipientCryptoStatus;
 import android.widget.TextView;
@@ -28,6 +29,7 @@ public class RecipientAdapter extends BaseAdapter implements Filterable {
     private final Context context;
     private List<Recipient> recipients;
     private String highlight;
+    private Pattern highlightPattern;
 
 
     public RecipientAdapter(Context context) {
@@ -41,7 +43,10 @@ public class RecipientAdapter extends BaseAdapter implements Filterable {
     }
 
     public void setHighlight(String highlight) {
+        if (Objects.equals(this.highlight, highlight)) return;
         this.highlight = highlight;
+        highlightPattern = highlight == null || highlight.isEmpty() ? null :
+                Pattern.compile(highlight, Pattern.LITERAL | Pattern.CASE_INSENSITIVE);
     }
 
     @Override
@@ -83,10 +88,11 @@ public class RecipientAdapter extends BaseAdapter implements Filterable {
     private void bindView(View view, Recipient recipient) {
         RecipientTokenHolder holder = (RecipientTokenHolder) view.getTag();
 
-        holder.name.setText(highlightText(recipient.getDisplayNameOrUnknown(context)));
+        NativeRecipientDropdownRow row = (NativeRecipientDropdownRow) view;
+        holder.name.setText(highlightText(row, recipient.getDisplayNameOrUnknown(context)));
 
         String address = recipient.address.getAddress();
-        holder.email.setText(highlightText(address));
+        holder.email.setText(highlightText(row, address));
 
         setContactPhotoOrPlaceholder(context, holder.photo, recipient);
 
@@ -155,21 +161,17 @@ public class RecipientAdapter extends BaseAdapter implements Filterable {
         }
     }
 
-    private Spannable highlightText(String text) {
+    private CharSequence highlightText(NativeRecipientDropdownRow row, String text) {
+        if (highlightPattern == null) return text;
+        Matcher matcher = highlightPattern.matcher(text);
+        if (!matcher.find()) return text;
+
         Spannable highlightedSpannable = Spannable.Factory.getInstance().newSpannable(text);
-
-        if (highlight == null) {
-            return highlightedSpannable;
-        }
-
-        Pattern pattern = Pattern.compile(highlight, Pattern.LITERAL | Pattern.CASE_INSENSITIVE);
-        Matcher matcher = pattern.matcher(text);
-        while (matcher.find()) {
+        do {
             highlightedSpannable.setSpan(
-                    new NativeRecipientHighlightSpan(context),
+                    row.createHighlightSpan(),
                     matcher.start(), matcher.end(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-
+        } while (matcher.find());
         return highlightedSpannable;
     }
 

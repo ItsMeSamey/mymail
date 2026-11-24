@@ -80,6 +80,12 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -120,14 +126,14 @@ class MessageListAdapterTest : RobolectricTest() {
         val adapter = createAdapter()
         val first = createMessageListItem(uniqueId = 8, messageUid = "first")
         val second = createMessageListItem(uniqueId = 9, messageUid = "second")
-        adapter.viewItems = listOf(
+        adapter.replaceRows(
             MessageListViewItem.InAppNotificationBannerList,
             MessageListViewItem.Message(first),
             MessageListViewItem.Message(second),
         )
         assertThat(adapter.getPosition(first.copy(displayMessageDateTime = "07:00"))).isEqualTo(1)
 
-        adapter.viewItems = listOf(
+        adapter.replaceRows(
             MessageListViewItem.Message(second),
             MessageListViewItem.Message(first),
             MessageListViewItem.Footer("More"),
@@ -138,15 +144,38 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun oldDiffCannotReplaceNewerRowsSelectionOrFooter() = runTest {
+        val adapter = createAdapter()
+        val first = createMessageListItem(uniqueId = 8, messageUid = "first")
+        val second = createMessageListItem(uniqueId = 9, messageUid = "second")
+        adapter.replaceRows(MessageListViewItem.Message(first), MessageListViewItem.Message(second))
+        val delayed = StandardTestDispatcher(testScheduler)
+        val old = async(start = CoroutineStart.UNDISPATCHED) {
+            adapter.submitMessages(listOf(MessageListViewItem.Message(second)), delayed)
+        }
+        adapter.selectMessage(first)
+        adapter.updateFooter("Load more")
+        val updated = first.copy(threadCount = 4, isRead = true)
+        val next = listOf(MessageListViewItem.Message(second), MessageListViewItem.Message(updated))
+        assertTrue(adapter.submitMessages(next, Dispatchers.Unconfined))
+        assertFalse(old.await())
+
+        assertThat(adapter.viewItems).isEqualTo(next + MessageListViewItem.Footer("Load more"))
+        assertThat(adapter.selectedMessages).isEqualTo(listOf(updated))
+        assertThat(adapter.selectedCount).isEqualTo(4)
+        assertThat(adapter.getPosition(updated)).isEqualTo(1)
+    }
+
+    @Test
     fun selectedThreadCountUpdatesWhenTheListRefreshes() {
         val adapter = createAdapter()
         val item = createMessageListItem(uniqueId = 8, threadCount = 2)
-        adapter.viewItems = listOf(MessageListViewItem.Message(item))
+        adapter.replaceRows(MessageListViewItem.Message(item))
         adapter.selectMessage(item)
         assertThat(adapter.selectedCount).isEqualTo(2)
 
         val updated = item.copy(threadCount = 3)
-        adapter.viewItems = listOf(MessageListViewItem.Message(updated))
+        adapter.replaceRows(MessageListViewItem.Message(updated))
         assertThat(adapter.selectedCount).isEqualTo(3)
         assertThat(adapter.selectedMessages).isEqualTo(listOf(updated))
     }
@@ -565,7 +594,7 @@ class MessageListAdapterTest : RobolectricTest() {
     fun selectedMessageWithHiddenAvatars_shouldKeepAvatarHidden() {
         val item = createMessageListItem(uniqueId = 17L)
         val adapter = createAdapter(showContactPicture = false)
-        adapter.viewItems = listOf(MessageListViewItem.Message(item))
+        adapter.replaceRows(MessageListViewItem.Message(item))
         adapter.selectMessage(item)
 
         val view = adapter.createAndBindView(item)
@@ -1108,6 +1137,12 @@ class MessageListAdapterTest : RobolectricTest() {
         }
     }
 
+    private fun MessageListAdapter.replaceRows(vararg items: MessageListViewItem) {
+        val rows = items.filterNot { it is MessageListViewItem.Footer }
+        runBlocking { submitMessages(rows, Dispatchers.Unconfined) }
+        updateFooter((items.lastOrNull() as? MessageListViewItem.Footer)?.text)
+    }
+
     fun createAdapter(
         fontSizes: FontSizes = createFontSizes(),
         previewLines: Int = 0,
@@ -1242,7 +1277,7 @@ class MessageListAdapterTest : RobolectricTest() {
         item: MessageListItem = createMessageListItem(),
         rowContext: Context = context,
     ): View {
-        viewItems = listOf(MessageListViewItem.Message(item))
+        replaceRows(MessageListViewItem.Message(item))
         val holder = onCreateViewHolder(LinearLayout(rowContext), 0)
         onBindViewHolder(holder, 0)
         return holder.itemView

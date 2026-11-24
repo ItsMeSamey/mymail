@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.compose.ComposerDraftDialog
 import app.smallthings.email.legacy.view.RecipientSelectView
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -137,9 +138,16 @@ class ComposeActionsCaptureTest {
                             dismiss(host, menu, capture)
                             if (id == "compose-draft-dialog") {
                                 capture.onMain { host.onBackPressedDispatcher.onBackPressed() }
-                                val dialog = secondary(host, capture)
-                                capture.captureViewWindow(host, dialog, "compose-unsaved-draft")
-                                dismiss(host, dialog, capture)
+                                val dialog = awaitValue("owned draft decision") { capture.onMain {
+                                    host.supportFragmentManager.fragments.filterIsInstance<ComposerDraftDialog>()
+                                        .singleOrNull { it.activity === host }?.dialog?.takeIf { decision ->
+                                            val decor = decision.window?.decorView
+                                            decision.isShowing && decor != null && decor.isAttachedToWindow &&
+                                                decor.hasWindowFocus() && decor.display?.displayId == host.display?.displayId
+                                        }
+                                } }
+                                capture.captureDialog(host, dialog, "compose-unsaved-draft")
+                                dismiss(host, checkNotNull(dialog.window).decorView, capture)
                                 check(capture.onMain { body.text.toString() == "Unsent synthetic draft." })
                             }
                         }

@@ -34,6 +34,7 @@ import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
 import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
+import app.smallthings.email.legacy.ui.settings.general.PreferenceRowBindings
 import app.smallthings.email.legacy.ui.settings.general.bindReverbDropdownOwner
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
@@ -129,6 +130,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     @Suppress("RestrictedApi")
     override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
         object : PreferenceGroupAdapter(preferenceScreen) {
+            private val rowBindings = PreferenceRowBindings()
             private val edgePayload = Any()
             private val mainHandler = Handler(Looper.getMainLooper())
             private var refreshPending = false
@@ -155,7 +157,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             }
 
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
-                bindReverbDropdownOwner(holder, dropdowns)
+                bindReverbDropdownOwner(holder, dropdowns, rowBindings)
                 super.onBindViewHolder(holder, position)
                 val current = getItem(position) ?: return
                 if (current is PreferenceScreen) bindNative(holder, current)

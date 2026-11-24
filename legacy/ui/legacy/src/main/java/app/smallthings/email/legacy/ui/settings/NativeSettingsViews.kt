@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.widget.FrameLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeGroupLayout
 import android.view.View
@@ -14,6 +15,24 @@ import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
+
+/** Holder-local typography and palette. Recheck resource colors when a detached window returns. */
+internal class SettingsRowAppearance(private val context: Context, initial: ReverbUiEnvironment? = null) {
+    var ui = initial ?: context.reverbUiEnvironment()
+        private set
+    private var configuration = Configuration(context.resources.configuration)
+
+    fun refresh(checkColors: Boolean = false): Boolean {
+        val current = context.resources.configuration
+        val dark = context.nativeThemeIsDark()
+        if (configuration == current && ui.darkTheme == dark &&
+            (!checkColors || ui.appearance.resolveColorScheme(context, dark) == ui.colors)
+        ) return false
+        configuration = Configuration(current)
+        ui = context.reverbUiEnvironment()
+        return true
+    }
+}
 
 internal fun ViewGroup.addNativeSettingsEmptyState(): ParagraphView {
     val ui = context.reverbUiEnvironment()
@@ -67,10 +86,9 @@ internal fun bindNativeSettingsPanel(view: View, first: Boolean, last: Boolean) 
 
 /** Retains both the row and its group when rebinding a window palette. */
 private class ReverbSettingsActionContainer(context: Context) : FrameLayout(context) {
-    private var ui = context.reverbUiEnvironment()
-    private var configuration = Configuration(resources.configuration)
+    private val appearance = SettingsRowAppearance(context)
+    private val ui get() = appearance.ui
     private var edges = NativeGroupEdges(first = true, last = true)
-    private var hasBound = false
     private var refreshOnAttach = false
     private val group = ui.appearance.groupSurfaces.settingsGroup.create(context)
     val row = NativeSettingsRow(context, ui.colors.settingsControls)
@@ -85,14 +103,13 @@ private class ReverbSettingsActionContainer(context: Context) : FrameLayout(cont
         val nextEdges = NativeGroupEdges(first, last)
         val changedEdges = edges != nextEdges
         edges = nextEdges
-        if (hasBound && refreshAppearance()) return
-        hasBound = true
+        if (refreshAppearance()) return
         if (changedEdges) bindPanelEdges()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (refreshOnAttach) refreshAppearance()
+        if (refreshOnAttach) refreshAppearance(checkColors = true)
     }
 
     override fun onDetachedFromWindow() {
@@ -102,16 +119,12 @@ private class ReverbSettingsActionContainer(context: Context) : FrameLayout(cont
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        refreshAppearance()
+        refreshAppearance(checkColors = true)
     }
 
-    private fun refreshAppearance(): Boolean {
-        refreshOnAttach = false
-        val next = context.reverbUiEnvironment()
-        val current = resources.configuration
-        if (configuration == current && ui.colors == next.colors && ui.darkTheme == next.darkTheme) return false
-        configuration = Configuration(current)
-        ui = next
+    private fun refreshAppearance(checkColors: Boolean = false): Boolean {
+        if (checkColors) refreshOnAttach = false
+        if (!appearance.refresh(checkColors)) return false
         bindAppearance()
         return true
     }

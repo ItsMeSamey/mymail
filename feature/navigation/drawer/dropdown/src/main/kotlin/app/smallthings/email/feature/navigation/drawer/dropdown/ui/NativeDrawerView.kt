@@ -2,6 +2,7 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
 import android.os.Parcelable
 import android.util.SparseArray
@@ -52,6 +53,7 @@ import smallthingz.ui.MotionDurationScale
 import smallthingz.ui.animation.view.AttachedFrameLoop
 import smallthingz.ui.components.NativeModalWindowRuntime
 import smallthingz.ui.controls.ControlStyle
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Native rendering of the existing drawer state; all mailbox operations remain in DrawerViewModel. */
@@ -66,6 +68,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         muted = colors.onSecondaryContainer,
     )
     private val controls = ControlStyle(context, palette)
+    private val drawerGutter = dp(12)
     private val header = LinearLayout(context).apply {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPaddingRelative(dp(24), dp(8), dp(16), dp(8))
@@ -446,8 +449,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             val next = HeaderPane().apply { bind(account, selection) }
             headerPane = next
             headerBody.addView(next, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
-            // Upstream animates selected account identity. Selector-title branch changes are immediate.
-            if (prior != null && pose != null && headerSelection == false && !selection &&
+            // Changing the actual account also animates when selector dismissal and selection coalesce.
+            if (prior != null && pose != null && !selection &&
                 headerAccountId != accountId) {
                 headerMotion.start(prior, next, pose, animate = canAnimateDrawer())
             } else {
@@ -586,7 +589,9 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         val ancestors: List<String>,
     )
 
-    private data class RowSize(val height: Int, val start: Int, val end: Int, val iconGap: Int, val badgeBelow: Boolean)
+    private data class RowSize(
+        val height: Int, val start: Int, val end: Int, val iconGap: Int, val badgeBelow: Boolean, val gutter: Int,
+    )
     private data class MeasuredRow(val item: DrawerRow, val size: RowSize)
 
     private fun DrawerRow.sameGeometry(other: DrawerRow) =
@@ -608,7 +613,11 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             layoutParams = ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
         }
 
-        fun measure(item: DrawerRow, width: Int): RowSize {
+        fun measure(item: DrawerRow, outerWidth: Int): RowSize {
+            // Reserve the capsule edges before assigning room to the count, text and folder indent.
+            // On especially narrow panes the inset scales down with the viewport.
+            val gutter = minOf(drawerGutter, outerWidth / 16)
+            val width = outerWidth - 2 * gutter
             val account = item.account != null
             val iconSize = dp(if (account) 48 else 24)
             val expander = if (item.expanded != null) dp(48) else 0
@@ -622,8 +631,9 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
             // Leave a readable label before spending spare width on indentation and outer gutters.
             val spare = minOf(available - minimumLabel, if (badgeBelow) width - badge else width).coerceAtLeast(0)
             val gap = minOf(dp(16), spare / 3)
-            val side = minOf(dp(28), (spare - gap) / 2)
-            val start = minOf(dp(28) + dp(16) * item.depth, spare - side - gap)
+            val padding = dp(28) - gutter
+            val side = minOf(padding, (spare - gap) / 2)
+            val start = minOf(padding + dp(16) * item.depth, spare - side - gap)
             val textWidth = MeasureSpec.makeMeasureSpec((available - gap - side - start).coerceAtLeast(1), MeasureSpec.EXACTLY)
             val title = if (account) accountTitle else folderTitle
             title.text = item.label
@@ -640,7 +650,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                     if (item.starred > 0) maxOf(dp(16), starred.measuredHeight) else 0)
             }
             val titleBand = maxOf(iconSize, expander, title.measuredHeight + detailHeight)
-            return RowSize(maxOf(dp(if (account) 64 else 56), titleBand + badgeHeight), start, side, gap, badgeBelow)
+            return RowSize(maxOf(dp(if (account) 64 else 56), titleBand + badgeHeight),
+                start + gutter, side + gutter, gap, badgeBelow, gutter)
         }
 
         private fun countWidth(probe: NativeText, count: Int): Int {
@@ -996,6 +1007,8 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         private val owner: DrawerAdapter,
     ) : RecyclerView.ViewHolder(viewport) {
         private val row = viewport.content.apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        private var capsuleRadius = -1
+        private var capsuleInset = -1
         private var bindGeneration = 0L
         private var boundKey: String? = null
         private var boundIdentity: NativeDrawerFolderProjection.Identity? = null
@@ -1186,8 +1199,16 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                 gravity = Gravity.CENTER_VERTICAL
                 appendRowChild(this, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             } else row
+            // Keep the full row target and measured label width, including at large font scales.
+            // Only the painted capsule and ripple are inset from the drawer edges.
+            val inset = size.gutter
+            val radius = ceil(size.height / (2f * resources.displayMetrics.density)).toInt()
+            if (capsuleRadius != radius || capsuleInset != inset) {
+                row.background = InsetDrawable(controls.background(radius = radius), inset, 0, inset, 0)
+                capsuleRadius = radius
+                capsuleInset = inset
+            }
             row.setPaddingRelative(size.start, 0, size.end, 0)
-            if (row.background == null) row.background = controls.background(radius = 18)
             row.isSelected = item.selected
             row.setOnClickListener { if (acceptsBoundAction(item.key, actionGeneration, row)) owner.activate(item.key) }
             gateAccessibility(row, item.key, actionGeneration)
@@ -1208,7 +1229,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                 appendRowChild(FrameLayout(context).apply {
                     addView(arrow,
                         FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-                    background = controls.background(radius = 18)
+                    background = controls.background(radius = 24)
                     contentDescription = item.label
                     isSelected = expanded
                     setOnClickListener { if (acceptsBoundAction(item.key, actionGeneration, this)) owner.activate(item.key, expand = true) }
@@ -1322,7 +1343,13 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private fun divider() = View(context).apply {
-        setBackgroundColor(palette.outline); layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(1))
+        setBackgroundColor(colors.border)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        // Match the shared grouped-surface hairline and align its edges with the row capsules.
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+            marginStart = drawerGutter
+            marginEnd = drawerGutter
+        }
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 }

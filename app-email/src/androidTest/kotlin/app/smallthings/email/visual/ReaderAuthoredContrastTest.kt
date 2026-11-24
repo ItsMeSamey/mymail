@@ -103,6 +103,21 @@ class ReaderAuthoredContrastTest {
                     }
                     check(matched)
                 }
+                // Finish a query with no hits so the Chromium find compositor retires its highlight.
+                val cleared = CountDownLatch(1)
+                var remainingMatches = -1
+                c.onMain {
+                    web.setFindListener { _, count, done ->
+                        if (done) {
+                            remainingMatches = count
+                            web.setFindListener(null)
+                            web.clearMatches()
+                            cleared.countDown()
+                        }
+                    }
+                    web.findAllAsync("Absent visual test marker 976b")
+                }
+                check(cleared.await(3, TimeUnit.SECONDS) && remainingMatches == 0)
                 val fence = CountDownLatch(1)
                 c.onMain { web.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) { web.postOnAnimation { fence.countDown() } }

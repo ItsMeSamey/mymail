@@ -43,14 +43,14 @@ class NativeXmlButton private constructor(
     ) : this(context, attrs, defStyleAttr, initial, standaloneRecipe(initial))
 
     private var ready = false
-    private var rebinding = false
+    private var palette = initial.colors.buttonPalette
     private var value: CharSequence = ""
 
     var text: CharSequence
         get() = value
         set(text) {
             value = text
-            if (ready) rebindAppearance()
+            if (ready) label.setText(text.toString())
         }
 
     init {
@@ -78,7 +78,7 @@ class NativeXmlButton private constructor(
             values.recycle()
         }
         ready = true
-        rebindAppearance()
+        bindCurrentState()
     }
 
     fun setText(@StringRes text: Int) {
@@ -87,20 +87,21 @@ class NativeXmlButton private constructor(
 
     /** Rebind the retained action; never replaces its label, input owner or click listener. */
     fun rebindAppearance() {
-        if (!ready || rebinding) return
-        rebinding = true
-        try {
-            val ui = context.reverbUiEnvironment()
-            bindTypography(ui.textDensity, ui.fontResolver)
-            bind(value.toString(), isEnabled, ui.colors.buttonPalette, onClick = { performClick() })
-        } finally {
-            rebinding = false
-        }
+        if (!ready) return
+        val ui = context.reverbUiEnvironment()
+        palette = ui.colors.buttonPalette
+        bindTypography(ui.textDensity, ui.fontResolver)
+        bindCurrentState()
+    }
+
+    private fun bindCurrentState() {
+        bind(value.toString(), isEnabled, palette, onClick = { performClick() })
     }
 
     override fun setEnabled(enabled: Boolean) {
+        val wasEnabled = isEnabled
         super.setEnabled(enabled)
-        if (ready && !rebinding) rebindAppearance()
+        if (ready && isEnabled != wasEnabled) bindCurrentState()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

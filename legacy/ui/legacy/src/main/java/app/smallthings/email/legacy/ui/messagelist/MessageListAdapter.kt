@@ -1,11 +1,19 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import android.content.Context
 import android.view.LayoutInflater
 import android.view.View.OnClickListener
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import smallthingz.ui.components.NativeColorScheme
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.withContext
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.ui.messagelist.item.BannerInlineListInAppNotificationViewHolder
@@ -18,6 +26,8 @@ import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 import app.smallthings.email.feature.notification.api.content.InAppNotification
 import app.smallthings.email.feature.notification.api.ui.action.NotificationAction
+
+private val mailboxDiffDispatcher = Dispatchers.Default.limitedParallelism(1)
 
 private const val FOOTER_ID = 1L
 private const val IN_APP_NOTIFICATION_BANNER_INLINE_LIST_ID = -1L
@@ -37,34 +47,99 @@ class MessageListAdapter internal constructor(
     private val formatDate: (Long) -> String,
 ) : RecyclerView.Adapter<MessageListViewHolder>() {
 
-    var viewItems: List<MessageListViewItem> = emptyList()
-        set(value) {
-            val oldMessageList = field
-            if (oldMessageList == value) return
-
-            field = value
-            messagePositions = buildMap {
-                value.forEachIndexed { position, viewItem ->
-                    if (viewItem is MessageListViewItem.Message) put(viewItem.item.uniqueId, position)
-                }
-            }
-
-            if (selected.isNotEmpty()) {
-                val retainedSelection = selected.intersect(messagePositions.keys)
-                if (retainedSelection == selected) {
-                    selectedCount = calculateSelectionCount()
-                } else {
-                    selected = retainedSelection
-                }
-            }
-
-            val diffResult = DiffUtil.calculateDiff(
-                MessageListDiffCallback(oldMessageList = oldMessageList, newMessageList = value),
-            )
-            diffResult.dispatchUpdatesTo(this)
-        }
-
+    private var rows: List<MessageListViewItem> = emptyList()
+    private var footer: MessageListViewItem.Footer? = null
     private var messagePositions = emptyMap<Long, Int>()
+    private var submission = 0L
+    private var paletteContext: Context? = null
+    private var palette: NativeColorScheme? = null
+
+    internal fun bindWindowPalette(context: Context, colors: NativeColorScheme) {
+        val previous = palette
+        paletteContext = context
+        palette = colors
+        if (previous != null && previous != colors) notifyItemRangeChanged(0, rows.size)
+    }
+
+    internal fun clearWindowPalette() {
+        paletteContext = null
+        palette = null
+    }
+
+    private fun colorsFor(context: Context): NativeColorScheme =
+        if (context === paletteContext) checkNotNull(palette) else context.nativeColorScheme()
+
+
+    val viewItems: List<MessageListViewItem>
+        get() = footer?.let { rows + it } ?: rows
+
+    /** The mailbox publishes immutable lists. The worker sees only positions and comparison results. */
+    internal suspend fun submitMessages(
+        next: List<MessageListViewItem>,
+        dispatcher: CoroutineDispatcher = mailboxDiffDispatcher,
+    ): Boolean {
+        val ticket = ++submission
+        val change = plan(next)
+        val diff = if (change.needsDiff) withContext(dispatcher) { change.calculate(coroutineContext) } else null
+        if (ticket != submission) return false
+        applyRows(next, change, diff)
+        return true
+    }
+
+    private fun plan(next: List<MessageListViewItem>): MessageListChange {
+        val positions = HashMap<Long, Int>(next.size)
+        val previous = IntArray(next.size)
+        val same = BooleanArray(next.size)
+        val oldBanner = rows.indexOf(MessageListViewItem.InAppNotificationBannerList)
+        var sameOrder = rows.size == next.size
+        for ((index, row) in next.withIndex()) {
+            val oldIndex = when (row) {
+                is MessageListViewItem.Message -> {
+                    positions[row.item.uniqueId] = index
+                    getPosition(row.item) ?: -1
+                }
+                MessageListViewItem.InAppNotificationBannerList -> oldBanner
+                is MessageListViewItem.Footer -> rows.indexOfFirst { it is MessageListViewItem.Footer }
+            }
+            previous[index] = oldIndex
+            same[index] = oldIndex >= 0 && rows[oldIndex] == row
+            if (oldIndex != index) sameOrder = false
+        }
+        return MessageListChange(rows.size, previous, same, positions, sameOrder)
+    }
+
+    private fun applyRows(next: List<MessageListViewItem>, change: MessageListChange, diff: DiffUtil.DiffResult?) {
+        val oldSize = rows.size
+        rows = next
+        messagePositions = change.positions
+        if (selected.isNotEmpty()) {
+            selectedIds = selected.filterTo(mutableSetOf()) { id ->
+                change.positions[id]?.let { change.hasPrevious(it) } == true
+            }
+            selectedCount = calculateSelectionCount()
+        }
+        when {
+            change.sameOrder -> change.dispatchChangedRows(this)
+            oldSize == 0 -> notifyItemRangeInserted(0, next.size)
+            next.isEmpty() -> notifyItemRangeRemoved(0, oldSize)
+            else -> checkNotNull(diff).dispatchUpdatesTo(this)
+        }
+    }
+
+    internal fun updateFooter(text: String?) {
+        val next = text?.takeIf { it.isNotEmpty() }?.let { MessageListViewItem.Footer(it) }
+        val old = footer
+        if (old == next) return
+        footer = next
+        when {
+            old == null -> notifyItemInserted(rows.size)
+            next == null -> notifyItemRemoved(rows.size)
+            else -> notifyItemChanged(rows.size)
+        }
+    }
+
+    private fun rowAt(position: Int): MessageListViewItem =
+        if (position == rows.size) checkNotNull(footer) else rows[position]
 
     var activeMessage: MessageReference? = null
         set(value) {
@@ -79,12 +154,14 @@ class MessageListAdapter internal constructor(
             newPosition?.let { position -> notifyItemChanged(position) }
         }
 
-    var selected: Set<Long> = emptySet()
+    private var selectedIds: Set<Long> = emptySet()
+    var selected: Set<Long>
+        get() = selectedIds
         private set(value) {
-            if (value == field) return
+            if (value == selectedIds) return
 
-            val previous = field
-            field = value
+            val previous = selectedIds
+            selectedIds = value
             selectedCount = calculateSelectionCount()
 
             // Selection removed
@@ -125,21 +202,21 @@ class MessageListAdapter internal constructor(
         setHasStableIds(true)
     }
 
-    override fun getItemCount(): Int = viewItems.size
+    override fun getItemCount(): Int = rows.size + if (footer == null) 0 else 1
 
     override fun getItemId(position: Int): Long {
-        return viewItems[position].viewId
+        return rowAt(position).viewId
     }
 
     override fun getItemViewType(position: Int): Int {
-        return viewItems[position].viewType
+        return rowAt(position).viewType
     }
 
     fun refreshFormattedDates() {
         notifyItemRangeChanged(0, itemCount)
     }
 
-    private fun getItem(position: Int): MessageListItem = (viewItems[position] as MessageListViewItem.Message).item
+    private fun getItem(position: Int): MessageListItem = (rowAt(position) as MessageListViewItem.Message).item
 
     fun getItemById(uniqueId: Long): MessageListItem? {
         return messagePositions[uniqueId]?.let(::getItem)
@@ -161,7 +238,7 @@ class MessageListAdapter internal constructor(
     private fun getPosition(messageReference: MessageReference?): Int? {
         if (messageReference == null) return null
 
-        return viewItems
+        return rows
             .indexOfFirst { viewItem ->
                 viewItem is MessageListViewItem.Message && viewItem.item.let {
                     messageReference.equals(it.account.id, it.folderId, it.messageUid)
@@ -197,6 +274,7 @@ class MessageListAdapter internal constructor(
             onFavouriteClick = { listItemListener.onToggleMessageFlag(it) },
             onAvatarClick = { listItemListener.onToggleMessageSelection(it) },
             appearance = appearance,
+            resolveColors = ::colorsFor,
         )
 
     override fun onBindViewHolder(holder: MessageListViewHolder, position: Int) {
@@ -216,7 +294,7 @@ class MessageListAdapter internal constructor(
 
             TYPE_FOOTER -> {
                 val footerViewHolder = holder as FooterViewHolder
-                val footer = viewItems[position] as MessageListViewItem.Footer
+                val footer = rowAt(position) as MessageListViewItem.Footer
                 footerViewHolder.bind(footer.text)
             }
 
@@ -293,31 +371,41 @@ class MessageListAdapter internal constructor(
     }
 }
 
-private class MessageListDiffCallback(
-    private val oldMessageList: List<MessageListViewItem>,
-    private val newMessageList: List<MessageListViewItem>,
-) : DiffUtil.Callback() {
-    override fun getOldListSize(): Int = oldMessageList.size
+private class MessageListChange(
+    private val oldSize: Int,
+    private val previous: IntArray,
+    private val same: BooleanArray,
+    val positions: Map<Long, Int>,
+    val sameOrder: Boolean,
+) {
+    val needsDiff: Boolean get() = !sameOrder && oldSize != 0 && previous.isNotEmpty()
 
-    override fun getNewListSize(): Int = newMessageList.size
-
-    override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
-        val oldItem = oldMessageList[oldItemPosition]
-        val newItem = newMessageList[newItemPosition]
-        return when (oldItem) {
-            is MessageListViewItem.InAppNotificationBannerList
-                if newItem is MessageListViewItem.InAppNotificationBannerList -> true
-
-            is MessageListViewItem.Message
-                if newItem is MessageListViewItem.Message -> oldItem.item.uniqueId == newItem.item.uniqueId
-
-            is MessageListViewItem.Footer if newItem is MessageListViewItem.Footer -> true
-            else -> false
-        }
+    fun calculate(context: CoroutineContext): DiffUtil.DiffResult {
+        return DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            private var comparisons = 0
+            override fun getOldListSize(): Int = oldSize
+            override fun getNewListSize(): Int = previous.size
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                if (comparisons++ % 256 == 0) context.ensureActive()
+                return previous[newItemPosition] == oldItemPosition
+            }
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean = same[newItemPosition]
+        })
     }
 
-    override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
-        return oldMessageList[oldItemPosition] == newMessageList[newItemPosition]
+    fun hasPrevious(position: Int): Boolean = previous[position] >= 0
+
+    fun dispatchChangedRows(adapter: MessageListAdapter) {
+        var index = 0
+        while (index < same.size) {
+            if (same[index]) {
+                index++
+            } else {
+                val start = index++
+                while (index < same.size && !same[index]) index++
+                adapter.notifyItemRangeChanged(start, index - start)
+            }
+        }
     }
 }
 

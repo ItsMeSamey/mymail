@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.ui.messagelist.item
 
 import android.content.Context
+import smallthingz.ui.components.NativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
@@ -19,6 +21,7 @@ class NativeMessageViewHolder(
     private val onFavouriteClick: (MessageListItem) -> Unit,
     private val appearance: () -> MessageListAppearance,
     private val contactsPictureLoader: ContactPictureLoader,
+    private val resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
 ) : MessageListViewHolder(container) {
     var uniqueId: Long = -1L
         private set
@@ -46,6 +49,7 @@ class NativeMessageViewHolder(
             contactsPictureLoader = contactsPictureLoader,
             onClick = click, onLongClick = longClick, onAvatarClick = avatarClick,
             onFavouriteClick = favouriteClick, appearance = appearance(), recycledView = retained,
+            resolveColors = resolveColors,
         )
         row = updated
         if (retained == null) {
@@ -72,13 +76,14 @@ class NativeMessageViewHolder(
             onFavouriteClick: (MessageListItem) -> Unit,
             onAvatarClick: (MessageListItem) -> Unit,
             appearance: () -> MessageListAppearance,
+            resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
         ): NativeMessageViewHolder {
             val container = FrameLayout(context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             return NativeMessageViewHolder(
                 container, onClick, onLongClick, onAvatarClick, onFavouriteClick, appearance,
-                contactsPictureLoader,
+                contactsPictureLoader, resolveColors,
             ).also { container.tag = it }
         }
     }

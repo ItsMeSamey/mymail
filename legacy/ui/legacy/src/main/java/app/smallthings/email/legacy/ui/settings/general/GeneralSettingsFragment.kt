@@ -157,6 +157,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> {
         preferenceManager.preferenceComparisonCallback = PreferenceManager.SimplePreferenceComparisonCallback()
         return object : PreferenceGroupAdapter(preferenceScreen) {
+            private val rowBindings = PreferenceRowBindings()
             private val edgePayload = Any()
             private val mainHandler = Handler(Looper.getMainLooper())
             private var edgeRefreshPending = false
@@ -185,7 +186,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             }
 
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
-                bindReverbDropdownOwner(holder, dropdowns)
+                bindReverbDropdownOwner(holder, dropdowns, rowBindings)
                 super.onBindViewHolder(holder, position)
                 val current = getItem(position) ?: return
                 if (current is PreferenceScreen) bindNative(holder, current)
