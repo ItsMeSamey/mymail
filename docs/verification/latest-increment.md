@@ -1,4 +1,30 @@
-# Account settings, folders and Agent access
+# Consistent screens, dialogs and Compose
+
+The optimized build from `9bd8a698c7671e2bae5eceba512c1aff0daca4e4` is installed
+on CM, still **0.1.0/code 4**. Its signer, UID, first-install record and app data
+directory identities were preserved.
+
+Compose now has joined recipient and Subject fields, readable narrow-screen
+actions and a clean body edge. Shared native styling extends through settings,
+setup, folder and identity management, reader menus, recipient popups and
+app-owned sheets. Account Name uses the native editor with retained drafts,
+validation and scoped Save/Cancel. The drawer and reader adapt to narrow
+viewports. The repository guide now requires the shared theme for every
+app-owned screen, dialog, popup and transient state.
+
+The broad C6 device matrix passed 39 runs; the final C9 follow-up passed all
+10 targeted runs. Later commits only adjust host test fixtures. The installed
+optimized artifact passed packaging, component and compatibility checks.
+Normal light-theme pixels remain unverified because the DC device retains its
+accessibility color inversion. Reader timings are limited to the recorded
+synthetic content and device.
+
+See the [verification record](ui-consistency-audit.md),
+[screen coverage](ui-audit-coverage.md) and
+[dialog and popup inventory](ui-modal-coverage.md) for exact revisions,
+test results and remaining coverage limits.
+
+## Previous account settings, folders and Agent access
 
 The installed optimized FOSS debug app is `85a216f64d29`, version
 **0.1.0/code 4**. It centers the account avatar and its editing controls,
