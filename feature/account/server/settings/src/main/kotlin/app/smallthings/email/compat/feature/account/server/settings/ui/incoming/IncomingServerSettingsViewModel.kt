@@ -52,7 +52,10 @@ open class IncomingServerSettingsViewModel(
             }
 
             is Event.ImapPrefixChanged -> updateState {
-                it.copy(imapPrefix = it.imapPrefix.updateValue(event.imapPrefix))
+                it.copy(
+                    imapPrefix = it.imapPrefix.updateValue(event.imapPrefix),
+                    preserveAbsentImapPrefix = it.preserveAbsentImapPrefix && event.imapPrefix == it.imapPrefix.value,
+                )
             }
 
             is Event.ImapUseCompressionChanged -> updateState { it.copy(imapUseCompression = event.useCompression) }

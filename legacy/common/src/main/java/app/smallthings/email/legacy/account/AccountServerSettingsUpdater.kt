@@ -18,6 +18,7 @@ import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.pathPrefix
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.smallthings.email.core.android.account.ExistingMailboxScopeChangeException
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Protocols
@@ -31,6 +32,16 @@ class AccountServerSettingsUpdater(
     private val coroutineDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : AccountEditExternalContract.AccountServerSettingsUpdater {
 
+    override suspend fun checkIncomingMailboxScope(
+        accountId: AccountId,
+        serverSettings: ServerSettings,
+    ): AccountUpdaterFailure? = withContext(coroutineDispatcher) {
+        val account = accountManager.findById(accountId)
+            ?: return@withContext AccountUpdaterFailure.AccountNotFound(accountId)
+        val matchesMailbox = account.incomingServerSettings.captureIncomingMailboxScope()
+        if (matchesMailbox(serverSettings)) null else AccountUpdaterFailure.MailboxChangeRequiresNewAccount
+    }
+
     @Suppress("TooGenericExceptionCaught")
     override suspend fun updateServerSettings(
         accountId: AccountId,
@@ -42,6 +53,8 @@ class AccountServerSettingsUpdater(
             withContext(coroutineDispatcher) {
                 updateSettings(accountId, isIncoming, serverSettings, authorizationState)
             }
+        } catch (_: ExistingMailboxScopeChangeException) {
+            AccountUpdaterResult.Failure(AccountUpdaterFailure.MailboxChangeRequiresNewAccount)
         } catch (error: Exception) {
             Log.e(TAG, error, "Error while updating account server settings with UUID %s", accountId)
 

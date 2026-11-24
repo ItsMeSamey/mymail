@@ -3,6 +3,7 @@ package app.smallthings.email.compat.feature.account.edit.domain.usecase
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState
 import app.smallthings.email.compat.feature.account.edit.AccountEditExternalContract.AccountServerSettingsUpdater
+import app.smallthings.email.compat.feature.account.edit.AccountEditExternalContract.AccountUpdaterFailure
 import app.smallthings.email.compat.feature.account.edit.AccountEditExternalContract.AccountUpdaterResult
 import app.smallthings.email.compat.feature.account.edit.domain.AccountEditDomainContract.UseCase
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -39,6 +40,9 @@ class SaveServerSettings(
         )
 
         if (result is AccountUpdaterResult.Failure) {
+            if (result.error == AccountUpdaterFailure.MailboxChangeRequiresNewAccount) {
+                throw MailboxChangeRequiresNewAccountException()
+            }
             error("Server settings update failed")
         }
     }
@@ -47,3 +51,5 @@ class SaveServerSettings(
         return if (isIncoming) incomingServerSettings else outgoingServerSettings
     }
 }
+
+internal class MailboxChangeRequiresNewAccountException : IllegalStateException()

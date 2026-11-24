@@ -43,6 +43,8 @@ private fun ServerSettings.toIncomingServerSettingsStateOrNull(): State? {
         clientCertificateAlias = clientCertificateAlias,
         imapAutodetectNamespaceEnabled = autoDetectNamespace,
         imapPrefix = StringInputField(value = pathPrefix ?: ""),
+        preserveAbsentImapPrefix = protocolType == IncomingProtocolType.IMAP &&
+            !autoDetectNamespace && pathPrefix == null,
         imapUseCompression = isUseCompression,
         imapSendClientInfo = isSendClientInfo,
         imapClientIdPresetKey = normalizeIncomingClientIdPresetKey(clientIdPresetKey),
@@ -69,9 +71,10 @@ internal fun State.toServerSettings(): ServerSettings {
 
 private fun State.createExtras(): Map<String, String?> {
     val protocolExtras = if (protocolType == IncomingProtocolType.IMAP) {
+        val keepNullPrefix = imapAutodetectNamespaceEnabled || (preserveAbsentImapPrefix && imapPrefix.value.isEmpty())
         ImapStoreSettings.createExtra(
             autoDetectNamespace = imapAutodetectNamespaceEnabled,
-            pathPrefix = if (imapAutodetectNamespaceEnabled) null else imapPrefix.value.trim(),
+            pathPrefix = if (keepNullPrefix) null else imapPrefix.value.trim(),
             useCompression = imapUseCompression,
             sendClientInfo = imapSendClientInfo,
         )

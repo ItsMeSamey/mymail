@@ -9,12 +9,14 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
+import assertk.assertions.isNull
 import assertk.assertions.prop
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.account.fake.FakeAccountData.ACCOUNT_ID
+import app.smallthings.email.core.android.account.ExistingMailboxScopeChangeException
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
@@ -34,6 +36,45 @@ class AccountServerSettingsUpdaterTest {
     @Before
     fun setUp() {
         Log.logger = TestLogger()
+    }
+
+    @Test
+    fun `incoming edit preflight checks the stored scope without calling update`() = runTest {
+        val account = createAccount(ACCOUNT_ID)
+        val manager = object : FakeLegacyAccountManager(listOf(account)) {
+            override fun updateSync(accountId: AccountId, transform: (LegacyAccount) -> LegacyAccount): LegacyAccount? {
+                error("Incoming mailbox preflight must not write settings")
+            }
+        }
+        val updater = AccountServerSettingsUpdater(manager)
+
+        assertThat(updater.checkIncomingMailboxScope(
+            ACCOUNT_ID, account.incomingServerSettings.copy(password = "synthetic-replacement"),
+        )).isNull()
+        assertThat(updater.checkIncomingMailboxScope(
+            ACCOUNT_ID, account.incomingServerSettings.copy(host = "other.example.invalid"),
+        )).isEqualTo(AccountUpdaterFailure.MailboxChangeRequiresNewAccount)
+        assertThat(manager.findById(ACCOUNT_ID)).isEqualTo(account)
+    }
+
+    @Test
+    fun `incoming mailbox refusal stays a distinct result with existing authorization intact`() = runTest {
+        val account = createAccount(ACCOUNT_ID).copy(oAuthState = "synthetic-original")
+        val manager = object : FakeLegacyAccountManager(listOf(account)) {
+            override fun updateSync(accountId: AccountId, transform: (LegacyAccount) -> LegacyAccount): LegacyAccount? {
+                throw ExistingMailboxScopeChangeException()
+            }
+        }
+
+        val result = AccountServerSettingsUpdater(manager).updateServerSettings(
+            ACCOUNT_ID, true, INCOMING_SERVER_SETTINGS.copy(host = "another.example.invalid"),
+            AuthorizationState("synthetic-replacement"),
+        )
+
+        assertThat(result).isEqualTo(
+            AccountUpdaterResult.Failure(AccountUpdaterFailure.MailboxChangeRequiresNewAccount),
+        )
+        assertThat(manager.findById(ACCOUNT_ID)).isEqualTo(account)
     }
 
     @Test
@@ -58,7 +99,7 @@ class AccountServerSettingsUpdaterTest {
     @Test
     fun `updateServerSettings() SHOULD return success with updated incoming settings WHEN is incoming`() = runTest {
         val accountManager = FakeLegacyAccountManager(listOf(createAccount(ACCOUNT_ID)))
-        val updatedIncomingServerSettings = INCOMING_SERVER_SETTINGS.copy(port = 123)
+        val updatedIncomingServerSettings = INCOMING_SERVER_SETTINGS.copy(password = "synthetic-replacement")
         val updatedAuthorizationState = AuthorizationState("new")
         val testSubject = AccountServerSettingsUpdater(accountManager)
 

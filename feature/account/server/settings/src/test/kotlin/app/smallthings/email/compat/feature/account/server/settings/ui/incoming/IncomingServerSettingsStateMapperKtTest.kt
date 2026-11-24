@@ -9,6 +9,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.common.to
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
@@ -65,6 +66,23 @@ class IncomingServerSettingsStateMapperKtTest {
         val result = serverSettings.toIncomingServerSettingsState()
 
         assertThat(result).isEqualTo(INCOMING_IMAP_STATE)
+    }
+
+    @Test
+    fun `a password-only edit preserves an absent manual namespace prefix`() {
+        val settings = IMAP_SERVER_SETTINGS.copy(extra = IMAP_SERVER_SETTINGS.extra + mapOf(
+            ImapStoreSettings.AUTODETECT_NAMESPACE_KEY to "false",
+            ImapStoreSettings.PATH_PREFIX_KEY to null,
+        ))
+        val original = AccountState(incomingServerSettings = settings).toIncomingServerSettingsState()
+
+        val passwordEdit = original.copy(password = StringInputField(value = "synthetic-replacement"))
+            .toServerSettings()
+        assertThat(passwordEdit.extra[ImapStoreSettings.AUTODETECT_NAMESPACE_KEY]).isEqualTo("false")
+        assertThat(passwordEdit.extra[ImapStoreSettings.PATH_PREFIX_KEY]).isNull()
+
+        val explicitBlankPrefix = original.copy(preserveAbsentImapPrefix = false).toServerSettings()
+        assertThat(explicitBlankPrefix.extra[ImapStoreSettings.PATH_PREFIX_KEY]).isEqualTo("")
     }
 
     @Test

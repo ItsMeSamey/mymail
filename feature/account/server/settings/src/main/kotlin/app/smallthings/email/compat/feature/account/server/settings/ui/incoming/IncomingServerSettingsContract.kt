@@ -35,6 +35,7 @@ interface IncomingServerSettingsContract {
         val imapClientIdCustomVersion: StringInputField = StringInputField(),
         val imapClientIdOauthClientId: StringInputField = StringInputField(),
         val imapClientIdOauthRedirectUri: StringInputField = StringInputField(),
+        val preserveAbsentImapPrefix: Boolean = false,
     )
 
     sealed interface Event {
