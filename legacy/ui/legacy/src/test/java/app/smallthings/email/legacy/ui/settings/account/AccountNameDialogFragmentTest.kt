@@ -1,0 +1,165 @@
+package app.smallthings.email.legacy.ui.settings.account
+
+import android.app.Application
+import android.os.Bundle
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.descendants
+import androidx.preference.Preference
+import androidx.preference.PreferenceFragmentCompat
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.base.R as BaseR
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
+import org.robolectric.util.ReflectionHelpers
+import smallthingz.ui.components.NativeActionSheet
+import smallthingz.ui.components.NativeMaterialButtonView
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@LooperMode(LooperMode.Mode.PAUSED)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class AccountNameDialogFragmentTest {
+    private lateinit var controller: ActivityController<AppCompatActivity>
+    private val activity get() = controller.get()
+    private val fragments get() = activity.supportFragmentManager
+    private val target get() = fragments.findFragmentByTag(TARGET) as Target
+
+    @Before
+    fun setUp() {
+        controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        activity.setTheme(R.style.Theme_Legacy_Test)
+        controller.setup().visible().windowFocusChanged(true)
+        fragments.beginTransaction().add(Target(), TARGET).commitNow()
+    }
+
+    @After
+    fun tearDown() {
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun validatesBlankAndLengthThenPersistsOnlyAnAcceptedName() {
+        var writes = 0
+        target.name.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ ->
+            writes++
+            true
+        }
+        var dialog = openDialog()
+        var input = requireNotNull(dialog.findViewById<EditText>(android.R.id.edit))
+        val initial = target.name.text
+        input.setText("   ")
+        assertFalse(button(dialog, android.R.string.ok, BaseR.string.okay_action).isEnabled)
+        assertEquals(initial, target.name.text)
+        input.setText("A".repeat(255))
+        assertEquals(254, input.text.length)
+        assertTrue(button(dialog, android.R.string.ok, BaseR.string.okay_action).isEnabled)
+        assertTrue(button(dialog, android.R.string.cancel, BaseR.string.cancel_action).performClick())
+        fragments.executePendingTransactions()
+        assertEquals(initial, target.name.text)
+        assertEquals(0, writes)
+        dialog = openDialog()
+        input = requireNotNull(dialog.findViewById<EditText>(android.R.id.edit))
+        assertEquals(initial, input.text.toString())
+        input.setText("Renamed account")
+        assertTrue(button(dialog, android.R.string.ok, BaseR.string.okay_action).performClick())
+        fragments.executePendingTransactions()
+        assertEquals("Renamed account", target.name.text)
+        assertEquals(1, writes)
+    }
+
+    @Test
+    fun restoresUncommittedTextAndSelectionAcrossOwnerRecreation() {
+        val dialog = openDialog()
+        val input = requireNotNull(dialog.findViewById<EditText>(android.R.id.edit))
+        val initial = target.name.text
+        input.setText("Unconfirmed name")
+        input.setSelection(2, 8)
+        controller.recreate().visible().windowFocusChanged(true)
+        val restored = fragments.findFragmentByTag(DIALOG) as AccountNameDialogFragment
+        val restoredInput = requireNotNull(restored.requireDialog().findViewById<EditText>(android.R.id.edit))
+        assertEquals("Unconfirmed name", restoredInput.text.toString())
+        assertEquals(2, restoredInput.selectionStart)
+        assertEquals(8, restoredInput.selectionEnd)
+        assertEquals(initial, target.name.text)
+    }
+
+    private fun openDialog(): NativeActionSheet {
+        @Suppress("DEPRECATION")
+        val fragment = AccountNameDialogFragment().apply {
+            arguments = Bundle().apply { putString("key", NAME) }
+            setTargetFragment(target, 0)
+        }
+        fragment.showNow(fragments, DIALOG)
+        val dialog = fragment.requireDialog() as NativeActionSheet
+        val decor = requireNotNull(dialog.window).decorView
+        runWindowTasksUntil { decor.isAttachedToWindow }
+        val root = requireNotNull(ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl"))
+        val shadowRoot: ShadowViewRootImpl = Shadow.extract(root)
+        shadowRoot.callDispatchResized()
+        decor.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST))
+        decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
+        shadowRoot.callWindowFocusChanged(true)
+        runWindowTasksUntil { dialog.hasCurrentWindowFocus }
+        assertTrue(dialog.hasCurrentWindowFocus)
+        return dialog
+    }
+
+    private fun button(dialog: NativeActionSheet, stock: Int, shared: Int): NativeMaterialButtonView {
+        val labels = setOf(activity.getString(stock), activity.getString(shared))
+        return (requireNotNull(dialog.window).decorView as ViewGroup).descendants
+            .filterIsInstance<NativeMaterialButtonView>().single { it.label.getText() in labels }
+    }
+
+    private fun runWindowTasksUntil(ready: () -> Boolean) {
+        val main = shadowOf(Looper.getMainLooper())
+        repeat(32) {
+            if (ready()) return
+            main.runOneTask()
+        }
+    }
+
+    class Target : PreferenceFragmentCompat() {
+        lateinit var name: AccountNamePreference
+            private set
+
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+            val context = requireContext()
+            name = AccountNamePreference(context).apply {
+                key = NAME
+                title = "Account name"
+                isPersistent = false
+                text = "Initial account"
+            }
+            preferenceScreen = preferenceManager.createPreferenceScreen(context).apply { addPreference(name) }
+        }
+    }
+
+    companion object {
+        private const val NAME = "account_description"
+        private const val TARGET = "test-account-preferences"
+        private const val DIALOG = "account_preference_dialog"
+    }
+}

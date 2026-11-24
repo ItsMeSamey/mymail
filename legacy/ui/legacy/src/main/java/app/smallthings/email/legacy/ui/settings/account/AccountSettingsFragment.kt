@@ -213,6 +213,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         val fragment = when (preference) {
             is AutocryptPreferEncryptPreference -> AutocryptPreferEncryptDialogFragment()
             is VibrationPreference -> VibrationDialogFragment()
+            is AccountNamePreference -> AccountNameDialogFragment()
             else -> null
         }
         if (fragment != null) {
