@@ -94,12 +94,14 @@ class StarCountBehaviorTest {
                 p.descendants.firstOrNull { v -> visible(v) && text(v) == name &&
                     generateSequence(v.parent as? View) { it.parent as? View }.none { it is RecyclerView } }
             }
-            fun checkDrawer(count: Int, unread: Int = 0) {
+            fun checkDrawer(count: Int, unread: Int = 0, captureId: String? = null) {
                 setDrawer(true)
                 badge("Inbox", count, unread)
+                if (captureId != null) capture.captureActivity(home, "$captureId-folders")
                 switchHeader("Visual Mail")
                 badge("Visual Mail", count, unread)
                 badge("Work Mail", 0)
+                if (captureId != null) capture.captureActivity(home, "$captureId-accounts")
                 switchHeader(string("navigation_drawer_dropdown_avount_view_selection_title"))
                 badge("Inbox", count, unread)
                 setDrawer(false)
@@ -162,7 +164,7 @@ class StarCountBehaviorTest {
             until("manual unread returns to the inbox") { capture.onMain {
                 home.findViewById<RecyclerView>(res("message_list"))?.let(::visible) == true
             } }
-            checkDrawer(2, unread = 1)
+            checkDrawer(2, unread = 1, captureId = "drawer-star-and-unread")
             click(home, decor(), firstTitle)
             assertStore(starredThread)
             capture.onMain { IsolatedVisualDisplay.beforeLocalInput(home, decor()); home.onBackPressedDispatcher.onBackPressed() }
