@@ -53,7 +53,7 @@ sealed interface Notification {
  * @see Notification
  */
 abstract class AppNotification : Notification {
-    override val accessibilityText: String = title
+    override val accessibilityText: String get() = title
 
     @OptIn(ExperimentalTime::class)
     override val createdAt: LocalDateTime = Clock.System.now().toLocalDateTime(timeZone = TimeZone.UTC)
