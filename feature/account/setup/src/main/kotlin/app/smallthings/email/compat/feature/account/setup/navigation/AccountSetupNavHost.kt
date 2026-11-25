@@ -6,6 +6,9 @@ import android.view.View
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.savedstate.SavedStateRegistryOwner
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsScreen
@@ -42,6 +45,10 @@ private const val SYNC_OPTIONS = "sync-options"
 private const val CREATE_ACCOUNT = "create-account"
 private const val SAVED_STATE_KEY = "email.account.setup"
 
+private class SetupRetention : ViewModel() {
+    var mounted = false
+}
+
 fun AccountSetupNavHost(
     context: Context,
     lifecycleOwner: LifecycleOwner,
@@ -50,8 +57,16 @@ fun AccountSetupNavHost(
     skipToIncomingValidation: Boolean = false,
 ): View {
     val savedState = (lifecycleOwner as? SavedStateRegistryOwner)?.savedStateRegistry
-    val restored = savedState?.consumeRestoredStateForKey(SAVED_STATE_KEY)
-    var automatic = restored?.getBoolean("automatic") ?: skipToIncomingValidation
+    val savedSetup = savedState?.consumeRestoredStateForKey(SAVED_STATE_KEY)
+    val retention = (lifecycleOwner as? ViewModelStoreOwner)?.let { owner ->
+        val factory = viewModelFactory { initializer { SetupRetention() } }
+        ViewModelProvider(owner, factory)[SetupRetention::class.java]
+    }
+    // A saved route stack can outlive the in-memory credentials. Only a retained setup owner can resume it.
+    val restored = savedSetup?.takeIf { retention?.mounted == true }
+    val startWithValidation = skipToIncomingValidation && (savedSetup == null || restored != null)
+    retention?.mounted = true
+    var automatic = restored?.getBoolean("automatic") ?: startWithValidation
     var specialFolders = restored?.getBoolean("specialFolders") ?: false
     val brand = GlobalContext.get().get<BrandNameProvider>()
     val routes = NativeRouteRegistry()
@@ -141,7 +156,7 @@ fun AccountSetupNavHost(
     }
     host = NativeNavigationHost(
         context = context, registry = routes, parentLifecycleOwner = lifecycleOwner,
-        startRoute = if (skipToIncomingValidation) NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION else NESTED_NAVIGATION_AUTO_CONFIG,
+        startRoute = if (startWithValidation) NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION else NESTED_NAVIGATION_AUTO_CONFIG,
         onFinish = onBack, restoredState = restored?.getBundle("navigation"),
     )
     savedState?.unregisterSavedStateProvider(SAVED_STATE_KEY)
