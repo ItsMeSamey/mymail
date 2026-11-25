@@ -1,6 +1,7 @@
 package app.smallthings.email.cli.resource.mover
 
 import java.io.File
+import java.nio.file.Files
 
 @Suppress("TooManyFunctions")
 class StringResourceMover {
@@ -47,6 +48,9 @@ class StringResourceMover {
             println("\nFound key in file: ${sourceFile.path}\n")
 
             val targetFile = getOrCreateTargetFile(targetPath, sourceFile, isTargetComposeResources)
+            require(!Files.isSameFile(sourceFile.toPath(), targetFile.toPath())) {
+                "Source and target resolve to the same resource file"
+            }
             val originalKeyDeclaration = extractKeyDeclaration(sourceFile, key)
             val keyDeclaration = originalKeyDeclaration.let { keyDeclaration ->
                 if (isTargetComposeResources && keyDeclaration.contains("<xliff:g id")) {
