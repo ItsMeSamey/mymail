@@ -15,7 +15,7 @@ internal data class ReaderDocumentRequest private constructor(
     private val selectedAttachment: AttachmentViewInfo? = null,
     private val destination: Uri? = null,
 ) {
-    private enum class Kind { EXPORT_MESSAGE, SAVE_ATTACHMENT }
+    private enum class Kind { EXPORT_MESSAGE, SAVE_ATTACHMENT, SAVE_ATTACHMENTS_TO_DIRECTORY }
 
     fun withDestination(uri: Uri) = copy(destination = uri)
 
@@ -29,6 +29,11 @@ internal data class ReaderDocumentRequest private constructor(
         if (kind == Kind.EXPORT_MESSAGE) return Resolution.ExportMessage(target)
         if (loadFailed) return Resolution.Unavailable
         if (messageInfo == null) return Resolution.Waiting
+
+        if (kind == Kind.SAVE_ATTACHMENTS_TO_DIRECTORY) {
+            val attachments = messageInfo.attachments.orEmpty().filterNot { it.inlineAttachment }
+            return if (attachments.isEmpty()) Resolution.Unavailable else Resolution.SaveAttachments(attachments, target)
+        }
 
         val candidates = (messageInfo.attachments.orEmpty() + messageInfo.extraAttachments.orEmpty())
             .filter { it.internalUri == attachmentUri }
@@ -46,6 +51,7 @@ internal data class ReaderDocumentRequest private constructor(
     sealed interface Resolution {
         data object Waiting : Resolution
         data object Unavailable : Resolution
+        data class SaveAttachments(val attachments: List<AttachmentViewInfo>, val directory: Uri) : Resolution
         data class ExportMessage(val destination: Uri) : Resolution
         data class SaveAttachment(val attachment: AttachmentViewInfo, val destination: Uri) : Resolution
     }
@@ -53,6 +59,9 @@ internal data class ReaderDocumentRequest private constructor(
     companion object {
         fun exportMessage(messageReference: MessageReference) =
             ReaderDocumentRequest(messageReference.toIdentityString(), Kind.EXPORT_MESSAGE)
+
+        fun saveAttachmentsToDirectory(messageReference: MessageReference) =
+            ReaderDocumentRequest(messageReference.toIdentityString(), Kind.SAVE_ATTACHMENTS_TO_DIRECTORY)
 
         fun saveAttachment(messageReference: MessageReference, attachment: AttachmentViewInfo) =
             ReaderDocumentRequest(

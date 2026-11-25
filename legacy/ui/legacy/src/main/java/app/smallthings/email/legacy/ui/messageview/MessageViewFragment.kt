@@ -136,11 +136,11 @@ class MessageViewFragment :
 
     private val createDocumentLauncher: ActivityResultLauncher<CreateDocumentResultContract.Input> =
         registerForActivityResult(CreateDocumentResultContract()) { documentUri ->
-            onCreateDocumentResult(documentUri)
+            onDocumentDestinationResult(documentUri)
         }
     private val openDocumentTreeLauncher: ActivityResultLauncher<Uri?> =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { directoryUri ->
-            onOpenDocumentTreeResult(directoryUri)
+            onDocumentDestinationResult(directoryUri)
         }
     private val chooseFolderForCopyLauncher: ActivityResultLauncher<ChooseFolderResultContract.Input> =
         registerForActivityResult(ChooseFolderResultContract(ChooseFolderActivity.Action.COPY)) { result ->
@@ -897,7 +897,7 @@ class MessageViewFragment :
         }
     }
 
-    private fun onCreateDocumentResult(uri: Uri?) {
+    private fun onDocumentDestinationResult(uri: Uri?) {
         val request = pendingDocumentRequest
         if (uri == null) {
             pendingDocumentRequest = null
@@ -922,6 +922,10 @@ class MessageViewFragment :
         when (resolution) {
             ReaderDocumentRequest.Resolution.Waiting -> Unit
             ReaderDocumentRequest.Resolution.Unavailable -> showDocumentSaveFailure()
+            is ReaderDocumentRequest.Resolution.SaveAttachments -> resolution.attachments.forEach { attachment ->
+                createAttachmentController(attachment)
+                    .saveAttachmentToDirectory(viewLifecycleOwner.lifecycleScope, resolution.directory)
+            }
             is ReaderDocumentRequest.Resolution.ExportMessage -> exportEmlTo(resolution.destination)
             is ReaderDocumentRequest.Resolution.SaveAttachment -> createAttachmentController(resolution.attachment)
                 .saveAttachmentTo(viewLifecycleOwner.lifecycleScope, resolution.destination)
@@ -940,17 +944,6 @@ class MessageViewFragment :
 
     private fun showDocumentSaveFailure() {
         Toast.makeText(requireContext(), R.string.message_view_status_attachment_not_saved, Toast.LENGTH_LONG).show()
-    }
-
-    private fun onOpenDocumentTreeResult(directoryUri: Uri?) {
-        if (directoryUri == null) return
-
-        val messageView = mMessageViewInfo ?: return
-        val attachments = messageView.attachments.orEmpty().filter { !it.inlineAttachment }
-        attachments.forEach {
-            createAttachmentController(it)
-                .saveAttachmentToDirectory(viewLifecycleOwner.lifecycleScope, directoryUri)
-        }
     }
 
     private fun onChooseFolderMoveResult(result: ChooseFolderResultContract.Result?) {
@@ -1319,9 +1312,12 @@ class MessageViewFragment :
     }
 
     fun onSaveAllAttachments() {
+        if (pendingDocumentRequest != null) return
+        pendingDocumentRequest = ReaderDocumentRequest.saveAttachmentsToDirectory(messageReference)
         try {
             openDocumentTreeLauncher.launch(null)
         } catch (_: ActivityNotFoundException) {
+            pendingDocumentRequest = null
             Toast.makeText(requireContext(), R.string.error_activity_not_found, Toast.LENGTH_LONG).show()
         }
     }

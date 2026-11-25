@@ -324,6 +324,36 @@ class AttachmentControllerTest : RobolectricTest() {
             .isEqualTo(context.getString(R.string.message_view_status_attachment_not_saved))
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `denied document creation in the selected tree reports save failure`() = runTest {
+        val treeAuthority = "denied-tree"
+        val info = ProviderInfo().apply {
+            authority = treeAuthority
+            exported = true
+        }
+        val provider = Robolectric.buildContentProvider(DeniedTreeProvider::class.java).create(info).get()
+        val directory = android.provider.DocumentsContract.buildTreeDocumentUri(treeAuthority, "selected")
+        val attachment = unloadedAttachment("selected").apply { setContentAvailable() }
+
+        AttachmentController(context, FakeAttachmentLoadingController(), FakeAttachmentDisplayController(), attachment,
+            UnconfinedTestDispatcher(testScheduler), logger).saveAttachmentToDirectory(this, directory)
+        advanceUntilIdle()
+
+        assertThat(provider.attempts).isEqualTo(1)
+        assertThat(ShadowToast.getTextOfLatestToast())
+            .isEqualTo(context.getString(R.string.message_view_status_attachment_not_saved))
+    }
+
+    class DeniedTreeProvider : UnavailableStreamProvider() {
+        var attempts = 0
+
+        override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+            attempts++
+            throw SecurityException("Tree write denied")
+        }
+    }
+
     private fun unloadedAttachment(name: String, authority: String = "internal") = AttachmentViewInfo(
         mimeType = mimeType,
         displayName = "$name.pdf",
@@ -352,7 +382,7 @@ class AttachmentControllerTest : RobolectricTest() {
         Robolectric.buildContentProvider(UnavailableStreamProvider::class.java).create(info)
     }
 
-    class UnavailableStreamProvider : ContentProvider() {
+    open class UnavailableStreamProvider : ContentProvider() {
         override fun onCreate(): Boolean = true
         override fun openTypedAssetFile(uri: Uri, mimeTypeFilter: String, opts: Bundle?): AssetFileDescriptor? = null
         override fun openAssetFile(uri: Uri, mode: String): AssetFileDescriptor? = null
