@@ -64,7 +64,11 @@ class ComposerLocalHandoffBehaviorTest {
             recipient(empty).error?.toString() == f.string("message_compose_error_no_recipients")
         } }
         check(drafts.messages.isEmpty() && outbox.messages.isEmpty())
-        f.finish(empty)
+        overflow(empty, "discard_action")
+        f.click(empty, f.popup(empty), f.string("dialog_confirm_delete_confirm_button"))
+        f.until("discard completes without saving a draft") { f.capture.onMain { empty.isDestroyed } }
+        awaitWrites()
+        check(drafts.messages.isEmpty() && outbox.messages.isEmpty())
         val missing = "qa-compose-source-not-stored"
         check(inbox.getMessage(missing) == null)
         val reply = launchComposer(MessageCompose.ACTION_REPLY, MessageReference(f.first.accountId, inbox.databaseId, missing))
