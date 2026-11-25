@@ -439,28 +439,27 @@ public class Pop3Folder {
             }
         }
 
-        if (response == null) {
+        boolean retrievedWholeMessage = response == null;
+        if (retrievedWholeMessage) {
             connection.executeSimpleCommand(String.format(Locale.US, RETR_COMMAND + " %d",
                                  uidToMsgNumMap.get(message.getUid())));
         }
 
+        Pop3ResponseInputStream responseBody = new Pop3ResponseInputStream(connection.getInputStream());
         try {
-            message.parse(new Pop3ResponseInputStream(connection.getInputStream()));
-
-            // TODO: if we've received fewer lines than requested we also have the complete message.
-            if (lines == -1 || !connection.supportsTop()) {
-                message.setFlag(Flag.X_DOWNLOADED_FULL, true);
+            message.parse(responseBody);
+        } catch (MessagingException exception) {
+            if (retrievedWholeMessage) {
+                throw exception;
             }
-        } catch (MessagingException me) {
-            /*
-             * If we're only downloading headers it's possible
-             * we'll get a broken MIME message which we're not
-             * real worried about. If we've downloaded the body
-             * and can't parse it we need to let the user know.
-             */
-            if (lines == -1) {
-                throw me;
-            }
+            // TOP may have cut the MIME structure short.
+        }
+        // A MIME parser may finish before the POP3 multiline response does.
+        while (responseBody.read() != -1) {
+            // Drain only this response, including its terminator.
+        }
+        if (retrievedWholeMessage) {
+            message.setFlag(Flag.X_DOWNLOADED_FULL, true);
         }
     }
 
