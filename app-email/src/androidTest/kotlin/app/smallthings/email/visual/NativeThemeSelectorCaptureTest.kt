@@ -159,9 +159,10 @@ class NativeThemeSelectorCaptureTest {
                 compact
             }
             val palette = capture.onMain { host.nativePalette() }
-            val captured = capture.captureActivity(host, id).also { captures += it }
+            val captured = if (compact) capture.captureCompactThemeActivity(host, id) else capture.captureActivity(host, id)
+            captures += captured
             if (compact) verifyCompactMenu(capture, host, root, checkNotNull(fixture), dark) {
-                captures += capture.captureActivity(host, "$id-menu")
+                captures += capture.captureCompactThemeActivity(host, "$id-menu")
             }
             val json = File(captured.parentFile, captured.nameWithoutExtension + ".json")
             val metadata = JSONObject(json.readText())
