@@ -258,9 +258,10 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
 
             // The production validation use case dispatches to this fake IMAP transport. No socket is opened.
             val checked = mutableListOf<ServerSettings>()
+            val operation = requireNotNull(staged.bindServerOperation(staged.getState()))
             val validation = ValidateServerSettings(
-                authStateStorage = staged,
-                imapValidator = { settings, _ ->
+                imapValidator = { settings, authorization ->
+                    assertThat(authorization).isEqualTo(operation)
                     checked += settings
                     ServerSettingsValidationResult.Success
                 },
@@ -268,7 +269,7 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
                 smtpValidator = { _, _ -> error("Unexpected SMTP validation") },
                 coroutineDispatcher = dispatcher,
             )
-            assertThat(validation.execute(pending)).isEqualTo(ServerSettingsValidationResult.Success)
+            assertThat(validation.execute(pending, operation)).isEqualTo(ServerSettingsValidationResult.Success)
             assertThat(checked).containsExactly(pending)
             val validated = checked.single()
             assertThat(validated.copy(extra = emptyMap())).isEqualTo(original.incomingServerSettings.copy(extra = emptyMap()))
