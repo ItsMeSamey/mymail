@@ -1322,11 +1322,13 @@ class MessageViewFragment :
     }
 
     override fun onViewAttachment(attachment: AttachmentViewInfo) {
+        if (!attachment.hasReaderActions) return
         createAttachmentController(attachment).viewAttachment(viewLifecycleOwner.lifecycleScope)
     }
 
     fun onSaveAllAttachments() {
         if (pendingDocumentRequest != null) return
+        if (mMessageViewInfo?.attachments.orEmpty().none { it.canSaveToReaderDirectory }) return
         pendingDocumentRequest = ReaderDocumentRequest.saveAttachmentsToDirectory(messageReference)
         try {
             openDocumentTreeLauncher.launch(null)
@@ -1337,7 +1339,7 @@ class MessageViewFragment :
     }
 
     override fun onSaveAttachment(attachment: AttachmentViewInfo) {
-        if (pendingDocumentRequest != null) return
+        if (pendingDocumentRequest != null || !attachment.hasReaderActions) return
         val mimeType = requireNotNull(attachment.mimeType) {
             "Invalid attachment type. The mimeType is null. Attachment = $attachment"
         }

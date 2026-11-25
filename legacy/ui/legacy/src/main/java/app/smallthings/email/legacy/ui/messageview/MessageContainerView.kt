@@ -271,7 +271,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         if (imageUrl == null) return
 
         val imageUri = Uri.parse(imageUrl)
-        val attachmentViewInfo = getAttachmentViewInfoIfCidUri(imageUri)
+        val attachmentViewInfo = if (imageUri.scheme.equals("cid", ignoreCase = true)) {
+            resolveCidImage(imageUri) ?: return
+        } else {
+            null
+        }
         val inlineImage = attachmentViewInfo != null
 
         val generation = documentGeneration
@@ -457,15 +461,10 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         downloadManager.enqueue(request)
     }
 
-    private fun getAttachmentViewInfoIfCidUri(uri: Uri): AttachmentViewInfo? {
-        if (uri.scheme != "cid") return null
-
-        val attachmentResolver = checkNotNull(currentAttachmentResolver)
-
-        val cid = uri.schemeSpecificPart
-        val internalUri = attachmentResolver.getAttachmentUriForContentId(cid)
-
-        return attachments[internalUri]
+    private fun resolveCidImage(uri: Uri): AttachmentViewInfo? {
+        val cid = uri.schemeSpecificPart ?: return null
+        val internalUri = currentAttachmentResolver?.getAttachmentUriForContentId(cid) ?: return null
+        return attachments[internalUri]?.takeIf { it.hasReaderActions }
     }
 
     private fun startActivityIfAvailable(context: Context, intent: Intent) {
@@ -509,14 +508,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             displayHtml.wrapMessageContent(messageViewInfo.textPlainFormatted)
         }
 
-        // Register attachments so inline images (CIDs) can be resolved
-        messageViewInfo.attachments?.forEach {
-            attachments[it.internalUri] = it
-            readerAttachments += it
-        }
-        messageViewInfo.extraAttachments?.forEach {
-            attachments[it.internalUri] = it
-            readerAttachments += it
+        readerAttachments += messageViewInfo.attachments.orEmpty()
+        readerAttachments += messageViewInfo.extraAttachments.orEmpty()
+        // Only addressable attachments belong in the URI-only CID lookup.
+        for (attachment in readerAttachments) {
+            if (attachment.hasReaderActions) attachments[attachment.internalUri] = attachment
         }
 
         if (!renderPlainFormat && messageViewInfo.hasExternalImages) {
@@ -640,10 +636,12 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                                     context = context,
                                     attachment = attachment,
                                     onClick = {
-                                        if (readerAttachments.any { it === info }) callback?.onViewAttachment(info)
+                                        if (info.hasReaderActions && readerAttachments.any { it === info }) {
+                                            callback?.onViewAttachment(info)
+                                        }
                                     },
                                     onDownloadClick = {
-                                        if (readerAttachments.any { it === info }) {
+                                        if (info.hasReaderActions && readerAttachments.any { it === info }) {
                                             if (attachment.encrypted) callback?.onViewAttachment(info)
                                             else callback?.onSaveAttachment(info)
                                         }
@@ -730,7 +728,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     fun refreshAttachmentThumbnail(attachment: AttachmentViewInfo) {
         // A late download must not update a later render, even if its URI or nullable Part matches.
-        if (readerAttachments.none { it === attachment } || !attachment.isContentAvailable) return
+        if (!attachment.hasReaderActions || !attachment.isContentAvailable) return
+        if (readerAttachments.none { it === attachment }) return
         val lifecycle = attachmentOwnerLifecycle ?: findViewTreeLifecycleOwner()?.lifecycle
         if (lifecycle?.currentState == Lifecycle.State.DESTROYED) return
         attachmentReaderViewModel?.event(MessageReaderViewContract.Event.RefreshAttachment(attachment))

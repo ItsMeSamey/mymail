@@ -5,5 +5,6 @@
     <string name="reader_action_reply">Reply</string>
     <string name="reader_action_reply_all">Reply all</string>
     <string name="reader_download_attachment">Download attachment</string>
+    <string name="reader_attachment_unavailable">Attachment unavailable</string>
     <string name="reader_actions_title">Message actions</string>
 </resources>

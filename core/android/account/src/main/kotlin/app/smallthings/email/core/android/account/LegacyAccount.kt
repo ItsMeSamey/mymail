@@ -119,6 +119,7 @@ data class LegacyAccount(
     val signatureIsHtml: Boolean = identities.firstOrNull()?.signatureIsHtml ?: false,
     val shouldMigrateToOAuth: Boolean = false,
     val folderPathDelimiter: FolderPathDelimiter = "/",
+    val removalId: String? = null,
 ) : Account {
 
     fun isSortAscending(sortType: SortType): Boolean {

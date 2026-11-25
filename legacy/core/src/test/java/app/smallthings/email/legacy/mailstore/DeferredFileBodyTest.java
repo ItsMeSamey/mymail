@@ -7,7 +7,13 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.spi.FileSystemProvider;
 
 import app.smallthings.email.legacy.logging.Log;
 import app.smallthings.email.legacy.mailstore.util.FileFactory;
@@ -180,6 +186,16 @@ public class DeferredFileBodyTest {
     }
 
     @Test
+    public void getFileDropsPartialCandidateAndRetriesAfterWriteFailure() throws Exception {
+        assertMaterializationRetriesAfterOutputFailure(false);
+    }
+
+    @Test
+    public void getFileDropsUnclosedCandidateAndRetriesAfterCloseFailure() throws Exception {
+        assertMaterializationRetriesAfterOutputFailure(true);
+    }
+
+    @Test
     public void withLongData__getFile__shouldReturnCreatedFile() throws Exception {
         writeLongTestData();
 
@@ -235,6 +251,65 @@ public class DeferredFileBodyTest {
     @Test
     public void getEncoding__shouldReturnEncoding() throws Exception {
         assertEquals(TEST_ENCODING, deferredFileBody.getEncoding());
+    }
+
+    private void assertMaterializationRetriesAfterOutputFailure(boolean failOnClose) throws Exception {
+        Path temporaryPath = temporaryFolder.newFile().toPath();
+        Path candidatePath = mock(Path.class);
+        FileSystem fileSystem = mock(FileSystem.class);
+        FileSystemProvider provider = mock(FileSystemProvider.class);
+        when(candidatePath.getFileSystem()).thenReturn(fileSystem);
+        when(fileSystem.provider()).thenReturn(provider);
+        when(provider.readAttributes(candidatePath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS))
+                .thenReturn(Files.readAttributes(temporaryPath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+        when(provider.deleteIfExists(candidatePath)).thenAnswer(invocation -> Files.deleteIfExists(temporaryPath));
+
+        // Use a real candidate file with a fault only on the path's output stream.
+        File failedCandidate = new File(temporaryPath.toString()) {
+            @Override
+            public Path toPath() {
+                return candidatePath;
+            }
+        };
+        File retryFile = temporaryFolder.newFile();
+        FileFactory fileFactory = mock(FileFactory.class);
+        when(fileFactory.createFile()).thenReturn(failedCandidate, retryFile);
+        deferredFileBody = new DeferredFileBody(TEST_THRESHOLD, fileFactory, TEST_ENCODING);
+        writeShortTestData();
+
+        IOException fault = new IOException(failOnClose ? "Could not close candidate" : "Could not write candidate");
+        try (OutputStream actualFile = Files.newOutputStream(temporaryPath)) {
+            OutputStream failingOutput = new OutputStream() {
+                @Override
+                public void write(int value) throws IOException {
+                    actualFile.write(value);
+                    if (!failOnClose) {
+                        throw fault;
+                    }
+                }
+
+                @Override
+                public void close() throws IOException {
+                    actualFile.close();
+                    if (failOnClose) {
+                        throw fault;
+                    }
+                }
+            };
+            when(provider.newOutputStream(candidatePath, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS))
+                    .thenReturn(failingOutput);
+
+            assertSame(fault, assertThrows(IOException.class, deferredFileBody::getFile));
+        }
+
+        assertFalse(Files.exists(temporaryPath));
+        assertEquals(TEST_DATA_SHORT.length, deferredFileBody.getSize());
+        try (InputStream input = deferredFileBody.getInputStream()) {
+            assertArrayEquals(TEST_DATA_SHORT, IOUtils.toByteArray(input));
+        }
+        assertSame(retryFile, deferredFileBody.getFile());
+        assertArrayEquals(TEST_DATA_SHORT, Files.readAllBytes(retryFile.toPath()));
+        verify(fileFactory, times(2)).createFile();
     }
 
     private void writeShortTestData() throws IOException {

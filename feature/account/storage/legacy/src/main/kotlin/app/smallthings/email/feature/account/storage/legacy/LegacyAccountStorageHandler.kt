@@ -294,6 +294,7 @@ class LegacyAccountStorageHandler(
                 defValue = FOLDER_DEFAULT_PATH_DELIMITER,
             ),
             isFinishedSetup = isFinishedSetup,
+            removalId = storage.getStringOrNull(keyGen.create("removalId")),
         )
     }
 
@@ -450,6 +451,7 @@ class LegacyAccountStorageHandler(
             editor.putLong(keyGen.create("lastSyncTime"), lastSyncTime)
             editor.putLong(keyGen.create("lastFolderListRefreshTime"), lastFolderListRefreshTime)
             editor.putBoolean(keyGen.create("isFinishedSetup"), isFinishedSetup)
+            editor.putString(keyGen.create("removalId"), removalId)
             editor.putBoolean(keyGen.create("useCompression"), useCompression)
             editor.putBoolean(keyGen.create("sendClientInfo"), isSendClientInfoEnabled)
             editor.putBoolean(keyGen.create("hideUserAgent"), isHideUserAgent)

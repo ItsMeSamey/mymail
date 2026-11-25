@@ -21,6 +21,7 @@ interface AttachmentViewInfoMapper<TPart> {
         val filename: String?
         val isSupportedImage: Boolean
         val isContentAvailable: Boolean
+        val isUnavailable: Boolean get() = false
 
         // Should be val size: Long, but temporary get method to avoid
         // a larger changeset. Must be replaced when MessageReader rewrite

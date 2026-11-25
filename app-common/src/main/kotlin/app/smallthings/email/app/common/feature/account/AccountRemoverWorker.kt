@@ -30,7 +30,7 @@ class AccountRemoverWorker(
         ) { "No account UUID provided" }
 
         return try {
-            accountRemover.removeAccount(accountId)
+            accountRemover.removeAccountIfOwned(accountId, inputData.getString(ARG_REMOVAL_ID))
             Result.success()
         } catch (_: MailSyncCleanupException) {
             Result.retry()
@@ -46,10 +46,12 @@ class AccountRemoverWorker(
 
     companion object {
         private const val ARG_ACCOUNT_UUID = "accountUuid"
+        private const val ARG_REMOVAL_ID = "removalId"
 
-        fun enqueueRemoveAccountWorker(context: Context, accountId: AccountId) {
+        fun enqueueRemoveAccountWorker(context: Context, accountId: AccountId, removalId: String?) {
             val data = Data.Builder()
                 .putString(ARG_ACCOUNT_UUID, accountId.toString())
+                .putString(ARG_REMOVAL_ID, removalId)
                 .build()
 
             val request = OneTimeWorkRequest.Builder(AccountRemoverWorker::class.java)

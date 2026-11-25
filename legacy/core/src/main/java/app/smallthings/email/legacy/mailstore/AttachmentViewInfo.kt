@@ -19,6 +19,7 @@ import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.Attac
  * @param inlineAttachment Whether this attachment is meant to be displayed inline.
  * @param part The underlying Part object containing the attachment data, may be null.
  * @param isContentAvailable Whether the attachment content is currently available for access.
+ * @param isUnavailable Whether decrypted content failed to export and cannot be downloaded as a stored part.
  */
 class AttachmentViewInfo(
     @JvmField val mimeType: String?,
@@ -28,7 +29,18 @@ class AttachmentViewInfo(
     @JvmField val inlineAttachment: Boolean,
     @JvmField val part: Part?,
     override var isContentAvailable: Boolean,
+    override val isUnavailable: Boolean,
 ) : AttachmentViewInfoMapper.AttachmentMetadata<Part> {
+    constructor(
+        mimeType: String?,
+        displayName: String?,
+        size: Long,
+        internalUri: Uri,
+        inlineAttachment: Boolean,
+        part: Part?,
+        isContentAvailable: Boolean,
+    ) : this(mimeType, displayName, size, internalUri, inlineAttachment, part, isContentAvailable, false)
+
     fun setContentAvailable() {
         this.isContentAvailable = true
     }
@@ -75,6 +87,17 @@ class DefaultAttachmentViewInfoMapper(
             else -> sizeFormatter(size)
         }
         return when {
+            isUnavailable ->
+                AttachmentUiItem.Unavailable(
+                    id = AttachmentUri(uri),
+                    filename = filename,
+                    formattedSize = formattedSize,
+                    size = size,
+                    mimeType = getMimeType(),
+                    part = getPart(),
+                    encrypted = encrypted,
+                )
+
             isSupportedImage && isContentAvailable ->
                 AttachmentUiItem.RemoteImage(
                     id = AttachmentUri(uri),
@@ -134,5 +157,6 @@ class DefaultAttachmentViewInfoMapper(
             inlineAttachment = this is AttachmentUiItem.InlinedImage || this is AttachmentUiItem.InlinedFile,
             part = part,
             isContentAvailable = downloaded,
+            isUnavailable = isUnavailable,
         )
 }

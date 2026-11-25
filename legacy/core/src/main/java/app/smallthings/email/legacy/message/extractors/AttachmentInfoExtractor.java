@@ -58,6 +58,7 @@ public class AttachmentInfoExtractor {
         Uri uri;
         long size;
         boolean isContentAvailable;
+        boolean isUnavailable = false;
 
         if (part instanceof LocalPart) {
             LocalPart localPart = (LocalPart) part;
@@ -79,13 +80,17 @@ public class AttachmentInfoExtractor {
                 DeferredFileBody decryptedTempFileBody = (DeferredFileBody) body;
                 size = decryptedTempFileBody.getSize();
                 uri = getDecryptedFileProviderUri(decryptedTempFileBody, part.getMimeType());
-                isContentAvailable = true;
+                isContentAvailable = uri != null;
+                if (!isContentAvailable) {
+                    uri = Uri.EMPTY;
+                    isUnavailable = true;
+                }
             } else {
                 throw new IllegalArgumentException("Unsupported part type provided");
             }
         }
 
-        return extractAttachmentInfo(part, uri, size, isContentAvailable);
+        return extractAttachmentInfo(part, uri, size, isContentAvailable, isUnavailable);
     }
 
     @Nullable
@@ -94,6 +99,9 @@ public class AttachmentInfoExtractor {
         Uri uri;
         try {
             File file = decryptedTempFileBody.getFile();
+            if (!file.isFile()) {
+                return null;
+            }
             uri = DecryptedFileProvider.getUriForProvidedFile(
                     context, file, decryptedTempFileBody.getEncoding(), mimeType);
         } catch (IOException e) {
@@ -105,11 +113,12 @@ public class AttachmentInfoExtractor {
 
     public AttachmentViewInfo extractAttachmentInfoForDatabase(Part part) throws MessagingException {
         boolean isContentAvailable = part.getBody() != null;
-        return extractAttachmentInfo(part, Uri.EMPTY, AttachmentViewInfo.UNKNOWN_SIZE, isContentAvailable);
+        return extractAttachmentInfo(part, Uri.EMPTY, AttachmentViewInfo.UNKNOWN_SIZE, isContentAvailable, false);
     }
 
     @WorkerThread
-    private AttachmentViewInfo extractAttachmentInfo(Part part, Uri uri, long size, boolean isContentAvailable) {
+    private AttachmentViewInfo extractAttachmentInfo(Part part, Uri uri, long size, boolean isContentAvailable,
+            boolean isUnavailable) {
         boolean inlineAttachment = false;
 
         String mimeType = part.getMimeType();
@@ -129,9 +138,8 @@ public class AttachmentInfoExtractor {
             name = "noname" + ((extension != null) ? "." + extension : "");
         }
 
-        // Inline parts with a Content-Id header and a MIME type of image/* are probably components of an HTML message,
-        // not attachments.
-        if (contentDisposition != null &&
+        // Render unavailable inline images as attachment rows so the reader can show their status.
+        if (!isUnavailable && contentDisposition != null &&
                 MimeUtility.getHeaderParameter(contentDisposition, null).matches("^(?i:inline)") &&
                 part.getHeader(MimeHeader.HEADER_CONTENT_ID).length > 0 &&
                 mimeType != null && mimeType.toLowerCase(Locale.ROOT).startsWith("image/")) {
@@ -140,7 +148,8 @@ public class AttachmentInfoExtractor {
 
         long attachmentSize = extractAttachmentSize(contentDisposition, size);
 
-        return new AttachmentViewInfo(mimeType, name, attachmentSize, uri, inlineAttachment, part, isContentAvailable);
+        return new AttachmentViewInfo(mimeType, name, attachmentSize, uri, inlineAttachment, part, isContentAvailable,
+                isUnavailable);
     }
 
     @WorkerThread

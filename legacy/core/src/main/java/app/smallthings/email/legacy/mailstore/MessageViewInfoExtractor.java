@@ -197,7 +197,8 @@ public class MessageViewInfoExtractor {
         List<AttachmentViewInfo> attachmentInfos = new ArrayList<>();
         ViewableExtractedText viewable = extractViewableAndAttachments(
                 Collections.singletonList(contentPart), attachmentInfos, includePlainText, owner);
-        AttachmentResolver attachmentResolver = AttachmentResolver.createFromPart(contentPart);
+        AttachmentResolver attachmentResolver = AttachmentResolver.createFromPart(
+                attachmentInfoExtractor, contentPart, attachmentInfos);
         boolean isMessageIncomplete =
                 !message.isSet(Flag.X_DOWNLOADED_FULL) || MessageExtractor.hasMissingParts(message);
 

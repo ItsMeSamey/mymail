@@ -2,8 +2,11 @@ package app.smallthings.email.legacy.mailstore;
 
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -42,7 +45,9 @@ import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 import app.smallthings.email.legacy.logging.Log;
 import net.thunderbird.components.core.logging.testing.TestLogger;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 import org.openintents.openpgp.OpenPgpDecryptionResult;
@@ -77,6 +82,9 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     private MessageViewInfoExtractor messageViewInfoExtractor;
     private Application context;
     private AttachmentInfoExtractor attachmentInfoExtractor;
+
+    @Rule
+    public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
 
     @Before
@@ -120,6 +128,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         assertSame(annotation, result.cryptoResultAnnotation);
         assertEquals(2, result.attachments.size());
         AttachmentViewInfo unavailable = result.attachments.get(0);
+        assertTrue(unavailable.isUnavailable());
         assertSame(unavailableAttachment, unavailable.part);
         assertEquals("image.png", unavailable.displayName);
         assertEquals(17L, unavailable.size);
@@ -127,6 +136,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         assertFalse(unavailable.isContentAvailable());
         assertFalse(unavailable.inlineAttachment);
         assertSame(availableAttachmentInfo, result.attachments.get(1));
+        assertFalse(availableAttachmentInfo.isUnavailable());
         assertNull(result.attachmentResolver.getAttachmentUriForContentId("unavailable-image"));
         verify(unavailableBody).getFile();
     }
@@ -153,9 +163,29 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         assertEquals("", result.text);
         assertEquals(1, result.attachments.size());
         AttachmentViewInfo attachment = result.attachments.get(0);
+        assertTrue(attachment.isUnavailable());
         assertEquals("file.bin", attachment.displayName);
         assertEquals(Uri.EMPTY, attachment.internalUri);
         assertFalse(attachment.isContentAvailable());
+    }
+
+    @Test
+    public void missingPreviouslyExportedFileHasNoUsableUriAndKeepsItsSize() throws Exception {
+        File backingFile = temporaryFolder.newFile();
+        DeferredFileBody body = new DeferredFileBody(() -> backingFile, "8bit");
+        try (OutputStream output = body.getOutputStream()) {
+            output.write(new byte[] { 1, 2, 3, 4 });
+        }
+        assertSame(backingFile, body.getFile());
+        Files.delete(backingFile.toPath());
+
+        AttachmentViewInfo attachment = attachmentInfoExtractor.extractAttachmentInfo(
+                new MimeBodyPart(body, "application/octet-stream"));
+
+        assertTrue(attachment.isUnavailable());
+        assertFalse(attachment.isContentAvailable());
+        assertEquals(Uri.EMPTY, attachment.internalUri);
+        assertEquals(4L, attachment.size);
     }
 
     @Test

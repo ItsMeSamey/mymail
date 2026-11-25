@@ -24,7 +24,7 @@ internal val appCommonFeatureAccountModule = module {
         )
     }
 
-    factory<AccountRepository> {
+    single<AccountRepository> {
         DefaultAccountRepository(
             accountManager = get<DefaultLegacyAccountManager>(),
         )
@@ -42,6 +42,7 @@ internal val appCommonFeatureAccountModule = module {
             avatarImageRepository = get(),
             messageStoreManager = get(),
             mailSyncWorkerManager = get(),
+            backgroundAccountRemover = get(),
             logger = get(),
             removalGate = getOrNull(),
         )

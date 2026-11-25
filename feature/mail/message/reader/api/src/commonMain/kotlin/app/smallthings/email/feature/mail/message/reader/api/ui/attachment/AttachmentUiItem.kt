@@ -9,6 +9,7 @@ sealed interface AttachmentUiItem<out TPart> {
     val part: TPart?
     val downloaded: Boolean
     val encrypted: Boolean
+    val isUnavailable: Boolean get() = false
 
     data class RemoteImage<out TPart>(
         override val id: AttachmentUri,
@@ -55,6 +56,19 @@ sealed interface AttachmentUiItem<out TPart> {
         override val downloaded: Boolean = false,
         override val encrypted: Boolean = false,
     ) : AttachmentUiItem<TPart>
+
+    data class Unavailable<out TPart>(
+        override val id: AttachmentUri,
+        override val filename: String?,
+        override val formattedSize: String,
+        override val size: Long,
+        override val mimeType: String?,
+        override val part: TPart?,
+        override val encrypted: Boolean,
+    ) : AttachmentUiItem<TPart> {
+        override val downloaded = false
+        override val isUnavailable = true
+    }
 }
 
 @JvmInline

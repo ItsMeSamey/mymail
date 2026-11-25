@@ -1,6 +1,7 @@
 package app.smallthings.email.app.common.feature.account
 
 import android.content.Context
+import java.util.UUID
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.settings.api.BackgroundAccountRemover
@@ -13,11 +14,17 @@ class DefaultBackgroundAccountRemover(
     private val accountManager: LegacyAccountManager,
 ) : BackgroundAccountRemover {
     override fun removeAccountAsync(accountId: AccountId) {
-        val account = accountManager.findById(accountId) ?: return
-        if (account.isFinishedSetup) {
-            accountManager.updateSync(accountId) { it.copy(isFinishedSetup = false) }
-        }
+        val account = accountManager.updateSync(accountId) {
+            if (it.isFinishedSetup || it.removalId == null) {
+                it.copy(isFinishedSetup = false, removalId = UUID.randomUUID().toString())
+            } else {
+                it
+            }
+        } ?: return
+        resumeAccountRemovalAsync(accountId, account.removalId)
+    }
 
-        AccountRemoverWorker.enqueueRemoveAccountWorker(context, accountId)
+    override fun resumeAccountRemovalAsync(accountId: AccountId, removalId: String?) {
+        AccountRemoverWorker.enqueueRemoveAccountWorker(context, accountId, removalId)
     }
 }

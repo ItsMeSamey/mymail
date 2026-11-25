@@ -8,6 +8,7 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.job.MailSyncWorkerManager
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.preferences.UnifiedInboxConfigurator
+import java.util.UUID
 import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.runBlocking
 import net.thunderbird.components.core.logging.Logger
@@ -16,6 +17,7 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountRepository
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
+import app.smallthings.email.feature.account.settings.api.BackgroundAccountRemover
 
 private const val TAG = "AccountRemover"
 
@@ -33,19 +35,31 @@ class AccountRemover(
     private val avatarImageRepository: AvatarImageRepository,
     private val messageStoreManager: MessageStoreManager,
     private val mailSyncWorkerManager: MailSyncWorkerManager,
+    private val backgroundAccountRemover: BackgroundAccountRemover,
     private val logger: Logger,
     private val removalGate: AccountRemovalGate? = null,
 ) {
 
+    /** Explicit synchronous removal of the current account. */
     fun removeAccount(accountId: AccountId) {
-        val gate = removalGate
-        if (gate == null) {
-            removeAccountData(accountId)
-        } else {
-            gate.remove(accountId.toString()) { removeAccountData(accountId) }
+        synchronized(accountRepository) {
+            accountManager.findById(accountId)?.let(::retireAccount)
         }
-        // A retry can arrive after the account was already deleted. Wait for the exact
-        // work cancellation outside both the retirement gate and the scheduler monitor.
+        cancelMailSyncIfMissing(accountId)
+    }
+
+    fun removeAccountIfOwned(accountId: AccountId, removalId: String?) {
+        // The singleton repository serializes deletion, including calls through DeleteAccount.
+        // Keep the account published until all destructive UUID-scoped actions have finished.
+        synchronized(accountRepository) {
+            removeIfOwned(accountId, removalId)
+        }
+        cancelMailSyncIfMissing(accountId)
+    }
+
+    private fun cancelMailSyncIfMissing(accountId: AccountId) {
+        // A retry can arrive after deletion. Wait for this account's cancellation
+        // outside the repository, retirement, and scheduler locks.
         try {
             mailSyncWorkerManager.cancelMailSyncIfMissing(accountId)?.result?.get()
         } catch (failure: ExecutionException) {
@@ -53,13 +67,34 @@ class AccountRemover(
         }
     }
 
-    private fun removeAccountData(accountId: AccountId) {
-        val account = accountManager.findById(accountId)
-        if (account == null) {
-            logger.warn(TAG) { "Can't remove account with UUID $accountId because it doesn't exist." }
+    private fun removeIfOwned(accountId: AccountId, removalId: String?) {
+        val account = accountManager.findById(accountId) ?: return
+        if (account.isFinishedSetup || account.removalId != removalId) return
+        if (removalId == null) {
+            // UUID-only work predates ownership tickets. Issue fresh work without entering retirement.
+            val ticket = UUID.randomUUID().toString()
+            val claimed = accountManager.updateSync(accountId) {
+                if (!it.isFinishedSetup && it.removalId == null) it.copy(removalId = ticket) else it
+            }
+            if (claimed?.removalId == ticket) {
+                backgroundAccountRemover.resumeAccountRemovalAsync(accountId, ticket)
+            }
             return
         }
+        retireAccount(account)
+    }
 
+    private fun retireAccount(account: LegacyAccount) {
+        val gate = removalGate
+        if (gate == null) {
+            removeAccountData(account)
+        } else {
+            gate.remove(account.id.toString()) { removeAccountData(account) }
+        }
+    }
+
+    private fun removeAccountData(account: LegacyAccount) {
+        val accountId = account.id
         logger.verbose(TAG) { "Removing account '$accountId'…" }
 
         removeLocalStore(accountId)
@@ -67,11 +102,10 @@ class AccountRemover(
         messagingController.deleteAccount(accountId)
         removeBackend(accountId)
 
-        accountRepository.delete(accountId)
         removeAvatar(accountId)
-
         removeCertificates(account)
-        Core.setServicesEnabled()
+        accountRepository.delete(accountId)
+        Core.reconcileComponentsAfterRemoval()
         unifiedInboxConfigurator.configureUnifiedInbox()
 
         logger.verbose(TAG) { "Finished removing account '$accountId'." }
