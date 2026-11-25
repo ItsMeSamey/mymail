@@ -98,19 +98,27 @@ class ComposeRecipientRecoveryTest {
                     }
 
                     val detail = owner.getString(R.string.compose_error_incomplete_recipient)
+                    fun inlineErrorIsFullyVisible(): Boolean {
+                        val label = errorRecoveryLabel(root, detail) ?: return false
+                        val bounds = Rect()
+                        return label.getLocalVisibleRect(bounds) && bounds.height() == label.height
+                    }
+                    fun assertFocusedError(field: RecipientSelectView, description: String) {
+                        val focused = field.hasFocus()
+                        val visible = errorRecoveryVisible(field)
+                        val inlineVisible = inlineErrorIsFullyVisible()
+                        check(focused && visible && inlineVisible) {
+                            "$description (editorFocused=$focused, editorVisible=$visible, inlineVisible=$inlineVisible, " +
+                                "subjectFocused=${subject.hasFocus()}, bodyFocused=${body.hasFocus()})"
+                        }
+                        val node = field.createAccessibilityNodeInfo()
+                        check(node.isFocused && node.isContentInvalid && node.error?.toString() == detail)
+                    }
                     fun awaitVisibleError(field: RecipientSelectView, description: String) {
                         errorRecoveryWait(description) {
-                            capture.onMain {
-                                val label = errorRecoveryLabel(root, detail)
-                                val bounds = Rect()
-                                field.hasFocus() && errorRecoveryVisible(field) &&
-                                    label?.getLocalVisibleRect(bounds) == true && bounds.height() == label.height
-                            }
+                            capture.onMain { field.hasFocus() && errorRecoveryVisible(field) && inlineErrorIsFullyVisible() }
                         }
-                        capture.onMain {
-                            val node = field.createAccessibilityNodeInfo()
-                            check(node.isFocused && node.isContentInvalid && node.error?.toString() == detail)
-                        }
+                        capture.onMain { assertFocusedError(field, description) }
                     }
                     awaitVisibleError(to, "focused visible To validation")
                     capture.onMain {
@@ -159,13 +167,16 @@ class ComposeRecipientRecoveryTest {
                     }
                     awaitVisibleError(replyTo, "focused visible Reply-To validation")
                     capture.onMain {
-                        errorRecoveryTap(owner, subject)
-                        check(subject.hasFocus() && replyTo.hasUncompletedText() && replyTo.error?.toString() == detail)
+                        // Move focus through a different editor so the previous Subject tap cannot select a word.
+                        errorRecoveryTap(owner, body)
+                        check(body.hasFocus() && replyTo.hasUncompletedText() && replyTo.error?.toString() == detail)
+                        check(subject.selectionStart == subject.selectionEnd && body.selectionStart == body.selectionEnd)
                         errorRecoveryTap(owner, owner.findViewById(R.id.send))
                     }
                     awaitVisibleError(replyTo, "repeated Reply-To error revealed again")
                     capture.captureActivity(owner, "compose-reply-to-repeated-error")
                     capture.onMain {
+                        assertFocusedError(replyTo, "Repeated Reply-To validation lost its editor or inline error after capture")
                         withRecoveryEditor(owner, replyTo) { input, _ ->
                             check(input.setSelection(0, replyTo.length()))
                             check(input.commitText(REPLY_TO, 1))
