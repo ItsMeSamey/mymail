@@ -13,6 +13,7 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.job.LegacyMailJobManager
 import net.thunderbird.components.core.logging.testing.TestLogger
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
@@ -21,7 +22,14 @@ import app.smallthings.email.feature.notification.NotificationVibration
 import app.smallthings.email.feature.notification.VibratePattern
 import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.notification.NotificationChannelManager
+import app.smallthings.email.legacy.notification.NotificationController
+import app.smallthings.email.legacy.ui.settings.settingsUiModule
+import java.util.concurrent.ExecutorService
+import net.thunderbird.components.core.logging.Logger
 import org.junit.Test
+import org.koin.core.qualifier.named
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
@@ -156,6 +164,68 @@ class AccountSettingsDataStoreTest {
         assertThat(scheduledAccount).isNotNull().all {
             prop(LegacyAccount::automaticCheckIntervalMinutes).isEqualTo(30)
             prop(LegacyAccount::lastSyncTime).isEqualTo(LAST_SYNC_TIME)
+        }
+    }
+
+    @Test
+    fun `the settings factory defers and retries scheduler resolution after saving`() {
+        var schedulerResolutions = 0
+        val dependencies = module {
+            single<LegacyAccountManager> { accountManager }
+            single<ExecutorService>(named("SaveSettingsExecutorService")) { DirectExecutorService() }
+            single { notificationChannels }
+            single<NotificationController> { mock() }
+            single { messagingController }
+            single<Logger> { TestLogger() }
+            single {
+                schedulerResolutions++
+                val interval = accountManager.findById(account.id)?.automaticCheckIntervalMinutes
+                if (schedulerResolutions == 1) {
+                    assertThat(interval).isEqualTo(30)
+                    error("Simulated scheduler resolution failure")
+                }
+                assertThat(interval).isEqualTo(45)
+                // Simulate an independent account change during the first successful scheduler resolution.
+                accountManager.updateSync(account.id) { it.copy(automaticCheckIntervalMinutes = 60) }
+                jobManager
+            }
+        }
+        val app = koinApplication { modules(settingsUiModule, dependencies) }
+        try {
+            val dataStore = app.koin.get<AccountSettingsDataStoreFactory>().create(account)
+            val initial = dataStore.getString("account_check_frequency", null)
+            assertThat(initial).isEqualTo(account.automaticCheckIntervalMinutes.toString())
+            assertThat(schedulerResolutions).isEqualTo(0)
+
+            dataStore.putString("account_check_frequency", initial)
+            assertThat(schedulerResolutions).isEqualTo(0)
+
+            accountManager.failingSaveCount = 1
+            dataStore.putString("account_check_frequency", "30")
+            assertThat(accountManager.findById(account.id)?.automaticCheckIntervalMinutes)
+                .isEqualTo(account.automaticCheckIntervalMinutes)
+            assertThat(schedulerResolutions).isEqualTo(0)
+            assertThat(scheduledAccount).isNull()
+
+            dataStore.putBoolean("subscribed_folders_only", true)
+
+            assertThat(schedulerResolutions).isEqualTo(1)
+            assertThat(accountManager.findById(account.id)?.automaticCheckIntervalMinutes).isEqualTo(30)
+            assertThat(storedSubscribedFoldersOnlyOnRefresh).isNotNull().isTrue()
+            assertThat(scheduledAccount).isNull()
+
+            // A later save must retry scheduling using the current account, without replaying earlier edits.
+            accountManager.updateSync(account.id) { it.copy(automaticCheckIntervalMinutes = 45) }
+            dataStore.putBoolean("always_show_cc_bcc", true)
+
+            assertThat(schedulerResolutions).isEqualTo(2)
+            val savedAccount = requireNotNull(accountManager.findById(account.id))
+            assertThat(savedAccount.automaticCheckIntervalMinutes).isEqualTo(60)
+            assertThat(scheduledAccount).isEqualTo(savedAccount)
+            verify(jobManager).scheduleMailSync(savedAccount)
+            verify(messagingController).refreshFolderList(account.id)
+        } finally {
+            app.close()
         }
     }
 
