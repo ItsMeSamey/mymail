@@ -287,6 +287,46 @@ class RetrieveMessageListOperationsTest : RobolectricTest() {
     }
 
     @Test
+    fun `tied date cannot select an unstarred representative for a starred query`() {
+        val folder = sqliteDatabase.createFolder()
+        val unstarred = sqliteDatabase.createMessage(folder, uid = "unstarred", date = 2L, flagged = false)
+        val root = sqliteDatabase.createThread(unstarred)
+        val starred = sqliteDatabase.createMessage(folder, uid = "starred", date = 2L, flagged = true)
+        sqliteDatabase.createThread(starred, root = root)
+
+        val result = retrieveMessageListOperations.getThreadedMessages(
+            "messages.flagged = ?", arrayOf("1"), "date DESC, id DESC",
+        ) { row ->
+            assertThat(row.isStarred).isTrue()
+            assertThat(row.threadCount).isEqualTo(1)
+            row.id
+        }
+
+        assertThat(result).containsExactly(starred)
+    }
+
+    @Test
+    fun `thread search chooses the highest matching ID at the latest date and keeps date ordering`() {
+        val folder = sqliteDatabase.createFolder()
+        val first = sqliteDatabase.createMessage(folder, uid = "first", subject = "match first", date = 3L)
+        val root = sqliteDatabase.createThread(first)
+        val last = sqliteDatabase.createMessage(folder, uid = "last", subject = "match last", date = 3L)
+        sqliteDatabase.createThread(last, root = root)
+        val excluded = sqliteDatabase.createMessage(folder, uid = "other", subject = "other", date = 3L)
+        sqliteDatabase.createThread(excluded, root = root)
+        val older = sqliteDatabase.createMessage(folder, uid = "older", subject = "match older", date = 2L)
+        sqliteDatabase.createThread(older, root = root)
+        val newerThread = sqliteDatabase.createMessage(folder, uid = "new", subject = "match new", date = 4L)
+        sqliteDatabase.createThread(newerThread)
+
+        val result = retrieveMessageListOperations.getThreadedMessages(
+            "messages.subject LIKE ?", arrayOf("match%"), "date DESC, id DESC",
+        ) { row -> row.id to row.threadCount }
+
+        assertThat(result).containsExactly(newerThread to 1, last to 3)
+    }
+
+    @Test
     fun `getThreadedMessages() should return 'unread' when at least one message in thread is marked as unread`() {
         val folderId = sqliteDatabase.createFolder()
         val messageId1 = sqliteDatabase.createMessage(folderId, uid = "uid1", read = true)
