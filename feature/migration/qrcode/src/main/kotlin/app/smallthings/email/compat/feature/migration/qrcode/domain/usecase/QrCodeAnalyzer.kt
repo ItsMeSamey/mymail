@@ -22,21 +22,21 @@ internal class QrCodeAnalyzer(
     private val qrCodeReader = QRCodeMultiReader()
 
     override fun analyze(image: ImageProxy) {
-        val plane = image.planes[0]
-        val buffer = plane.buffer
-        val data = ByteArray(buffer.remaining()).also { buffer.get(it) }
+        image.use {
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val data = ByteArray(buffer.remaining()).also { buffer.get(it) }
 
-        val height = image.height
-        val width = image.width
-        val dataWidth = width + ((plane.rowStride - plane.pixelStride * width) / plane.pixelStride)
-        val luminanceSource = PlanarYUVLuminanceSource(data, dataWidth, height, 0, 0, width, height, false)
+            val height = image.height
+            val width = image.width
+            val dataWidth = width + ((plane.rowStride - plane.pixelStride * width) / plane.pixelStride)
+            val luminanceSource = PlanarYUVLuminanceSource(data, dataWidth, height, 0, 0, width, height, false)
 
-        val results = decodeSource(luminanceSource)
-        for (result in results) {
-            qrCodeListener(result)
+            val results = decodeSource(luminanceSource)
+            for (result in results) {
+                qrCodeListener(result)
+            }
         }
-
-        image.close()
     }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
