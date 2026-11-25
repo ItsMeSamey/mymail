@@ -4,18 +4,30 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceDataStore
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceViewHolder
 import androidx.appcompat.app.AppCompatActivity
+import app.smallthings.email.core.preference.AppTheme
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+import java.time.Duration
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.After
@@ -29,7 +41,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeDropdown
+import smallthingz.ui.components.NativeSegmentedChoice
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.components.NativeToggleRow
@@ -343,6 +357,122 @@ class NativeSettingsPreferencesTest {
             assertNull(shadowOf(controller.get()).nextStartedActivity)
             assertEquals(0, host.performClickCalls)
             content.removeView(host)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun adaptiveThemeDropdownCommitsOnlyAcceptedChoicesAndRetiresOnResizeAndDetach() {
+        val state = MutableStateFlow(DisplayCoreSettings(appTheme = AppTheme.DARK))
+        val settings = object : DisplayCoreSettingsPreferenceManager {
+            override fun getConfig() = state.value
+            override fun getConfigFlow() = state
+            override fun save(config: DisplayCoreSettings) { state.value = config }
+            override fun reloadImported(keys: Set<DisplayCoreSettingKey>) = Unit
+        }
+        val writes = mutableListOf<String>()
+        val requests = mutableListOf<String>()
+        var accept = false
+        val frame = Duration.ofMillis(16)
+        val wasPaused = ShadowChoreographer.isPaused()
+        val oldDelay = ShadowChoreographer.getFrameDelay()
+        startKoin { modules(module { single<DisplayCoreSettingsPreferenceManager> { settings } }) }
+        try {
+            val pref = ApplicationThemePreference(context()).apply {
+                key = "theme"
+                preferenceDataStore = object : PreferenceDataStore() {
+                    override fun putString(key: String, value: String?) {
+                        check(key == "theme" && value == "light")
+                        writes += value
+                        settings.save(state.value.copy(appTheme = AppTheme.LIGHT))
+                    }
+                    override fun getString(key: String, defValue: String?) =
+                        if (state.value.appTheme == AppTheme.DARK) "dark" else "light"
+                }
+                onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, value ->
+                    requests += value as String
+                    accept
+                }
+            }
+            PreferenceManager(context()).createPreferenceScreen(context()).addPreference(pref)
+            val holder = bind(pref)
+            val row = holder.itemView
+            val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
+            val owner = checkNotNull(dropdownOwner)
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(frame)
+            fun await(reason: String, ready: () -> Boolean) {
+                repeat(60) {
+                    if (ready()) return
+                    shadowOf(Looper.getMainLooper()).idleFor(frame)
+                }
+                check(ready()) { reason }
+            }
+            fun resize(dp: Int) {
+                row.layoutParams = row.layoutParams.apply { width = (dp * row.resources.displayMetrics.density).toInt() }
+                await("row resized to ${dp}dp") { row.width == row.layoutParams.width && !row.isLayoutRequested }
+            }
+            fun trigger() = descendants(row).filterIsInstance<NativeDropdown<*>>().single { it.isShown }
+            fun options(): List<NativeDropdown<*>> {
+                check(trigger().performClick())
+                fun visible() = descendants(window).filterIsInstance<NativeDropdown<*>>().filter {
+                    it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
+                        it.createAccessibilityNodeInfo().contentDescription?.toString() in setOf("Auto", "Light", "Dark")
+                }.toList()
+                await("three actionable options") { visible().size == 3 }
+                return visible()
+            }
+            fun light(rows: List<NativeDropdown<*>>) = rows.single { it.createAccessibilityNodeInfo().contentDescription == "Light" }
+
+            resize(224)
+            val hiddenChoices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
+            assertFalse(hiddenChoices.isShown)
+            assertTrue(light(options()).performClick())
+            await("vetoed choice dismissed") { !owner.isExpanded }
+            assertEquals(listOf("light"), requests)
+            assertTrue(writes.isEmpty())
+            val next = options()
+            assertEquals("Dark", next.single { it.isSelected }.createAccessibilityNodeInfo().contentDescription)
+            accept = true
+            assertTrue(light(next).performClick())
+            await("committed Light") { !owner.isExpanded && settings.getConfig().appTheme == AppTheme.LIGHT }
+            assertTrue(trigger().requestFocusFromTouch())
+            val previous = options()
+            val stale = light(previous)
+            assertTrue(stale.isSelected)
+            resize(360)
+            assertFalse(owner.isExpanded)
+            assertFalse(stale.isAttachedToWindow)
+            assertFalse(stale.performClick())
+            assertTrue(hiddenChoices.isShown)
+            assertTrue(hiddenChoices.hasFocus())
+            assertEquals("LIGHT", hiddenChoices.selectedId)
+            assertTrue((0 until hiddenChoices.childCount).map { hiddenChoices.getChildAt(it).top }.distinct().size == 1)
+            val dormantChip = hiddenChoices.getChildAt(0)
+            dormantChip.isPressed = true
+            resize(224)
+            assertFalse(dormantChip.isPressed)
+            dormantChip.performClick()
+            assertEquals(listOf("light", "light"), requests)
+            val other = View(context()).apply { isFocusableInTouchMode = true }
+            window.addView(other, FrameLayout.LayoutParams(1, 1))
+            assertTrue(other.requestFocusFromTouch())
+            options()
+            resize(360)
+            assertTrue(other.isFocused)
+            resize(224)
+            val last = light(options())
+            window.removeView(row)
+            assertFalse(owner.isExpanded)
+            assertFalse(last.isAttachedToWindow)
+            assertFalse(last.performClick())
+            assertEquals(listOf("light", "light"), requests)
+            assertEquals(listOf("light"), writes)
+        } finally {
+            controller.get().setContentView(FrameLayout(context()))
+            ShadowChoreographer.setFrameDelay(oldDelay)
+            ShadowChoreographer.setPaused(wasPaused)
+            stopKoin()
         }
     }
 

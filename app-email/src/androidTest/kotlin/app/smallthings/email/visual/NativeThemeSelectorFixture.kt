@@ -9,9 +9,11 @@ import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ThemeProvider
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.legacy.ui.settings.general.ApplicationThemePreference
+import app.smallthings.email.legacy.ui.settings.general.bindReverbDropdownOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +37,8 @@ internal class NativeThemeSelectorFixture(context: Context, dark: Boolean) : Aut
     }
     // Do not call init(): it would change the process-wide AppCompat night mode.
     private val theme = ThemeManager(context, koin.get<ThemeProvider>(), settings, scope)
+    private var dropdowns: ReverbDropdownOwner? = null
+    val requestedModes = mutableListOf<String>()
     private var root: View? = null
     private var closed = false
 
@@ -60,10 +64,17 @@ internal class NativeThemeSelectorFixture(context: Context, dark: Boolean) : Aut
         val preference = ApplicationThemePreference(context).apply {
             key = "visual-capture-theme"
             isPersistent = false
-            onPreferenceChangeListener = androidx.preference.Preference.OnPreferenceChangeListener { _, _ -> false }
+            onPreferenceChangeListener = androidx.preference.Preference.OnPreferenceChangeListener { _, value ->
+                requestedModes += value as String
+                false
+            }
         }
         val view = LayoutInflater.from(context).inflate(preference.layoutResource, parent, false)
-        preference.onBindViewHolder(PreferenceViewHolder.createInstanceForTests(view))
+        val owner = ReverbDropdownOwner(parent)
+        dropdowns = owner
+        val holder = PreferenceViewHolder.createInstanceForTests(view)
+        bindReverbDropdownOwner(holder, owner)
+        preference.onBindViewHolder(holder)
         root = view
         return view
     }
@@ -92,6 +103,7 @@ internal class NativeThemeSelectorFixture(context: Context, dark: Boolean) : Aut
         try {
             attempt { assertUnchanged() }
             attempt { root?.let(::closeChildren) }
+            attempt { dropdowns?.close() }
         } finally {
             attempt { koin.declare<DisplayCoreSettingsPreferenceManager>(originalSettings, allowOverride = true) }
             attempt { koin.declare<ThemeManager>(originalTheme, allowOverride = true) }
