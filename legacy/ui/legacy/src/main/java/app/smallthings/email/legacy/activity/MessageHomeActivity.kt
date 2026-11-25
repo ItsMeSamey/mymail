@@ -1583,7 +1583,6 @@ open class MessageHomeActivity :
         val drawer = navigationDrawer ?: return
         val accountId = account?.id ?: return Unit.also {
             logger.warn(TAG) { "The account property is null. Skipping drawer configuration. " }
-            logger.verbose(TAG) { "drawer = $drawer, localSearch = $search" }
         }
         drawer.selectAccount(accountId)
 

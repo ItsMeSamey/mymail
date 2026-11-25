@@ -24,7 +24,7 @@ class MessageListViewModel(
     }
 
     fun loadMessageList(config: MessageListConfig, forceUpdate: Boolean = false) {
-        logger.debug(TAG) { "loadMessageList() called with: config = $config, forceUpdate = $forceUpdate" }
+        logger.debug(TAG) { "Loading message list, forceUpdate = $forceUpdate" }
         if (!forceUpdate && currentMessageListLiveData?.config == config) return
 
         removeCurrentMessageListLiveData()
