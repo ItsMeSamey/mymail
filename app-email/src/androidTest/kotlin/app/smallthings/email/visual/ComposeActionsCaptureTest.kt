@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.AsyncTask
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
@@ -13,12 +14,16 @@ import android.view.inspector.WindowInspector
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.R
@@ -28,6 +33,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.text.view.ParagraphView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -46,7 +52,7 @@ class ComposeActionsCaptureTest {
         check(!args.getString("visualSourceRevision").isNullOrBlank())
         val id = checkNotNull(args.getString("visualFixture"))
         val action = when (id) {
-            "compose-reply" -> MessageCompose.ACTION_REPLY
+            "compose-reply", "compose-source-recovery" -> MessageCompose.ACTION_REPLY
             "compose-reply-all" -> MessageCompose.ACTION_REPLY_ALL
             "compose-forward" -> MessageCompose.ACTION_FORWARD
             "compose-attachment" -> MessageCompose.ACTION_FORWARD_AS_ATTACHMENT
@@ -66,7 +72,22 @@ class ComposeActionsCaptureTest {
                 val intent = Intent(context, MessageCompose::class.java).setAction(action)
                     .putExtra(MessageCompose.EXTRA_ACCOUNT, session.accountId.toString()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (action != MessageCompose.ACTION_COMPOSE) {
-                    val sourceUid = if (id == "compose-reply-all") "02-many-recipients" else "07-localpart-exceeds-length-limit"
+                    val sourceUid = when (id) {
+                        "compose-reply-all" -> "02-many-recipients"
+                        "compose-source-recovery" -> {
+                            session.assertOwnedAccountsOnly()
+                            val koin = GlobalContext.get()
+                            val store = koin.get<LocalStoreProvider>().getInstance(session.accountId)
+                            val drafts = store.getFolder("drafts").apply { open() }
+                            check(drafts.serverId == "drafts" && drafts.databaseId > 0 && drafts.getMessages(false).isEmpty())
+                            checkNotNull(koin.get<LegacyAccountManager>().updateSync(session.accountId) { it.copy(draftsFolderId = drafts.databaseId) })
+                            val missing = "qa-source-intentionally-absent"
+                            val inbox = store.getFolder("inbox").apply { open() }
+                            check(inbox.getMessages(false).none { it.uid == missing })
+                            missing
+                        }
+                        else -> "07-localpart-exceeds-length-limit"
+                    }
                     val ref = MessageReference(session.accountId, session.inboxFolderId, sourceUid)
                     intent.putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, ref.toIdentityString())
                 }
@@ -81,6 +102,7 @@ class ComposeActionsCaptureTest {
                         decor.descendants.filterIsInstance<EditText>().forEach { it.isCursorVisible = false }
                     }
                     when (id) {
+                        "compose-source-recovery" -> sourceRecovery(host, capture, session, subject, body)
                         "compose-recipients", "compose-draft-dialog" -> {
                             capture.onMain {
                                 IsolatedVisualDisplay.beforeLocalInput(host, decor)
@@ -188,6 +210,92 @@ class ComposeActionsCaptureTest {
                 pm.setComponentEnabledSetting(component, initial, PackageManager.DONT_KILL_APP)
             }
         }
+    }
+
+    private fun sourceRecovery(host: MessageCompose, capture: WindowCapture, session: HomeOverviewVisualFixtures.Session,
+        subject: EditText, body: EditText) {
+        val decor = host.window.decorView
+        val authoredSubject = "Authored subject stays"
+        val authoredBody = "Authored body stays after source recovery."
+        val missingRef = checkNotNull(host.intent.getStringExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE))
+        val koin = GlobalContext.get()
+        val store = koin.get<LocalStoreProvider>().getInstance(session.accountId)
+        val inbox = store.getFolder("inbox").apply { open() }
+        val drafts = store.getFolder("drafts").apply { open() }
+        val outbox = store.getFolder(koin.get<OutboxFolderManager>().getOutboxFolderIdSync(session.accountId)).apply { open() }
+        fun unchangedMail() {
+            session.assertOwnedAccountsOnly()
+            check(inbox.getMessages(false).map { it.uid }.toSet() == HomeOverviewVisualFixtures.expectedInboxMessageIds)
+            check(drafts.getMessages(false).isEmpty() && outbox.getMessages(false).isEmpty() && store.pendingCommands.isEmpty())
+        }
+        unchangedMail()
+        val failed = MessageCompose::class.java.getDeclaredField("sourceFailed").apply { isAccessible = true }
+        val loader = MessageCompose::class.java.getDeclaredField("messageLoaderHelper").apply { isAccessible = true }
+        fun awaitFailure(previous: Any? = null): Any = awaitValue("local missing source callback") { capture.onMain {
+            IsolatedVisualDisplay.checkActivity(host)
+            loader.get(host)?.takeIf { it !== previous && failed.getBoolean(host) && decor.hasWindowFocus() }
+        } }
+        val firstLoader = awaitFailure()
+        capture.onMain {
+            IsolatedVisualDisplay.beforeLocalInput(host, decor)
+            subject.setText(authoredSubject)
+            body.setText(authoredBody)
+        }
+        fun retained() = capture.onMain {
+            check(subject.text.toString() == authoredSubject && body.text.toString() == authoredBody)
+        }
+        fun openRecovery(): NativeActionSheet {
+            val clicker = HomeControlsInteractionTest()
+            clicker.clickLabel(host, decor, host.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description), capture)
+            val overflow = secondary(host, capture)
+            clicker.clickLabel(host, overflow, host.getString(R.string.save_draft_action), capture)
+            return awaitValue("original source recovery sheet") { capture.onMain {
+                val window = WindowInspector.getGlobalWindowViews().singleOrNull { v ->
+                    v !== decor && v.hasWindowFocus() && v.isAttachedToWindow && v.context.packageName == host.packageName &&
+                        v.display?.displayId == host.display?.displayId && v.findViewTreeOnBackPressedDispatcherOwner() is NativeActionSheet
+                } ?: return@onMain null
+                val sheet = window.findViewTreeOnBackPressedDispatcherOwner() as NativeActionSheet
+                val anchor = NativeActionSheet::class.java.getDeclaredField("anchor").apply { isAccessible = true }
+                check(anchor.get(sheet) === decor && sheet.window?.decorView === window)
+                sheet.takeIf { it.isShowing && it.acceptsContentActions && sheet.hasCurrentWindowFocus }
+            } }
+        }
+        val first = openRecovery()
+        val window = checkNotNull(first.window).decorView as ViewGroup
+        val title = host.getString(R.string.compose_source_unavailable)
+        val details = host.getString(R.string.compose_source_recovery_details)
+        val retry = host.getString(R.string.messageview_decrypt_retry)
+        val asNew = host.getString(R.string.compose_continue_as_new)
+        awaitValue("recovery explanation and both actions") { capture.onMain {
+            val labels = window.descendants.filterIsInstance<ParagraphView>().filter { it.isShown }.toList()
+            if (!listOf(title, details, retry, asNew).all { name -> labels.any { it.getText() == name } }) return@onMain null
+            val paragraph = labels.single { it.getText() == details }
+            val actual = Rect().also { check(paragraph.getGlobalVisibleRect(it)) }
+            val bounds = Rect().also { check(window.getGlobalVisibleRect(it)) }
+            check(actual.left > bounds.left && actual.right < bounds.right)
+            check(actual.height() == paragraph.height && paragraph.baseline > 0 && paragraph.height > 2 * paragraph.baseline)
+            true
+        } }
+        capture.captureDialog(host, first, "compose-source-recovery")
+        dismiss(host, window, capture)
+        retained()
+        check(host.intent.getStringExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE) == missingRef)
+        unchangedMail()
+        val second = openRecovery()
+        HomeControlsInteractionTest().clickLabel(host, checkNotNull(second.window).decorView, retry, capture)
+        awaitFailure(firstLoader)
+        retained()
+        unchangedMail()
+        val third = openRecovery()
+        HomeControlsInteractionTest().clickLabel(host, checkNotNull(third.window).decorView, asNew, capture)
+        awaitValue("independent unsent composition") { capture.onMain {
+            true.takeIf { !third.isShowing && decor.hasWindowFocus() && host.intent.action == MessageCompose.ACTION_COMPOSE &&
+                !host.intent.hasExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE) &&
+                listOf(R.id.to, R.id.cc).all { host.findViewById<RecipientSelectView>(it).objects.isEmpty() } }
+        } }
+        retained()
+        unchangedMail()
+        ins.sendStatus(0, Bundle().apply { putString("emailSourceRecovery", "back,retry,continue,authored-text-retained,no-mail-write") })
     }
 
     @Suppress("DEPRECATION")
