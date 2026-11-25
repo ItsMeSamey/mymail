@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -18,8 +19,10 @@ import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import com.bumptech.glide.request.Request
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
@@ -28,8 +31,10 @@ import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -88,6 +93,81 @@ internal class NativeAvatarPhotoRequestTest {
             assertEquals(large to large, requestSize(reattached))
         } finally {
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun loadedPhotoPixelsAndRequestSurviveTintOnlyRebind() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val file = File.createTempFile("avatar-pixels-", ".png", activity.cacheDir)
+        try {
+            val colors = IntArray(16 * 16) { if (it % 16 < 8) Color.BLUE else Color.YELLOW }
+            val bitmap = Bitmap.createBitmap(colors, 16, 16, Bitmap.Config.ARGB_8888)
+            try {
+                file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+
+            val photo = Avatar.Image(AccountIdFactory.create(), Uri.fromFile(file).toString())
+            val avatar = NativeAvatarView(activity)
+            fun bind(tint: Int) {
+                avatar.bind(photo, Color.BLACK, AvatarSize.MEDIUM, colors = AvatarColors(Color.WHITE, tint))
+            }
+            bind(Color.RED)
+            activity.setContentView(FrameLayout(activity).apply { addView(avatar) })
+            controller.visible()
+
+            val image = (avatar.getChildAt(0) as ViewGroup).getChildAt(0) as ImageView
+            val target = DrawableImageViewTarget(image)
+            val request = requireNotNull(target.request)
+            val main = shadowOf(Looper.getMainLooper())
+            // Glide decodes the file on its worker and delivers to this view on the paused main looper.
+            for (attempt in 1..500) {
+                main.idleFor(16, TimeUnit.MILLISECONDS)
+                if (request.isComplete && image.width > 0 && image.height > 0) break
+                Thread.sleep(10)
+            }
+            assertTrue(
+                request.isComplete && image.width > 0 && image.height > 0,
+                "Local PNG did not reach the laid-out target",
+            )
+            val drawable = requireNotNull(image.drawable)
+            val before = imagePixels(image)
+            val middleRow = image.height / 2 * image.width
+            assertEquals(Color.BLUE, before[middleRow + image.width / 4])
+            assertEquals(Color.YELLOW, before[middleRow + image.width * 3 / 4])
+
+            fun assertPhotoUnchanged() {
+                assertSame(request, target.request)
+                assertTrue(request.isComplete)
+                assertSame(drawable, image.drawable)
+                assertContentEquals(before, imagePixels(image))
+            }
+            bind(Color.GREEN)
+            assertPhotoUnchanged()
+            main.idleFor(16, TimeUnit.MILLISECONDS)
+            assertPhotoUnchanged()
+        } finally {
+            try {
+                controller.pause().stop().destroy()
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    private fun imagePixels(image: ImageView): IntArray {
+        val bitmap = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
+        try {
+            image.draw(Canvas(bitmap))
+            return IntArray(bitmap.width * bitmap.height).also {
+                bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 
