@@ -4,10 +4,13 @@ import android.app.Application
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
+import android.view.ViewGroup
+import androidx.core.view.descendants
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.preference.ListPreference
+import androidx.preference.PreferenceViewHolder
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.test.core.app.ApplicationProvider
@@ -30,6 +33,7 @@ import app.smallthings.email.legacy.controller.push.PushController
 import app.smallthings.email.legacy.notification.NotificationSettingsUpdater
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
+import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
 import app.smallthings.email.legacy.ui.test.R as TestR
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
@@ -55,6 +59,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import smallthingz.ui.components.NativeDropdown
 
 @Config(sdk = [28], qualifiers = "w360dp-h480dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -102,6 +107,49 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
     @After
     fun close() {
         controller?.pause()?.stop()?.destroy()
+    }
+
+    @Test
+    fun overviewDropdownSurvivesTheRealItemCacheUntilPoolRecycleOrViewDestruction() {
+        val list = section("main").listView
+        val adapter = requireNotNull(list.adapter)
+        val layout = list.layoutManager as LinearLayoutManager
+        val position = (adapter as PreferencePositionCallback).getPreferenceAdapterPosition("show_pictures_enum")
+        check(position >= 0)
+        fun moveTo(index: Int) {
+            layout.scrollToPositionWithOffset(index, 0)
+            await { !list.isLayoutRequested && list.findViewHolderForAdapterPosition(index) != null }
+        }
+        fun holder() = list.findViewHolderForAdapterPosition(position) as PreferenceViewHolder
+        fun trigger(holder: PreferenceViewHolder) = (holder.itemView as ViewGroup).descendants
+            .filterIsInstance<NativeDropdown<*>>().single()
+
+        list.setItemViewCacheSize(adapter.itemCount)
+        moveTo(position)
+        val cached = holder()
+        val field = trigger(cached)
+        moveTo(adapter.itemCount - 1)
+        await { !field.isAttachedToWindow }
+        assertFalse(field.performClick())
+        moveTo(position)
+        assertSame(cached, holder())
+        assertSame(field, trigger(cached))
+
+        // Disable layout prefetch as well as the item cache so a detach really enters the pool.
+        layout.isItemPrefetchEnabled = false
+        list.recycledViewPool.setMaxRecycledViews(cached.itemViewType, 0)
+        list.setItemViewCacheSize(0)
+        moveTo(adapter.itemCount - 1)
+        await { cached.reverbDropdownOwner() == null }
+        assertFalse(field.performClick())
+        moveTo(position)
+        val last = holder()
+        val replacement = trigger(last)
+        assertNotSame(field, replacement)
+        requireNotNull(controller).pause().stop().destroy()
+        controller = null
+        assertEquals(null, last.reverbDropdownOwner())
+        assertFalse(replacement.performClick())
     }
 
     @Test

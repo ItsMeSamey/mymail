@@ -36,6 +36,8 @@ import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
 import app.smallthings.email.legacy.ui.settings.general.PreferenceRowBindings
 import app.smallthings.email.legacy.ui.settings.general.bindReverbDropdownOwner
+import app.smallthings.email.legacy.ui.settings.general.prepareCachedDropdownDetach
+import app.smallthings.email.legacy.ui.settings.general.releaseCachedPreferenceDropdown
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.legacy.controller.MessagingController
@@ -133,6 +135,10 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
         object : PreferenceGroupAdapter(preferenceScreen) {
             private val rowBindings = PreferenceRowBindings()
+            // A non-recyclable transient holder can be discarded without an onViewRecycled callback.
+            private val cachedDropdownHolders = java.util.Collections.newSetFromMap(
+                java.util.WeakHashMap<PreferenceViewHolder, Boolean>(),
+            )
             private val edgePayload = Any()
             private val mainHandler = Handler(Looper.getMainLooper())
             private var refreshPending = false
@@ -165,9 +171,14 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             }
 
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+                val current = getItem(position)
+                val cacheDropdown = preferenceScreen.key == PREFERENCE_MAIN &&
+                    (current?.key == PREFERENCE_SHOW_PICTURES || current?.key == PREFERENCE_REMOTE_SEARCH_LIMIT)
+                if (!cacheDropdown) releaseCachedDropdown(holder)
                 bindReverbDropdownOwner(holder, dropdowns, rowBindings)
                 super.onBindViewHolder(holder, position)
-                val current = getItem(position) ?: return
+                if (cacheDropdown) cachedDropdownHolders.add(holder)
+                if (current == null) return
                 if (current is PreferenceScreen) bindNative(holder, current)
                 bindEdges(holder, position)
             }
@@ -192,7 +203,22 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
             }
 
+            private fun releaseCachedDropdown(holder: PreferenceViewHolder) {
+                if (cachedDropdownHolders.remove(holder)) holder.releaseCachedPreferenceDropdown()
+            }
+
+            override fun onViewDetachedFromWindow(holder: PreferenceViewHolder) {
+                if (holder in cachedDropdownHolders) holder.prepareCachedDropdownDetach()
+                super.onViewDetachedFromWindow(holder)
+            }
+
+            override fun onViewRecycled(holder: PreferenceViewHolder) {
+                releaseCachedDropdown(holder)
+                super.onViewRecycled(holder)
+            }
+
             override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+                cachedDropdownHolders.toList().forEach(::releaseCachedDropdown)
                 keepTopOnRetryInsert = null
                 mainHandler.removeCallbacksAndMessages(null)
                 refreshPending = false
@@ -358,8 +384,8 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 if (it.isChecked != checked) it.displayValue { isChecked = checked }
             }
         }
-        bindChoice("show_pictures_enum", account.showPictures.name)
-        bindChoice("account_remote_search_num_results", account.remoteSearchNumResults.toString())
+        bindChoice(PREFERENCE_SHOW_PICTURES, account.showPictures.name)
+        bindChoice(PREFERENCE_REMOTE_SEARCH_LIMIT, account.remoteSearchNumResults.toString())
         bindSwitch("account_hide_mail_client", account.isHideUserAgent)
         bindSwitch("account_hide_timezone", account.isHideTimeZone)
     }
@@ -725,6 +751,8 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         private const val ARG_ACCOUNT_UUID = "accountUuid"
         internal const val PREFERENCE_MAIN = "main"
         private const val PREFERENCE_GENERAL = "general"
+        private const val PREFERENCE_SHOW_PICTURES = "show_pictures_enum"
+        private const val PREFERENCE_REMOTE_SEARCH_LIMIT = "account_remote_search_num_results"
 
         private const val PREFERENCE_FETCHING_MAIL = "fetching_mail"
         private const val PREFERENCE_SENDING_MAIL = "composing"
