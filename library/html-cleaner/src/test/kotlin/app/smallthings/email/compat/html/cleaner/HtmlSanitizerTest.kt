@@ -32,6 +32,27 @@ class HtmlSanitizerTest {
     }
 
     @Test
+    fun readerWithoutStylesheetsPreservesLegacyPaintAndStripsUntrustedAttributes() {
+        val source = """
+            <body bgcolor="#fff" onclick="ignored">
+                <table bgcolor="#000" style=""><tbody><tr><td>Dark</td></tr></tbody></table>
+                <a href="https://example.com"><span style="background:#000">Link</span></a>
+                <p data-email-reader-ink="white">Text</p><script>ignored</script>
+            </body>
+        """.compactHtml()
+
+        assertThat(htmlSanitizer.sanitize(source).toCompactString()).isEqualTo(
+            """
+            <html><head></head><body bgcolor="#fff" data-email-reader-ink="black">
+                <table bgcolor="#000" style="" data-email-reader-ink="white"><tbody><tr><td>Dark</td></tr></tbody></table>
+                <a href="https://example.com"><span style="background:#000">Link</span></a>
+                <p>Text</p>
+            </body></html>
+            """.compactHtml(),
+        )
+    }
+
+    @Test
     fun shouldRemoveMetaRefreshInHead() {
         val html =
             """
@@ -537,9 +558,9 @@ class HtmlSanitizerTest {
             """
             <html>
               <head></head>
-              <body>
+              <body bgcolor="#fff">
                 <a href="https://example.com/">
-                  <style>.x{color:#00f}</style>
+                  <STYLE>.x{color:#00f}</STYLE>
                   <span>Link text</span>
                 </a>
               </body>
@@ -548,9 +569,14 @@ class HtmlSanitizerTest {
 
         val result = htmlSanitizer.sanitize(html)
 
-        assertThat(result.select("a style").size).isEqualTo(0)
-        assertThat(result.select("body > style").size).isEqualTo(1)
-        assertThat(result.select("a").text()).isEqualTo("Link text")
+        assertThat(result.toCompactString()).isEqualTo(
+            """
+            <html><head></head><body bgcolor="#fff">
+                <style>.x{color:#00f}</style>
+                <a href="https://example.com/"><span>Link text</span></a>
+            </body></html>
+            """.compactHtml(),
+        )
     }
 
     private fun assertTagsNotStripped(element: String) {
