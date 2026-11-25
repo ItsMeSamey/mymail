@@ -129,6 +129,23 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun `version 23 reader theme migrates from app theme type to reader theme type`() {
+        for ((legacyReaderTheme, expected) in listOf("dark" to "USE_GLOBAL", "light" to "LIGHT")) {
+            val validated = get<GeneralSettingsValidator>().validate(
+                contentVersion = 23,
+                settings = mapOf(
+                    "theme" to "dark",
+                    "messageViewTheme" to legacyReaderTheme,
+                    "fontSizeMessageViewContent" to "normal",
+                ),
+            )
+            val upgraded = get<GeneralSettingsUpgrader>().upgrade(23, validated)
+
+            assertThat(GeneralSettingsDescriptions.convert(upgraded)["messageViewTheme"]).isEqualTo(expected)
+        }
+    }
+
+    @Test
     fun `version one backup preserves choices introduced by later schemas`() = runTest {
         seedNondefaults()
         assertNondefaults()

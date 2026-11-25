@@ -16,11 +16,15 @@ public class GeneralSettingsUpgraderTo24 implements SettingsUpgrader {
 
     @Override
     public void upgrade(Map<String, Object> settings) {
-        SubTheme messageViewTheme = (SubTheme) settings.get("messageViewTheme");
-        AppTheme theme = (AppTheme) settings.get("theme");
-        if ((theme == AppTheme.LIGHT && messageViewTheme == SubTheme.LIGHT) ||
-            (theme == AppTheme.DARK && messageViewTheme == SubTheme.DARK)) {
-            settings.put("messageViewTheme", SubTheme.USE_GLOBAL);
+        AppTheme messageViewTheme = (AppTheme) settings.get("messageViewTheme");
+        if (messageViewTheme == null) {
+            return;
         }
+
+        AppTheme theme = (AppTheme) settings.get("theme");
+        SubTheme upgradedTheme = theme == messageViewTheme
+                ? SubTheme.USE_GLOBAL
+                : SubTheme.valueOf(messageViewTheme.name());
+        settings.put("messageViewTheme", upgradedTheme);
     }
 }
