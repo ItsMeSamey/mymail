@@ -73,7 +73,8 @@ class OpenPgpChooserTest : LegacyMailRobolectricTest() {
 
     @Test
     fun onlyDisallowedProviderShowsInstallInformationWithoutChangingAccount() {
-        whenever(accounts.findById(id)).thenReturn(FakeLegacyAccount.create(id = id))
+        val account = FakeLegacyAccount.create(id = id)
+        whenever(accounts.findById(id)).thenReturn(account)
         addProvider("org.thialfihar.android.apg")
         val controller = chooser().setup()
         val host = controller.get()
