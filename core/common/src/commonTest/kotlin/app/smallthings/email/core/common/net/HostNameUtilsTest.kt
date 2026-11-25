@@ -106,7 +106,7 @@ class HostNameUtilsTest {
         assertThat("2001:0db8:85a3:0000:0000:8a2e:0370:7334").isNormalizedTo("2001:0db8:85a3:0000:0000:8a2e:0370:7334")
         assertThat("2001:db8:85a3:0:0:8a2e:370:7334").isNormalizedTo("2001:0db8:85a3:0000:0000:8a2e:0370:7334")
         assertThat("2001:db8:85a3::8a2e:370:7334").isNormalizedTo("2001:0db8:85a3:0000:0000:8a2e:0370:7334")
-        assertThat("2001:0db8:85a3:0000:0000:8a2e:0370:").isNormalizedTo("2001:0db8:85a3:0000:0000:8a2e:0370:0000")
+        assertThat("2001:0db8:85a3:0000:0000:8a2e:0370::").isNormalizedTo("2001:0db8:85a3:0000:0000:8a2e:0370:0000")
         assertThat("::ffff:c000:0280").isNormalizedTo("0000:0000:0000:0000:0000:ffff:c000:0280")
         assertThat("::ffff:192.0.2.128").isNormalizedTo("0000:0000:0000:0000:0000:ffff:c000:0280")
         assertThat("2001:db8::1").isNormalizedTo("2001:0db8:0000:0000:0000:0000:0000:0001")
@@ -118,6 +118,13 @@ class HostNameUtilsTest {
 
     @Test
     fun `invalid IPv6 addresses`() {
+        assertThat("2001:0db8:85a3:0000:0000:8a2e:0370:").isNotLegalIPv6Address()
+        assertThat(":1:2:3:4:5:6:7").isNotLegalIPv6Address()
+        assertThat("1:2:3:4:5:6:7:").isNotLegalIPv6Address()
+        assertThat("1:2:3:4:5:6:7::8").isNotLegalIPv6Address()
+        assertThat("::1:2:3:4:5:6:7:8").isNotLegalIPv6Address()
+        assertThat("1:2:3:4:5:6:7:8::").isNotLegalIPv6Address()
+        assertThat("1:2:3:4:5:6:7:8::9").isNotLegalIPv6Address()
         assertThat("::").isNotLegalIPv6Address()
         assertThat("2001:0db8:85a3:0000:0000:8a2e:0370:73346").isNotLegalIPv6Address()
         assertThat("2001:0db8:85a3:0000:0000:8a2e:0370:7334:1").isNotLegalIPv6Address()

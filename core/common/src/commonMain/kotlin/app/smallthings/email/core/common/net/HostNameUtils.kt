@@ -81,6 +81,12 @@ object HostNameUtils {
      * @returns Unobscured canonicalized address if `hostName` is an IPv6 address. Returns `null` if it's not.
      */
     fun isLegalIPv6Address(hostName: String): String? {
+        if ((hostName.startsWith(":") && !hostName.startsWith("::")) ||
+            (hostName.endsWith(":") && !hostName.endsWith("::"))
+        ) {
+            return null
+        }
+
         // Break the IP address down into individual components.
         val ipComponentStrings = hostName.lowercase().split(":")
 
@@ -100,6 +106,11 @@ object HostNameUtils {
             ipComponentStrings.subList(fromIndex = 0, toIndex = ipComponentStrings.lastIndex) + part1 + part2
         } else {
             ipComponentStrings
+        }
+
+        // Compression must replace at least one of the eight IPv6 groups.
+        if ("::" in hostName && ipComponentHexStrings.count { it.isNotEmpty() } >= 8) {
+            return null
         }
 
         // Make sure that there is only one empty component.

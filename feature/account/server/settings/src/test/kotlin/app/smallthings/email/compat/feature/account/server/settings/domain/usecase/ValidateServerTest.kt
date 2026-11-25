@@ -40,7 +40,7 @@ class ValidateServerTest {
         assertThat(validate("2001:0db8:85a3:0000:0000:8a2e:0370:7334")).isSuccess()
         assertThat(validate("2001:db8:85a3:0:0:8a2e:370:7334")).isSuccess()
         assertThat(validate("2001:db8:85a3::8a2e:370:7334")).isSuccess()
-        assertThat(validate("2001:0db8:85a3:0000:0000:8a2e:0370:")).isSuccess()
+        assertThat(validate("2001:0db8:85a3:0000:0000:8a2e:0370::")).isSuccess()
         assertThat(validate("::ffff:c000:0280")).isSuccess()
         assertThat(validate("::ffff:192.0.2.128")).isSuccess()
         assertThat(validate("2001:db8::1")).isSuccess()
@@ -73,6 +73,13 @@ class ValidateServerTest {
 
     @Test
     fun `should fail when server is invalid IPv6 address`() {
+        assertThat(validate("2001:0db8:85a3:0000:0000:8a2e:0370:")).isFailureInvalidDomainOrIpAddress()
+        assertThat(validate(":1:2:3:4:5:6:7")).isFailureInvalidDomainOrIpAddress()
+        assertThat(validate("1:2:3:4:5:6:7:")).isFailureInvalidDomainOrIpAddress()
+        assertThat(validate("1:2:3:4:5:6:7::8")).isFailureInvalidDomainOrIpAddress()
+        assertThat(validate("::1:2:3:4:5:6:7:8")).isFailureInvalidDomainOrIpAddress()
+        assertThat(validate("1:2:3:4:5:6:7:8::")).isFailureInvalidDomainOrIpAddress()
+        assertThat(validate("1:2:3:4:5:6:7:8::9")).isFailureInvalidDomainOrIpAddress()
         assertThat(validate("::")).isFailureInvalidDomainOrIpAddress()
         assertThat(validate("2001:0db8:85a3:0000:0000:8a2e:0370:73346")).isFailureInvalidDomainOrIpAddress()
         assertThat(validate("2001:0db8:85a3:0000:0000:8a2e:0370:7334:1")).isFailureInvalidDomainOrIpAddress()
