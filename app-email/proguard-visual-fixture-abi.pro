@@ -21,6 +21,15 @@
 -keep,allowoptimization,includedescriptorclasses class app.smallthings.email.core.ui.navigation.NativeNavigationHost {
     <init>(android.content.Context,app.smallthings.email.core.ui.navigation.NativeRouteRegistry,androidx.lifecycle.LifecycleOwner,java.lang.String,kotlin.jvm.functions.Function0,android.os.Bundle,int,kotlin.jvm.internal.DefaultConstructorMarker);
 }
+-keep,allowoptimization class smallthingz.ui.R$string {
+    public static int native_theme_title;
+    public static int native_theme_system;
+    public static int native_theme_light;
+    public static int native_theme_dark;
+}
+-keep,allowoptimization,includedescriptorclasses class app.smallthings.email.legacy.ui.settings.general.ReverbPreferencesKt {
+    public static void bindReverbDropdownOwner(androidx.preference.PreferenceViewHolder,app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner);
+}
 -keep,allowoptimization,includedescriptorclasses class app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner {
     <init>(android.view.View,kotlin.jvm.functions.Function0,int,kotlin.jvm.internal.DefaultConstructorMarker);
 }

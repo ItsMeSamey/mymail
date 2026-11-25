@@ -119,6 +119,11 @@ internal fun PreferenceViewHolder.reverbDropdownOwner(): ReverbDropdownOwner? =
 internal fun PreferenceViewHolder.initialRowAppearance(context: Context): ReverbUiEnvironment? =
     rowBindings()?.current(context)
 
+/** Bind a standalone preference holder to its screen-owned dropdown group. */
+fun bindReverbDropdownOwner(holder: PreferenceViewHolder, owner: ReverbDropdownOwner) {
+    bindReverbDropdownOwner(holder, owner, PreferenceRowBindings())
+}
+
 internal fun bindReverbDropdownOwner(
     holder: PreferenceViewHolder, owner: ReverbDropdownOwner?, bindings: PreferenceRowBindings = PreferenceRowBindings(),
 ) {

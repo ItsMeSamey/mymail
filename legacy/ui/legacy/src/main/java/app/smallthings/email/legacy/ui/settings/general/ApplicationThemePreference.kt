@@ -3,7 +3,9 @@ package app.smallthings.email.legacy.ui.settings.general
 import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
+import android.view.View
 import android.widget.FrameLayout
+import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -12,6 +14,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -22,10 +25,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
+import smallthingz.ui.common.DropdownContent
+import smallthingz.ui.common.DropdownField
+import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.components.NativeSegmentedControl
 import smallthingz.ui.components.NativeThemeMode
 import smallthingz.ui.components.NativeThemeSelector
 
-/** The library owns the localized title, mode icons and responsive theme-selector layout. */
+/** The library owns the localized title, mode icons, segmented control and explicit-choice dropdown. */
 class ApplicationThemePreference @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -47,7 +54,7 @@ class ApplicationThemePreference @JvmOverloads constructor(
         val row = (container.getChildAt(0) as? ApplicationThemeView) ?: ApplicationThemeView(context, settingsManager).also {
             container.addView(it, FrameLayout.LayoutParams(-1, -2))
         }
-        row.bindOwner(isEnabled) { mode ->
+        row.bindOwner(isEnabled, holder.reverbDropdownOwner()) { mode ->
             val value = when (mode) {
                 NativeThemeMode.SYSTEM -> "follow_system"
                 NativeThemeMode.LIGHT -> "light"
@@ -67,11 +74,25 @@ private class ApplicationThemeView(
     private var selector: NativeThemeSelector? = null
     private var boundMode: NativeThemeMode? = null
 
-    fun bindOwner(enabled: Boolean, onSelection: (NativeThemeMode) -> Boolean) {
+    private var capsule: NativeSegmentedControl? = null
+    private var singleLineWidth = 0
+    private var fieldWidth = -1
+    private var dropdownOwner: ReverbDropdownOwner? = null
+    private var dropdown: DropdownField<NativeThemeMode>? = null
+    private var dropdownGroup: NativeGroupLayout? = null
+
+    fun bindOwner(enabled: Boolean, owner: ReverbDropdownOwner?, onSelection: (NativeThemeMode) -> Boolean) {
+        if (owner !== dropdownOwner || enabled != isEnabled) {
+            touchTarget?.cancelInput()
+            retireDropdown()
+            dropdownOwner = owner
+            requestLayout()
+        }
         onSelectionRequest = onSelection
         isEnabled = enabled
         selector?.let {
             it.isEnabled = enabled
+            touchTarget?.isEnabled = enabled
             bindCommittedMode(force = true)
         }
     }
@@ -96,14 +117,16 @@ private class ApplicationThemeView(
                 selected = mode,
                 textDensity = ui.textDensity,
                 fontResolver = ui.fontResolver,
-                inputAllowed = { isAttachedToWindow && isEnabled && hasWindowFocus() },
+                inputAllowed = { touchTarget?.isShown == true && isEnabled && hasWindowFocus() },
                 onSelectionRequest = { requested -> onSelectionRequest(requested) },
             ).also { control ->
+                capsule = control.children.filterIsInstance<NativeSegmentedControl>().single()
                 control.isEnabled = isEnabled
                 control.filterTouchesWhenObscured = true
                 val target = ReverbSegmentedTouchTarget(context, control) {
                     isAttachedToWindow && isEnabled && hasWindowFocus()
                 }
+                target.isEnabled = isEnabled
                 touchTarget = target
                 addView(target, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
@@ -120,8 +143,83 @@ private class ApplicationThemeView(
         }
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val segments = capsule
+        val target = touchTarget
+        if (segments != null && target != null) {
+            if (singleLineWidth == 0) {
+                // Measure the three actual icon/label cells. Their title can occupy a separate line.
+                val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                segments.measure(natural, natural)
+                singleLineWidth = segments.measuredWidth
+                selector?.forceLayout()
+                target.forceLayout()
+            }
+            val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
+                else MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            val owner = dropdownOwner
+            val useDropdown = owner != null && available < singleLineWidth
+            val hadFocus = target.hasFocus() || dropdown?.view?.hasFocus() == true
+            val focusReturnedToField = (!useDropdown || fieldWidth != available) && retireDropdown()
+            fieldWidth = available
+            if (useDropdown && target.visibility == VISIBLE) target.cancelInput()
+            target.visibility = if (useDropdown) GONE else VISIBLE
+            if (useDropdown && dropdown == null) createDropdown(checkNotNull(owner))
+            if ((hadFocus || focusReturnedToField) && !hasFocus()) {
+                if (useDropdown) dropdown?.view?.requestFocus() else target.requestFocus(View.FOCUS_FORWARD)
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun content(mode: NativeThemeMode) = DropdownContent(
+        context.getString(smallthingz.ui.R.string.native_theme_title), mode, NativeThemeMode.entries,
+    ) { context.getString(it.labelRes) }
+
+    private fun createDropdown(owner: ReverbDropdownOwner) {
+        val ui = context.reverbUiEnvironment()
+        owner.bindTheme(ui)
+        val group = ui.appearance.groupSurfaces.settingsGroup.create(context)
+        val field = owner.field(context, content(currentMode()), { rootView }) { mode ->
+            if (dropdownOwner === owner && dropdownGroup === group && group.isShown && isEnabled && hasWindowFocus()) {
+                if (mode != currentMode()) onSelectionRequest(mode)
+                // A listener can veto or replace this row. Only its committed setting may be displayed.
+                if (dropdownGroup === group) dropdown?.bind(content(currentMode()))
+            }
+        }
+        dropdown = field
+        dropdownGroup = group
+        field.view.isEnabled = isEnabled
+        field.view.filterTouchesWhenObscured = true
+        group.addRow(field.view, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
+        addView(group, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun retireDropdown(): Boolean {
+        val field = dropdown ?: return false
+        dropdown = null
+        val group = dropdownGroup
+        dropdownGroup = null
+        val trigger = field.view
+        var hadKeyboardFocus = trigger.hasFocus()
+        // Closing the modal restores its previous focus before the field disables its trigger.
+        // A different previous owner keeps focus when this row changes shape.
+        trigger.onFocusChangeListener = OnFocusChangeListener { view, focused ->
+            if (view.isEnabled && view.isFocusable) hadKeyboardFocus = focused
+        }
+        try {
+            field.close()
+        } finally {
+            trigger.onFocusChangeListener = null
+            if (group != null) removeView(group)
+        }
+        return hadKeyboardFocus
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // The screen owner dismisses old popup geometry while retaining the focused trigger.
         bindCommittedMode(force = true)
     }
 
@@ -133,6 +231,10 @@ private class ApplicationThemeView(
     override fun close() {
         observation?.cancel()
         observation = null
+        retireDropdown()
+        capsule = null
+        singleLineWidth = 0
+        fieldWidth = -1
         touchTarget?.close()
         touchTarget = null
         selector = null
@@ -158,11 +260,19 @@ private class ApplicationThemeView(
         boundMode = mode
         val ui = context.reverbUiEnvironment()
         bindPageInsets(ui)
+        singleLineWidth = 0
         control.bind(
             selected = mode,
             palette = ui.colors.settingsControls,
             textDensity = ui.textDensity,
             fontResolver = ui.fontResolver,
         )
+        dropdown?.let { field ->
+            dropdownOwner?.bindTheme(ui)
+            field.bind(content(mode))
+            field.view.isEnabled = isEnabled
+            dropdownGroup?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
+        }
+        requestLayout()
     }
 }
