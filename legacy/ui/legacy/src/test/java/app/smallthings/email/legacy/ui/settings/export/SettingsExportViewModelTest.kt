@@ -19,12 +19,17 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import net.thunderbird.components.core.logging.Logger
+import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.storage.profile.ProfileDto
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -150,33 +155,109 @@ class SettingsExportViewModelTest {
         }
 
     @Test
-    fun `export excludes general settings when deselected`() =
-        runTest(testDispatcher) {
-            advanceUntilIdle()
+    fun `export excludes general settings when deselected`() = runTest(testDispatcher) {
+        val selected = account(1, FIRST_ACCOUNT)
+        whenever(accountManager.findAll()).thenReturn(listOf(selected))
+        advanceUntilIdle()
+        select("general", false)
 
-            val generalSettings = viewModel.state.value.settingsList
-                .filterIsInstance<SettingsListItem.GeneralSettings>()
-                .single()
+        selectDestination()
+        advanceUntilIdle()
 
-            viewModel.event(
-                SettingsExportContract.Event.OnSettingsItemSelectionChange(
-                    itemId = generalSettings.stableId,
-                    isSelected = false,
-                ),
-            )
+        verify(settingsExporter).exportToUri(false, setOf(FIRST_ACCOUNT), contentUri)
+    }
 
-            viewModel.event(
-                SettingsExportContract.Event.OnDocumentPicked(contentUri),
-            )
+    @Test
+    fun `restored picker writes only the original selected account`() = runTest(testDispatcher) {
+        val selected = account(1, FIRST_ACCOUNT)
+        val sibling = account(2, SECOND_ACCOUNT)
+        whenever(accountManager.findAll()).thenReturn(listOf(selected, sibling))
+        advanceUntilIdle()
+        select("general", false)
+        select("2", false)
+        viewModel.event(SettingsExportContract.Event.OnExportClick)
+        viewModel.onDocumentPickerLaunched()
+        select("2", true)
 
-            advanceUntilIdle()
+        val savedState = createSavedStateBundle()
+        viewModel.saveInstanceState(savedState)
+        val newcomer = account(3, THIRD_ACCOUNT)
+        whenever(accountManager.findAll()).thenReturn(listOf(selected, sibling, newcomer))
+        val recreated = createViewModel()
+        recreated.initializeFromSavedState(savedState)
+        // The picker result can arrive before the fresh account list loads.
+        recreated.event(SettingsExportContract.Event.OnDocumentPicked(contentUri))
+        recreated.event(SettingsExportContract.Event.OnDocumentPicked(contentUri))
+        advanceUntilIdle()
 
-            verify(settingsExporter).exportToUri(
-                includeGlobals = false,
-                accountUuids = emptySet(),
-                uri = contentUri,
-            )
-        }
+        verify(settingsExporter, times(1)).exportToUri(any(), any(), any())
+        verify(settingsExporter).exportToUri(false, setOf(FIRST_ACCOUNT), contentUri)
+        assertThat(recreated.state.value.statusText).isEqualTo(StatusText.EXPORT_SUCCESS)
+        assertThat(recreated.state.value.settingsList.filter { it.selected }.map { it.stableId }).isEqualTo(listOf("1"))
+    }
+
+    @Test
+    fun `premature picker result and cancellation do not consume a new export plan`() = runTest(testDispatcher) {
+        advanceUntilIdle()
+        viewModel.event(SettingsExportContract.Event.OnExportClick)
+        viewModel.event(SettingsExportContract.Event.OnDocumentPicked(contentUri))
+        viewModel.event(SettingsExportContract.Event.OnDocumentPickCanceled)
+        advanceUntilIdle()
+        verify(settingsExporter, never()).exportToUri(any(), any(), any())
+        assertThat(viewModel.state.value.exportButtonState).isEqualTo(ButtonState.DISABLED)
+
+        viewModel.onDocumentPickerLaunched()
+        viewModel.event(SettingsExportContract.Event.OnDocumentPicked(contentUri))
+        advanceUntilIdle()
+        verify(settingsExporter).exportToUri(true, emptySet(), contentUri)
+    }
+
+    @Test
+    fun `document result without an admitted plan is ignored after recreation`() = runTest(testDispatcher) {
+        val savedState = createSavedStateBundle()
+        savedState.putString("exportButton", ButtonState.DISABLED.name)
+        val recreated = createViewModel()
+        recreated.initializeFromSavedState(savedState)
+        advanceUntilIdle()
+
+        recreated.event(SettingsExportContract.Event.OnDocumentPicked(contentUri))
+        advanceUntilIdle()
+
+        verify(settingsExporter, never()).exportToUri(any(), any(), any())
+        assertThat(recreated.state.value.exportButtonState).isEqualTo(ButtonState.ENABLED)
+        assertThat(recreated.state.value.isShareButtonVisible).isFalse()
+    }
+
+    @Test
+    fun `canceled restored picker preserves selection for an explicit retry`() = runTest(testDispatcher) {
+        val selected = account(1, FIRST_ACCOUNT)
+        val sibling = account(2, SECOND_ACCOUNT)
+        whenever(accountManager.findAll()).thenReturn(listOf(selected, sibling))
+        advanceUntilIdle()
+        select("general", false)
+        select("2", false)
+        viewModel.event(SettingsExportContract.Event.OnExportClick)
+        viewModel.onDocumentPickerLaunched()
+
+        val savedState = createSavedStateBundle()
+        viewModel.saveInstanceState(savedState)
+        val recreated = createViewModel()
+        recreated.initializeFromSavedState(savedState)
+        recreated.event(SettingsExportContract.Event.OnDocumentPickCanceled)
+        advanceUntilIdle()
+
+        assertThat(recreated.state.value.settingsList.filter { it.selected }.map { it.stableId }).isEqualTo(listOf("1"))
+        assertThat(recreated.state.value.exportButtonState).isEqualTo(ButtonState.ENABLED)
+        recreated.event(SettingsExportContract.Event.OnDocumentPicked(contentUri))
+        advanceUntilIdle()
+        verify(settingsExporter, never()).exportToUri(any(), any(), any())
+
+        recreated.event(SettingsExportContract.Event.OnExportClick)
+        recreated.onDocumentPickerLaunched()
+        recreated.event(SettingsExportContract.Event.OnDocumentPicked(contentUri))
+        advanceUntilIdle()
+        verify(settingsExporter).exportToUri(false, setOf(FIRST_ACCOUNT), contentUri)
+    }
 
     @Test
     fun `document pick cancellation restores initial state`() =
@@ -184,6 +265,7 @@ class SettingsExportViewModelTest {
             advanceUntilIdle()
 
             viewModel.event(SettingsExportContract.Event.OnExportClick)
+            viewModel.onDocumentPickerLaunched()
             viewModel.event(SettingsExportContract.Event.OnDocumentPickCanceled)
 
             val state = viewModel.state.value
@@ -199,9 +281,7 @@ class SettingsExportViewModelTest {
         runTest(testDispatcher) {
             advanceUntilIdle()
 
-            viewModel.event(
-                SettingsExportContract.Event.OnDocumentPicked(contentUri),
-            )
+            selectDestination()
 
             val state = viewModel.state.value
 
@@ -218,9 +298,7 @@ class SettingsExportViewModelTest {
         runTest(testDispatcher) {
             advanceUntilIdle()
 
-            viewModel.event(
-                SettingsExportContract.Event.OnDocumentPicked(contentUri),
-            )
+            selectDestination()
 
             advanceUntilIdle()
 
@@ -240,7 +318,7 @@ class SettingsExportViewModelTest {
         }
 
     @Test
-    fun `export failure updates state and logs exception`() =
+    fun `export failure leaves the selected scope available for explicit retry`() =
         runTest(testDispatcher) {
             advanceUntilIdle()
 
@@ -252,9 +330,7 @@ class SettingsExportViewModelTest {
                 ),
             ).thenThrow(IllegalStateException("Export failed"))
 
-            viewModel.event(
-                SettingsExportContract.Event.OnDocumentPicked(contentUri),
-            )
+            selectDestination()
 
             advanceUntilIdle()
 
@@ -263,7 +339,7 @@ class SettingsExportViewModelTest {
             assertThat(state.isProgressVisible).isFalse()
             assertThat(state.isSettingsListEnabled).isTrue()
             assertThat(state.isShareButtonVisible).isFalse()
-            assertThat(state.exportButtonState).isEqualTo(ButtonState.GONE)
+            assertThat(state.exportButtonState).isEqualTo(ButtonState.ENABLED)
             assertThat(state.statusText).isEqualTo(StatusText.EXPORT_FAILURE)
 
             verify(settingsExporter).exportToUri(
@@ -290,9 +366,7 @@ class SettingsExportViewModelTest {
         runTest(testDispatcher) {
             advanceUntilIdle()
 
-            viewModel.event(
-                SettingsExportContract.Event.OnDocumentPicked(contentUri),
-            )
+            selectDestination()
 
             advanceUntilIdle()
 
@@ -323,9 +397,7 @@ class SettingsExportViewModelTest {
                 ),
             ).thenThrow(IllegalStateException("Export failed"))
 
-            viewModel.event(
-                SettingsExportContract.Event.OnDocumentPicked(contentUri),
-            )
+            selectDestination()
 
             advanceUntilIdle()
 
@@ -337,13 +409,11 @@ class SettingsExportViewModelTest {
         }
 
     @Test
-    fun `save and restore preserves progress state`() =
+    fun `fresh instance recovers interrupted export while retained instance keeps running`() =
         runTest(testDispatcher) {
             advanceUntilIdle()
 
-            viewModel.event(
-                SettingsExportContract.Event.OnDocumentPicked(contentUri),
-            )
+            selectDestination()
 
             val savedState = createSavedStateBundle()
             viewModel.saveInstanceState(savedState)
@@ -355,12 +425,15 @@ class SettingsExportViewModelTest {
 
             val restoredState = restoredViewModel.state.value
 
-            assertThat(restoredState.isProgressVisible).isTrue()
-            assertThat(restoredState.isSettingsListEnabled).isFalse()
+            assertThat(restoredState.isProgressVisible).isFalse()
+            assertThat(restoredState.isSettingsListEnabled).isTrue()
             assertThat(restoredState.isShareButtonVisible).isFalse()
-            assertThat(restoredState.exportButtonState)
-                .isEqualTo(ButtonState.INVISIBLE)
-            assertThat(restoredState.statusText).isEqualTo(StatusText.PROGRESS)
+            assertThat(restoredState.exportButtonState).isEqualTo(ButtonState.ENABLED)
+            assertThat(restoredState.statusText).isEqualTo(StatusText.EXPORT_FAILURE)
+
+            viewModel.initializeFromSavedState(savedState)
+            assertThat(viewModel.state.value.statusText).isEqualTo(StatusText.EXPORT_SUCCESS)
+            verify(settingsExporter, times(1)).exportToUri(any(), any(), any())
         }
 
     @Test
@@ -368,9 +441,8 @@ class SettingsExportViewModelTest {
         runTest(testDispatcher) {
             advanceUntilIdle()
 
-            viewModel.event(
-                SettingsExportContract.Event.OnDocumentPicked(contentUri),
-            )
+            selectDestination()
+            advanceUntilIdle()
 
             val savedState = createSavedStateBundle()
             viewModel.saveInstanceState(savedState)
@@ -414,6 +486,28 @@ class SettingsExportViewModelTest {
         assertThat(received.size).isEqualTo(1)
     }
 
+    private fun selectDestination() {
+        viewModel.event(SettingsExportContract.Event.OnExportClick)
+        viewModel.onDocumentPickerLaunched()
+        viewModel.event(SettingsExportContract.Event.OnDocumentPicked(contentUri))
+    }
+
+    private fun select(id: String, selected: Boolean) {
+        viewModel.event(SettingsExportContract.Event.OnSettingsItemSelectionChange(id, selected))
+    }
+
+    private fun account(number: Int, uuid: String): LegacyAccount {
+        val id = AccountIdFactory.of(uuid)
+        val profile = mock<ProfileDto>()
+        whenever(profile.name).thenReturn("Synthetic account $number")
+        return mock<LegacyAccount>().also {
+            whenever(it.id).thenReturn(id)
+            whenever(it.accountNumber).thenReturn(number)
+            whenever(it.profile).thenReturn(profile)
+            whenever(it.email).thenReturn("synthetic-$number@example.invalid")
+        }
+    }
+
     private fun createSavedStateBundle(): Bundle {
         val values = mutableMapOf<String, Any?>()
 
@@ -436,6 +530,19 @@ class SettingsExportViewModelTest {
                 null
             }
 
+            on { getString(any()) }.thenAnswer { invocation ->
+                values[invocation.getArgument<String>(0)] as? String
+            }
+
+            on { putStringArrayList(any(), any<ArrayList<String>>()) }.thenAnswer { invocation ->
+                values[invocation.getArgument<String>(0)] = invocation.getArgument<ArrayList<String>>(1)
+                null
+            }
+
+            on { getStringArrayList(any()) }.thenAnswer { invocation ->
+                values[invocation.getArgument<String>(0)] as? ArrayList<*>
+            }
+
             on { getBoolean(any()) }.thenAnswer { invocation ->
                 values[invocation.getArgument<String>(0)] as? Boolean ?: false
             }
@@ -450,4 +557,10 @@ class SettingsExportViewModelTest {
             }
         }
     }
+    private companion object {
+        const val FIRST_ACCOUNT = "00000000-0000-0000-0000-000000000001"
+        const val SECOND_ACCOUNT = "00000000-0000-0000-0000-000000000002"
+        const val THIRD_ACCOUNT = "00000000-0000-0000-0000-000000000003"
+    }
+
 }
