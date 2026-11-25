@@ -79,29 +79,25 @@ ORDER BY $sortOrder
         return lockableDatabase.execute(false) { database ->
             database.rawQuery(
                 """
-SELECT 
-  messages.id AS id, 
-  uid, 
-  folder_id, 
-  sender_list, 
-  to_list, 
-  cc_list, 
-  aggregated.date AS date, 
-  aggregated.internal_date AS internal_date, 
-  subject, 
-  preview_type,
-  preview, 
-  aggregated.read AS read, 
-  aggregated.flagged AS flagged, 
-  aggregated.answered AS answered, 
-  aggregated.forwarded AS forwarded, 
-  aggregated.attachment_count AS attachment_count, 
-  root, 
-  folders.type,
-  aggregated.thread_count AS thread_count
-FROM (
-  SELECT 
+WITH eligible_messages AS (
+  SELECT
+    messages.id AS message_id,
     threads.root AS thread_root,
+    messages.date,
+    messages.internal_date,
+    messages.read,
+    messages.flagged,
+    messages.answered,
+    messages.forwarded,
+    messages.attachment_count
+  FROM messages
+  JOIN threads ON (threads.message_id = messages.id)
+  JOIN folders ON (folders.id = messages.folder_id)
+  WHERE ($selection) AND messages.empty = 0 AND messages.deleted = 0
+),
+aggregated AS (
+  SELECT
+    thread_root,
     MAX(date) AS date,
     MAX(internal_date) AS internal_date,
     MIN(read) AS read,
@@ -109,29 +105,37 @@ FROM (
     MIN(answered) AS answered,
     MIN(forwarded) AS forwarded,
     SUM(attachment_count) AS attachment_count,
-    COUNT(threads.root) AS thread_count                        
-  FROM messages
-  JOIN threads ON (threads.message_id = messages.id)
-  JOIN folders ON (folders.id = messages.folder_id)
-  WHERE
-    threads.root IN (
-      SELECT threads.root 
-      FROM messages
-      JOIN threads ON (threads.message_id = messages.id)
-      WHERE messages.empty = 0 AND messages.deleted = 0
-    )
-    AND ($selection)
-    AND messages.empty = 0 AND messages.deleted = 0
-  GROUP BY threads.root
-) aggregated
-JOIN threads ON (threads.root = aggregated.thread_root)
-JOIN messages ON (
-  messages.id = threads.message_id
-  AND messages.empty = 0 AND messages.deleted = 0
-  AND messages.date = aggregated.date
+    COUNT(thread_root) AS thread_count
+  FROM eligible_messages
+  GROUP BY thread_root
+)
+SELECT
+  messages.id AS id,
+  uid,
+  folder_id,
+  sender_list,
+  to_list,
+  cc_list,
+  aggregated.date AS date,
+  aggregated.internal_date AS internal_date,
+  subject,
+  preview_type,
+  preview,
+  aggregated.read AS read,
+  aggregated.flagged AS flagged,
+  aggregated.answered AS answered,
+  aggregated.forwarded AS forwarded,
+  aggregated.attachment_count AS attachment_count,
+  aggregated.thread_root AS root,
+  folders.type,
+  aggregated.thread_count AS thread_count
+FROM aggregated
+JOIN messages ON messages.id = (
+  SELECT MAX(message_id)
+  FROM eligible_messages
+  WHERE thread_root = aggregated.thread_root AND date = aggregated.date
 )
 JOIN folders ON (folders.id = messages.folder_id)
-GROUP BY threads.root
 ORDER BY $orderBy
                 """,
                 selectionArgs,
