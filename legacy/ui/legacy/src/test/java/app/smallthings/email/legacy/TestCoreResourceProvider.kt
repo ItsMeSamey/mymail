@@ -1,6 +1,9 @@
 package app.smallthings.email.legacy
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.legacy.notification.PushNotificationState
+import app.smallthings.email.legacy.ui.R
 
 class TestCoreResourceProvider : CoreResourceProvider {
     override fun defaultIdentityDescription() = throw UnsupportedOperationException("not implemented")
@@ -20,8 +23,10 @@ class TestCoreResourceProvider : CoreResourceProvider {
 
     override fun userAgent(): String = "Email for Android"
 
-    override fun replyHeader(sender: String) = throw UnsupportedOperationException("not implemented")
-    override fun replyHeader(sender: String, sentDate: String) = throw UnsupportedOperationException("not implemented")
+    override fun replyHeader(sender: String): String =
+        ApplicationProvider.getApplicationContext<Context>().getString(R.string.message_compose_reply_header_fmt, sender)
+    override fun replyHeader(sender: String, sentDate: String): String =
+        ApplicationProvider.getApplicationContext<Context>().getString(R.string.message_compose_reply_header_fmt_with_date, sentDate, sender)
 
     override fun unifiedInboxTitle() = throw UnsupportedOperationException("not implemented")
     override fun unifiedInboxDetail() = throw UnsupportedOperationException("not implemented")
