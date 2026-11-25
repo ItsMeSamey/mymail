@@ -13,7 +13,7 @@ import android.view.MenuItem
 import android.view.View
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.core.parameter.parametersOf
+import smallthingz.ui.components.NativeUiAppearance
 import org.openintents.openpgp.OpenPgpApiManager
 import org.openintents.openpgp.util.OpenPgpKeyPreference
 import org.openintents.openpgp.util.OpenPgpProviderUtil
@@ -231,8 +232,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         val owner = viewLifecycleOwner
         dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
         super.onViewCreated(view, savedInstanceState)
-        val ui = requireContext().reverbUiEnvironment()
-        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        view.background = NativeUiAppearance.Default.backdrops.pageBackground(requireContext().nativeColorScheme())
         setDivider(null)
         showMissingProviderNotice(view)
 

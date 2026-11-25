@@ -4,8 +4,9 @@ import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
 import android.widget.LinearLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import smallthingz.ui.components.NativeToolbarBackground
+import smallthingz.ui.components.NativeUiAppearance
 
 /** Fixed toolbar host. The activity owns system-bar padding; content is laid out explicitly below it. */
 class NativeMailAppBar @JvmOverloads constructor(
@@ -13,14 +14,13 @@ class NativeMailAppBar @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : LinearLayout(context, attrs) {
     init { orientation = VERTICAL }
-    private val initial = context.reverbUiEnvironment()
+    private val toolbarStyle = NativeUiAppearance.Default.toolbars
     private val backdrop = NativeToolbarBackground(
-        this, initial.appearance.toolbars, initial.appearance.toolbars.backgroundColor(initial.colors),
+        this, toolbarStyle, toolbarStyle.backgroundColor(context.nativeColorScheme()),
     )
 
     private fun bindAppearance() {
-        val ui = context.reverbUiEnvironment()
-        backdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
+        backdrop.bind(toolbarStyle, toolbarStyle.backgroundColor(context.nativeColorScheme()))
     }
 
     override fun onAttachedToWindow() {
