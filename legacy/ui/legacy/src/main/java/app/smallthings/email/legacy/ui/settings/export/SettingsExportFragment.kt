@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings.export
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -39,9 +40,7 @@ class SettingsExportFragment : Fragment() {
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     viewModel.collectEffects { effect ->
                         when (effect) {
-                            is SettingsExportContract.Effect.PickDocument -> createDocumentLauncher.launch(
-                                CreateDocumentResultContract.Input(title = effect.fileNameSuggestion, mimeType = effect.mimeType),
-                            )
+                            is SettingsExportContract.Effect.PickDocument -> launchDocumentPicker(effect)
                             is SettingsExportContract.Effect.ShareDocument ->
                                 shareDocument(effect.contentUri, effect.mimeType)
                         }
@@ -49,6 +48,17 @@ class SettingsExportFragment : Fragment() {
                 }
                 launch { viewModel.state.collect { screen?.render(it) } }
             }
+        }
+    }
+
+    private fun launchDocumentPicker(effect: SettingsExportContract.Effect.PickDocument) {
+        try {
+            createDocumentLauncher.launch(
+                CreateDocumentResultContract.Input(title = effect.fileNameSuggestion, mimeType = effect.mimeType),
+            )
+            viewModel.onDocumentPickerLaunched()
+        } catch (_: ActivityNotFoundException) {
+            viewModel.onDocumentPickerUnavailable()
         }
     }
 
