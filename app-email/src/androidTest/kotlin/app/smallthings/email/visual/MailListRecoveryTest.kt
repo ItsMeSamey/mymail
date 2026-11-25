@@ -11,6 +11,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
 import androidx.core.view.descendants
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -23,6 +24,8 @@ import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.activity.MessageSearchActivity
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import app.smallthings.email.legacy.ui.messagelist.MessageListAdapter
+import app.smallthings.email.legacy.ui.messagelist.MessageListViewItem
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
@@ -53,10 +56,23 @@ class MailListRecoveryTest {
             clearTop = false,
         ))
 
+        fun awaitNoPaginationFooter(host: Activity) {
+            until("laid-out empty folder without pagination footer") {
+                capture.onMain {
+                    val list = host.findViewById<RecyclerView>(res("message_list")) ?: return@onMain false
+                    val adapter = list.adapter as? MessageListAdapter ?: return@onMain false
+                    list.isLaidOut && !list.hasPendingAdapterUpdates() &&
+                        adapter.viewItems.none { it is MessageListViewItem.Footer } &&
+                        list.findViewById<View>(res("main_text")) == null
+                }
+            }
+        }
+
         check(store.getFolder(inboxId).also { it.open() }.let { it.messages.isEmpty() && it.lastChecked == 0L })
         val inboxHost = open(inboxId)
         try {
             awaitEmpty(inboxHost, neverSynced, syncHint)
+            awaitNoPaginationFooter(inboxHost)
             capture.captureActivity(inboxHost, "home-inbox-not-synced")
         } finally {
             finish(inboxHost)
@@ -67,6 +83,7 @@ class MailListRecoveryTest {
         val archiveHost = open(archiveId)
         try {
             awaitEmpty(archiveHost, neverSynced, syncHint)
+            awaitNoPaginationFooter(archiveHost)
             val outboxManager = koin.get<OutboxFolderManager>()
             for (accountId in listOf(first.accountId, second)) {
                 val outbox = storeProvider.getInstance(accountId)
@@ -75,6 +92,7 @@ class MailListRecoveryTest {
             }
             pullToRefresh(archiveHost)
             awaitEmpty(archiveHost, string("message_list_empty"), null)
+            awaitNoPaginationFooter(archiveHost)
             check(store.getFolder(archiveId).also { it.open() }.let { it.messages.isEmpty() && it.lastChecked > 0L })
             capture.captureActivity(archiveHost, "home-archive-synced-empty")
             check(store.getFolder(inboxId).also { it.open() }.messages.isEmpty())

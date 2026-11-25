@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messagelist
 
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository
+import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
 import app.smallthings.email.legacy.helper.MessageHelper
 import app.smallthings.email.legacy.mailstore.LocalFolder
@@ -53,11 +54,15 @@ class MessageListLoader(
             .sortedWith(config)
 
         val folders = loadFolders(accounts, config.search)
-        // Local folders like the outbox have nothing more to download from the server.
-        val singleFolder = folders?.singleOrNull()?.takeIf { config.search.folderIds.size == 1 }
-        val hasMoreMessages = singleFolder != null && !singleFolder.isLocalOnly && singleFolder.hasMoreMessages()
         val hasUnsyncedFolders = messageListItems.isEmpty() &&
             folders.orEmpty().any { folder -> !folder.isLocalOnly && folder.lastChecked == 0L }
+        val singleRemoteFolder = folders?.singleOrNull()?.takeIf { config.search.folderIds.size == 1 && !it.isLocalOnly }
+        val hasMoreMessages = when (singleRemoteFolder?.moreMessages) {
+            MoreMessages.TRUE -> true
+            // Increasing the visible limit before the first sync would fetch an extra page.
+            MoreMessages.UNKNOWN -> !hasUnsyncedFolders
+            MoreMessages.FALSE, null -> false
+        }
         val hasRemoteFolders = folders?.any { folder -> !folder.isLocalOnly } ?: true
 
         return MessageListInfo(

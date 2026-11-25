@@ -4,6 +4,7 @@ import androidx.lifecycle.Observer
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.mailstore.MessageListChangedListener
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository
+import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.SortType
@@ -177,6 +178,41 @@ class MessageListLiveDataTest : RobolectricTest() {
             runCurrent()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun unknownPaginationNeedsLoadedRowsOrAPreviousSync() {
+        val accountId = AccountIdFactory.create()
+        val account = mock<LegacyAccount>()
+        whenever(account.id).thenReturn(accountId)
+        val accounts = mock<LegacyAccountManager>()
+        whenever(accounts.findAll()).thenReturn(listOf(account))
+        val stores = mock<LocalStoreProvider>()
+        val store = mock<LocalStore>()
+        val folder = mock<LocalFolder>()
+        whenever(stores.getInstance(accountId)).thenReturn(store)
+        whenever(store.getFolder(42L)).thenReturn(folder)
+        val repository = mock<MessageListRepository>()
+        val row = mock<MessageListItem>()
+        whenever(row.messageReference).thenReturn(MessageReference(accountId, 42L, "on-device"))
+        val config = MessageListConfig(
+            LocalMessageSearch().apply { addAllowedFolder(42L) }, false, SortType.SORT_DATE, false, false, null, emptyMap(),
+        )
+        val loader = MessageListLoader(accounts, stores, repository, mock(), mock(), mock(), mock())
+        fun offersPagination(state: MoreMessages, lastChecked: Long = 0L, rows: List<MessageListItem> = emptyList()): Boolean {
+            whenever(folder.moreMessages).thenReturn(state)
+            whenever(folder.lastChecked).thenReturn(lastChecked)
+            whenever(repository.getMessages<MessageListItem>(eq(accountId), any(), any(), any(), any())).thenReturn(rows)
+            return (loader.getMessageList(config) as MessageListInfo).hasMoreMessages
+        }
+
+        assertThat(offersPagination(MoreMessages.UNKNOWN)).isEqualTo(false)
+        assertThat(offersPagination(MoreMessages.UNKNOWN, rows = listOf(row))).isEqualTo(true)
+        assertThat(offersPagination(MoreMessages.UNKNOWN, lastChecked = 1L)).isEqualTo(true)
+        assertThat(offersPagination(MoreMessages.TRUE)).isEqualTo(true)
+        assertThat(offersPagination(MoreMessages.FALSE, lastChecked = 1L, rows = listOf(row))).isEqualTo(false)
+        whenever(folder.isLocalOnly).thenReturn(true)
+        assertThat(offersPagination(MoreMessages.TRUE)).isEqualTo(false)
     }
 
     @Test
