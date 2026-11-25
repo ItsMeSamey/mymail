@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.account.settings.impl.ui.fetchingMail
 
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.core.ui.setting.Setting
@@ -31,7 +32,7 @@ internal class FetchingMailSettingsBuilder(
             value = state.eraseDeletedMessageOnServer,
         )
         settings += incomingServer(onEvent = onEvent)
-        settings += advanced(onEvent = onEvent)
+        if (state.supportsPush) settings += advanced(onEvent = onEvent)
 
         return settings.toImmutableList()
     }
@@ -40,6 +41,7 @@ internal class FetchingMailSettingsBuilder(
         state: FetchingMailSettingsContract.State,
         onEvent: (FetchingMailSettingsContract.Event) -> Unit,
     ): Settings {
+        if (!state.supportsPush) return persistentListOf()
         val settings = mutableListOf<Setting>()
         settings += maxFolderToCheckWithPush(value = state.maxFolderToCheckWithPush)
         settings += refreshIdleConnection(value = state.refreshIdleConnection)

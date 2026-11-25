@@ -149,6 +149,26 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun exportPreferences_roundTripsCurrentPushFolderLimit() = runTest {
+        val accountUuid = saveAccount(avatarType = AvatarTypeDto.MONOGRAM)
+        val accountId = AccountIdFactory.of(accountUuid)
+        checkNotNull(accountManager.updateSync(accountId) { it.copy(maxPushFolders = 1000) })
+
+        val document = exportPreferences(false, setOf(accountUuid))
+        val accountSettings = document.rootElement.getChild("accounts").getChild("account").getChild("settings")
+        val value = accountSettings.getChildren("value")
+            .single { it.getAttributeValue("key") == "maxPushFolders" }.text
+
+        assertThat(value).isEqualTo("1000")
+        assertThat(AccountSettingsDescriptions.validate(Settings.VERSION, mapOf("maxPushFolders" to value), false)["maxPushFolders"])
+            .isEqualTo(1000)
+        assertThat(AccountSettingsDescriptions.validate(116, mapOf("maxPushFolders" to "20"), false)["maxPushFolders"])
+            .isEqualTo(20)
+        assertThat(AccountSettingsDescriptions.validate(Settings.VERSION, mapOf("maxPushFolders" to "1001"), false)["maxPushFolders"])
+            .isNull()
+    }
+
+    @Test
     fun exportPreferences_includesAvatarImageForImageAvatar() = runTest {
         val avatarUri = "content://test/avatar".toUri()
         val imageBytes = byteArrayOf(1, 2, 3, 4)

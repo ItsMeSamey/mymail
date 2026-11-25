@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.outcome.handle
+import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract
@@ -226,10 +227,12 @@ internal class FetchingMailSettingsViewModel(
             }
 
             is Event.OnAdvanceClick -> {
+                if (!state.value.supportsPush) return
                 emitEffect(Effect.NavigateToAdvancedFetchingMailSettings)
             }
 
             is Event.OnMaxFolderToCheckWithPushChange -> {
+                if (!state.value.supportsPush) return
                 viewModelScope.launch {
                     updateFetchingMailSettings(
                         accountId = accountId,
@@ -251,6 +254,7 @@ internal class FetchingMailSettingsViewModel(
             }
 
             is Event.OnRefreshIdleConnectionFrequencyChange -> {
+                if (!state.value.supportsPush) return
                 viewModelScope.launch {
                     updateFetchingMailSettings(
                         accountId = accountId,
@@ -309,6 +313,7 @@ internal class FetchingMailSettingsViewModel(
                             eraseDeletedMessageOnServer = eraseDeletedMessageOnServer,
                             maxFolderToCheckWithPush = maxFolderToCheckWithPush,
                             refreshIdleConnection = refreshIdleConnection,
+                            supportsPush = it.incomingServerSettings.type == Protocols.IMAP,
                         )
                     }
                 },
