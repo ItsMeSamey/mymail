@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
 import androidx.core.view.GravityCompat
+import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.DialogFragment
@@ -162,11 +163,9 @@ class PerformanceRoutesTest {
     ) {
         val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
         val (decor, drawer, panel) = capture.onMain {
-            Triple(
-                home.window.decorView,
-                checkNotNull(home.findViewById<DrawerLayout>(R.id.navigation_drawer_layout)),
-                checkNotNull(home.findViewById<ViewGroup>(R.id.navigation_drawer_content)),
-            )
+            val drawer = checkNotNull(home.findViewById<DrawerLayout>(R.id.navigation_drawer_layout))
+            val panel = drawer.children.filterIsInstance<ViewGroup>().single { (it.layoutParams as DrawerLayout.LayoutParams).gravity != 0 }
+            Triple(home.window.decorView, drawer, panel)
         }
         fun inboxReady(): Boolean {
             val list = home.findViewById<RecyclerView>(R.id.message_list) ?: return false
