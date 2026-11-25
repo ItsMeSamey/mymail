@@ -16,6 +16,7 @@ import app.smallthings.email.feature.mail.folder.api.FolderDetails
 import app.smallthings.email.feature.mail.folder.api.data.FolderError
 import app.smallthings.email.feature.mail.folder.api.data.repository.FolderDetailsRepository
 import app.smallthings.email.feature.mail.folder.api.data.repository.PartialUpdatableFolderDetails
+import app.smallthings.email.legacy.logging.Log
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import app.smallthings.email.legacy.controller.MessagingController
@@ -34,6 +35,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import net.thunderbird.components.core.outcome.Outcome
+import net.thunderbird.components.core.logging.testing.TestLogger
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -44,6 +47,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class FolderSettingsDataStoreTest {
+    @Before
+    fun setUpLogger() {
+        Log.logger = TestLogger()
+    }
+
     private val accountId = AccountIdFactory.of("00000000-0000-4000-8000-000000000001")
     private val folderId = 42L
     private val initial = FolderDetails(
