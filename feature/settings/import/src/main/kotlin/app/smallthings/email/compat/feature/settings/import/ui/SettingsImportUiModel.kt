@@ -217,6 +217,7 @@ enum class StatusText {
     IMPORT_READ_FAILURE,
     IMPORT_PARTIAL_FAILURE,
     IMPORT_FAILURE,
+    PASSWORD_SAVE_FAILURE,
 }
 
 enum class CloseButtonLabel {

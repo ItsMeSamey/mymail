@@ -15,11 +15,6 @@ class AccountActivator(
     private val accountManager: LegacyAccountManager,
     private val messagingController: MessagingController,
 ) : SettingsImportExternalContract.AccountActivator {
-    override fun enableAccount(accountId: AccountId, incomingServerPassword: String?, outgoingServerPassword: String?) {
-        setAccountPasswords(accountId, incomingServerPassword, outgoingServerPassword)
-        enableAccount(accountId)
-    }
-
     override fun enableAccount(accountId: AccountId) {
         // Start services if necessary
         Core.setServicesEnabled(context)
@@ -28,7 +23,7 @@ class AccountActivator(
         messagingController.refreshFolderList(accountId)
     }
 
-    private fun setAccountPasswords(
+    override fun saveAccountPasswords(
         accountId: AccountId,
         incomingServerPassword: String?,
         outgoingServerPassword: String?,
@@ -47,6 +42,6 @@ class AccountActivator(
             }
 
             updatedAccount
-        } ?: error("Account $accountId not found")
+        } ?: error("Imported account no longer exists")
     }
 }

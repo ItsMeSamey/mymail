@@ -130,6 +130,7 @@ internal class NativeSettingsImportView(
             StatusText.IMPORT_READ_FAILURE -> R.string.settings_import_read_failure
             StatusText.IMPORT_PARTIAL_FAILURE -> R.string.settings_import_partial_failure
             StatusText.IMPORT_FAILURE -> R.string.settings_import_failure
+            StatusText.PASSWORD_SAVE_FAILURE -> R.string.settings_import_password_save_failure
             StatusText.HIDDEN -> null
         }
         feedback.isVisible = message != null

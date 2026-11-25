@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.parcelize.Parcelize
 import net.thunderbird.components.core.logging.Logger
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 
 private typealias AccountUuid = String
@@ -261,7 +262,8 @@ internal class SettingsImportViewModel(
     }
 
     fun onSettingsListItemClicked(position: Int) {
-        val settingsListItem = uiModel.settingsList[position]
+        val settingsListItem = uiModel.settingsList.getOrNull(position) ?: return
+        if (!uiModel.isSettingsListEnabled || !settingsListItem.enabled) return
         when (settingsListItem.importStatus) {
             ImportStatus.NOT_AVAILABLE -> updateUiModel {
                 toggleSettingsListItemSelection(position)
@@ -280,40 +282,71 @@ internal class SettingsImportViewModel(
     }
 
     fun onPasswordPromptResult(result: PasswordPromptResult) {
-        updateUiModel {
-            val index = getListIndexOfAccount(result.accountUuid)
-            setSettingsListState(index, ImportStatus.IMPORT_SUCCESS)
+        val index = getListIndexOfAccount(result.accountUuid)
+        val item = uiModel.settingsList.getOrNull(index) ?: return
+        if (item.importStatus != ImportStatus.IMPORT_SUCCESS_PASSWORD_REQUIRED || !item.enabled) return
 
-            updateCloseButtonAndImportStatusText()
-        }
-
-        viewModelScope.launch(backgroundDispatcher) {
-            withContext(NonCancellable) {
-                with(result) {
-                    accountActivator.enableAccount(
-                        AccountIdFactory.of(accountUuid),
-                        incomingServerPassword,
-                        outgoingServerPassword,
+        updateUiModel { item.enabled = false }
+        val accountId = AccountIdFactory.of(result.accountUuid)
+        viewModelScope.launch {
+            val saved = withContext(backgroundDispatcher + NonCancellable) {
+                val credentialsCommitted = try {
+                    accountActivator.saveAccountPasswords(
+                        accountId, result.incomingServerPassword, result.outgoingServerPassword,
                     )
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    logger.error(TAG) { "Could not save imported account passwords" }
+                    false
+                }
+                if (credentialsCommitted) refreshActivatedAccount(accountId)
+                credentialsCommitted
+            }
+
+            val currentIndex = getListIndexOfAccount(result.accountUuid)
+            if (uiModel.settingsList.getOrNull(currentIndex) === item) {
+                updateUiModel {
+                    if (saved) {
+                        setSettingsListState(currentIndex, ImportStatus.IMPORT_SUCCESS)
+                        updateCloseButtonAndImportStatusText()
+                    } else {
+                        item.enabled = true
+                        statusText = StatusText.PASSWORD_SAVE_FAILURE
+                    }
                 }
             }
         }
     }
 
     fun onReturnAfterAuthorization() {
-        currentlyAuthorizingAccountUuid?.let { accountUuid ->
-            currentlyAuthorizingAccountUuid = null
-            updateUiModel {
-                val index = getListIndexOfAccount(accountUuid)
-                setSettingsListState(index, ImportStatus.IMPORT_SUCCESS)
-                updateCloseButtonAndImportStatusText()
-            }
+        val accountUuid = currentlyAuthorizingAccountUuid ?: return
+        currentlyAuthorizingAccountUuid = null
+        val index = getListIndexOfAccount(accountUuid)
+        val item = uiModel.settingsList.getOrNull(index) ?: return
+        if (item.importStatus != ImportStatus.IMPORT_SUCCESS_AUTHORIZATION_REQUIRED) return
 
-            viewModelScope.launch(backgroundDispatcher) {
-                withContext(NonCancellable) {
-                    accountActivator.enableAccount(AccountIdFactory.of(accountUuid))
-                }
+        // OAuthFlowActivity returns success only after its authorization state has committed.
+        updateUiModel {
+            setSettingsListState(index, ImportStatus.IMPORT_SUCCESS)
+            updateCloseButtonAndImportStatusText()
+        }
+        viewModelScope.launch {
+            withContext(backgroundDispatcher + NonCancellable) {
+                refreshActivatedAccount(AccountIdFactory.of(accountUuid))
             }
+        }
+    }
+
+    private fun refreshActivatedAccount(accountId: AccountId) {
+        try {
+            accountActivator.enableAccount(accountId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Credentials already committed. Normal account sync can recover service scheduling.
+            logger.error(TAG) { "Could not refresh imported account" }
         }
     }
 
