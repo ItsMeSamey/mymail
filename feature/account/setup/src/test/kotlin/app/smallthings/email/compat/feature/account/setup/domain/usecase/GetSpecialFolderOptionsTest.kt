@@ -18,7 +18,6 @@ import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.folders.FolderFetcher
 import app.smallthings.email.legacy.mail.folders.FolderServerId
 import app.smallthings.email.legacy.mail.folders.RemoteFolder
-import app.smallthings.email.legacy.mail.oauth.AuthStateStorage
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -203,7 +202,6 @@ class GetSpecialFolderOptionsTest {
             return GetSpecialFolderOptions(
                 folderFetcher = folderFetcher,
                 accountStateRepository = accountStateRepository,
-                authStateStorage = accountStateRepository as AuthStateStorage,
             )
         }
 

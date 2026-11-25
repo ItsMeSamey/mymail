@@ -73,7 +73,7 @@ class AccountAutoDiscoveryOAuthAttemptTest {
         fixture.enterOAuth("a@example.test")
         fixture.completeBrowser("old-accepted")
         runCurrent()
-        assertThat(fixture.repository.getAuthorizationState()).isEqualTo("old-accepted")
+        assertThat(fixture.repository.getState().authorizationState?.value).isEqualTo("old-accepted")
 
         fixture.enterOAuth("b@example.test")
         fixture.enterOAuth("a@example.test")
@@ -88,7 +88,7 @@ class AccountAutoDiscoveryOAuthAttemptTest {
         fixture.completeBrowser("current-accepted")
         runCurrent()
         assertThat(navigation.size).isEqualTo(1)
-        assertThat(fixture.repository.getAuthorizationState()).isEqualTo("current-accepted")
+        assertThat(fixture.repository.getState().authorizationState?.value).isEqualTo("current-accepted")
     }
 
     @Test fun `delayed discovery cannot initialize OAuth using the edited email`() = runTest {
@@ -134,7 +134,7 @@ class AccountAutoDiscoveryOAuthAttemptTest {
         fixture.completeBrowser("current")
         runCurrent()
         assertThat(fixture.repository.getState().emailAddress).isEqualTo(targets.last())
-        assertThat(fixture.repository.getAuthorizationState()).isEqualTo("current-token")
+        assertThat(fixture.repository.getState().authorizationState?.value).isEqualTo("current-token")
     }
 
     private fun TestScope.wire(fixture: Fixture) {
