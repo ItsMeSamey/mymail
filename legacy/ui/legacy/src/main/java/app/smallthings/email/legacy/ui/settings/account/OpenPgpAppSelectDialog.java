@@ -65,14 +65,20 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
         if (accountUuid == null) {
             Log.e(TAG, "Account UUID is null");
             finish();
-        } else {
-            account = accountManager.findById(AccountIdFactory.INSTANCE.of(accountUuid));
+            return;
         }
+        account = accountManager.findById(AccountIdFactory.INSTANCE.of(accountUuid));
+        if (account == null) finish();
     }
 
     @Override
     protected void onStart() {
         super.onStart();
+
+        if (isFinishing() || account == null) return;
+
+        if (getSupportFragmentManager().findFragmentByTag(FRAG_OPENPGP_SELECT) != null ||
+                getSupportFragmentManager().findFragmentByTag(FRAG_OPENKEYCHAIN_INFO) != null) return;
 
         List<String> openPgpProviderPackages = OpenPgpProviderUtil.getOpenPgpProviderPackages(this);
         if (openPgpProviderPackages.isEmpty()) {
@@ -103,7 +109,6 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
 
     public static class OpenPgpAppSelectFragment extends DialogFragment {
         private ArrayList<OpenPgpProviderEntry> openPgpProviderList = new ArrayList<>();
-        private String selectedPackage;
         private AccountCryptoPrompt prompt;
 
         private void populateAppList() {
@@ -177,7 +182,7 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
                         getActivity().startActivity(entry.intent);
                         return;
                     }
-                    selectedPackage = entry.packageName;
+                    ((OpenPgpAppSelectDialog) requireActivity()).onSelectProvider(entry.packageName);
                     dismiss();
                 });
             }
@@ -188,7 +193,7 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
         public void onDismiss(DialogInterface dialog) {
             super.onDismiss(dialog);
 
-            ((OpenPgpAppSelectDialog) getActivity()).onSelectProvider(selectedPackage);
+            if (getActivity() != null && !getActivity().isChangingConfigurations()) getActivity().finish();
         }
 
         @Override
@@ -237,7 +242,7 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
         public void onDismiss(DialogInterface dialog) {
             super.onDismiss(dialog);
 
-            getActivity().finish();
+            if (getActivity() != null && !getActivity().isChangingConfigurations()) getActivity().finish();
         }
 
         @Override
