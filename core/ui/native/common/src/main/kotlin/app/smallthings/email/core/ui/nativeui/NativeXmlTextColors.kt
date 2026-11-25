@@ -2,6 +2,7 @@ package app.smallthings.email.core.ui.nativeui
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.XmlResourceParser
 import android.graphics.Color
 import android.util.TypedValue
 import androidx.annotation.StyleableRes
@@ -100,6 +101,7 @@ internal class NativeXmlTextColors(
         // These existing resources name an explicit light/dark variant. Themes swap
         // them for inverse text; do not accidentally project both to the window's ink.
         val scheme = if (selector.darkTheme ?: darkWindow) dark else light
+        val compiledParser = parser as? XmlResourceParser
         val states = mutableListOf<IntArray>()
         val colors = mutableListOf<Int>()
         var rootDepth = -1
@@ -122,7 +124,10 @@ internal class NativeXmlTextColors(
                     attribute == "color" -> Unit // The selector's named contract determines its native role.
                     attribute == "alpha" -> alpha = raw.toFloatOrNull()?.takeIf { it in 0f..1f } ?: return null
                     attribute.startsWith("state_") -> {
-                        val id = context.resources.getIdentifier(attribute, "attr", "android")
+                        val compiledId = compiledParser?.getAttributeNameResource(index) ?: 0
+                        val id = if (compiledId != 0) compiledId else {
+                            context.resources.getIdentifier(attribute, "attr", "android")
+                        }
                         val enabled = when (raw) { "true" -> true; "false" -> false; else -> return null }
                         if (id == 0) return null
                         state += if (enabled) id else -id

@@ -14,6 +14,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Typeface
 import android.content.res.Configuration
+import android.content.res.XmlResourceParser
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
@@ -379,6 +380,53 @@ class NativeXmlTextViewTest {
             intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed),
         )) {
             assertEquals(original.getColorForState(state, original.defaultColor), view.textColors.getColorForState(state, view.textColors.defaultColor))
+        }
+    }
+
+    @Test
+    fun compiledSelectorStatesAndAlphaMatchFallbackForZeroIds() {
+        val context = context()
+        val scheme = context.nativeColorScheme()
+        val enabled = android.R.attr.state_enabled
+        val pressed = android.R.attr.state_pressed
+        val checked = android.R.attr.state_checked
+
+        fun project(resource: Int, selector: OwnedTextSelector, zeroIds: Boolean): android.content.res.ColorStateList {
+            return context.resources.getXml(resource).use { compiled ->
+                var stateIdReads = 0
+                val parser = object : XmlResourceParser by compiled {
+                    override fun getAttributeNameResource(index: Int): Int {
+                        val compiledId = compiled.getAttributeNameResource(index)
+                        val expected = when (compiled.getAttributeName(index)) {
+                            "state_enabled" -> enabled
+                            "state_pressed" -> pressed
+                            else -> error("Unexpected state attribute")
+                        }
+                        assertEquals(expected, compiledId)
+                        stateIdReads++
+                        return if (zeroIds) 0 else compiledId
+                    }
+                }
+                checkNotNull(NativeXmlTextColors(context).projectOwnedSelector(selector, parser)).also {
+                    assertTrue(stateIdReads > 0)
+                }
+            }
+        }
+
+        fun withAlpha(ink: Int, alpha: Float) =
+            (ink and 0x00ffffff) or ((Color.alpha(ink) * alpha).roundToInt() shl 24)
+
+        for (zeroIds in listOf(false, true)) {
+            val secondary = project(ThemeColorsR.color.email_default_color_secondary_text, OwnedTextSelector.SECONDARY_LIGHT, zeroIds)
+            assertEquals(scheme.onSurfaceVariant, secondary.defaultColor)
+            assertEquals(withAlpha(scheme.onSurface, .38f), secondary.getColorForState(intArrayOf(-enabled), 0))
+            assertEquals(secondary.defaultColor, secondary.getColorForState(intArrayOf(enabled, checked), 0))
+
+            val hint = project(ThemeColorsR.color.email_hint_foreground, OwnedTextSelector.HINT_LIGHT, zeroIds)
+            assertEquals(withAlpha(scheme.onSurface, .38f), hint.defaultColor)
+            assertEquals(hint.defaultColor, hint.getColorForState(intArrayOf(-enabled, pressed), 0))
+            assertEquals(hint.defaultColor, hint.getColorForState(intArrayOf(enabled, checked), 0))
+            assertEquals(withAlpha(scheme.onSurface, .6f), hint.getColorForState(intArrayOf(enabled, pressed, checked), 0))
         }
     }
 
