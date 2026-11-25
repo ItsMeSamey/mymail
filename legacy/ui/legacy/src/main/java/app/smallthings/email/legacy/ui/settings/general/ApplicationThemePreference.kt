@@ -13,6 +13,7 @@ import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
 import kotlinx.coroutines.Job
@@ -86,6 +87,7 @@ private class ApplicationThemeView(
         super.onAttachedToWindow()
         if (selector == null) {
             val ui = context.reverbUiEnvironment()
+            bindPageInsets(ui)
             val mode = currentMode()
             boundMode = mode
             selector = ui.appearance.settingsSelectors.createThemeSelector(
@@ -144,12 +146,18 @@ private class ApplicationThemeView(
         AppTheme.DARK -> NativeThemeMode.DARK
     }
 
+    private fun bindPageInsets(ui: ReverbUiEnvironment) {
+        val side = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
+        if (paddingStart != side || paddingEnd != side) setPaddingRelative(side, 0, side, 0)
+    }
+
     private fun bindCommittedMode(force: Boolean = false) {
         val control = selector ?: return
         val mode = currentMode()
         if (!force && mode == boundMode) return
         boundMode = mode
         val ui = context.reverbUiEnvironment()
+        bindPageInsets(ui)
         control.bind(
             selected = mode,
             palette = ui.colors.settingsControls,
