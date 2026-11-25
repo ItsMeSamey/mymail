@@ -1,68 +1,36 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Build Email with an existing JDK and Android SDK on Debian.
+set -euo pipefail
 
-# This script is intended to be used on Debian systems for building
-# the project. It has been tested with Debian 8
+repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 
-USERNAME=$USER
-SIGNING_NAME='k-9'
-SDK_VERSION='r24.3.3'
-SDK_DIR=$HOME/android-sdk
-
-cd ..
-
-PROJECT_HOME=$(pwd)
-
-sudo apt-get install build-essential default-jdk \
-     lib32stdc++6 lib32z1 lib32z1-dev
-
-if [ ! -d $SDK_DIR ]; then
-    mkdir -p $SDK_DIR
+if [[ -n ${JAVA_HOME:-} ]]; then
+    java="$JAVA_HOME/bin/java"
+else
+    java=$(command -v java || true)
 fi
-cd $SDK_DIR
-
-# download the SDK
-if [ ! -f $SDK_DIR/android-sdk_$SDK_VERSION-linux.tgz ]; then
-    wget https://dl.google.com/android/android-sdk_$SDK_VERSION-linux.tgz
-    tar -xzvf android-sdk_$SDK_VERSION-linux.tgz
+if [[ -z "$java" || ! -x "$java" ]]; then
+    printf 'Set JAVA_HOME or install Java 21 or newer on PATH.\n' >&2
+    exit 1
 fi
-SDK_DIR=$SDK_DIR/android-sdk-linux
-
-echo 'Check that you have the SDK tools installed for Android 17, SDK 19.1'
-if [ ! -f $SDK_DIR/tools/android ]; then
-    echo "$SDK_DIR/tools/android not found"
-    exit -1
+if ! java_settings=$("$java" -XshowSettings:properties -version 2>&1); then
+    printf 'Unable to inspect the Java installation.\n' >&2
+    exit 1
 fi
-cd $SDK_DIR
-chmod -R 0755 $SDK_DIR
-chmod a+rx $SDK_DIR/tools
-
-ANDROID_HOME=$SDK_DIR
-echo "sdk.dir=$SDK_DIR" > $ANDROID_HOME/local.properties
-PATH=${PATH}:$ANDROID_HOME/tools:$ANDROID_HOME/platform-tools
-
-android sdk
-cd $PROJECT_HOME
-
-
-if [ ! -f $SDK_DIR/tools/templates/gradle/wrapper/gradlew ]; then
-    echo "$SDK_DIR/tools/templates/gradle/wrapper/gradlew not found"
-    exit -2
+java_major=$(awk '$1 == "java.specification.version" && $2 == "=" { print $3; exit }' <<<"$java_settings")
+if [[ ! "$java_major" =~ ^[0-9]+$ ]] || (( java_major < 21 )); then
+    printf 'Email requires Java 21 or newer.\n' >&2
+    exit 1
 fi
-. $SDK_DIR/tools/templates/gradle/wrapper/gradlew build
 
-#cd ~/develop/$PROJECT_NAME/build/outputs/apk
-#keytool -genkey -v -keystore example.keystore -alias \
-#    "$SIGNING_NAME" -keyalg RSA -keysize 4096
-#jarsigner -verbose -keystore example.keystore \
-#    compat-release-unsigned.apk "$SIGNING_NAME"
-
-# cleaning up
-cd $PROJECT_HOME/compat/build/outputs/apk
-if [ ! -f compat-debug.apk ]; then
-    echo 'compat-debug.apk was not found'
-    exit -3
+sdk=${EMAIL_ANDROID_SDK:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}}
+if [[ -z "$sdk" || ( ! -f "$sdk/platforms/android-37/android.jar" && ! -f "$sdk/platforms/android-37.0/android.jar" ) ]]; then
+    printf 'Set EMAIL_ANDROID_SDK or ANDROID_HOME to an SDK with Android platform 37.\n' >&2
+    exit 1
 fi
-echo 'Build script ended successfully'
-echo -n 'apk is available at: '
-echo "$PROJECT_HOME/compat/build/outputs/apk/compat-debug.apk"
-exit 0
+export ANDROID_HOME
+ANDROID_HOME=$(cd -- "$sdk" && pwd -P)
+export ANDROID_SDK_ROOT=$ANDROID_HOME
+
+cd -- "$repo_dir"
+exec ./gradlew :app-email:assembleFossDebug "$@"
