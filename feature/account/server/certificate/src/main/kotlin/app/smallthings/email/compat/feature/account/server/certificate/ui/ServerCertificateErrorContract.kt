@@ -10,6 +10,8 @@ interface ServerCertificateErrorContract {
     data class State(
         val isShowServerCertificate: Boolean = false,
         val certificateError: FormattedServerCertificateError? = null,
+        val isSavingCertificate: Boolean = false,
+        val hasCertificateSaveError: Boolean = false,
     )
 
     sealed interface Event {

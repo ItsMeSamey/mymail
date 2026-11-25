@@ -7,6 +7,9 @@ import app.smallthings.email.compat.feature.account.server.certificate.domain.en
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.Effect
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.Event
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.State
+import java.io.IOException
+import java.security.GeneralSecurityException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
@@ -19,7 +22,6 @@ class ServerCertificateErrorViewModel(
     promptError: ServerCertificateError? = null,
 ) : BaseViewModel<State, Event, Effect>(initialState, durableEffects = true), ServerCertificateErrorContract.ViewModel {
     private val serverCertificateError = promptError ?: certificateErrorRepository.getCertificateError()
-    private var acceptStarted = false
 
     init {
         serverCertificateError?.let { serverCertificateError ->
@@ -48,15 +50,24 @@ class ServerCertificateErrorViewModel(
     private fun acceptCertificate() {
         val certificateError = serverCertificateError ?: return
         val certificate = certificateError.certificateChain.firstOrNull() ?: return
-        if (acceptStarted) return
-        acceptStarted = true
+        if (state.value.isSavingCertificate) return
+        updateState { it.copy(isSavingCertificate = true, hasCertificateSaveError = false) }
 
         viewModelScope.launch {
-            addServerCertificateException.addCertificate(
-                hostname = certificateError.hostname,
-                port = certificateError.port,
-                certificate = certificate,
-            )
+            try {
+                addServerCertificateException.addCertificate(
+                    hostname = certificateError.hostname,
+                    port = certificateError.port,
+                    certificate = certificate,
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (error !is IOException && error !is GeneralSecurityException && error !is SecurityException) throw error
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                updateState { it.copy(isSavingCertificate = false, hasCertificateSaveError = true) }
+                return@launch
+            }
 
             if (certificateErrorRepository.getCertificateError() === certificateError) {
                 certificateErrorRepository.clearCertificateError()

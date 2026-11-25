@@ -125,7 +125,8 @@ private class CertificateScreen(
         }
         private val acceptButton = button(ui.appearance.buttons.destructive) {
             // Guard admission against a queued click if authoritative state has changed.
-            if (!closed && viewModel.state.value.isShowServerCertificate && viewModel.state.value.certificateError != null) {
+            val state = viewModel.state.value
+            if (!closed && !state.isSavingCertificate && state.isShowServerCertificate && state.certificateError != null) {
                 viewModel.event(Event.OnCertificateAcceptedClicked)
             }
         }
@@ -200,7 +201,7 @@ private class CertificateScreen(
             advancedButton.bind(context.getString(R.string.account_server_certificate_button_advanced),
                 state.certificateError != null, ui.colors.buttonPalette)
             acceptButton.bind(context.getString(R.string.account_server_certificate_button_continue),
-                state.certificateError != null, ui.colors.buttonPalette)
+                state.certificateError != null && !state.isSavingCertificate, ui.colors.buttonPalette)
             if (actions.bind(state.isShowServerCertificate)) {
                 advancedButton.cancelInput()
                 acceptButton.cancelInput()
