@@ -79,9 +79,8 @@ public class Settings {
                     validatedSettings.put(key, internalValue);
                     useDefaultValue = false;
                 } catch (InvalidSettingValueException e) {
-                    Log.v(TAG, "Key \"%s\" has invalid value \"%s\" in imported file. %s",
+                    Log.v(TAG, "Backup setting \"%s\" has an invalid value. %s",
                             key,
-                            prettyValue,
                             (useDefaultValues) ? "Using default value." : "Skipping.");
 
                     useDefaultValue = useDefaultValues;
