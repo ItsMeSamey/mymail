@@ -5,7 +5,7 @@ import org.koin.dsl.module
 
 internal val cameraModule = module {
     single { CaptureImageFileWriter(context = get()) }
-    single<CameraCaptureHandler> {
+    factory<CameraCaptureHandler> {
         CameraCaptureHandler(
             captureImageFileWriter = get(),
         )
