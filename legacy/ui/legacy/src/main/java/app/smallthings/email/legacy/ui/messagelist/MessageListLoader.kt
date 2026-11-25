@@ -19,6 +19,8 @@ import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.legacy.api.MessageSearchField
 import app.smallthings.email.feature.search.legacy.SearchConditionTreeNode
 import app.smallthings.email.feature.search.legacy.sql.SqlWhereClause
+import app.smallthings.email.legacy.ui.messageview.MessageReaderMailbox
+import app.smallthings.email.legacy.ui.messageview.MessageReaderPage
 import kotlinx.coroutines.CancellationException
 
 @Suppress("LongParameterList")
@@ -263,4 +265,10 @@ data class MessageListInfo(
     val hasUnsyncedFolders: Boolean,
     val hasRemoteFolders: Boolean,
     val showingThreadedList: Boolean,
-) : MessageListLoadResult
+) : MessageListLoadResult {
+    // Construct with the successful, sorted result on the loader dispatcher. A reader can then mount
+    // the selected page and both neighbors without scanning the mailbox in the row-click handler.
+    internal val readerMailbox = MessageReaderMailbox(
+        messageListItems.map { MessageReaderPage(it.messageReference, it.uniqueId) },
+    )
+}
