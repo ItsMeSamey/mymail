@@ -26,8 +26,12 @@ import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSet
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.avatar.Avatar
+import app.smallthings.email.feature.account.settings.api.AvatarEditorTarget
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.test.R as TestR
+import app.smallthings.email.legacy.ui.settings.account.AccountAvatarPreference
 import app.smallthings.email.legacy.ui.settings.account.FolderListPreference
 import java.time.Duration
 import java.util.Locale
@@ -482,6 +486,72 @@ class NativeSettingsPreferencesTest {
             ShadowChoreographer.setPaused(wasPaused)
             stopKoin()
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideningAnOpenAvatarPreferenceRestoresTheWideSelectorWithoutEditing() {
+        val menu = openNarrowAvatarMenu()
+        val row = menu.holder.itemView
+        // Let the attached window traverse both the resized preference and its live sibling overlay.
+        resizePreferenceRow(row, 360)
+        val choices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
+        awaitDropdown { choices.isShown && choices.width > 0 && !checkNotNull(dropdownOwner).isExpanded }
+        assertFalse(menu.iconOption.isAttachedToWindow)
+        menu.iconOption.performClick()
+        assertTrue(menu.edits.isEmpty())
+        assertEquals(AvatarEditorTarget.MONOGRAM.name, choices.selectedId)
+        val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
+        val icon = descendants(choices).filterIsInstance<android.widget.TextView>().single { it.text == iconLabel }
+        assertTrue(icon.performClick())
+        assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun unchangedAvatarPreferenceRebindKeepsAnOpenOptionActionable() {
+        val menu = openNarrowAvatarMenu()
+        menu.preference.onBindViewHolder(menu.holder)
+        assertTrue(checkNotNull(dropdownOwner).isExpanded)
+        assertTrue(menu.iconOption.isShown && menu.iconOption.isAttachedToWindow)
+        assertTrue(menu.edits.isEmpty())
+        assertTrue(menu.iconOption.performClick())
+        awaitDropdown { !checkNotNull(dropdownOwner).isExpanded }
+        assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
+    }
+
+    private data class OpenAvatarMenu(
+        val preference: AccountAvatarPreference,
+        val holder: PreferenceViewHolder,
+        val iconOption: NativeDropdown<*>,
+        val edits: List<AvatarEditorTarget>,
+    )
+
+    private fun openNarrowAvatarMenu(): OpenAvatarMenu {
+        val edits = mutableListOf<AvatarEditorTarget>()
+        val pref = AccountAvatarPreference(context()).apply {
+            bindAvatar(Avatar.Monogram(AccountIdFactory.create(), "AM"), Color.BLUE)
+            onEditAvatar = { edits += it }
+        }
+        val holder = bind(pref)
+        val row = holder.itemView
+        resizePreferenceRow(row, 224)
+        val trigger = descendants(row).filterIsInstance<NativeDropdown<*>>().single { it.isShown }
+        assertTrue(trigger.isEnabled && trigger.performClick())
+        val overlayHost = controller.get().findViewById<FrameLayout>(android.R.id.content)
+        val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
+        fun visibleIcon() = descendants(overlayHost).filterIsInstance<NativeDropdown<*>>().singleOrNull {
+            it !== trigger && it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
+                it.createAccessibilityNodeInfo().contentDescription == iconLabel
+        }
+        awaitDropdown { checkNotNull(dropdownOwner).isExpanded && visibleIcon() != null }
+        assertTrue(edits.isEmpty())
+        return OpenAvatarMenu(pref, holder, checkNotNull(visibleIcon()), edits)
+    }
+
+    private fun resizePreferenceRow(row: View, widthDp: Int) {
+        row.layoutParams = row.layoutParams.apply { width = (widthDp * row.resources.displayMetrics.density).toInt() }
+        awaitDropdown { row.width == row.layoutParams.width && !row.isLayoutRequested }
     }
 
     @Test
