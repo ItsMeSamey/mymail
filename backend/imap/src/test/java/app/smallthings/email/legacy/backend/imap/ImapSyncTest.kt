@@ -312,6 +312,33 @@ class ImapSyncTest {
         addMessageToImapFolder(uid, date = date)
     }
 
+    @Test
+    fun explicitDownloadWithNoMatchingFetchKeepsTheExistingPartialMessage() = runTest {
+        val cache = ImapMessage("17").apply { setFlag(Flag.FLAGGED, true) }
+        backendFolder.saveMessage(cache, MessageDownloadState.PARTIAL)
+        val remote = TestImapStore()
+        val folder = object : TestImapFolder(FOLDER_SERVER_ID) {
+            override suspend fun fetch(
+                messages: List<ImapMessage>, fetchProfile: FetchProfile, listener: FetchListener?, maxDownloadSize: Int,
+            ) {
+                // The server completed UID FETCH but the requested UID had already disappeared.
+            }
+        }
+        remote.addFolder(folder)
+        val command = CommandDownloadMessage(backendStorage, remote)
+        val failure = runCatching { command.downloadCompleteMessage(FOLDER_SERVER_ID, "17") }.exceptionOrNull()
+        assertThat(failure is app.smallthings.email.core.common.exception.MessagingException).isTrue()
+        assertThat(backendFolder.getMessageFlags("17")).containsExactlyInAnyOrder(Flag.FLAGGED, Flag.X_DOWNLOADED_PARTIAL)
+        assertThat(folder.isClosed).isTrue()
+    }
+
+    @Test
+    fun explicitDownloadWithMatchingBodySavesFullMessage() = runTest {
+        addMessageToImapFolder(17L, setOf(Flag.FLAGGED))
+        CommandDownloadMessage(backendStorage, imapStore).downloadCompleteMessage(FOLDER_SERVER_ID, "17")
+        assertThat(backendFolder.getMessageFlags("17")).containsExactlyInAnyOrder(Flag.FLAGGED, Flag.X_DOWNLOADED_FULL)
+    }
+
     private fun createBackendStorage(): InMemoryBackendStorage {
         return InMemoryBackendStorage().apply {
             createBackendFolder(FOLDER_SERVER_ID)

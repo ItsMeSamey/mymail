@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.backend.imap
 
+import app.smallthings.email.core.common.exception.MessagingException
+import app.smallthings.email.legacy.mail.store.imap.FetchListener
 import app.smallthings.email.legacy.backend.api.BackendStorage
 import app.smallthings.email.legacy.mail.FetchProfile
 import app.smallthings.email.legacy.mail.FetchProfile.Item.BODY
@@ -50,11 +52,19 @@ internal class CommandDownloadMessage(private val backendStorage: BackendStorage
 
     private suspend fun fetchMessage(remoteFolder: ImapFolder, message: ImapMessage, fetchProfile: FetchProfile) {
         val maxDownloadSize = 0
+        val requestedUid = message.uid
+        var received = false
+        val listener = object : FetchListener {
+            override suspend fun onFetchResponse(message: ImapMessage, isFirstResponse: Boolean) {
+                if (message.uid == requestedUid) received = true
+            }
+        }
         remoteFolder.fetch(
             messages = listOf(element = message),
             fetchProfile = fetchProfile,
-            listener = null,
+            listener = listener,
             maxDownloadSize = maxDownloadSize,
         )
+        if (!received) throw MessagingException("Requested message was unavailable")
     }
 }
