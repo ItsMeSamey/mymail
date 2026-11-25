@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import androidx.core.content.FileProvider
 import android.os.SystemClock
@@ -12,14 +13,19 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.EditText
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import org.junit.Test
 import org.junit.runner.RunWith
+import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeDropdown
+import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.scroll.NativeVerticalViewport
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
@@ -30,9 +36,29 @@ class AvatarSaveBehaviorTest {
         var host = launch(intent)
         fun profile() = checkNotNull(manager.findById(second)).profile
         val other = checkNotNull(manager.findById(first.accountId)).profile
+        fun sheetDialog(sheet: ViewGroup): NativeActionSheet =
+            (sheet.findViewTreeOnBackPressedDispatcherOwner() as NativeActionSheet).also {
+                check(it.window?.decorView === sheet)
+            }
+        fun expandedPopup(): ViewGroup {
+            val sheet = popup(host) as ViewGroup
+            val dialog = capture.onMain { sheetDialog(sheet) }
+            until("expanded original avatar sheet") {
+                capture.onMain {
+                    check(sheet.isAttachedToWindow && dialog.window?.decorView === sheet)
+                    val panel = dialog.contentView
+                    val root = panel.parent as? View ?: return@onMain false
+                    val imeBottom = root.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom
+                        ?: return@onMain false
+                    dialog.hasCurrentWindowFocus && dialog.acceptsContentActions && panel.height > 0 &&
+                        panel.top == (root.height - imeBottom - panel.height).coerceAtLeast(0)
+                }
+            }
+            return sheet
+        }
         fun open(key: String): ViewGroup {
             click(host, host.window.decorView, string(key))
-            return popup(host) as ViewGroup
+            return expandedPopup()
         }
         fun visibleMonogramEditor(sheet: ViewGroup): EditText? {
             if (!sheet.hasWindowFocus()) return null
@@ -53,16 +79,49 @@ class AvatarSaveBehaviorTest {
                     }
                 }
             } else click(host, decor, name)
-            return popup(host) as ViewGroup
+            return expandedPopup()
         }
         fun close(sheet: ViewGroup, key: String, captureId: String? = null) {
             val actionName = string(key)
-            // Header close and footer Cancel share accessibility wording. Pick the visible text in the footer.
-            fun actionTarget(): View? = if (captureId == null) label(sheet, actionName) else {
-                sheet.descendants.firstOrNull { view -> visible(view) && text(view) == actionName }
+            val (dialog, token) = capture.onMain { sheetDialog(sheet) to checkNotNull(sheet.windowToken) }
+            val viewport = capture.onMain {
+                (dialog.contentView as ViewGroup).descendants.filterIsInstance<NativeVerticalViewport>().single()
+            }
+            fun requireOriginalSheet() {
+                check(dialog.window?.decorView === sheet && sheet.windowToken === token &&
+                    sheet.isAttachedToWindow && dialog.hasCurrentWindowFocus && viewport.rootView === sheet) {
+                    "Original avatar sheet detached or lost focus before $actionName"
+                }
+            }
+            fun viewportClip(): Rect = Rect().also { check(viewport.getGlobalVisibleRect(it)) }
+            fun fullyVisibleIn(view: View, clip: Rect): Boolean {
+                val bounds = Rect()
+                return visible(view) && view.getGlobalVisibleRect(bounds) && bounds.width() == view.width &&
+                    bounds.height() == view.height && clip.contains(bounds)
+            }
+            fun actionTarget(): View? {
+                if (!dialog.acceptsContentActions) return null
+                if (captureId == null) return label(sheet, actionName)
+                // Footer Cancel and the title Close button have the same accessibility wording.
+                val clip = viewportClip()
+                return viewport.descendants.filterIsInstance<NativeMaterialButtonView>().singleOrNull {
+                    text(it.label) == actionName && fullyVisibleIn(it, clip) && fullyVisibleIn(it.label, clip)
+                }
+            }
+            fun viewportInWindow(): Rect = viewportClip().apply {
+                val origin = IntArray(2).also(sheet::getLocationOnScreen)
+                offset(-origin[0], -origin[1])
+                check(!isEmpty && Rect(0, 0, sheet.width, sheet.height).contains(this))
             }
             var swipes = 0
-            while (capture.onMain { actionTarget() == null } && swipes < 8) {
+            while (capture.onMain { requireOriginalSheet(); actionTarget() == null } && swipes < 8) {
+                val (bounds, before) = capture.onMain {
+                    requireOriginalSheet()
+                    check(viewport.isLaidOut && viewport.canScrollVertically(1)) {
+                        "Avatar footer is hidden without a scrollable viewport"
+                    }
+                    viewportInWindow() to viewport.saveScrollPosition()
+                }
                 val down = SystemClock.uptimeMillis()
                 for (step in 0..12) {
                     val action = when (step) {
@@ -71,9 +130,12 @@ class AvatarSaveBehaviorTest {
                         else -> MotionEvent.ACTION_MOVE
                     }
                     capture.onMain {
+                        requireOriginalSheet()
+                        val x = bounds.exactCenterX()
+                        val y = bounds.top + bounds.height() * (0.78f - 0.4f * step / 12f)
+                        check(viewportInWindow().contains(x.toInt(), y.toInt()))
                         IsolatedVisualDisplay.beforeLocalInput(host, sheet)
-                        val y = sheet.height * (0.78f - 0.4f * step / 12f)
-                        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, sheet.width * 0.5f, y, 0)
+                        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
                         try {
                             e.source = InputDevice.SOURCE_TOUCHSCREEN
                             check(sheet.dispatchTouchEvent(e))
@@ -82,11 +144,19 @@ class AvatarSaveBehaviorTest {
                     if (step != 12) SystemClock.sleep(16)
                 }
                 swipes++
-                instrumentation.waitForIdleSync()
+                until("avatar viewport progress toward $actionName") {
+                    capture.onMain {
+                        requireOriginalSheet()
+                        !viewport.state.isScrollInProgress &&
+                            (viewport.saveScrollPosition() > before || actionTarget() != null)
+                    }
+                }
             }
-            check(capture.onMain { actionTarget() != null }) { "Avatar action unreachable after sheet scrolling" }
+            check(capture.onMain { requireOriginalSheet(); actionTarget() != null }) {
+                "Avatar action unreachable after sheet scrolling"
+            }
             if (captureId != null) capture.captureViewWindow(host, sheet, captureId)
-            tap(host, sheet) { actionTarget() }
+            tap(host, sheet) { requireOriginalSheet(); actionTarget() }
             until("closed profile editor") { capture.onMain { !sheet.isAttachedToWindow && host.window.decorView.hasWindowFocus() } }
         }
         fun reopen() {
@@ -109,6 +179,9 @@ class AvatarSaveBehaviorTest {
             } }.first()
         }
         click(host, colorSheet, swatch)
+        until("selected color draft before Save") {
+            capture.onMain { label(colorSheet, swatch)?.isSelected == true } && profile().color == original
+        }
         close(colorSheet, save, "avatar-color-save-visible")
         until("saved account color") { profile().color == Color.parseColor(swatch) }
         reopen()
@@ -121,6 +194,9 @@ class AvatarSaveBehaviorTest {
             }.contentDescription.toString()
         }
         click(host, checkedColor, alternate)
+        until("selected color draft before Cancel") {
+            capture.onMain { label(checkedColor, alternate)?.isSelected == true } && profile().color == Color.parseColor(swatch)
+        }
         close(checkedColor, cancel, "avatar-color-cancel-visible")
         check(profile().color == Color.parseColor(swatch))
 
