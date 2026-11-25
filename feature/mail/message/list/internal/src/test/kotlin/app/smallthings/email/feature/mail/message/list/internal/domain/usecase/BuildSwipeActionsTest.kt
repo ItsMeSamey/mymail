@@ -6,12 +6,14 @@ import assertk.assertThat
 import assertk.assertions.containsOnly
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
+import kotlin.test.assertEquals
 import kotlin.test.Test
 import kotlin.uuid.ExperimentalUuidApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.common.action.SwipeAction
@@ -41,6 +43,26 @@ class BuildSwipeActionsTest {
             privacy = PrivacySettings(),
             platformConfigProvider = FakePlatformConfigProvider(),
         )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun changedSwipePreferenceUpdatesExistingListWithoutAnAccountChange() = runTest {
+        val id = AccountIdFactory.create()
+        val settings = FakeGeneralSettingsManager(defaultGeneralSettings)
+        val model = BuildSwipeActions(
+            generalSettingsManager = settings,
+            accountManager = FakeLegacyAccountManager(listOf(FakeLegacyAccount(id = id))),
+            scope = backgroundScope,
+        )()
+        runCurrent()
+        assertEquals(SwipeAction.ToggleRead, model.value.getValue(id).leftAction)
+        val initial = settings.getConfig()
+        settings.save(initial.copy(interaction = initial.interaction.copy(
+            swipeActions = initial.interaction.swipeActions.copy(leftAction = SwipeAction.ToggleSelection),
+        )))
+        runCurrent()
+        assertEquals(SwipeAction.ToggleSelection, model.value.getValue(id).leftAction)
+    }
 
     @Test
     fun `invoke should return empty map when empty account ids is provided`() = runTest {
@@ -385,7 +407,7 @@ private class FakeGeneralSettingsManager(
     override fun getSettingsFlow(): Flow<GeneralSettings> = generalSettings
 
     override fun save(config: GeneralSettings) {
-        error("not implemented")
+        generalSettings.value = config
     }
 
     override fun getConfig(): GeneralSettings = generalSettings.value
