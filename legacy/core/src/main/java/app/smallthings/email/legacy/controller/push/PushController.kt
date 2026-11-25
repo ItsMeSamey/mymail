@@ -9,6 +9,7 @@ import app.smallthings.email.legacy.notification.PushNotificationState.LISTENING
 import app.smallthings.email.legacy.notification.PushNotificationState.WAIT_BACKGROUND_SYNC
 import app.smallthings.email.legacy.notification.PushNotificationState.WAIT_NETWORK
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.GlobalScope
@@ -57,7 +58,7 @@ class PushController internal constructor(
     private val coroutineDispatcher: CoroutineDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher(),
 ) {
     private val lock = Any()
-    private var initializationStarted = false
+    private val initializationStarted = AtomicBoolean(false)
     private val pushers = mutableMapOf<String, AccountPushController>()
 
     private val pushEnabledCollectorJobs = mutableMapOf<AccountId, Job>()
@@ -76,12 +77,8 @@ class PushController internal constructor(
      * See https://developer.android.com/about/versions/12/foreground-services
      */
     fun init() {
-        synchronized(lock) {
-            if (initializationStarted) {
-                return
-            }
-            initializationStarted = true
-        }
+        // Activity startup must not wait on the lock held while starting or stopping a backend pusher.
+        if (!initializationStarted.compareAndSet(false, true)) return
 
         coroutineScope.launch(coroutineDispatcher) {
             initInBackground()
