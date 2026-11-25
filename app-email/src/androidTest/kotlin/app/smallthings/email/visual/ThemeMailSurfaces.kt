@@ -2,6 +2,8 @@ package app.smallthings.email.visual
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.util.TypedValue
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -20,6 +22,7 @@ import app.smallthings.email.legacy.ui.settings.account.AccountNameDialogFragmen
 import app.smallthings.email.legacy.ui.settings.account.AccountNamePreference
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
+import java.io.File
 import org.json.JSONObject
 import org.koin.core.context.GlobalContext
 import smallthingz.ui.components.NativeActionSheet
@@ -51,7 +54,8 @@ internal object ThemeMailSurfaces {
             }
         } }
         observe(home, popup, capture, mode, "sort")
-        capture.captureViewWindow(home, popup, "sort-menu-theme-" + mode.name.lowercase())
+        val menuImage = capture.captureViewWindow(home, popup, "sort-menu-theme-" + mode.name.lowercase())
+        recordPaint(home, popup, capture, mode, "sort", menuImage)
         back(home, popup, capture)
         waitFor("sort menu closed without selection") { capture.onMain {
             true.takeIf { !popup.isAttachedToWindow && decor.hasWindowFocus() }
@@ -97,7 +101,8 @@ internal object ThemeMailSurfaces {
             edit to previous
         }
         try {
-            capture.captureDialog(host, sheet, "account-name-theme-" + mode.name.lowercase())
+            val sheetImage = capture.captureDialog(host, sheet, "account-name-theme-" + mode.name.lowercase())
+            recordPaint(host, decor, capture, mode, "account-name", sheetImage)
         } finally {
             capture.onMain { editor.isCursorVisible = cursorWasVisible }
         }
@@ -114,6 +119,41 @@ internal object ThemeMailSurfaces {
         capture.onMain { IsolatedVisualDisplay.checkActivity(host); host.finish() }
         waitFor("account settings destruction") { capture.onMain { true.takeIf { host.isDestroyed } } }
         session.assertOwnedAccountsOnly()
+    }
+
+    private fun recordPaint(host: Activity, decor: View, capture: WindowCapture, mode: AppTheme, surface: String, image: File) {
+        val info = capture.onMain {
+            IsolatedVisualDisplay.checkActivity(host)
+            check(decor.isAttachedToWindow && decor.isShown && decor.hasWindowFocus() &&
+                decor.display?.displayId == host.display?.displayId && decor.context.packageName == host.packageName)
+            fun style(view: View): JSONObject {
+                fun flag(id: Int): Any {
+                    val value = TypedValue()
+                    return if (view.context.theme.resolveAttribute(id, value, true) && value.type == TypedValue.TYPE_INT_BOOLEAN)
+                        value.data != 0 else JSONObject.NULL
+                }
+                val ui = view.context.reverbUiEnvironment()
+                check(ui.darkTheme == (mode == AppTheme.DARK))
+                return JSONObject().put("viewAllowsForceDark", view.isForceDarkAllowed)
+                    .put("hardwareAccelerated", view.isHardwareAccelerated)
+                    .put("themeAllowsForceDark", flag(android.R.attr.forceDarkAllowed))
+                    .put("androidIsLightTheme", flag(android.R.attr.isLightTheme))
+                    .put("appCompatIsLightTheme", flag(androidx.appcompat.R.attr.isLightTheme))
+                    .put("surfaceContainerHigh", ui.colors.surfaceContainerHigh).put("ink", ui.colors.ink)
+            }
+            JSONObject().put("mode", mode.name).put("surface", surface)
+                .put("ownerStyle", style(host.window.decorView)).put("windowStyle", style(decor))
+        }
+        val bitmap = checkNotNull(BitmapFactory.decodeFile(image.absolutePath))
+        try {
+            // Blank header space on the sheet and trailing row space on the menu in this 360dp fixture.
+            val x = bitmap.width * 7 / 10
+            val y = bitmap.height * (if (surface == "sort") 4 else 6) / 10
+            val color = bitmap.getPixel(x, y)
+            val uniform = (-2..2).all { dx -> (-2..2).all { dy -> bitmap.getPixel(x + dx, y + dy) == color } }
+            info.put("png", image.name).put("x", x).put("y", y).put("argb", color).put("uniform5x5", uniform)
+            InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString("emailWindowPaint", info.toString()) })
+        } finally { bitmap.recycle() }
     }
 
     private fun back(host: Activity, decor: View, capture: WindowCapture) = capture.onMain {
