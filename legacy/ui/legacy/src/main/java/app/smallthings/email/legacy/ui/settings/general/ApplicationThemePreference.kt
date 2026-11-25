@@ -77,6 +77,8 @@ private class ApplicationThemeView(
     private var capsule: NativeSegmentedControl? = null
     private var singleLineWidth = 0
     private var fieldWidth = -1
+    private var pendingResize: Runnable? = null
+    private var latestWidth = 0
     private var dropdownOwner: ReverbDropdownOwner? = null
     private var dropdown: DropdownField<NativeThemeMode>? = null
     private var dropdownGroup: NativeGroupLayout? = null
@@ -117,7 +119,7 @@ private class ApplicationThemeView(
                 selected = mode,
                 textDensity = ui.textDensity,
                 fontResolver = ui.fontResolver,
-                inputAllowed = { touchTarget?.isShown == true && isEnabled && hasWindowFocus() },
+                inputAllowed = { pendingResize == null && touchTarget?.isShown == true && isEnabled && hasWindowFocus() },
                 onSelectionRequest = { requested -> onSelectionRequest(requested) },
             ).also { control ->
                 capsule = control.children.filterIsInstance<NativeSegmentedControl>().single()
@@ -144,32 +146,72 @@ private class ApplicationThemeView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val segments = capsule
-        val target = touchTarget
-        if (segments != null && target != null) {
-            if (singleLineWidth == 0) {
-                // Measure the three actual icon/label cells. Their title can occupy a separate line.
-                val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                segments.measure(natural, natural)
-                singleLineWidth = segments.measuredWidth
-                selector?.forceLayout()
-                target.forceLayout()
-            }
+        if (touchTarget != null) {
             val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
                 else MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            latestWidth = available
             val owner = dropdownOwner
-            val useDropdown = owner != null && available < singleLineWidth
-            val hadFocus = target.hasFocus() || dropdown?.view?.hasFocus() == true
-            val focusReturnedToField = (!useDropdown || fieldWidth != available) && retireDropdown()
-            fieldWidth = available
-            if (useDropdown && target.visibility == VISIBLE) target.cancelInput()
-            target.visibility = if (useDropdown) GONE else VISIBLE
-            if (useDropdown && dropdown == null) createDropdown(checkNotNull(owner))
-            if ((hadFocus || focusReturnedToField) && !hasFocus()) {
-                if (useDropdown) dropdown?.view?.requestFocus() else target.requestFocus(View.FOCUS_FORWARD)
+            val useDropdown = requiresDropdown(available)
+            val willRetire = dropdown != null && (!useDropdown || fieldWidth != available)
+            val willCreate = useDropdown && dropdown == null
+            if (pendingResize == null) {
+                if ((willRetire || willCreate) && owner?.isExpanded == true) {
+                    deferResize(owner, dropdown)
+                } else {
+                    setPresentation(available)
+                }
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun requiresDropdown(available: Int): Boolean {
+        val segments = capsule ?: return false
+        if (singleLineWidth == 0) {
+            // Measure the actual icon/label cells. The title can occupy its own line.
+            val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            segments.measure(natural, natural)
+            singleLineWidth = segments.measuredWidth
+            selector?.forceLayout()
+            touchTarget?.forceLayout()
+        }
+        return dropdownOwner != null && available < singleLineWidth
+    }
+
+    private fun deferResize(owner: ReverbDropdownOwner, oldField: DropdownField<NativeThemeMode>?) {
+        // A live popup is a sibling in the ancestor content frame. Closing its field,
+        // detaching its anchor, or rebinding its group theme here can change that frame's
+        // child count during measurement. Leave its focus target intact until traversal ends.
+        val transition = Runnable {
+            pendingResize = null
+            if (isAttachedToWindow && dropdownOwner === owner && dropdown === oldField) {
+                setPresentation(latestWidth, retireOldField = oldField != null)
+                requestLayout()
+            }
+        }
+        pendingResize = transition
+        touchTarget?.cancelInput()
+        oldField?.view?.let { trigger ->
+            trigger.cancelPendingInputEvents()
+            trigger.setOnClickListener(null)
+            trigger.isClickable = false
+        }
+        post(transition)
+    }
+
+    private fun setPresentation(available: Int, retireOldField: Boolean = false) {
+        val target = touchTarget ?: return
+        val owner = dropdownOwner
+        val useDropdown = requiresDropdown(available)
+        val hadFocus = target.hasFocus() || dropdown?.view?.hasFocus() == true
+        val focusReturnedToField = (retireOldField || !useDropdown || fieldWidth != available) && retireDropdown()
+        fieldWidth = available
+        if (useDropdown && target.visibility == VISIBLE) target.cancelInput()
+        target.visibility = if (useDropdown) GONE else VISIBLE
+        if (useDropdown && dropdown == null) createDropdown(checkNotNull(owner))
+        if ((hadFocus || focusReturnedToField) && !hasFocus()) {
+            if (useDropdown) dropdown?.view?.requestFocus() else target.requestFocus(View.FOCUS_FORWARD)
+        }
     }
 
     private fun content(mode: NativeThemeMode) = DropdownContent(
@@ -181,7 +223,9 @@ private class ApplicationThemeView(
         owner.bindTheme(ui)
         val group = ui.appearance.groupSurfaces.settingsGroup.create(context)
         val field = owner.field(context, content(currentMode()), { rootView }) { mode ->
-            if (dropdownOwner === owner && dropdownGroup === group && group.isShown && isEnabled && hasWindowFocus()) {
+            if (pendingResize == null && dropdownOwner === owner && dropdownGroup === group &&
+                group.isShown && isEnabled && hasWindowFocus()
+            ) {
                 if (mode != currentMode()) onSelectionRequest(mode)
                 // A listener can veto or replace this row. Only its committed setting may be displayed.
                 if (dropdownGroup === group) dropdown?.bind(content(currentMode()))
@@ -197,6 +241,8 @@ private class ApplicationThemeView(
     }
 
     private fun retireDropdown(): Boolean {
+        pendingResize?.let { removeCallbacks(it) }
+        pendingResize = null
         val field = dropdown ?: return false
         dropdown = null
         val group = dropdownGroup
