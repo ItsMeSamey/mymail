@@ -541,7 +541,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     }
 
     private fun observeFolders() {
-        val state = viewModel.getFolders(accountId)
+        val state = viewModel.openFolders(accountId)
         val owner = viewLifecycleOwner
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {

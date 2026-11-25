@@ -65,13 +65,10 @@ class AccountSettingsViewModel(
             ?: error("Account $accountId not found")
     }
 
-    internal fun getFolders(accountId: AccountId): StateFlow<RemoteFolderLoadState> {
-        if (folderAccountId != accountId) {
-            folderLoad?.cancel()
-            folderAccountId = accountId
-            loadFolders(accountId)
-        }
-
+    internal fun openFolders(accountId: AccountId): StateFlow<RemoteFolderLoadState> {
+        folderLoad?.cancel()
+        folderAccountId = accountId
+        loadFolders(accountId)
         return folders
     }
 

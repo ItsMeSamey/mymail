@@ -45,11 +45,10 @@ class AccountSettingsFolderLoadTest {
                 accountManager, repository, SpecialFolderSelectionStrategy(), dispatcher,
             )
 
-            val folders = viewModel.getFolders(accountId)
+            val folders = viewModel.openFolders(accountId)
             assertThat(folders.value).isEqualTo(RemoteFolderLoadState.Loading)
             advanceUntilIdle()
             assertThat(folders.value).isEqualTo(RemoteFolderLoadState.Failed)
-            assertThat(viewModel.getFolders(accountId).value).isEqualTo(RemoteFolderLoadState.Failed)
             advanceUntilIdle()
             verify(repository).getAllByAccountId(accountId)
 
@@ -61,6 +60,39 @@ class AccountSettingsFolderLoadTest {
             val loaded = folders.value as RemoteFolderLoadState.Loaded
             assertThat(loaded.info.folders).isEqualTo(listOf(inbox, archive))
             assertThat(loaded.info.automaticSpecialFolders[FolderType.ARCHIVE]).isEqualTo(archive)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `reopening Special Folders queries the current catalog for the same account`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val accountId = AccountIdFactory.create()
+            val accountManager = mock<LegacyAccountManager>()
+            whenever(accountManager.observeAll()).thenReturn(flowOf(emptyList()))
+            val oldArchive = RemoteFolder(id = 2, serverId = "archive", name = "Archive", type = FolderType.ARCHIVE)
+            val newArchive = oldArchive.copy(id = 3, serverId = "new-archive", name = "New archive")
+            val repository = mock<RemoteFolderQueryRepository>()
+            whenever(repository.getAllByAccountId(accountId)).thenReturn(
+                Outcome.Success(listOf(oldArchive)),
+                Outcome.Success(listOf(newArchive)),
+            )
+            val model = AccountSettingsViewModel(accountManager, repository, SpecialFolderSelectionStrategy(), dispatcher)
+
+            val original = model.openFolders(accountId)
+            advanceUntilIdle()
+            assertThat((original.value as RemoteFolderLoadState.Loaded).info.folders).isEqualTo(listOf(oldArchive))
+
+            val reopened = model.openFolders(accountId)
+            assertThat(reopened.value).isEqualTo(RemoteFolderLoadState.Loading)
+            advanceUntilIdle()
+            val loaded = reopened.value as RemoteFolderLoadState.Loaded
+            assertThat(loaded.info.folders).isEqualTo(listOf(newArchive))
+            assertThat(loaded.info.automaticSpecialFolders[FolderType.ARCHIVE]).isEqualTo(newArchive)
+            verify(repository, times(2)).getAllByAccountId(accountId)
         } finally {
             Dispatchers.resetMain()
         }
