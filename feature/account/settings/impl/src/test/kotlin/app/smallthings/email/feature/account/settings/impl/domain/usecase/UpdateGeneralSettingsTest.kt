@@ -1,6 +1,5 @@
 package app.smallthings.email.feature.account.settings.impl.domain.usecase
 
-import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
@@ -194,12 +193,12 @@ class UpdateGeneralSettingsTest {
             }
         }
 
-        assertFailure {
-            UpdateGeneralSettings(profiles, images)(
-                id,
-                UpdateGeneralSettingCommand.UpdateAvatar(Avatar.Monogram(id, "A")),
-            )
-        }.isInstanceOf(IOException::class)
+        val result = UpdateGeneralSettings(profiles, images)(
+            id,
+            UpdateGeneralSettingCommand.UpdateAvatar(Avatar.Monogram(id, "A")),
+        )
+
+        assertThat((result as Outcome.Failure).error).isInstanceOf(AccountSettingError.StorageError::class)
 
         assertThat(cleaned).isFalse()
         assertThat(original.getById(id).firstOrNull()).isEqualTo(profile)

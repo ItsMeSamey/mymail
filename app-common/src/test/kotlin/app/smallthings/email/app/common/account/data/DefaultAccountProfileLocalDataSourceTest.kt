@@ -1,8 +1,10 @@
 package app.smallthings.email.app.common.account.data
 
 import app.cash.turbine.test
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -103,6 +105,14 @@ class DefaultAccountProfileLocalDataSourceTest {
 
             assertThat(awaitItem()).isEqualTo(updatedAccountProfile)
         }
+    }
+
+    @Test
+    fun `update cannot report success for a removed account`() = runTest {
+        val testSubject = createTestSubject(emptyList())
+        val removed = createAccountProfile(AccountIdFactory.create())
+
+        assertFailure { testSubject.update(removed) }.isInstanceOf<IllegalStateException>()
     }
 
     private companion object Companion {

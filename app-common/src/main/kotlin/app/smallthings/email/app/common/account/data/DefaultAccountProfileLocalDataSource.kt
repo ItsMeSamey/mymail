@@ -34,6 +34,8 @@ internal class DefaultAccountProfileLocalDataSource(
     override suspend fun update(accountProfile: AccountProfile) {
         val accountProfileDto = dataMapper.toDto(accountProfile)
 
-        accountManager.update(accountProfile.id) { account -> account.copy(profile = accountProfileDto) }
+        checkNotNull(accountManager.update(accountProfile.id) { account -> account.copy(profile = accountProfileDto) }) {
+            "Account profile no longer exists"
+        }
     }
 }

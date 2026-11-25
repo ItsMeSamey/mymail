@@ -64,7 +64,7 @@ internal class AccountAvatarEditorSheet(
             if (draft is AvatarEditorDraft.Color) R.string.account_settings_general_color_title
             else LegacyR.string.account_settings_avatar,
         ),
-        { if (!savingImage()) onCancel() },
+        { if (!draft.saving) onCancel() },
         anchor.context.nativeSheetCloseIcon(anchor.context.getString(R.string.account_settings_cancel_action)),
     )
     private val context get() = dialog.context
@@ -88,6 +88,12 @@ internal class AccountAvatarEditorSheet(
     )
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
     private val actionsInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
+    private val saveError = if (draft is AvatarEditorDraft.Image) null else ParagraphView(
+        context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
+        ui.textDensity, ui.fontResolver, ui.colors.error,
+    ).apply {
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
     private var bindEditor = {}
     private var disposeEditor = {}
     private var closed = false
@@ -100,11 +106,12 @@ internal class AccountAvatarEditorSheet(
             is AvatarEditorDraft.Icon -> createIconEditor(draft, iconCatalog)
             is AvatarEditorDraft.Image -> createImageEditor(draft) { onChooseImage(draft) }
         }
+        saveError?.let { addEditor(it, LinearLayout.LayoutParams.MATCH_PARENT) }
         val footerButtons = listOf(cancel, save)
         footerButtons.forEach { it.filterTouchesWhenObscured = true }
         actions.addView(ReverbSheetActionRow(context, footerButtons), LinearLayout.LayoutParams(-1, -2))
         val content = dialog.contentContext
-        dialog.setDismissalAdmission { !savingImage() }
+        dialog.setDismissalAdmission { !draft.saving }
         dialog.setContent(
             body,
             actions,
@@ -148,7 +155,13 @@ internal class AccountAvatarEditorSheet(
             colors = AvatarColors(monogramSurface = surface, iconTint = accountAvatarIconTint(color, surface, ui.colors.ink)),
         )
         bindEditor()
-        cancel.bind(context.getString(R.string.account_settings_cancel_action), !savingImage(), ui.colors.buttonPalette)
+        saveError?.apply {
+            setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
+            animateTextColor(ui.colors.error)
+            setText(context.getString(R.string.account_settings_general_avatar_save_error))
+            visibility = if (draft.saveFailed) View.VISIBLE else View.GONE
+        }
+        cancel.bind(context.getString(R.string.account_settings_cancel_action), !draft.saving, ui.colors.buttonPalette)
         save.bind(context.getString(LegacyR.string.edit_identity_save), canSave(), ui.colors.buttonPalette)
         dialog.refreshDismissalAdmission()
     }
@@ -171,7 +184,7 @@ internal class AccountAvatarEditorSheet(
         val grid = NativeSwatchGrid(context, ui.colors.pageControls, swatchSizeDp = 36f, maxColumns = 6)
         grid.activateOnFocusNavigation = false
         grid.onSelectionRequest = { id ->
-            val selection = swatches.find { dialog.acceptsContentActions && it.id == id }
+            val selection = swatches.find { dialog.acceptsContentActions && !draft.saving && it.id == id }
             if (selection != null) {
                 draft.selected = selection.background
                 bindDraft()
@@ -214,6 +227,7 @@ internal class AccountAvatarEditorSheet(
         addEditor(group.view, LinearLayout.LayoutParams.MATCH_PARENT)
         bindEditor = {
             group.bindPalette(ui.colors)
+            editor.isEnabled = !draft.saving
             field.setError(monogramError(draft))
         }
         disposeEditor = {
@@ -241,7 +255,7 @@ internal class AccountAvatarEditorSheet(
             activateOnFocusNavigation = false,
         )
         grid.onSelectionRequest = { id ->
-            if (dialog.acceptsContentActions) {
+            if (dialog.acceptsContentActions && !draft.saving) {
                 draft.selection = id
                 bindDraft()
                 true
@@ -301,13 +315,11 @@ internal class AccountAvatarEditorSheet(
             },
         )
 
-    private fun canSave(): Boolean = when (draft) {
+    private fun canSave(): Boolean = !draft.saving && when (draft) {
         is AvatarEditorDraft.Monogram -> monogramError(draft) == null
-        is AvatarEditorDraft.Image -> draft.selectedImage != null && !draft.awaitingImage && !draft.saving
+        is AvatarEditorDraft.Image -> draft.selectedImage != null && !draft.awaitingImage
         else -> true
     }
-
-    private fun savingImage(): Boolean = (draft as? AvatarEditorDraft.Image)?.saving == true
 
     private fun addEditor(view: View, width: Int) {
         body.addView(
