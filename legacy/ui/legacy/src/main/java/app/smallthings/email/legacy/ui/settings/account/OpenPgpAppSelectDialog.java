@@ -47,6 +47,12 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
 
     private LegacyAccount account;
 
+    static List<String> eligibleProviderPackages(Context context) {
+        List<String> packages = OpenPgpProviderUtil.getOpenPgpProviderPackages(context);
+        packages.removeIf(packageName -> !OpenPgpProviderUtil.isProviderAllowed(packageName));
+        return packages;
+    }
+
     public static void startOpenPgpChooserActivity(Context context, LegacyAccount account) {
         Intent i = new Intent(context, OpenPgpAppSelectDialog.class);
         i.putExtra(EXTRA_ACCOUNT, account.getId().toString());
@@ -80,7 +86,7 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
         if (getSupportFragmentManager().findFragmentByTag(FRAG_OPENPGP_SELECT) != null ||
                 getSupportFragmentManager().findFragmentByTag(FRAG_OPENKEYCHAIN_INFO) != null) return;
 
-        List<String> openPgpProviderPackages = OpenPgpProviderUtil.getOpenPgpProviderPackages(this);
+        List<String> openPgpProviderPackages = eligibleProviderPackages(this);
         if (openPgpProviderPackages.isEmpty()) {
             showOpenKeychainInfoFragment();
         } else if (openPgpProviderPackages.size() == 1) {

@@ -72,6 +72,19 @@ class OpenPgpChooserTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun onlyDisallowedProviderShowsInstallInformationWithoutChangingAccount() {
+        whenever(accounts.findById(id)).thenReturn(FakeLegacyAccount.create(id = id))
+        addProvider("org.thialfihar.android.apg")
+        val controller = chooser().setup()
+        val host = controller.get()
+        host.supportFragmentManager.executePendingTransactions()
+        assertNotNull(host.supportFragmentManager.findFragmentByTag(OpenPgpAppSelectDialog.FRAG_OPENKEYCHAIN_INFO))
+        assertNull(host.supportFragmentManager.findFragmentByTag(OpenPgpAppSelectDialog.FRAG_OPENPGP_SELECT))
+        verify(accounts, never()).updateSync(eq(id), any())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun dismissingActualProviderSheetLeavesLatestProviderUntouched() {
         val account = FakeLegacyAccount.create(id = id).copy(openPgpProvider = "existing.provider")
         whenever(accounts.findById(id)).thenReturn(account)
