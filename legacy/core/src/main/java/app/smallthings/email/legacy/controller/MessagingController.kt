@@ -811,6 +811,7 @@ class MessagingController internal constructor(
         val folderId = command.folderId
         val localFolder = localStore.getFolder(folderId)
         localFolder.open()
+        if (localFolder.isLocalOnly) return
 
         val folderServerId = localFolder.serverId
         val uid = command.uid
