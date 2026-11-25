@@ -41,7 +41,7 @@ class RuntimeDebugOverrideFeatureFlagProvider(
     val data: StateFlow<FeatureFlagConfigData> = configStore
         .config
         .onEach { data ->
-            logger.verbose(TAG) { "$logPrefix runtime override data update: $data" }
+            logger.verbose(TAG) { "$logPrefix runtime overrides updated" }
             // Keeps flag evaluation in sync with the persisted overrides, so a toggle takes effect
             // without recreating the provider.
             forcedResolvedFlags.update { data.overrides }
