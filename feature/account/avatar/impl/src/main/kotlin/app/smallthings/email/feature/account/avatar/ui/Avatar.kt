@@ -64,31 +64,11 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
     private val circle = AvatarCircle(context, density * 2f)
     private var contentView: View? = null
     private var clickAction: (() -> Unit)? = null
-    private val badgeBackground = GradientDrawable().apply { shape = GradientDrawable.OVAL }
-    private val check = NativeDecorativeIconView(
-        context,
-        CachedPathIconDrawable(
-            pathMask = {
-                NativePathIconMask(
-                    requireNotNull(PathParser.createPathFromPathData("M9,16.17L4.83,12l-1.42,1.41L9,19L21,7l-1.41,-1.41z")),
-                )
-            },
-            density = density,
-            tint = Color.TRANSPARENT,
-        ),
-        Color.TRANSPARENT,
-    )
-    private val badge = FrameLayout(context).apply {
-        background = badgeBackground
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        visibility = View.GONE
-    }
+    private var selectionBadge: AvatarSelectionBadge? = null
 
     init {
         circle.setOnClickListener { clickAction?.invoke() }
         addView(circle, LayoutParams(0, 0))
-        badge.addView(check, LayoutParams(dp(13.5f), dp(13.5f), Gravity.CENTER))
-        addView(badge, LayoutParams(dp(16f), dp(16f), Gravity.TOP or Gravity.START))
     }
 
     fun bind(
@@ -163,9 +143,12 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
             }
         }
 
-        badgeBackground.setColor(color)
-        check.setColor(backgroundColor)
-        badge.visibility = if (selected) View.VISIBLE else View.GONE
+        if (selected && selectionBadge == null) {
+            val badge = AvatarSelectionBadge(context, density)
+            selectionBadge = badge
+            addView(badge, LayoutParams(dp(16f), dp(16f), Gravity.TOP or Gravity.START))
+        }
+        selectionBadge?.bind(color, backgroundColor, selected)
     }
 
     private fun replaceContent(view: View, diameter: Int) {
@@ -175,6 +158,37 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
     }
 
     private fun dp(value: Float): Int = (value * density).roundToInt()
+}
+
+private class AvatarSelectionBadge(context: Context, density: Float) : FrameLayout(context) {
+    private val fill = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val check = NativeDecorativeIconView(
+        context,
+        CachedPathIconDrawable(
+            pathMask = {
+                NativePathIconMask(
+                    requireNotNull(PathParser.createPathFromPathData("M9,16.17L4.83,12l-1.42,1.41L9,19L21,7l-1.41,-1.41z")),
+                )
+            },
+            density = density,
+            tint = Color.TRANSPARENT,
+        ),
+        Color.TRANSPARENT,
+    )
+
+    init {
+        background = fill
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = View.GONE
+        val checkSize = (13.5f * density).roundToInt()
+        addView(check, LayoutParams(checkSize, checkSize, Gravity.CENTER))
+    }
+
+    fun bind(color: Int, checkColor: Int, selected: Boolean) {
+        fill.setColor(color)
+        check.setColor(checkColor)
+        visibility = if (selected) View.VISIBLE else View.GONE
+    }
 }
 
 private fun View.resize(width: Int, height: Int) {
