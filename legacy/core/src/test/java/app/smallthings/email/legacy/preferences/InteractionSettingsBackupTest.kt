@@ -152,12 +152,13 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertNondefaults()
         val input = backup(
             version = 1,
-            extra = """<value key="fontSizeMessageViewContent">normal</value>""",
+            extra = """<value key="fontSizeMessageViewContent">5</value>""",
         )
 
         val result = importer().importSettings(input, globalSettings = true, accountUuids = emptyList())
 
         assertThat(result.globalSettings).isTrue()
+        assertThat(get<StorageProvider>().storage.getInt("fontSizeMessageViewContentPercent", -1)).isEqualTo(250)
         assertNondefaults()
     }
 
