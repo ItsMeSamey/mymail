@@ -50,17 +50,17 @@ abstract class BaseServerValidationViewModel(
 ),
     ServerValidationContract.ViewModel {
     private val pageAccount = accountStateRepository.getState()
-    private val pageAuthorization = accountStateRepository.bindServerOperation(pageAccount)
+    private val pageOperation = accountStateRepository.bindServerOperation(pageAccount)
     private var pendingAuthorization: ServerOperation? = null
     private var lastValidation: ServerOperation? = null
-    private var pendingNextAdmission: (() -> Boolean)? = null
+    private var pendingNextAdmission: Pair<Effect.NavigateNext, ServerOperation>? = null
 
     override suspend fun collectEffects(onEffect: (Effect) -> Unit) {
-        super<BaseViewModel>.collectEffects { effect ->
-            if (effect == Effect.NavigateNext) {
-                val admission = pendingNextAdmission
+        super<BaseViewModel>.collectEffects consume@{ effect ->
+            if (effect is Effect.NavigateNext) {
+                val admission = pendingNextAdmission?.takeIf { it.first === effect } ?: return@consume
                 pendingNextAdmission = null
-                if (admission?.invoke() == true) onEffect(effect)
+                if (!rejectStaleIncomingEdit() && !rejectStaleValidation(admission.second)) onEffect(effect)
             } else {
                 onEffect(effect)
             }
@@ -152,7 +152,7 @@ abstract class BaseServerValidationViewModel(
         } else {
             pageAccount.outgoingServerSettings
         }
-        val operation = pageAuthorization?.takeIf { configured == settings && it.isCurrent() }
+        val operation = pageOperation?.takeIf { configured == settings && it.isCurrent() }
         if (operation == null) reportSupersededValidation()
         return operation
     }
@@ -225,7 +225,7 @@ abstract class BaseServerValidationViewModel(
         val operation = admittedAuthorization ?: if (serverSettings.isOAuth()) {
             bindAuthorizationOperation(serverSettings) ?: return
         } else {
-            null
+            pageOperation ?: return reportSupersededValidation()
         }
         lastValidation = operation
         viewModelScope.launch {
@@ -243,7 +243,8 @@ abstract class BaseServerValidationViewModel(
             }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (rejectStaleIncomingEdit() || rejectStaleValidation(operation)) return@launch
-            val result = validateServerSettings.execute(validationSettings, operation)
+            val authStorage = operation.takeIf { serverSettings.isOAuth() }
+            val result = validateServerSettings.execute(validationSettings, authStorage)
             // A canceled screen must not publish a late result from a non-cooperative validator.
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (rejectStaleIncomingEdit() || rejectStaleValidation(operation)) return@launch
@@ -364,13 +365,15 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun navigateNext() {
-        if (pendingNextAdmission != null || rejectStaleIncomingEdit() || rejectStaleValidation(lastValidation)) return
-        val admitted = lastValidation
-        pendingNextAdmission = { !rejectStaleIncomingEdit() && !rejectStaleValidation(admitted) }
+        if (pendingNextAdmission != null || rejectStaleIncomingEdit()) return
+        val admitted = lastValidation ?: pageOperation ?: return reportSupersededValidation()
+        if (rejectStaleValidation(admitted)) return
+        val effect = Effect.NavigateNext()
+        pendingNextAdmission = effect to admitted
         pendingAuthorization = null
         lastValidation = null
         oAuthViewModel.invalidate()
         viewModelScope.coroutineContext.cancelChildren()
-        emitEffect(Effect.NavigateNext)
+        emitEffect(effect)
     }
 }
