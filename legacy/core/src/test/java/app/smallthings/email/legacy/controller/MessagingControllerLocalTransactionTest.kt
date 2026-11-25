@@ -1028,7 +1028,11 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertEquals("local clear fixture", messageSubject(messageId))
         assertEquals("synthetic part bytes", file.readText())
         folder.clearAllMessages()
-        assertNull(messageSubject(messageId))
+        localStore.database.execute(false) { db ->
+            db.rawQuery("SELECT 1 FROM messages WHERE id = ?", arrayOf(messageId.toString())).use { cursor ->
+                assertFalse(cursor.moveToFirst())
+            }
+        }
         assertFalse(file.exists())
         assertNoTransport()
     }
@@ -1051,7 +1055,17 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertEquals("local delete fixture", messageSubject(messageId))
         assertEquals("synthetic part bytes", file.readText())
         checkNotNull(folder.getMessage(messageId)).setFlag(Flag.DELETED, true)
-        assertNull(messageSubject(messageId))
+        localStore.database.execute(false) { db ->
+            db.rawQuery(
+                "SELECT deleted, subject, message_part_id FROM messages WHERE id = ?",
+                arrayOf(messageId.toString()),
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+            }
+        }
         assertFalse(file.exists())
         assertNoTransport()
     }
