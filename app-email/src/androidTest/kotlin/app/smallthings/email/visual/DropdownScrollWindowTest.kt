@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
+import android.widget.OverScroller
 import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -89,6 +90,24 @@ class DropdownScrollWindowTest {
                         at.contentEquals(anchor) && row.createAccessibilityNodeInfo().contentDescription.toString() == "Folder " + id
                 }
             }
+            fun releaseState(wheel: ViewGroup): String {
+                IsolatedVisualDisplay.checkActivity(activity)
+                check(wheel.rootView === decor && wheel.isAttachedToWindow && decor.hasWindowFocus())
+                val anchor = IntArray(2).also(field.view::getLocationOnScreen)
+                val nearest = wheel.children.filterIsInstance<NativeDropdown<*>>().minByOrNull { row ->
+                    kotlin.math.abs(IntArray(2).also(row::getLocationOnScreen)[1] - anchor[1])
+                }
+                val label = nearest?.createAccessibilityNodeInfo()?.contentDescription
+                // These private names belong to the exact unminified native library under test.
+                // Absence is reported independently of the strict visible-identity assertion.
+                val motion = runCatching {
+                    fun value(name: String) = wheel.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(wheel)
+                    val scroller = value("scroller") as? OverScroller
+                    "flinging=" + value("flinging") + " velocity=" + scroller?.currVelocity +
+                        " destinationPx=" + scroller?.finalY + " rowHeight=" + field.view.height
+                }.getOrElse { "motionUnavailable=" + it.javaClass.simpleName }
+                return "nearest=$label mounted=" + wheel.childCount + " " + motion
+            }
             fun dragOneRow(wheel: ViewGroup, row: View) {
                 guard()
                 val x = wheel.width * .5f
@@ -106,8 +125,19 @@ class DropdownScrollWindowTest {
                 val retained = centered(wheel, 500)
                 var current = 500
                 repeat(12) {
-                    val row = centered(wheel, current)
-                    capture.onMain { dragOneRow(wheel, row) }
+                    val row = try {
+                        centered(wheel, current)
+                    } catch (failure: IllegalStateException) {
+                        runCatching { capture.onMain { releaseState(wheel) } }
+                            .onSuccess { failure.addSuppressed(AssertionError("Expected Folder $current: $it")) }
+                            .onFailure(failure::addSuppressed)
+                        throw failure
+                    }
+                    val release = capture.onMain {
+                        dragOneRow(wheel, row)
+                        if (current == 500) releaseState(wheel) else null
+                    }
+                    if (release != null) instrumentation.sendStatus(0, Bundle().apply { putString("emailDropdownRelease", release) })
                     current++
                 }
                 centered(wheel, current)
