@@ -21,6 +21,7 @@ interface FetchingMailSettingsContract {
         val maxFolderToCheckWithPush: SelectOption,
         val refreshIdleConnection: SelectOption,
         val pendingPollFrequency: Int? = null,
+        val supportsPush: Boolean = false,
     )
 
     sealed interface Event {

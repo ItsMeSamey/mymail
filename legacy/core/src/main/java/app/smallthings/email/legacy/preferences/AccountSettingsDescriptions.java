@@ -144,7 +144,8 @@ class AccountSettingsDescriptions {
                 new V(63, new BooleanSetting(true))
         ));
         s.put("maxPushFolders", Settings.versions(
-                new V(1, new IntegerRangeSetting(0, 100, 10))
+                new V(1, new IntegerRangeSetting(0, 100, 10)),
+                new V(117, new IntegerRangeSetting(0, 1000, 10))
         ));
         s.put("maximumAutoDownloadMessageSize", Settings.versions(
                 new V(1, new IntegerResourceSetting(32768, R.array.autodownload_message_size_values)),

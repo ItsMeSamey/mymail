@@ -312,7 +312,7 @@ internal class FetchingMailSettingsOptionsMapper(
         whenIDeleteAMessageOptionsById[value] ?: defaultWhenIDeleteAMessageOption
 
     fun maxFolderToCheckWithPushOption(value: String): SelectOption =
-        maxFolderToCheckWithPushOptionsById[value] ?: defaultMaxFolderToCheckWithPushOption
+        maxFolderToCheckWithPushOptionsById[value] ?: SelectOption(value) { value }
 
     fun refreshIdleConnectionOption(value: String): SelectOption =
         refreshIdleConnectionOptionsById[value] ?: defaultRefreshIdleConnectionOption

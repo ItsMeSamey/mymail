@@ -2,6 +2,7 @@ package app.smallthings.email.feature.account.settings.impl.ui.fetchingMail
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isEmpty
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -269,6 +270,7 @@ internal class FetchingMailSettingsViewModelTest {
             }
         }
 
+        advanceUntilIdle()
         vm.event(FetchingMailSettingsContract.Event.OnAdvanceClick)
 
         advanceUntilIdle()
@@ -279,6 +281,31 @@ internal class FetchingMailSettingsViewModelTest {
             )
 
         job.cancel()
+    }
+
+    @Test
+    fun `POP3 does not open push settings or persist a push change`() = runTest {
+        val accountId = AccountIdFactory.create()
+        val account = dummyLegacyAccount(accountId)
+        val vm = createViewModel(
+            accountId,
+            getLegacyAccount = {
+                Outcome.success(account.copy(incomingServerSettings = account.incomingServerSettings.copy(type = "pop3")))
+            },
+            updateFetchingMailSettings = { _, _ -> error("Unsupported push controls must not save") },
+        )
+        val effects = mutableListOf<FetchingMailSettingsContract.Effect>()
+        val collector = launch { vm.effect.collect { effects += it } }
+
+        advanceUntilIdle()
+        vm.event(FetchingMailSettingsContract.Event.OnAdvanceClick)
+        vm.event(FetchingMailSettingsContract.Event.OnMaxFolderToCheckWithPushChange(SelectOption("100") { "100" }))
+        vm.event(FetchingMailSettingsContract.Event.OnRefreshIdleConnectionFrequencyChange(SelectOption("24") { "24" }))
+        advanceUntilIdle()
+
+        assertThat(vm.state.value.supportsPush).isEqualTo(false)
+        assertThat(effects).isEmpty()
+        collector.cancel()
     }
 
     @Test
@@ -614,6 +641,7 @@ internal class FetchingMailSettingsViewModelTest {
 
         val option = SelectOption("100") { "" }
 
+        advanceUntilIdle()
         vm.event(
             FetchingMailSettingsContract.Event
                 .OnMaxFolderToCheckWithPushChange(option),
@@ -648,6 +676,7 @@ internal class FetchingMailSettingsViewModelTest {
 
         val option = SelectOption("24") { "" }
 
+        advanceUntilIdle()
         vm.event(
             FetchingMailSettingsContract.Event
                 .OnRefreshIdleConnectionFrequencyChange(option),

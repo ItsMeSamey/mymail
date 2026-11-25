@@ -3,6 +3,8 @@ package app.smallthings.email.feature.account.settings.impl.ui.fetchingMail
 import assertk.all
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.doesNotContain
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isTrue
@@ -53,6 +55,7 @@ internal class FetchingMailSettingsBuilderTest {
             eraseDeletedMessageOnServer = SelectOption(expunge.name) { "" },
             maxFolderToCheckWithPush = SelectOption(maxFolderPush) { "" },
             refreshIdleConnection = SelectOption(refreshIdle) { "" },
+            supportsPush = true,
         )
     }
 
@@ -72,6 +75,28 @@ internal class FetchingMailSettingsBuilderTest {
             FetchingMailSettingsId.IN_COMING_SERVER,
             FetchingMailSettingsId.ADVANCE,
         )
+    }
+
+    @Test
+    fun `push controls are absent when unsupported`() {
+        val state = createState().copy(supportsPush = false)
+        val coreSettings = builder.buildCoreFetchingMailSettings(state) {}
+        val advancedSettings = builder.buildAdvancedFetchingMailSettings(state) {}
+
+        assertThat(coreSettings.map { it.id }).doesNotContain(FetchingMailSettingsId.ADVANCE)
+        assertThat(advancedSettings).isEmpty()
+    }
+
+    @Test
+    fun `existing custom push limit displays its exact value`() {
+        val option = fetchingMailSettingsOptionsMapper.maxFolderToCheckWithPushOption("20")
+        val state = createState().copy(maxFolderToCheckWithPush = option)
+        val settings = builder.buildAdvancedFetchingMailSettings(state) {}
+        val limit = settings.single { it.id == FetchingMailSettingsId.MAX_FOLDER_TO_CHECK_WITH_PUSH } as SettingValue.Select
+
+        assertThat(limit.value.id).isEqualTo("20")
+        assertThat(limit.value.title()).isEqualTo("20")
+        assertThat(limit.options.map { it.id }).doesNotContain("20")
     }
 
     @Test
