@@ -7,8 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flatMapConcat
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -26,28 +25,24 @@ internal class BuildSwipeActions(
 ) : DomainContract.UseCase.BuildSwipeActions {
     @OptIn(ExperimentalCoroutinesApi::class)
     val swipeActions: StateFlow<Map<AccountId, SwipeActions>> = generalSettingsManager.getConfigFlow()
-        .flatMapConcat { config ->
+        .combine(accountManager.observeAll()) { config, accounts ->
             val defaultSwipeActions = config.interaction.swipeActions
             val shouldShowSetupArchiveFolderDialog = config.display.miscSettings.shouldShowSetupArchiveFolderDialog
 
-            accountManager
-                .observeAll()
-                .map { accounts ->
-                    accounts
-                        .associate { account ->
-                            account.id to SwipeActions(
-                                leftAction = buildSwipeAction(
-                                    account = account,
-                                    defaultSwipeAction = defaultSwipeActions.leftAction,
-                                    shouldShowSetupArchiveFolderDialog = shouldShowSetupArchiveFolderDialog,
-                                ),
-                                rightAction = buildSwipeAction(
-                                    account = account,
-                                    defaultSwipeAction = defaultSwipeActions.rightAction,
-                                    shouldShowSetupArchiveFolderDialog = shouldShowSetupArchiveFolderDialog,
-                                ),
-                            )
-                        }
+            accounts
+                .associate { account ->
+                    account.id to SwipeActions(
+                        leftAction = buildSwipeAction(
+                            account = account,
+                            defaultSwipeAction = defaultSwipeActions.leftAction,
+                            shouldShowSetupArchiveFolderDialog = shouldShowSetupArchiveFolderDialog,
+                        ),
+                        rightAction = buildSwipeAction(
+                            account = account,
+                            defaultSwipeAction = defaultSwipeActions.rightAction,
+                            shouldShowSetupArchiveFolderDialog = shouldShowSetupArchiveFolderDialog,
+                        ),
+                    )
                 }
         }
         .stateIn(
