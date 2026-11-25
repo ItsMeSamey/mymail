@@ -374,7 +374,7 @@ class OutboxDeliveryBehaviorTest {
         private fun fullyVisible(view: View): Boolean {
             val visible = Rect()
             return view.isShown && view.isAttachedToWindow && view.width > 0 && view.height > 0 &&
-                view.getLocalVisibleRect(visible) && visible == Rect(0, 0, view.width, view.height)
+                view.getLocalVisibleRect(visible) && visible.contains(0, 0, view.width, view.height)
         }
 
         private fun footerButton(window: View, label: String): NativeMaterialButtonView? =
