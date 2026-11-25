@@ -1,5 +1,5 @@
 {
-  "base_commit": "0f563378e3c6967936ace0f0b1aedb0675e4b83c",
+  "base_commit": "5cc193a604586ce1aae79a19f8d82887a7889ba2",
   "files": {
     "build.gradle": "4147c79c063f84801655405ddf01c2b223bcbb3a996266be972fba8ae46477ec",
     "gradle.properties": "b6675914bd7206b986e5d1a2418ac8500d3a806757afe64e9c57ce3f1dee4b7b",
@@ -31,6 +31,7 @@
     "src/androidTest/java/smallthingz/ui/components/NativeRequestContentLayoutTest.kt": "4e04ab4538c19253bfc1d96ad871521db5eab84ff97c25debd640a42921cd7fa",
     "src/androidTest/java/smallthingz/ui/components/NativeSegmentedIntegrationTest.kt": "0dab298023f06d8588033c099493adaa3f72603156ee62989614d30d8dbb5ffd",
     "src/androidTest/java/smallthingz/ui/components/NativeSegmentedRetainedHolderTest.kt": "3fde52d53164ad48d1cbf6cdb8f55314ea2245ddaaabb486016925273df0063d",
+    "src/androidTest/java/smallthingz/ui/components/NativeSegmentedSpacingIntegrationTest.kt": "702ebcc68228fe399753abc7f97f59714b19b7cb3d58883478311a56929ad74d",
     "src/androidTest/java/smallthingz/ui/components/NativeSettingsRowIntegrationTest.kt": "fe04dd09b843cedc954a818c21f2fc0c9f78a95a7058ceb304a9d0eb4cbda809",
     "src/androidTest/java/smallthingz/ui/components/NativeSliderReadmissionTest.kt": "02861ee5a6d27e38f549a76b9af2515948552e13f02930116567546db6b44f86",
     "src/androidTest/java/smallthingz/ui/components/NativeStandaloneSharedControlsIntegrationTest.kt": "2b7e31052f12def1a402886136dbef615b8e96d19cb74bce26b81e6086a9bbea",
