@@ -2,6 +2,8 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.common
 
 import android.animation.ValueAnimator
 import android.os.Looper
+import android.os.Parcelable
+import android.util.SparseArray
 import android.provider.Settings
 import android.text.method.PasswordTransformationMethod
 import android.view.View
@@ -141,6 +143,33 @@ class NativeServerFormTest {
             }
             assertThat(dividers()).isEqualTo(listOf(false, false, true, true))
             assertThat(name.editor.text.toString()).isEqualTo("draft")
+        } finally {
+            activity.setContentView(FrameLayout(activity))
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun `password remains live while excluded from saved native hierarchy`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        try {
+            val form = NativeServerForm(activity, "Server", activity, {}, {})
+            val ordinary = form.field(R.string.account_server_settings_server_label) {}
+            val password = form.password(InteractionMode.Edit) {}
+            form.collect {}
+            activity.setContentView(form)
+            form.bind {
+                ordinary.bind("synthetic.example.invalid")
+                password.bind("synthetic-secret")
+            }
+
+            val hierarchy = SparseArray<Parcelable>()
+            form.saveHierarchyState(hierarchy)
+
+            assertThat(hierarchy.indexOfKey(ordinary.editor.id) >= 0).isTrue()
+            assertThat(hierarchy[password.editor.id]).isNull()
+            assertThat(password.editor.text.toString()).isEqualTo("synthetic-secret")
         } finally {
             activity.setContentView(FrameLayout(activity))
             controller.pause().stop().destroy()
