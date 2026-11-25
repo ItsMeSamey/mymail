@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(sdk = [28], application = Application::class)
 class PasswordPromptStateTest {
     @Test
     fun `password editors retain live text but do not save it in the dialog hierarchy`() {
