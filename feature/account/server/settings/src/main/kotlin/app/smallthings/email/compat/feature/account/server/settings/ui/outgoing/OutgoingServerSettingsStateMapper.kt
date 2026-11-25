@@ -8,6 +8,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.toConne
 import app.smallthings.email.compat.feature.account.common.domain.entity.toMailConnectionSecurity
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
+import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.core.validation.input.NumberInputField
 import app.smallthings.email.core.validation.input.StringInputField
@@ -18,12 +19,14 @@ fun AccountState.toOutgoingServerSettingsState(): State {
     val outgoingSettings = outgoingServerSettings?.takeIf { OutgoingProtocolType.fromNameOrNull(it.type) != null }
     val password = getOutgoingServerPassword(outgoingSettings)
 
-    return outgoingSettings?.toOutgoingServerSettingsState(password, isPersisted = id != null)
+    val supportsOAuth2 = incomingServerSettings?.type != Protocols.POP3
+    val state = outgoingSettings?.toOutgoingServerSettingsState(password, isPersisted = id != null)
         ?: State(
             username = StringInputField(value = emailAddress ?: ""),
             password = StringInputField(value = password),
             server = StringInputField(value = emailAddress?.toInvalidEmailDomain() ?: ""),
         )
+    return state.copy(supportsOAuth2 = supportsOAuth2)
 }
 
 private fun AccountState.getOutgoingServerPassword(outgoingSettings: ServerSettings?): String {

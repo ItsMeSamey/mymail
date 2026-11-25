@@ -4,7 +4,6 @@ import android.content.Context
 import android.text.InputType
 import android.view.View
 import androidx.lifecycle.LifecycleOwner
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.server.settings.R
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.NativeServerForm
@@ -32,7 +31,7 @@ fun OutgoingServerSettingsScreen(
         viewModel.event(Event.PortChanged(it.toLongOrNull()))
     }
     val authentication = form.selector(R.string.account_server_settings_authentication_label,
-        { AuthenticationType.outgoing() }, { it.toResourceString(resources) },
+        { viewModel.state.value.availableAuthenticationTypes }, { it.toResourceString(resources) },
         { viewModel.state.value.authenticationType },
         { viewModel.event(Event.AuthenticationTypeChanged(it)) })
     val username = form.field(R.string.account_server_settings_username_label, isRequired = true) { viewModel.event(Event.UsernameChanged(it)) }

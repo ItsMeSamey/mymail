@@ -22,7 +22,11 @@ interface OutgoingServerSettingsContract {
         val password: StringInputField = StringInputField(),
         val clientCertificateAlias: String? = null,
         val originalUsername: String? = null,
-    )
+        val supportsOAuth2: Boolean = true,
+    ) {
+        val availableAuthenticationTypes: List<AuthenticationType>
+            get() = AuthenticationType.outgoing().filter { supportsOAuth2 || it != AuthenticationType.OAuth2 }
+    }
 
     sealed interface Event {
         data class ServerChanged(val server: String) : Event

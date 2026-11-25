@@ -14,6 +14,8 @@ import app.smallthings.email.compat.feature.account.server.validation.ui.ServerV
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.State
 import assertk.assertThat
 import assertk.assertions.isFalse
+import assertk.assertions.isEqualTo
+import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.server.ServerSettingsValidationResult
 import kotlinx.coroutines.delay
 import org.junit.Test
@@ -36,6 +38,31 @@ class OutgoingServerValidationViewModelTest : BaseServerValidationViewModelTest<
         )
 
         assertThat(testSubject.isIncomingValidation).isFalse()
+    }
+
+    @Test
+    fun `POP3 SMTP OAuth is rejected before authorization or network validation`() {
+        val outgoing = SERVER_SETTINGS.copy(type = "smtp", authenticationType = AuthType.XOAUTH2)
+        val accountState = AccountState(
+            incomingServerSettings = SERVER_SETTINGS.copy(type = "pop3"),
+            outgoingServerSettings = outgoing,
+        )
+        val oauth = FakeAccountOAuthViewModel()
+        val testSubject = createTestSubject(
+            accountStateRepository = InMemoryAccountStateRepository(accountState),
+            accountStateLoader = { error("No account load expected") },
+            validateServerSettings = { error("No transport expected") },
+            authorizationStateRepository = { error("No authorization check expected") },
+            certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
+            oAuthViewModel = oauth,
+            initialState = State(serverSettings = outgoing),
+        )
+
+        testSubject.event(ServerValidationContract.Event.LoadAccountStateAndValidate)
+        assertThat(testSubject.state.value.error).isEqualTo(Error.Pop3OutgoingOAuthUnsupported)
+        assertThat(testSubject.state.value.needsAuthorization).isFalse()
+        testSubject.event(ServerValidationContract.Event.OnRetryClicked)
+        assertThat(testSubject.state.value.error).isEqualTo(Error.Pop3OutgoingOAuthUnsupported)
     }
 
     override fun createTestSubject(

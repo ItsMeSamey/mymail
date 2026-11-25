@@ -30,7 +30,13 @@ open class OutgoingServerSettingsViewModel(
 
             is Event.PortChanged -> updateState { it.copy(port = it.port.updateValue(event.port)) }
 
-            is Event.AuthenticationTypeChanged -> updateState { it.copy(authenticationType = event.authenticationType) }
+            is Event.AuthenticationTypeChanged -> updateState {
+                if (event.authenticationType in it.availableAuthenticationTypes) {
+                    it.copy(authenticationType = event.authenticationType)
+                } else {
+                    it
+                }
+            }
 
             is Event.UsernameChanged -> updateState { state ->
                 state.copy(

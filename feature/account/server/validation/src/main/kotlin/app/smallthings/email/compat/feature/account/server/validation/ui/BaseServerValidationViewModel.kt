@@ -16,6 +16,7 @@ import app.smallthings.email.compat.feature.account.server.validation.ui.ServerV
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Error
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Event
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.State
+import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.legacy.mail.server.ServerSettingsValidationResult
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.SEND_CLIENT_INFO
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthClientId
@@ -86,6 +87,7 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun onValidateConfig() {
+        if (rejectPop3OutgoingOAuth()) return
         if (state.value.isSuccess) {
             navigateNext()
         } else if (state.value.serverSettings.isOAuth()) {
@@ -93,6 +95,13 @@ abstract class BaseServerValidationViewModel(
         } else {
             validateServerSettings()
         }
+    }
+
+    private fun rejectPop3OutgoingOAuth(): Boolean {
+        val unsupported = !isIncomingValidation && state.value.serverSettings.isOAuth() &&
+            accountStateRepository.getState().incomingServerSettings?.type == Protocols.POP3
+        if (unsupported) updateError(Error.Pop3OutgoingOAuthUnsupported)
+        return unsupported
     }
 
     private fun checkOAuthState() {
@@ -154,7 +163,7 @@ abstract class BaseServerValidationViewModel(
 
     private fun validateServerSettings() {
         viewModelScope.launch {
-            if (rejectStaleIncomingEdit()) return@launch
+            if (rejectStaleIncomingEdit() || rejectPop3OutgoingOAuth()) return@launch
             val serverSettings = checkedIncomingEdit?.incomingServerSettings ?: state.value.serverSettings
             if (serverSettings == null) {
                 updateError(Error.UnknownError("Server settings not set"))
