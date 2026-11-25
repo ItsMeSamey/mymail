@@ -291,6 +291,10 @@ class NativeRouteMotionCaptureTest {
         private var commitCallback: Runnable? = null
         private var eligibleFrameNanos = 0L
         private var eligibleElapsedMs = 0.0
+        private var initialX = Float.NaN
+        private var eligibleX = Float.NaN
+        private var requestX = Float.NaN
+        private var callbackX = Float.NaN
         private var eligibleAlpha = Float.NaN
         private var commitElapsedMs = 0.0
         private var requestElapsedMs = 0.0
@@ -313,13 +317,15 @@ class NativeRouteMotionCaptureTest {
             val forwardSign = if (host.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
             val observer = decor.viewTreeObserver
             check(observer.isAlive && decor.isHardwareAccelerated && host.currentRoute == OUTGOING)
+            val startX = outgoing.translationX
+            check(outgoing.alpha == 1f && startX * forwardSign > 0f)
             interruptObserver = observer
             val draw = object : ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     if (stopped) return true
                     val alpha = outgoing.alpha
                     val x = outgoing.translationX
-                    if (outgoing.isLaidOut && alpha > 0f && alpha < .85f && x * forwardSign > 0f) {
+                    if (outgoing.isLaidOut && alpha == 1f && isIntermediate(x, startX, minimumRemaining = .15f)) {
                         observer.removeOnPreDrawListener(this)
                         interruptDraw = null
                         val commit = Runnable {
@@ -330,10 +336,11 @@ class NativeRouteMotionCaptureTest {
                                         assertBoundWindow()
                                         check(outgoing === host.getChildAt(0) && outgoing.isAttachedToWindow &&
                                             host.currentRoute == OUTGOING && host.backStackSize == 2)
-                                        check(outgoing.alpha > 0f && outgoing.alpha < 1f && outgoing.translationX * forwardSign > 0f) {
+                                        check(outgoing.alpha == 1f && isIntermediate(outgoing.translationX, startX)) {
                                             "Forward route settled before the interruption."
                                         }
-                                        interruption = JSONObject().put("committedAlpha", alpha.toDouble())
+                                        interruption = JSONObject().put("initialTranslationXPx", startX.toDouble())
+                                            .put("committedAlpha", alpha.toDouble())
                                             .put("committedTranslationXPx", x.toDouble())
                                             .put("commitNanos", committedAt)
                                             .put("alphaAtBack", outgoing.alpha.toDouble())
@@ -364,7 +371,8 @@ class NativeRouteMotionCaptureTest {
             val route = checkNotNull(routeView)
             val forwardSign = if (host.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
             val sign = if (passage.forward) forwardSign else -forwardSign
-            check(route.alpha < 1f && route.translationX * sign > 0f) { "Route motion did not start in its expected direction." }
+            initialX = route.translationX
+            check(route.alpha == 1f && initialX * sign > 0f) { "Route must start visible and displaced in its expected direction." }
             Choreographer.getInstance().postFrameCallback(callback)
         }
 
@@ -380,7 +388,8 @@ class NativeRouteMotionCaptureTest {
                 check(elapsed < 2500 && frames.length() < 240) { "Motion did not settle within bounded observation." }
                 frames.put(JSONObject().put("frameNanos", frame).put("elapsedMs", elapsed)
                     .put("alpha", route.alpha.toDouble()).put("translationXPx", route.translationX.toDouble()))
-                if (!commitScheduled && route.isLaidOut && route.alpha > 0f && route.alpha < 0.85f) {
+                check(route.alpha == 1f) { "Route opacity changed while sliding." }
+                if (!commitScheduled && route.isLaidOut && isIntermediate(route.translationX, initialX, minimumRemaining = .15f)) {
                     scheduleCommittedTransient(route, frame)
                 }
                 if (abs(route.alpha - 1f) < 0.001f && abs(route.translationX) < 0.001f) settledFrames++ else settledFrames = 0
@@ -399,6 +408,7 @@ class NativeRouteMotionCaptureTest {
             eligibleFrameNanos = frameNanos
             eligibleElapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
             eligibleAlpha = route.alpha
+            eligibleX = route.translationX
             val observer = decor.viewTreeObserver
             check(observer.isAlive)
             commitObserver = observer
@@ -410,7 +420,7 @@ class NativeRouteMotionCaptureTest {
                             assertBoundWindow()
                             check(observer.isAlive && decor.windowToken == token)
                             assertDestination(route)
-                            check(route.alpha > 0f && route.alpha < 0.85f) {
+                            check(route.alpha == 1f && isIntermediate(route.translationX, initialX, minimumRemaining = .15f)) {
                                 "Committed frame arrived too late for a proven transient copy."
                             }
                             commitElapsedMs = (committedAt - started) / 1_000_000.0
@@ -428,6 +438,7 @@ class NativeRouteMotionCaptureTest {
             assertSyntheticEditors(owner)
             requested = true
             requestAlpha = route.alpha
+            requestX = route.translationX
             requestElapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
             val decor = owner.window.decorView
             val image = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
@@ -441,7 +452,8 @@ class NativeRouteMotionCaptureTest {
                     assertDestination(route)
                     assertSyntheticEditors(owner)
                     callbackAlpha = route.alpha
-                    check(callbackAlpha > 0f && callbackAlpha < 1f) {
+                    callbackX = route.translationX
+                    check(callbackAlpha == 1f && isIntermediate(callbackX, initialX)) {
                         "Window copy completed after settling; transient evidence rejected."
                     }
                     bitmap = image
@@ -466,6 +478,8 @@ class NativeRouteMotionCaptureTest {
             .put("interruptedForward", interruption ?: JSONObject.NULL)
             .put("baselineAlpha", 1.0).put("baselineTranslationXPx", 0.0)
             .put("bufferGate", "hardware-decor-frame-commit-before-PixelCopy")
+            .put("initialTranslationXPx", initialX.toDouble()).put("eligibleTranslationXPx", eligibleX.toDouble())
+            .put("transientRequestTranslationXPx", requestX.toDouble()).put("transientCallbackTranslationXPx", callbackX.toDouble())
             .put("eligibleFrameNanos", eligibleFrameNanos)
             .put("eligibleElapsedMs", eligibleElapsedMs).put("eligibleAlpha", eligibleAlpha.toDouble())
             .put("frameCommitElapsedMs", commitElapsedMs).put("requestElapsedMs", requestElapsedMs)
@@ -473,6 +487,12 @@ class NativeRouteMotionCaptureTest {
             .put("transientCallbackAlpha", callbackAlpha.toDouble())
             .put("settledFrameCount", settledFrames)
             .put("frames", frames)
+
+        // Signed ratio covers forward, Back and RTL. Exclude both endpoints from the capture.
+        private fun isIntermediate(x: Float, startX: Float, minimumRemaining: Float = 0f): Boolean {
+            val remaining = x / startX
+            return remaining > minimumRemaining && remaining < 1f
+        }
 
         private fun assertDestination(route: View) {
             check(host.isAttachedToWindow && host.childCount == 1 && route.isAttachedToWindow &&
