@@ -249,6 +249,7 @@ internal class NativeServerForm(
     fun password(mode: InteractionMode, authenticator: Authenticator? = null, isRequired: Boolean = false, changed: (String) -> Unit): Field {
         val field = field(R.string.account_server_settings_password_input_label,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, isRequired, changed)
+        field.editor.isSaveEnabled = false
         field.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
         var visible = false
         var authenticated = false
