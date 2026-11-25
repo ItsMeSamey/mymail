@@ -12,7 +12,7 @@ import kotlinx.coroutines.CoroutineStart.LAZY
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 
 /**
  * Runs a list of [AutoDiscoveryRunnable]s with descending priority in parallel and returns the result with the highest
@@ -25,7 +25,7 @@ internal class PriorityParallelRunner(
     private val coroutineDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     suspend fun run(): AutoDiscoveryResult {
-        return coroutineScope {
+        return supervisorScope {
             val deferredList = buildList(capacity = runnables.size) {
                 // Create coroutines in reverse order. So ones with lower priority are created first.
                 for (runnable in runnables.reversed()) {

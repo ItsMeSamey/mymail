@@ -137,6 +137,22 @@ class PriorityParallelRunnerTest {
         assertThat(runnableOneCompleted).isTrue()
     }
 
+    @Test
+    fun `one failing provider does not cancel a pending usable provider`() = runTest {
+        val runner = PriorityParallelRunner(
+            listOf(
+                AutoDiscoveryRunnable { error("provider failed") },
+                AutoDiscoveryRunnable {
+                    delay(100)
+                    DISCOVERY_RESULT_TWO
+                },
+            ),
+            StandardTestDispatcher(testScheduler),
+        )
+
+        assertThat(runner.run()).isEqualTo(DISCOVERY_RESULT_TWO)
+    }
+
     companion object {
         private val NO_DISCOVERY_RESULT: AutoDiscoveryResult = NoUsableSettingsFound
 
