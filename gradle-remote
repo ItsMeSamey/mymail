@@ -1,57 +1,69 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Run the repository's Gradle wrapper in a dedicated remote checkout.
+# Only tracked, eligible files are copied. Add new build inputs to the index first.
+# Ignored files and local signing material stay local. Build outputs are merged back locally.
+set -euo pipefail
 
-# This script serves as a drop-in replacement for running Gradle tasks locally.
-# It automates the process of building a Gradle project on a remote server by synchronizing local files,
-# executing specified Gradle tasks remotely, and copying all build outputs back to your local machine.
-
-# Disclaimer
-echo "Please note that this script is quite basic and not recommended for use with public build servers."
-echo "Since rsync transfers all files from the developer's machine, including potentially sensitive information"
-echo "like secrets or configuration files, it should be used with care."
-
-if ! [ -f build.gradle.kts ]; then
-  echo "No build.gradle.kts found"
-  exit 1
+repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+cd -- "$repo_dir"
+remote=${GRADLE_REMOTE_SSH:-}
+remote_dir=${GRADLE_REMOTE_DIR:-}
+if [[ -z "$remote" || "$remote" == -* || "$remote" == *[[:space:]]* || -z "$remote_dir" || "$remote_dir" == *$'\n'* ]]; then
+    printf 'Set GRADLE_REMOTE_SSH to an SSH destination and GRADLE_REMOTE_DIR to a remote workspace directory.\n' >&2
+    exit 2
 fi
 
-remote=$GRADLE_REMOTE_SSH
-if [ -z "$remote" ]; then
-  echo "\$GRADLE_REMOTE_SSH is not set, please set it to a valid SSH login on your build server"
-  exit 1
+if [[ -n "$(git ls-files --others --exclude-standard)" ]]; then
+    printf 'Untracked files are present. Add intended build inputs to the Git index or ignore local-only files before building remotely.\n' >&2
+    exit 2
 fi
 
-remote_dir=$GRADLE_REMOTE_DIR
-if [ -z "$remote_dir" ]; then
-  echo "\$GRADLE_REMOTE_DIR is not set, please set it to the directory where the project should be copied on the remote server"
-  exit 1
+# OpenSSH joins command arguments; encode each one for the remote login shell.
+shell_quote() {
+    local text=$1
+    printf "'%s'" "${text//\'/\'\\\'\'}"
+}
+
+remote_bash() {
+    local command='bash -c' arg
+    for arg in "$@"; do
+        command+=" $(shell_quote "$arg")"
+    done
+    ssh -- "$remote" "$command"
+}
+
+remote_project=$(remote_bash 'set -eu; mkdir -p -- "$1"; cd -- "$1"; mktemp -d -- "$PWD/email-gradle.XXXXXXXX"' bash "$remote_dir")
+if [[ "$remote_project" != /* || "$remote_project" == *$'\n'* || ! "${remote_project##*/}" =~ ^email-gradle\.[[:alnum:]]{8}$ ]]; then
+    printf 'Unable to identify a dedicated remote build directory.\n' >&2
+    exit 1
 fi
+cleanup() {
+    local status=$?
+    trap - EXIT
+    if ! remote_bash 'rm -rf -- "$1"' bash "$remote_project"; then
+        printf 'Could not clean the dedicated remote workspace: %s\n' "$remote_project" >&2
+        (( status != 0 )) || status=1
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-remote_project_dir="$remote_dir/$(basename "$(dirname "$PWD")")_$(basename "$PWD")"
+tracked_files() {
+    local path
+    git ls-files --cached -z | while IFS= read -r -d '' path; do
+        case "$path" in
+            mail/testing/src/main/resources/keystore.jks) ;; # Tracked protocol test fixture.
+            .signing/*|*/.signing/*|local.properties|*/local.properties|*.keystore|*.jks|*.p12|*.pfx) continue ;;
+        esac
+        if [[ -f "$path" && ! -L "$path" ]]; then
+            printf '%s\0' "$path"
+        fi
+    done
+}
 
-set -e
-
-# Define rsync exclusions
-exclusions=(
-  --exclude .git/
-  --exclude .github/
-  --exclude .gradle/
-  --exclude .idea/
-  --exclude .kotlin/
-  --exclude .signing/
-  --exclude metadata
-  --exclude build/
-)
-
-# Define rsync inclusions
-inclusions=(
-  --include .gradle/gradle.properties
-)
-
-# Copy the project to the remote server, excluding specified paths but including gradle properties
-rsync -irc "${exclusions[@]}" "${inclusions[@]}" --delete . "$remote:$remote_project_dir"
-
-# Run the gradle command on the remote
-ssh -t "$remote" "cd $remote_project_dir && ./gradlew $*"
-
-# Copy the build directory back
-rsync --delete -ircuq "$remote:$remote_project_dir/build" . | (grep -v '/$' || true)
+tracked_files | rsync -a --secluded-args --from0 --files-from=- -- ./ "$remote:$remote_project/"
+remote_bash 'set -eu; cd -- "$1"; shift; exec ./gradlew "$@"' bash "$remote_project" "$@"
+rsync -a --secluded-args --prune-empty-dirs --exclude='.gradle/' --include='*/' \
+    --include='**/build/***' --exclude='*' -- "$remote:$remote_project/" ./
