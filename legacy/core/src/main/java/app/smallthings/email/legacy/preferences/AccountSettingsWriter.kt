@@ -80,7 +80,11 @@ internal class AccountSettingsWriter(
         val accountName = getUniqueAccountName(originalAccountName)
         val writtenAccount = AccountDescription(accountName, accountId.toString())
 
-        val avatarImageUri = account.decodeAvatarImage(accountId)
+        val avatarImageUri = if (account.settings.enum("avatarType", AvatarTypeDto.MONOGRAM) == AvatarTypeDto.IMAGE) {
+            account.decodeAvatarImage(accountId)
+        } else {
+            null
+        }
         try {
             val importedAccount = createAccount(account, accountId, accountName, avatarImageUri)
             val preparedAccount = withContext(Dispatchers.IO) {

@@ -563,6 +563,7 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
                     <value key="avatarType">MONOGRAM</value>
                     <value key="avatarMonogram">AB</value>
                 """.trimIndent(),
+                avatarImageElement = "<avatar-image>a</avatar-image>",
             ).byteInputStream()
 
             val results = settingsImporter.importSettings(inputStream, globalSettings = false, listOf(accountUuid))
@@ -589,6 +590,7 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
                     <value key="avatarType">ICON</value>
                     <value key="avatarIconName">star</value>
                 """.trimIndent(),
+                avatarImageElement = "<avatar-image>a</avatar-image>",
             ).byteInputStream()
 
             val results = settingsImporter.importSettings(inputStream, globalSettings = false, listOf(accountUuid))
