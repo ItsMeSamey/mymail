@@ -1,104 +1,90 @@
 package app.smallthings.email.legacy.mail.ssl
 
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.KeyStoreException
-import java.security.NoSuchAlgorithmException
 import java.security.cert.Certificate
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import app.smallthings.email.legacy.logging.Log
+import org.apache.commons.io.output.CloseShieldOutputStream
 
 private const val KEY_STORE_FILE_NAME = "KeyStore_v1.bks"
 private val PASSWORD = charArrayOf()
 
 private const val TAG = "LocalKeyStore"
 
-class LocalKeyStore(private val directoryProvider: KeyStoreDirectoryProvider) {
-    private var keyStoreFile: File? = null
-    private val keyStoreDirectory: File by lazy { directoryProvider.getDirectory() }
-    private val keyStore: KeyStore? by lazy { initializeKeyStore() }
+class LocalKeyStore internal constructor(
+    directoryProvider: KeyStoreDirectoryProvider,
+    private val serialize: (KeyStore, OutputStream) -> Unit,
+) {
+    constructor(directoryProvider: KeyStoreDirectoryProvider) : this(directoryProvider, { store, output ->
+        store.store(output, PASSWORD)
+    })
 
-    @Synchronized
-    private fun initializeKeyStore(): KeyStore? {
-        val file = File(keyStoreDirectory, KEY_STORE_FILE_NAME)
-        if (file.length() == 0L) {
-            /*
-             * The file may be empty (e.g., if it was created with
-             * File.createTempFile). We can't pass an empty file to
-             * Keystore.load. Instead, we let it be created anew.
-             */
-            if (file.exists() && !file.delete()) {
-                Log.d(TAG, "Failed to delete empty keystore file: %s", file.absolutePath)
-            }
+    private val keyStoreFile: File by lazy { File(directoryProvider.getDirectory(), KEY_STORE_FILE_NAME) }
+    private var cachedStore: KeyStore? = null
+
+    private fun readStore(): KeyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+        val file = keyStoreFile
+        if (!file.exists() || (file.isFile && file.length() == 0L)) {
+            load(null, PASSWORD)
+        } else {
+            file.inputStream().use { load(it, PASSWORD) }
         }
+    }
 
-        val fileInputStream = try {
-            FileInputStream(file)
-        } catch (e: FileNotFoundException) {
-            // If the file doesn't exist, that's fine, too
-            null
-        }
-
-        return try {
-            keyStoreFile = file
-
-            KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-                load(fileInputStream, PASSWORD)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, e, "Failed to initialize local key store")
-
-            // Use of the local key store is effectively disabled.
-            keyStoreFile = null
-            null
-        } finally {
-            fileInputStream?.close()
-        }
+    private fun currentStore(): KeyStore? = cachedStore ?: try {
+        readStore().also { cachedStore = it }
+    } catch (e: GeneralSecurityException) {
+        Log.e(TAG, e, "Failed to initialize local key store")
+        null
+    } catch (e: IOException) {
+        Log.e(TAG, e, "Failed to read local key store")
+        null
     }
 
     @Synchronized
     @Throws(CertificateException::class)
     fun addCertificate(host: String, port: Int, certificate: X509Certificate?) {
-        val keyStore = this.keyStore
-            ?: throw CertificateException("Certificate not added because key store not initialized")
-
-        try {
-            keyStore.setCertificateEntry(getCertKey(host, port), certificate)
-        } catch (e: KeyStoreException) {
-            throw CertificateException("Failed to add certificate to local key store", e)
-        }
-
-        writeCertificateFile()
+        updateStore { setCertificateEntry(getCertKey(host, port), certificate) }
     }
 
-    private fun writeCertificateFile() {
-        val keyStore = requireNotNull(this.keyStore)
-
-        FileOutputStream(keyStoreFile).use { keyStoreStream ->
+    private fun updateStore(change: KeyStore.() -> Unit) {
+        try {
+            val candidate = readStore().apply(change)
+            val file = keyStoreFile
+            val temporary = File.createTempFile("KeyStore_v1_", ".tmp", file.parentFile)
             try {
-                keyStore.store(keyStoreStream, PASSWORD)
-            } catch (e: FileNotFoundException) {
-                throw CertificateException("Unable to write KeyStore: ${e.message}", e)
-            } catch (e: CertificateException) {
-                throw CertificateException("Unable to write KeyStore: ${e.message}", e)
-            } catch (e: IOException) {
-                throw CertificateException("Unable to write KeyStore: ${e.message}", e)
-            } catch (e: NoSuchAlgorithmException) {
-                throw CertificateException("Unable to write KeyStore: ${e.message}", e)
-            } catch (e: KeyStoreException) {
-                throw CertificateException("Unable to write KeyStore: ${e.message}", e)
+                FileOutputStream(temporary).use { output ->
+                    // Some providers close their output. Keep the descriptor open through sync.
+                    serialize(candidate, CloseShieldOutputStream.wrap(output))
+                    output.fd.sync()
+                }
+                Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                cachedStore = candidate
+            } finally {
+                if (temporary.exists() && !temporary.delete()) {
+                    Log.w(TAG, "Failed to remove a temporary key store file")
+                }
             }
+        } catch (e: GeneralSecurityException) {
+            throw CertificateException("Unable to update local key store", e)
+        } catch (e: IOException) {
+            throw CertificateException("Unable to write local key store", e)
         }
     }
 
     @Synchronized
     fun isValidCertificate(certificate: Certificate, host: String, port: Int): Boolean {
-        val keyStore = this.keyStore ?: return false
+        val keyStore = currentStore() ?: return false
 
         return try {
             val storedCert = keyStore.getCertificate(getCertKey(host, port))
@@ -127,13 +113,8 @@ class LocalKeyStore(private val directoryProvider: KeyStoreDirectoryProvider) {
 
     @Synchronized
     fun deleteCertificate(oldHost: String, oldPort: Int) {
-        val keyStore = this.keyStore ?: return
-
         try {
-            keyStore.deleteEntry(getCertKey(oldHost, oldPort))
-            writeCertificateFile()
-        } catch (e: KeyStoreException) {
-            // Ignore: most likely there was no cert. found
+            updateStore { deleteEntry(getCertKey(oldHost, oldPort)) }
         } catch (e: CertificateException) {
             Log.e(TAG, e, "Error updating the local key store file")
         }
