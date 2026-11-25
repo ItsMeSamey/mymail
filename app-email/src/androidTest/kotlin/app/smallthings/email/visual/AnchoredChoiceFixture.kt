@@ -4,7 +4,9 @@ import android.app.Activity
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -13,6 +15,8 @@ import android.widget.ScrollView
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import kotlin.math.abs
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.text.view.ParagraphView
 
@@ -143,6 +147,86 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
             }
         }
         error("Original option is no longer available in the wheel: " + original)
+    }
+
+    /** A finger on the painted overflow affordance should expose the clipped option for inspection. */
+    fun exerciseBottomOverflowCue(label: String, original: String, next: String, readValue: () -> Int) {
+        check(capture.onMain(readValue) == 25)
+        val (menu, slot) = open(label)
+        val density = decor.resources.displayMetrics.density
+        val scrimOpacity = capture.onMain { decor.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity }
+        fun target() = wheel(menu).descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull { name(it) == next }
+        fun clip(): Rect = Rect().also { decor.getWindowVisibleDisplayFrame(it) }.apply {
+            check(intersect(bounds(decor)) && intersect(bounds(wheel(menu))))
+        }
+        fun cue(): Pair<Float, Float>? {
+            check(pane(label) === menu && menu.windowToken === decor.windowToken)
+            val scrim = (0 until menu.childCount).map(menu::getChildAt).singleOrNull {
+                it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            } ?: return null
+            if (abs(scrim.alpha - scrimOpacity) > .0001f) return null
+            val choice = target() ?: return null
+            val screen = bounds(decor)
+            val view = clip()
+            val row = bounds(choice)
+            val selected = selected(menu) ?: return null
+            check(screen.width() == 720 && screen.height() == 1008 && density == 2f)
+            if (name(selected) != original || bounds(selected) != slot || row.top != slot.bottom ||
+                row.height() != slot.height() || row.left != slot.left || row.right != slot.right ||
+                view.bottom != screen.bottom || view.bottom !in (row.top + 1) until row.bottom ||
+                choice.isFocusable || choice.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS ||
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD !in scrollActions(menu)) return null
+            // NativeAnchoredDropdown draws the bottom chevron vertex at the center, 5 dp inside the safe edge.
+            val x = view.exactCenterX()
+            val y = view.bottom - 5f * density
+            check(row.contains(x.toInt(), y.toInt()) && view.contains(x.toInt(), y.toInt()))
+            return (x - screen.left) to (y - screen.top)
+        }
+        val point = await("settled lower overflow over the clipped option") { cue() }
+        val token = capture.onMain { checkNotNull(decor.windowToken) }
+        val down = SystemClock.uptimeMillis()
+        fun dispatch(action: Int) = capture.onMain {
+            guard()
+            check(decor.windowToken === token)
+            if (action == MotionEvent.ACTION_DOWN) check(cue() == point && readValue() == 25)
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, point.first, point.second, 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                check(decor.dispatchTouchEvent(event))
+            } finally {
+                event.recycle()
+            }
+        }
+        dispatch(MotionEvent.ACTION_DOWN)
+        SystemClock.sleep(32)
+        dispatch(MotionEvent.ACTION_UP)
+
+        val settled = await("overflow tap outcome") {
+            val saved = readValue()
+            val open = pane(label) === menu
+            val full = open && target()?.let { !it.isSelected && admitted(it) && clip().contains(bounds(it)) } == true
+            if (saved != 25 || !open || full) Triple(saved, open, full) else null
+        }
+        val (initialSaved, paneOpen, full) = settled
+        var saved = initialSaved
+        if (!paneOpen && saved == 25) {
+            // A closed popup already fails. Allow the owner's queued account write to
+            // finish so the diagnostic distinguishes an unintended commit from closure alone.
+            val until = SystemClock.uptimeMillis() + 2_000
+            while (saved == 25 && SystemClock.uptimeMillis() < until) {
+                SystemClock.sleep(40)
+                saved = capture.onMain(readValue)
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+            putString("dropdownEdgeTap", "x=${point.first} y=${point.second} initialSaved=$initialSaved saved=$saved paneOpen=$paneOpen optionFullyVisible=$full")
+        })
+        check(saved == 25 && paneOpen && full) { "Overflow tap changed the choice or failed to reveal the clipped option: $settled (last saved=$saved)" }
+        cancel(menu)
+        check(capture.onMain(readValue) == 25)
+        val (reopened, _) = open(label)
+        check(capture.onMain { name(checkNotNull(selected(reopened))) == original && readValue() == 25 })
+        cancel(reopened)
     }
 
     /** The optional oracle reads the actual isolated durable setting (or renderer model). */
