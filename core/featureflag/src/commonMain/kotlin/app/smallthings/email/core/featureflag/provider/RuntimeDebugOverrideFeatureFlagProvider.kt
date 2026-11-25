@@ -34,7 +34,6 @@ class RuntimeDebugOverrideFeatureFlagProvider(
 ) : BaseCatalogFeatureFlagProvider(
     providerName = "runtime_catalog",
     logger = logger,
-    scope = scope,
 ) {
     private val forcedResolvedFlags = MutableStateFlow<FlagOverrides?>(null)
 

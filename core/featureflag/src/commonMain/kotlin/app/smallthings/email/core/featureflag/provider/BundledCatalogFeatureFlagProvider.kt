@@ -1,7 +1,5 @@
 package app.smallthings.email.core.featureflag.provider
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.featureflag.data.FeatureFlagCatalogDataSource
 
@@ -14,12 +12,10 @@ import app.smallthings.email.core.featureflag.data.FeatureFlagCatalogDataSource
 class BundledCatalogFeatureFlagProvider(
     dataSource: FeatureFlagCatalogDataSource,
     logger: Logger,
-    scope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate),
 ) : DataSourceCatalogFeatureFlagProvider(
     dataSource = dataSource,
     providerName = "bundled_catalog",
     logger = logger,
-    scope = scope,
 ),
     BundledFeatureFlagDefaults {
     override fun defaults(): Map<String, Boolean> = resolvedFlags()

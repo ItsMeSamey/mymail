@@ -5,12 +5,15 @@ import assertk.assertions.containsOnly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import kotlin.test.Test
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.SerializationException
 import net.thunderbird.components.core.logging.testing.TestLogger
 import app.smallthings.email.core.featureflag.FeatureFlagKey
 import app.smallthings.email.core.featureflag.FeatureFlagResult
@@ -25,12 +28,71 @@ import app.smallthings.email.core.featureflag.model.FeatureFlagCatalog
 import app.smallthings.email.core.featureflag.model.FlagOverrides
 import app.smallthings.email.core.featureflag.model.FlagRegistry
 import app.smallthings.email.core.featureflag.model.FlagRegistryOverride
+import app.smallthings.email.core.featureflag.provider.CatalogFeatureFlagProvider.State
 import app.smallthings.email.core.featureflag.provider.context.FeatureFlagContext
 import app.smallthings.email.core.featureflag.provider.context.FeatureFlagContext.Value
 import app.smallthings.email.core.featureflag.provider.context.ImmutableFeatureFlagContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BundledCatalogFeatureFlagProviderTest {
+
+    @Test
+    fun `state resolves only after publishing flags from a delayed catalog`() = runTest(UnconfinedTestDispatcher()) {
+        val loaded = CompletableDeferred<FeatureFlagCatalog>()
+        val testSubject = createTestSubject(suspendingDataSource { loaded.await() })
+        val resultAtResolution = CompletableDeferred<FeatureFlagResult>()
+        backgroundScope.launch {
+            testSubject.state.collect { state ->
+                if (state == State.Resolved) {
+                    resultAtResolution.complete(testSubject.provide(MESSAGE_VIEW_ACTION_EXPORT_EML))
+                }
+            }
+        }
+
+        val initialization = launch(start = CoroutineStart.UNDISPATCHED) {
+            testSubject.initialize(initialContext = context())
+        }
+
+        assertThat(testSubject.state.value).isEqualTo(State.Initializing)
+        assertThat(testSubject.defaults()).isEmpty()
+        loaded.complete(catalog(flags = listOf(MESSAGE_VIEW_ACTION_EXPORT_EML.toFlagRegistry(default = true))))
+
+        initialization.join()
+        assertThat(resultAtResolution.await()).isEqualTo(FeatureFlagResult.Enabled)
+    }
+
+    @Test
+    fun `malformed catalog releases startup with no flags`() = runTest(UnconfinedTestDispatcher()) {
+        val testSubject = createTestSubject(suspendingDataSource { throw SerializationException("invalid fixture") })
+
+        testSubject.initialize(initialContext = context())
+
+        assertThat(testSubject.state.value).isEqualTo(State.Resolved)
+        assertThat(testSubject.defaults()).isEmpty()
+    }
+
+    @Test
+    fun `cancelled catalog load releases provider state and propagates cancellation`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val loading = CompletableDeferred<FeatureFlagCatalog>()
+            val testSubject = createTestSubject(suspendingDataSource { loading.await() })
+
+            val initialization = launch(start = CoroutineStart.UNDISPATCHED) {
+                testSubject.initialize(initialContext = context())
+            }
+            initialization.cancel()
+            initialization.join()
+
+            assertThat(initialization.isCancelled).isEqualTo(true)
+            assertThat(testSubject.state.value).isEqualTo(State.Resolved)
+            assertThat(testSubject.defaults()).isEmpty()
+        }
+
+    private fun suspendingDataSource(readCatalog: suspend () -> FeatureFlagCatalog): FeatureFlagCatalogDataSource =
+        object : FeatureFlagCatalogDataSource {
+            override fun observe(): Flow<FeatureFlagCatalog> = emptyFlow()
+            override suspend fun load(): FeatureFlagCatalog = readCatalog()
+        }
 
     @Test
     fun `provide should return Enabled when the catalog default is true`() = runTest(UnconfinedTestDispatcher()) {
@@ -236,16 +298,15 @@ class BundledCatalogFeatureFlagProviderTest {
         assertThat(dataSource.loadCount).isEqualTo(1)
     }
 
-    private fun TestScope.createTestSubject(
+    private fun createTestSubject(
         catalog: FeatureFlagCatalog,
     ): BundledCatalogFeatureFlagProvider = createTestSubject(FakeFeatureFlagCatalogDataSource(catalog))
 
-    private fun TestScope.createTestSubject(
+    private fun createTestSubject(
         dataSource: FeatureFlagCatalogDataSource,
     ): BundledCatalogFeatureFlagProvider = BundledCatalogFeatureFlagProvider(
         dataSource = dataSource,
         logger = TestLogger(),
-        scope = backgroundScope,
     )
 
     private companion object {

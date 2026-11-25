@@ -1,8 +1,8 @@
 package app.smallthings.email.core.featureflag.provider
 
 import java.io.IOException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerializationException
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.featureflag.data.FeatureFlagCatalogDataSource
 import app.smallthings.email.core.featureflag.model.FeatureFlagCatalog
@@ -22,8 +22,7 @@ abstract class DataSourceCatalogFeatureFlagProvider internal constructor(
     protected val dataSource: FeatureFlagCatalogDataSource,
     providerName: String,
     protected val logger: Logger,
-    scope: CoroutineScope,
-) : BaseCatalogFeatureFlagProvider(providerName, logger, scope) {
+) : BaseCatalogFeatureFlagProvider(providerName, logger) {
     /**
      * Initializes the feature flag provider with the given context and loads the catalog.
      *
@@ -35,15 +34,18 @@ abstract class DataSourceCatalogFeatureFlagProvider internal constructor(
             val catalog = loadCatalog()
             resolve(context, catalog)
             logger.verbose(TAG) { "$logPrefix Resolved feature flags: ${resolvedFlags()}" }
+        } catch (e: CancellationException) {
+            resolve(context, catalog = null)
+            throw e
         } catch (e: IOException) {
-            logger.error(tag = TAG, throwable = e) { "$logPrefix Failed to load feature flag catalog." }
+            logger.error(tag = TAG, throwable = e) { "$logPrefix Failed to read feature flag catalog." }
+            resolve(context, catalog = null)
+        } catch (_: SerializationException) {
+            logger.error(tag = TAG) { "$logPrefix Failed to parse feature flag catalog." }
+            resolve(context, catalog = null)
         }
     }
 
-    /**
-     * Loads the catalog as a [Flow], to resolve. Defaults to [FeatureFlagCatalogDataSource.load].
-     *
-     * @return A Flow that emits the feature flag catalog containing flag definitions and overrides.
-     */
+    /** Loads the catalog from [FeatureFlagCatalogDataSource.load]. */
     open suspend fun loadCatalog(): FeatureFlagCatalog? = dataSource.load()
 }
