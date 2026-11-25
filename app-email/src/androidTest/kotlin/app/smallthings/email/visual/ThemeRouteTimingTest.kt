@@ -22,6 +22,7 @@ import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
+import app.smallthings.email.legacy.view.MessageWebView
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
@@ -29,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
 import smallthingz.ui.components.NativeSegmentedChoice
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -128,30 +130,72 @@ class ThemeRouteTimingTest {
             }?.getChildAt(0)?.takeIf { it.isShown && it.isClickable && home.window.decorView.hasWindowFocus() }
         }
         capture.onMain { IsolatedVisualDisplay.beforeLocalInput(home, home.window.decorView); check(target.performClick()) }
-        val web = await("reader with known subject", capture) {
-            val r = home.findViewById<ViewGroup>(R.id.message_view_container) ?: return@await null
-            r.descendants.filterIsInstance<ViewGroup>().firstOrNull { v -> v.id == R.id.message_view &&
-                v.findViewById<TextView>(R.id.subject)?.text?.toString() == subject }
-                ?.findViewById<WebView>(R.id.message_content)?.takeIf { it.isShown && it.contentHeight > 0 && it.getGlobalVisibleRect(Rect()) }
+        fun selectedBody(): MessageWebView? {
+            val reader = home.findViewById<ViewGroup>(R.id.message_view_container) ?: return null
+            if (!reader.isShown || !reader.hasWindowFocus() || reader.translationX != 0f || reader.alpha != 1f) return null
+            return reader.descendants.filterIsInstance<ViewGroup>().firstOrNull { page ->
+                page.id == R.id.message_view && page.isShown &&
+                    page.findViewById<TextView>(R.id.subject)?.text?.toString() == subject
+            }?.findViewById<MessageWebView>(R.id.message_content)?.takeIf {
+                it.isAttachedToWindow && it.isShown && it.progress == 100 && it.contentHeight > 0 &&
+                    it.getGlobalVisibleRect(Rect())
+            }
         }
-        val end = SystemClock.uptimeMillis() + 8_000
-        var found = false
-        while (!found && SystemClock.uptimeMillis() < end) {
-            val latch = CountDownLatch(1)
-            capture.onMain { web.setFindListener { _, count, done -> if (done) {
-                web.setFindListener(null); web.clearMatches(); found = count > 0; latch.countDown()
-            } }; web.findAllAsync(PerfMail.PLAIN.text) }
-            check(latch.await(3, TimeUnit.SECONDS))
+        val (web, document) = await("committed reader with known subject", capture) {
+            selectedBody()?.let { body -> body.committedReaderDocumentUrl?.let { body to it } }
         }
-        check(found)
-        SystemClock.sleep(320)
+        fun requireDocument() = check(selectedBody() === web && web.committedReaderDocumentUrl == document) {
+            "The selected reader document changed during theme capture."
+        }
+        val ready = CountDownLatch(1)
+        capture.onMain {
+            requireDocument()
+            web.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) { web.postOnAnimation { ready.countDown() } }
+            })
+        }
+        check(ready.await(3, TimeUnit.SECONDS))
+        capture.onMain { requireDocument() }
+        // findAllAsync paints the live document. Verify the same body after taking its clean image.
         val file = capture.captureActivity(home, "reader-theme-" + mode.name.lowercase())
-        val data = capture.onMain {
-            val xy = IntArray(2).also(web::getLocationInWindow)
-            val d = home.window.decorView
-            val geo = IntArray(2).also(d::getLocationInWindow)
-            Triple(Rect(xy[0] - geo[0], xy[1] - geo[1], xy[0] - geo[0] + web.width, xy[1] - geo[1] + web.height),
-                home.nativePalette().surface, d.width)
+        val data = try {
+            capture.onMain { requireDocument() }
+            val end = SystemClock.uptimeMillis() + 8_000
+            var found = false
+            while (!found && SystemClock.uptimeMillis() < end) {
+                val latch = CountDownLatch(1)
+                capture.onMain {
+                    requireDocument()
+                    web.setFindListener { _, count, done ->
+                        if (done) {
+                            found = count > 0
+                            latch.countDown()
+                        }
+                    }
+                    web.findAllAsync(PerfMail.PLAIN.text)
+                }
+                check(latch.await(3, TimeUnit.SECONDS))
+            }
+            check(found)
+            capture.onMain {
+                requireDocument()
+                val xy = IntArray(2).also(web::getLocationInWindow)
+                val d = home.window.decorView
+                val geo = IntArray(2).also(d::getLocationInWindow)
+                Triple(Rect(xy[0] - geo[0], xy[1] - geo[1], xy[0] - geo[0] + web.width, xy[1] - geo[1] + web.height),
+                    home.nativePalette().surface, d.width)
+            }
+        } catch (failure: Throwable) {
+            file.delete()
+            File(file.parentFile, file.nameWithoutExtension + ".json").delete()
+            throw failure
+        } finally {
+            capture.onMain {
+                if (web.committedReaderDocumentUrl == document) {
+                    web.setFindListener(null)
+                    web.clearMatches()
+                }
+            }
         }
         val image = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))
         try {
