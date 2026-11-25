@@ -33,13 +33,30 @@ import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeSegmentedChoice
 import smallthingz.ui.components.NativeThemeSelector
 import smallthingz.ui.text.view.ParagraphView
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Native-only redesign evidence; never compare this selector to the replaced upstream dialog. */
 @RunWith(AndroidJUnit4::class)
 class NativeThemeSelectorCaptureTest {
     @Test
-    fun captureNativeSelector(): Unit = IsolatedVisualDisplay.runIfRequested {
+    fun captureNativeSelector() {
+        val captures = mutableListOf<File>()
+        try {
+            IsolatedVisualDisplay.runIfRequested { captureSelector(captures) }
+        } catch (failure: Throwable) {
+            captures.forEach { png ->
+                val metadata = File(png.parentFile, png.nameWithoutExtension + ".json")
+                for (file in listOf(png, metadata)) {
+                    runCatching { check(!file.exists() || file.delete()) { "Could not remove owned theme capture" } }
+                        .exceptionOrNull()?.let(failure::addSuppressed)
+                }
+            }
+            throw failure
+        }
+    }
+
+    private fun captureSelector(captures: MutableList<File>) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("visualCapture") == "true")
@@ -53,7 +70,6 @@ class NativeThemeSelectorCaptureTest {
         var fixture: NativeThemeSelectorFixture? = null
         var activity: AppCompatActivity? = null
         var originalCallback: Window.Callback? = null
-        var png: File? = null
         val capture = WindowCapture(instrumentation) {
             VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
             check(AppCompatDelegate.getDefaultNightMode() == initialDefaultNightMode)
@@ -143,9 +159,10 @@ class NativeThemeSelectorCaptureTest {
                 compact
             }
             val palette = capture.onMain { host.nativePalette() }
-            val captured = capture.captureActivity(host, id)
-            png = captured
-            if (compact) verifyCompactMenu(capture, host, root, checkNotNull(fixture), dark)
+            val captured = capture.captureActivity(host, id).also { captures += it }
+            if (compact) verifyCompactMenu(capture, host, root, checkNotNull(fixture), dark) {
+                captures += capture.captureActivity(host, "$id-menu")
+            }
             val json = File(captured.parentFile, captured.nameWithoutExtension + ".json")
             val metadata = JSONObject(json.readText())
             val afterPalette = capture.onMain { host.nativePalette() }
@@ -162,9 +179,6 @@ class NativeThemeSelectorCaptureTest {
                     .put("onAccent", palette.onAccent).put("selection", palette.selection).put("outline", palette.outline))
             json.writeText(metadata.toString(2) + "\n")
             checkNotNull(fixture).assertUnchanged()
-        } catch (failure: Throwable) {
-            png?.let { File(it.parentFile, it.nameWithoutExtension + ".json").delete(); it.delete() }
-            throw failure
         } finally {
             capture.onMain {
                 try {
@@ -184,6 +198,7 @@ class NativeThemeSelectorCaptureTest {
 
     private fun verifyCompactMenu(
         capture: WindowCapture, host: AppCompatActivity, root: View, fixture: NativeThemeSelectorFixture, dark: Boolean,
+        captureOpenMenu: () -> Unit,
     ) {
         val decor = host.window.decorView
         fun guard() = IsolatedVisualDisplay.beforeLocalInput(host, decor)
@@ -194,17 +209,44 @@ class NativeThemeSelectorCaptureTest {
         val selected = if (dark) night else light
         val alternative = if (dark) light else night
         val trigger = capture.onMain { views(root).filterIsInstance<NativeDropdown<*>>().single { it.isShown } }
-        fun open(): List<NativeDropdown<*>> {
+        fun settledPane(options: List<NativeDropdown<*>>): ViewGroup? {
+            val pane = views(decor).filterIsInstance<ViewGroup>().singleOrNull { it.accessibilityPaneTitle == title }
+                ?: return null
+            val scrim = (0 until pane.childCount).map(pane::getChildAt).singleOrNull {
+                it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            } ?: return null
+            // The shared dropdown drives the scrim with its reveal fraction.
+            val expectedOpacity = trigger.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity
+            if (abs(scrim.alpha - expectedOpacity) > .0001f) return null
+
+            fun frame(view: View): Rect {
+                val location = IntArray(2).also(view::getLocationInWindow)
+                return Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
+            }
+            val window = frame(decor)
+            fun fullyInside(view: View): Boolean {
+                if (!view.isAttachedToWindow || !view.isShown || !view.isLaidOut ||
+                    view.windowToken != decor.windowToken || view.width <= 0 || view.height <= 0) return false
+                val visible = Rect()
+                return view.getLocalVisibleRect(visible) && visible.contains(0, 0, view.width, view.height) &&
+                    window.contains(frame(view)) && generateSequence(view) { it.parent as? View }.all { it.alpha == 1f }
+            }
+            val paneViews = views(pane).toList()
+            return pane.takeIf { fullyInside(it) && options.all { row -> row.isEnabled && row in paneViews && fullyInside(row) } }
+        }
+        fun open(requireSettledCapture: Boolean = false): List<NativeDropdown<*>> {
             capture.onMain { guard(); check(trigger.performClick()) }
             val deadline = SystemClock.uptimeMillis() + 8_000
             do {
                 val rows = capture.onMain {
                     val options = views(decor).filterIsInstance<NativeDropdown<*>>().filter {
-                        it !== trigger && it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                        it !== trigger && it.isEnabled && it.isShown && it.isFocusable &&
+                            it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES
                     }.toList()
                     val actual = options.map { it.createAccessibilityNodeInfo().contentDescription?.toString() }
                     options.takeIf { actual.size == 3 && actual.toSet() == labels &&
-                        options.singleOrNull { it.isSelected }?.createAccessibilityNodeInfo()?.contentDescription == selected }
+                        options.singleOrNull { it.isSelected }?.createAccessibilityNodeInfo()?.contentDescription == selected &&
+                        (!requireSettledCapture || settledPane(options) != null) }
                 }
                 if (rows != null) return rows
                 SystemClock.sleep(16)
@@ -218,15 +260,16 @@ class NativeThemeSelectorCaptureTest {
                 SystemClock.sleep(16)
             }
         }
-        val first = open().first()
+        val firstOptions = open(requireSettledCapture = true)
+        captureOpenMenu()
         capture.onMain {
             guard()
-            val pane = views(decor).single { it.accessibilityPaneTitle == title }
+            val pane = checkNotNull(settledPane(firstOptions)) { "Theme popup changed during its owned-window capture" }
             for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
                 check(pane.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
             }
         }
-        awaitDismissal(first)
+        awaitDismissal(firstOptions.first())
         capture.onMain { check(fixture.requestedModes.isEmpty()) }
         val options = open()
         val attempted = capture.onMain {
