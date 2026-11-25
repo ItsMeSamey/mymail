@@ -13,7 +13,8 @@ public class GeneralSettingsUpgraderTo31 implements SettingsUpgrader {
 
     @Override
     public void upgrade(Map<String, Object> settings) {
-        int oldSize = (Integer) settings.get("fontSizeMessageViewContent");
+        Integer oldSize = (Integer) settings.get("fontSizeMessageViewContent");
+        if (oldSize == null) return;
 
         int newSize = convertFromOldSize(oldSize);
 
