@@ -42,11 +42,11 @@ class DebugNotificationSectionViewModelTest {
         val firstHide = "Hide in-app notification: ${first::class.realName}"
         try {
             runCurrent()
-            assertEquals(listOf(firstShow), model.state.value.notificationStatusLog.toList())
+            assertEquals(listOf("Ready to send notification", firstShow), model.state.value.notificationStatusLog.toList())
 
             accounts.emit(emptyList())
             runCurrent()
-            assertEquals(listOf(firstShow), model.state.value.notificationStatusLog.toList())
+            assertEquals(listOf("Ready to send notification", firstShow), model.state.value.notificationStatusLog.toList())
 
             model.event(Event.ClearStatusLog)
             updates.value = setOf(first, second)
