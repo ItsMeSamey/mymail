@@ -3,6 +3,8 @@ package app.smallthings.email.legacy.controller
 import android.database.sqlite.SQLiteDatabase
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.message.controller.MessagingListener
+import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener
+import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.compat.legacy.mailstore.MessageListChangedListener
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository
 import app.smallthings.email.legacy.notification.NewMailNotificationController
@@ -28,6 +30,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.ConscryptMode
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.LocalDeleteOperationDecider
 import app.smallthings.email.legacy.FakeLegacyAccount
@@ -1560,6 +1563,80 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         } finally {
             finishAppend.countDown()
             if (!running.isDone) running.cancel(true)
+        }
+    }
+
+    @Test
+    fun failedDownloadedAttachmentWriteReportsFailureAndCanBeRetried() {
+        val folderId = remoteDrafts()
+        val id = remoteDraft(folderId, "Synthetic attachment", "51")
+        val folder = localStore.getFolder(folderId)
+        val message = checkNotNull(folder.getMessage(id))
+        val root = message.messagePartId
+        val destination = storageFiles.createStorageFilesProvider(accountId).getAttachmentDirectory().resolve(root.toString())
+        assertTrue(destination.mkdirs())
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE message_parts SET server_extra = '1', data_location = 0, data = NULL WHERE id = ?", arrayOf(root))
+        }
+        val result = CompletableFuture<Boolean>()
+        val part = downloadedAttachment(65)
+        controller.loadAttachment(accountId, message, part, object : SimpleMessagingListener() {
+            override fun loadAttachmentFinished(accountId: AccountId?, message: Message?, part: Part?) {
+                result.complete(true)
+            }
+            override fun loadAttachmentFailed(accountId: AccountId?, message: Message?, part: Part?, reason: String?) {
+                result.complete(false)
+            }
+        })
+        assertFalse(result.get(10, TimeUnit.SECONDS))
+        assertEquals(0, localStore.database.execute(false) { db ->
+            db.rawQuery("SELECT data_location FROM message_parts WHERE id = ?", arrayOf(root.toString())).use {
+                check(it.moveToFirst())
+                it.getInt(0)
+            }
+        })
+        assertTrue(destination.delete())
+        folder.addPartToMessage(message, downloadedAttachment(65))
+        assertArrayEquals(ByteArray(20 * 1024) { 65 }, destination.readBytes())
+        assertNoTransport()
+    }
+
+    @Test
+    fun duplicateAndStaleDownloadsPreserveTheCurrentAttachment() {
+        val folderId = remoteDrafts()
+        val id = remoteDraft(folderId, "Synthetic duplicate", "52")
+        val folder = localStore.getFolder(folderId)
+        val message = checkNotNull(folder.getMessage(id))
+        val root = message.messagePartId
+        val file = storageFiles.createStorageFilesProvider(accountId).getAttachmentDirectory().resolve(root.toString())
+        file.parentFile!!.mkdirs()
+        file.writeText("original")
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE message_parts SET server_extra = '1', data_location = 2, data = NULL WHERE id = ?", arrayOf(root))
+        }
+        assertThrows(IllegalStateException::class.java) {
+            localStore.database.execute<Unit>(true) {
+                folder.addPartToMessage(message, downloadedAttachment(66))
+                error("Synthetic outer rollback")
+            }
+        }
+        assertEquals("original", file.readText())
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE messages SET uid = 'different' WHERE id = ?", arrayOf(id))
+        }
+        assertThrows(MessagingException::class.java) { folder.addPartToMessage(message, downloadedAttachment(67)) }
+        assertEquals("original", file.readText())
+        assertNoTransport()
+    }
+
+    private fun downloadedAttachment(value: Byte): MimeBodyPart {
+        BinaryTempFileBody.setTempDirectory(RuntimeEnvironment.getApplication().cacheDir)
+        val body = BinaryTempFileBody("7bit").apply {
+            outputStream.use { it.write(ByteArray(20 * 1024) { value }) }
+        }
+        return MimeBodyPart.create(body, "application/octet-stream").apply {
+            serverExtra = "1"
+            setHeader("Content-Transfer-Encoding", "7bit")
         }
     }
 
