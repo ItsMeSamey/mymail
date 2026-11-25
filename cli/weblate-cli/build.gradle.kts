@@ -17,6 +17,7 @@ dependencies {
     implementation(libs.ktor.client.logging)
     implementation(libs.ktor.serialization.json)
     implementation(libs.logback.classic)
+    testImplementation(libs.ktor.client.mock)
 }
 
 codeCoverage {

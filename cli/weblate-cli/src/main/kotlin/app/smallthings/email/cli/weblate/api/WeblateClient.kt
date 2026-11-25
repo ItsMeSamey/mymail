@@ -1,6 +1,7 @@
 package app.smallthings.email.cli.weblate.api
 
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -138,10 +139,7 @@ class WeblateClient(
 
         fun createClient(logLevel: LogLevel): HttpClient {
             return HttpClient(CIO) {
-                install(Logging) {
-                    logger = Logger.DEFAULT
-                    level = logLevel
-                }
+                configureWeblateLogging(logLevel)
                 install(ContentNegotiation) {
                     json(json)
                 }
@@ -151,5 +149,14 @@ class WeblateClient(
         private fun WeblateConfig.componentsUrl(page: Int) = "${baseUrl}projects/$projectName/components/?page=$page"
 
         private const val CACHE_FILE_PATH = "cli/weblate-cli/weblate-components-cache.json"
+    }
+}
+
+
+internal fun HttpClientConfig<*>.configureWeblateLogging(logLevel: LogLevel, diagnosticLogger: Logger = Logger.DEFAULT) {
+    install(Logging) {
+        logger = diagnosticLogger
+        level = logLevel
+        sanitizeHeader { name -> name.equals(HttpHeaders.Authorization, ignoreCase = true) }
     }
 }
