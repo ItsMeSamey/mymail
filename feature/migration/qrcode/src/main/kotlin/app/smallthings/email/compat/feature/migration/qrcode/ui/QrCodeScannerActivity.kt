@@ -133,6 +133,7 @@ class QrCodeScannerActivity : BaseActivity() {
         }
         status?.setText(when (text) {
             DisplayText.HelpText -> getString(R.string.migration_qrcode_scanning_instructions)
+            DisplayText.SettingsWriteFailed -> getString(R.string.migration_qrcode_settings_write_failed)
             DisplayText.UnsupportedQrCode -> getString(R.string.migration_qrcode_unsupported_code)
             is DisplayText.ProgressText -> getString(
                 R.string.migration_qrcode_scanning_progress, text.scannedCount, text.totalCount,

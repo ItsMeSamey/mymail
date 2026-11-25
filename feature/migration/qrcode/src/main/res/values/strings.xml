@@ -8,4 +8,5 @@
     <string name="migration_qrcode_unsupported_code">The QR code was detected, but it contains invalid or unsupported data.</string>
     <string name="migration_qrcode_done_button_text">Done</string>
     <string name="migration_qrcode_camera_unavailable">Camera unavailable. Close the scanner and try again.</string>
+    <string name="migration_qrcode_settings_write_failed">Could not prepare your scanned settings. Tap Done to try again.</string>
 </resources>

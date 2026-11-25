@@ -122,6 +122,46 @@ class QrCodeScannerViewModelTest {
     }
 
     @Test
+    fun `duplicate sequence positions do not finish import and Done cannot write twice`() = runMviTest {
+        with(QrCodeScannerScreenRobot(mviContext = this)) {
+            startScreen()
+            systemGrantsCameraPermission()
+
+            userScansQrCode(sequenceNumber = 2, sequenceEnd = 2, accountName = "Second")
+            assertScannedStatus(expectedScannedCount = 1, expectedScannedTotal = 2)
+            userScansQrCode(sequenceNumber = 2, sequenceEnd = 2, accountName = "Conflicting second")
+            assertNoScanResult()
+
+            userScansQrCode(sequenceNumber = 1, sequenceEnd = 2, accountName = "First")
+            assertScannedStatus(expectedScannedCount = 2, expectedScannedTotal = 2)
+            userClicksDoneButton()
+
+            assertScanResult(expectedNumberOfAccounts = 2)
+            assertImportedAccountNames(listOf("First", "Second"))
+            ensureThatAllEventsAreConsumed()
+        }
+    }
+
+    @Test
+    fun `failed settings write can be retried with the same scanned accounts`() = runMviTest {
+        with(QrCodeScannerScreenRobot(mviContext = this)) {
+            startScreen()
+            systemGrantsCameraPermission()
+            failNextSettingsWrite()
+
+            userScansQrCode(sequenceNumber = 1, sequenceEnd = 1, accountName = "Saved scan")
+            assertScannedStatus(expectedScannedCount = 1, expectedScannedTotal = 1)
+            assertSettingsWriteFailed()
+            assertNoScanResult()
+
+            userClicksDoneButton()
+            assertScanResult(expectedNumberOfAccounts = 1)
+            assertImportedAccountNames(listOf("Saved scan"))
+            ensureThatAllEventsAreConsumed()
+        }
+    }
+
+    @Test
     fun `user clicks Done button after one of two QR codes was scanned`() = runMviTest {
         with(QrCodeScannerScreenRobot(mviContext = this)) {
             startScreen()
@@ -275,9 +315,9 @@ private class QrCodeScannerScreenRobot(
         assertThat(turbines.awaitEffectItem()).isEqualTo(Effect.RequestCameraPermission)
     }
 
-    fun userScansQrCode(sequenceNumber: Int, sequenceEnd: Int) {
+    fun userScansQrCode(sequenceNumber: Int, sequenceEnd: Int, accountName: String = "My Account") {
         val payload = """[1,[$sequenceNumber,$sequenceEnd],""" +
-            """[0,"imap.domain.example",993,3,2,"username","My Account"],""" +
+            """[0,"imap.domain.example",993,3,2,"username","$accountName"],""" +
             """[[[0,"smtp.domain.example",587,2,1,"username"],""" +
             """["user@domain.example","Firstname Lastname"]]]]"""
 
@@ -290,6 +330,16 @@ private class QrCodeScannerScreenRobot(
 
     fun userClicksDoneButton() {
         viewModel.event(Event.DoneClicked)
+    }
+
+    fun failNextSettingsWrite() {
+        qrCodeSettingsWriter.failNextWrite = true
+    }
+
+    suspend fun assertSettingsWriteFailed() {
+        assertThat(turbines.awaitStateItem()).isEqualTo(
+            State(cameraPermissionState = UiPermissionState.Granted, displayText = DisplayText.SettingsWriteFailed),
+        )
     }
 
     suspend fun assertScannedStatus(expectedScannedCount: Int, expectedScannedTotal: Int) {
@@ -320,6 +370,15 @@ private class QrCodeScannerScreenRobot(
     suspend fun assertScanResult(expectedNumberOfAccounts: Int) {
         assertThat(turbines.awaitEffectItem()).isInstanceOf<Effect.ReturnResult>()
         assertThat(qrCodeSettingsWriter.arguments).isNotNull().hasSize(expectedNumberOfAccounts)
+    }
+
+    fun assertNoScanResult() {
+        turbines.effectTurbine.expectNoEvents()
+        assertThat(qrCodeSettingsWriter.arguments).isNull()
+    }
+
+    fun assertImportedAccountNames(names: List<String>) {
+        assertThat(qrCodeSettingsWriter.arguments?.map { it.accountName }).isEqualTo(names)
     }
 
     suspend fun assertScanCancel() {

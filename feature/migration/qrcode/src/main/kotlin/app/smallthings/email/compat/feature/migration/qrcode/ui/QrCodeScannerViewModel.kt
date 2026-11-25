@@ -3,19 +3,20 @@ package app.smallthings.email.compat.feature.migration.qrcode.ui
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.feature.migration.qrcode.domain.QrCodeDomainContract.UseCase
 import app.smallthings.email.compat.feature.migration.qrcode.domain.entity.AccountData
-import app.smallthings.email.compat.feature.migration.qrcode.domain.entity.AccountData.Account
 import app.smallthings.email.compat.feature.migration.qrcode.domain.usecase.QrCodeImageAnalysisProvider
 import app.smallthings.email.compat.feature.migration.qrcode.ui.QrCodeScannerContract.DisplayText
 import app.smallthings.email.compat.feature.migration.qrcode.ui.QrCodeScannerContract.Effect
 import app.smallthings.email.compat.feature.migration.qrcode.ui.QrCodeScannerContract.Event
 import app.smallthings.email.compat.feature.migration.qrcode.ui.QrCodeScannerContract.State
 import app.smallthings.email.compat.feature.migration.qrcode.ui.QrCodeScannerContract.UiPermissionState
+import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
 
@@ -32,10 +33,11 @@ internal class QrCodeScannerViewModel(
 ) : BaseViewModel<State, Event, Effect>(initialState, durableEffects = true), QrCodeScannerContract.ViewModel {
     private val supportedPayloadHashes = mutableSetOf<ByteString>()
     private val unsupportedPayloadHashes = ArrayDeque<ByteString>()
-    private val accountDataList = mutableListOf<AccountData>()
+    private val accountDataBySequence = mutableMapOf<Int, AccountData>()
+    private val scanInProgress = AtomicBoolean()
 
-    private var scannedCount = 0
     private var totalCount = 0
+    private var importStarted = false
 
     override val cameraUseCasesProvider: UseCase.CameraUseCasesProvider =
         createCameraUseCaseProvider(::handleQrCodeScanned)
@@ -88,50 +90,43 @@ internal class QrCodeScannerViewModel(
     }
 
     private fun handleQrCodeScanned(payload: String) {
-        val payloadHash = payload.sha1
-        if (payloadHash in supportedPayloadHashes || payloadHash in unsupportedPayloadHashes) {
-            // This QR code has already been scanned. Skip further processing.
-            return
-        }
+        if (!scanInProgress.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            if (importStarted || state.value.displayText == DisplayText.SettingsWriteFailed) return@launch
 
-        val accountData = qrCodePayloadReader.read(payload)
-        if (accountData != null) {
-            handleSupportedPayload(accountData)
-            supportedPayloadHashes.add(payloadHash)
-        } else {
-            if (unsupportedPayloadHashes.size > MAX_NUMBER_OF_UNSUPPORTED_PAYLOADS) {
-                unsupportedPayloadHashes.removeFirst()
-            }
-            unsupportedPayloadHashes.add(payloadHash)
+            val payloadHash = withContext(backgroundDispatcher) { payload.sha1 }
+            if (payloadHash in supportedPayloadHashes || payloadHash in unsupportedPayloadHashes) return@launch
 
-            updateState {
-                it.copy(displayText = DisplayText.UnsupportedQrCode)
+            val accountData = withContext(backgroundDispatcher) { qrCodePayloadReader.read(payload) }
+            // Done can submit the current selection while the parser is off Main.
+            if (importStarted || state.value.displayText == DisplayText.SettingsWriteFailed) return@launch
+
+            if (accountData != null && accountData.sequenceNumber in 1..accountData.sequenceEnd) {
+                handleSupportedPayload(accountData, payloadHash)
+            } else {
+                if (unsupportedPayloadHashes.size >= MAX_NUMBER_OF_UNSUPPORTED_PAYLOADS) {
+                    unsupportedPayloadHashes.removeFirst()
+                }
+                unsupportedPayloadHashes.add(payloadHash)
+                updateState { it.copy(displayText = DisplayText.UnsupportedQrCode) }
             }
-        }
+        }.invokeOnCompletion { scanInProgress.set(false) }
     }
 
-    private fun handleSupportedPayload(accountData: AccountData) {
-        if (accountData.sequenceEnd == totalCount) {
-            accountDataList.add(accountData)
-            scannedCount = accountDataList.size
-        } else {
-            // Total QR code count doesn't match previous value. The user has probably started over.
-
+    private fun handleSupportedPayload(accountData: AccountData, payloadHash: ByteString) {
+        if (accountData.sequenceEnd != totalCount) {
             supportedPayloadHashes.clear()
-            accountDataList.clear()
-            accountDataList.add(accountData)
-
-            scannedCount = 1
+            accountDataBySequence.clear()
             totalCount = accountData.sequenceEnd
         }
+        // Different bytes at an already-scanned index are not another part of this sequence.
+        if (accountData.sequenceNumber in accountDataBySequence) return
 
-        updateState {
-            it.copy(displayText = DisplayText.ProgressText(scannedCount, totalCount))
-        }
-
-        if (accountDataList.size == accountData.sequenceEnd) {
-            startAccountImport()
-        }
+        supportedPayloadHashes.add(payloadHash)
+        accountDataBySequence[accountData.sequenceNumber] = accountData
+        val count = accountDataBySequence.size
+        updateState { it.copy(displayText = DisplayText.ProgressText(count, totalCount)) }
+        if (count == totalCount) startAccountImport()
     }
 
     private fun handleDoneClicked() {
@@ -139,23 +134,35 @@ internal class QrCodeScannerViewModel(
     }
 
     private fun startAccountImport() {
-        val accounts = mergeAccounts(accountDataList)
+        if (importStarted) return
+        importStarted = true
+        val accounts = accountDataBySequence.values.sortedBy { it.sequenceNumber }.flatMap { it.accounts }
         if (accounts.isEmpty()) {
             emitEffect(Effect.Cancel)
             return
         }
 
         viewModelScope.launch {
-            val contentUri = withContext(backgroundDispatcher) {
-                qrCodeSettingsWriter.write(accounts)
+            val contentUri = try {
+                withContext(backgroundDispatcher) { qrCodeSettingsWriter.write(accounts) }
+            } catch (_: IOException) {
+                showSettingsWriteFailure()
+                return@launch
+            } catch (_: SecurityException) {
+                showSettingsWriteFailure()
+                return@launch
+            } catch (_: IllegalArgumentException) {
+                // FileProvider reports a missing or invalid configured provider path this way.
+                showSettingsWriteFailure()
+                return@launch
             }
-
             emitEffect(Effect.ReturnResult(contentUri))
         }
     }
 
-    private fun mergeAccounts(accountDataList: List<AccountData>): List<Account> {
-        return accountDataList.flatMap { it.accounts }
+    private fun showSettingsWriteFailure() {
+        importStarted = false
+        updateState { it.copy(displayText = DisplayText.SettingsWriteFailed) }
     }
 
     private val String.sha1: ByteString
