@@ -1,6 +1,21 @@
 # Current fork status
 
-The optimized FOSS debug app built from `5475cae35052` is installed on CM,
+Candidate 35 is the current source checkpoint. It pins SmallThingz Kotlin UI
+`0f563378e3c6967936ace0f0b1aedb0675e4b83c`. The targeted C35 app host run
+passed 27 cases and the library host run passed 118. Six ordinary
+private-device checks passed. The optimized candidate reached a visible
+reader document about 120 ms sooner at the median across four matched
+pairs. Scroll frame times did not improve in that comparison. The personal app still matches its
+previously installed build.
+
+The Candidate 26 host cohort recorded 906 passes and two skips across
+three runs. It includes 378 cases reported by up-to-date Gradle tasks.
+The previous personal installation and the scope of the isolated checks are recorded below.
+[Current verification](latest-increment.md#current-checkpoints)
+
+## Previous shared dropdowns and composer fields
+
+The optimized FOSS debug app built from `5475cae35052` was installed on CM as
 version **0.1.0/code 4**. The update preserved its signer, UID, first-install
 record and data directory identities. The signed APK is **13,275,570 bytes**.
 
@@ -16,8 +31,8 @@ passed. The physical tests used 224 and 360 dp widths. [Verification record](sha
 
 Email remains **0.1.0**, version code **4**. The optimized build from
 Candidate 10, `9bd8a698c7671e2bae5eceba512c1aff0daca4e4`, tree
-`73b5023bfbead911f23a9cc3a5b93934eab7de2a`, is installed on CM. The signed
-APK is **13,247,533 bytes**. The update preserved the signer, UID,
+`73b5023bfbead911f23a9cc3a5b93934eab7de2a`, was installed on CM. The signed
+APK was **13,247,533 bytes**. The update preserved the signer, UID,
 first-install timestamp and app data directory identities. The app was not
 launched for QA.
 
@@ -110,7 +125,7 @@ No live provider login, real mail sends or same-device baseline performance
 comparison occurred. The historical serialization replay requires its
 producer APK and compiled verifier, which were absent.
 
-The [latest increment](latest-increment.md) records build, tests, artifacts,
+The [mail navigation and settings increment](latest-increment.md#previous-mail-navigation-and-settings-increment) records build, tests, artifacts,
 device verification and their remaining limits.
 
 ## Previous qualified increment

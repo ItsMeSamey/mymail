@@ -85,4 +85,4 @@ without another setting removal. Earlier picker cleanup removed two source files
 handlers, 219 translated labels and two editor resources (35,604 source bytes).
 `4894cc1` removed unused Google support copy and 101 translated strings
 (15,896 source bytes). These counts are not APK savings.
-See [the latest increment](latest-increment.md) for exact artifact boundaries.
+See [the historical settings and Google increment](latest-increment.md#historical-google-and-settings-increment) for exact artifact boundaries.

@@ -2,6 +2,8 @@
 
 This working ledger records source scope and physical results independently. Activity captures use the production route with synthetic data. Renderer captures mount production views with supplied state and cover rendering and the interactions recorded for that state. The ledger identifies each exercised fixture and its scope.
 
+[Current verification](latest-increment.md) records newer checkpoints and their exact evidence scopes.
+
 | Build | Exact identity | Status |
 | --- | --- | --- |
 | Historical reference | `85a216f64d290d7a1282e558d19c8e4c35cb9791` | Limited historical captures and reader timing. Visual APK SHA-256 `a0186e348263d5307f7e78ad80448d35bf4833ac8f08ca785c1266f6555f61b9`. |
