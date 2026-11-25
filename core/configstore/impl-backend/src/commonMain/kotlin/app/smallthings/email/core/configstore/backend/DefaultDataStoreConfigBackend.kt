@@ -25,6 +25,10 @@ class DefaultDataStoreConfigBackend(
 ) : DataStoreConfigBackend {
 
     override fun read(keys: List<ConfigKey<*>>): Flow<Config> = dataStore.data.map { preferences ->
+        readConfig(preferences, keys)
+    }
+
+    private fun readConfig(preferences: Preferences, keys: List<ConfigKey<*>>): Config {
         val config = Config()
         keys.forEach { key ->
             when (key) {
@@ -36,17 +40,18 @@ class DefaultDataStoreConfigBackend(
                 is ConfigKey.DoubleKey -> preferences[doublePreferencesKey(key.name)]?.let { config[key] = it }
             }
         }
-        config
+        return config
     }
 
     @Suppress("CyclomaticComplexMethod")
     override suspend fun update(keys: List<ConfigKey<*>>, transform: (Config) -> Config) {
-        val current = read(keys).first()
-        val updated = transform(current)
-
-        if (keys.isEmpty()) return
+        if (keys.isEmpty()) {
+            transform(read(keys).first())
+            return
+        }
 
         dataStore.edit { preferences ->
+            val updated = transform(readConfig(preferences, keys))
             for ((key, value) in updated.toMap()) {
                 when (key) {
                     is ConfigKey.BooleanKey -> if (value is Boolean) {
