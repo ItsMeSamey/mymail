@@ -126,7 +126,7 @@ internal class SaveMessageOperations(
             threadMessageOperations.createThreadEntry(database, messageId, threadInfo?.rootId, threadInfo?.parentId)
         }
 
-        createOrReplaceFulltextEntry(database, messageId, messageData)
+        updateFulltextEntry(database, messageId, messageData.textForSearchIndex, replaceExisting = threadInfo?.messageId != null)
 
         return messageId
     }
@@ -153,7 +153,7 @@ internal class SaveMessageOperations(
             replaceMessageId = existingMessageId,
         )
 
-        createOrReplaceFulltextEntry(database, messageId, messageData)
+        updateFulltextEntry(database, messageId, messageData.textForSearchIndex, replaceExisting = true)
     }
 
     private fun saveMessageParts(database: SQLiteDatabase, message: Message): Long {
@@ -434,8 +434,17 @@ internal class SaveMessageOperations(
         }
     }
 
-    private fun createOrReplaceFulltextEntry(database: SQLiteDatabase, messageId: Long, messageData: SaveMessageData) {
-        val fulltext = messageData.textForSearchIndex ?: return
+    private fun updateFulltextEntry(
+        database: SQLiteDatabase,
+        messageId: Long,
+        fulltext: String?,
+        replaceExisting: Boolean,
+    ) {
+        if (fulltext == null) {
+            // The new revision may be encrypted or otherwise unindexable.
+            if (replaceExisting) database.delete("messages_fulltext", "docid = ?", arrayOf(messageId.toString()))
+            return
+        }
 
         val values = ContentValues().apply {
             put("docid", messageId)

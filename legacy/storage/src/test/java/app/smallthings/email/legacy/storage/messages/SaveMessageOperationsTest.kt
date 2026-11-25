@@ -587,6 +587,30 @@ class SaveMessageOperationsTest : RobolectricTest() {
         assertFalse(oldFile.exists())
     }
 
+    @Test
+    fun `same UID replacement with unindexable body removes previous plaintext search match`() {
+        val folder = sqliteDatabase.createFolder()
+        val existing = buildMessage { textBody("syntheticpreviousbody") }
+            .toSaveMessageData(textForSearchIndex = "syntheticpreviousbody")
+        val replacement = buildMessage { textBody("opaque body") }
+            .toSaveMessageData(encryptionType = "fixture encrypted")
+        fun searchIds(): List<Long> = sqliteDatabase.rawQuery(
+            "SELECT docid FROM messages_fulltext WHERE fulltext MATCH ?",
+            arrayOf("syntheticpreviousbody"),
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+        }
+
+        saveMessageOperations.saveRemoteMessage(folder, "same uid", existing)
+        val id = checkNotNull(sqliteDatabase.readMessages().single().id)
+        assertThat(searchIds()).isEqualTo(listOf(id))
+
+        saveMessageOperations.saveRemoteMessage(folder, "same uid", replacement)
+
+        assertThat(sqliteDatabase.readMessages().single().id).isEqualTo(id)
+        assertThat(searchIds()).isEqualTo(emptyList())
+    }
+
     private fun Message.toSaveMessageData(
         subject: String? = getSubject(),
         date: Long = sentDate?.time ?: System.currentTimeMillis(),
