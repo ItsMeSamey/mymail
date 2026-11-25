@@ -20,6 +20,7 @@ import app.smallthings.email.core.validation.input.NumberInputField
 import app.smallthings.email.core.validation.input.StringInputField
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 
 /** Actual production forms with static contract implementations: no backend, persistence or effects. */
 internal object ServerVisualFixtures {
@@ -99,6 +100,11 @@ internal object ServerVisualFixtures {
             isLoading = false,
         ))
         override val effect = MutableSharedFlow<Discovery.Effect>()
+
+        override suspend fun collectEffects(onEffect: (Discovery.Effect) -> Unit) {
+            effect.collect { onEffect(it) }
+        }
+
         override val oAuthViewModel: OAuth.ViewModel = OAuthFixtureVm(OAuth.State())
         override fun event(event: Discovery.Event) = Unit
         override fun initState(state: Discovery.State) = Unit
@@ -108,6 +114,11 @@ internal object ServerVisualFixtures {
         override val mode = InteractionMode.Create
         override val state = MutableStateFlow(initial)
         override val effect = MutableSharedFlow<Incoming.Effect>()
+
+        override suspend fun collectEffects(onEffect: (Incoming.Effect) -> Unit) {
+            effect.collect { onEffect(it) }
+        }
+
         override fun event(event: Incoming.Event) = Unit
     }
 
@@ -115,6 +126,11 @@ internal object ServerVisualFixtures {
         override val mode = InteractionMode.Create
         override val state = MutableStateFlow(initial)
         override val effect = MutableSharedFlow<Outgoing.Effect>()
+
+        override suspend fun collectEffects(onEffect: (Outgoing.Effect) -> Unit) {
+            effect.collect { onEffect(it) }
+        }
+
         override fun event(event: Outgoing.Event) = Unit
     }
 
@@ -123,6 +139,11 @@ internal object ServerVisualFixtures {
         override fun invalidate() = Unit
         override val state = MutableStateFlow(initial)
         override val effect = MutableSharedFlow<OAuth.Effect>()
+
+        override suspend fun collectEffects(onEffect: (OAuth.Effect) -> Unit) {
+            effect.collect { onEffect(it) }
+        }
+
         override fun event(event: OAuth.Event) = Unit
         override fun initState(state: OAuth.State) { this.state.value = state }
     }

@@ -28,6 +28,7 @@ import app.smallthings.email.compat.feature.account.server.certificate.ui.Server
 import app.smallthings.email.compat.feature.settings.import.ui.PasswordPromptDialogFragment
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import okio.ByteString.Companion.toByteString
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -106,6 +107,11 @@ class SetupModalCaptureTest {
                     ByteArray(20).toByteString(), ByteArray(32).toByteString(), ByteArray(64).toByteString()),
             )))
             override val effect = MutableSharedFlow<Certificate.Effect>()
+
+            override suspend fun collectEffects(onEffect: (Certificate.Effect) -> Unit) {
+                effect.collect { onEffect(it) }
+            }
+
             override fun event(event: Certificate.Event) {
                 check(event == Certificate.Event.OnShowAdvancedClicked)
                 state.value = state.value.copy(isShowServerCertificate = true)
@@ -144,6 +150,11 @@ class SetupModalCaptureTest {
         val model = object : Folders.ViewModel {
             override val state = MutableStateFlow(Folders.State(formState = form, isManualSetup = true, isLoading = false))
             override val effect = MutableSharedFlow<Folders.Effect>()
+
+            override suspend fun collectEffects(onEffect: (Folders.Effect) -> Unit) {
+                effect.collect { onEffect(it) }
+            }
+
             override fun event(event: Folders.Event) {
                 if (event == Folders.Event.LoadSpecialFolderOptions) return
                 check(event == Folders.FormEvent.ArchiveFolderChanged(none))

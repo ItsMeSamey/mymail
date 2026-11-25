@@ -16,6 +16,7 @@ import app.smallthings.email.compat.feature.onboarding.permissions.ui.Permission
 import app.smallthings.email.core.common.provider.BrandNameProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +47,11 @@ class PermissionsRendererCaptureTest {
                     notificationsPermissionState = UiPermissionState.Denied, isNotificationsPermissionVisible = true,
                 ))
                 override val effect = MutableSharedFlow<PermissionsContract.Effect>()
+
+                override suspend fun collectEffects(onEffect: (PermissionsContract.Effect) -> Unit) {
+                    effect.collect { onEffect(it) }
+                }
+
                 override fun event(event: PermissionsContract.Event) {
                     check(event == PermissionsContract.Event.LoadPermissionState)
                 }
