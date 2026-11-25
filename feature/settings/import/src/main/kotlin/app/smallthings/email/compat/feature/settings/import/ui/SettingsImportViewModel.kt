@@ -17,6 +17,7 @@ import app.smallthings.email.legacy.preferences.ImportResults
 import app.smallthings.email.legacy.preferences.SettingsImporter
 import app.smallthings.email.legacy.ui.base.bundle.getEnum
 import app.smallthings.email.legacy.ui.base.bundle.putEnum
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -353,8 +354,10 @@ internal class SettingsImportViewModel(
                 updateUiModel {
                     initializeSettingsList(items)
                 }
-            } catch (e: Exception) {
-                logger.error(TAG, e) { "Error reading settings file" }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                logger.error(TAG) { "Error reading settings file" }
 
                 updateUiModel {
                     showReadFailureText()
@@ -389,8 +392,10 @@ internal class SettingsImportViewModel(
 
                     updateCloseButtonAndImportStatusText()
                 }
-            } catch (e: Exception) {
-                logger.error(TAG, e) { "Error importing settings" }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                logger.error(TAG) { "Error importing settings" }
 
                 updateUiModel {
                     showImportErrorText()
@@ -450,7 +455,7 @@ internal class SettingsImportViewModel(
 
     private fun readSettings(contentUri: Uri): ImportContents {
         val inputStream = contentResolver.openInputStream(contentUri)
-            ?: error("Failed to open settings file for reading: $contentUri")
+            ?: error("Failed to open settings file for reading")
 
         return inputStream.use {
             settingsImporter.getImportStreamContents(inputStream)
@@ -463,7 +468,7 @@ internal class SettingsImportViewModel(
         accounts: List<AccountUuid>,
     ): ImportResults {
         val inputStream = contentResolver.openInputStream(contentUri)
-            ?: error("Failed to open settings file for reading: $contentUri")
+            ?: error("Failed to open settings file for reading")
 
         return inputStream.use {
             settingsImporter.importSettings(inputStream, generalSettings, accounts)
