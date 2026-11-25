@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.setup.domain
 
+import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.ServerOperation
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
@@ -40,6 +41,7 @@ interface DomainContract {
 
         fun interface GetSpecialFolderOptions {
             suspend operator fun invoke(): SpecialFolderOptions
+            suspend fun loadFor(accountState: AccountState, operation: ServerOperation): SpecialFolderOptions = invoke()
         }
 
         fun interface ValidateSpecialFolderOptions {

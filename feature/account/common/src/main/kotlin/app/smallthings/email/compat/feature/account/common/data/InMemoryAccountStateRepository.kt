@@ -108,6 +108,13 @@ class InMemoryAccountStateRepository(
                     state = state.copy(authorizationState = authorizationState)
                     true
                 }
+
+            override fun commitSpecialFolderSettings(settings: SpecialFolderSettings): Boolean =
+                synchronized(this@InMemoryAccountStateRepository) {
+                    if (!isCurrentLocked()) return@synchronized false
+                    state = state.copy(specialFolderSettings = settings)
+                    true
+                }
         }
     }
 

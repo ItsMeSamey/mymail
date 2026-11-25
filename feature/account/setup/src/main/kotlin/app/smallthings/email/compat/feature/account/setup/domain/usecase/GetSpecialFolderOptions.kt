@@ -1,6 +1,9 @@
 package app.smallthings.email.compat.feature.account.setup.domain.usecase
 
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
+import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.ServerOperation
+import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
+import app.smallthings.email.legacy.mail.folders.FolderFetcherException
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
 import app.smallthings.email.compat.feature.account.setup.domain.DomainContract.UseCase
@@ -19,9 +22,13 @@ class GetSpecialFolderOptions(
 ) : UseCase.GetSpecialFolderOptions {
     override suspend fun invoke(): SpecialFolderOptions {
         val account = accountStateRepository.getState()
-        val incoming = account.incomingServerSettings ?: error("No incoming server settings available")
-        val serverSettings = incoming.copy(extra = incoming.extra.toMap())
         val operation = accountStateRepository.bindServerOperation(account) ?: throw superseded()
+        return loadFor(account, operation)
+    }
+
+    override suspend fun loadFor(accountState: AccountState, operation: ServerOperation): SpecialFolderOptions {
+        val incoming = accountState.incomingServerSettings ?: error("No incoming server settings available")
+        val serverSettings = incoming.copy(extra = incoming.extra.toMap())
         return withContext(coroutineDispatcher) {
             if (!operation.isCurrent()) throw superseded()
             val remoteFolders = folderFetcher.getFolders(serverSettings, operation)
@@ -41,7 +48,7 @@ class GetSpecialFolderOptions(
         }
     }
 
-    private fun superseded() = IOException("Account setup changed; retry fetching folders")
+    private fun superseded() = FolderFetcherException(IOException("Account setup changed; retry fetching folders"))
 
     private fun mapByFolderType(
         folderType: FolderType,

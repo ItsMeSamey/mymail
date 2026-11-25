@@ -2,6 +2,8 @@ package app.smallthings.email.compat.feature.account.setup.ui.specialfolders
 
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
+import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.ServerOperation
+import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderSettings
 import app.smallthings.email.compat.feature.account.common.ui.WizardConstants
@@ -13,7 +15,9 @@ import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.Spec
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.ViewModel
 import app.smallthings.email.legacy.mail.folders.FolderFetcherException
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
@@ -29,6 +33,7 @@ class SpecialFoldersViewModel(
     initialState: State = State(),
 ) : BaseViewModel<State, Event, Effect>(initialState, durableEffects = true),
     ViewModel {
+    private var loadedOperation: ServerOperation? = null
 
     override fun event(event: Event) {
         when (event) {
@@ -49,8 +54,16 @@ class SpecialFoldersViewModel(
     }
 
     private fun onLoadSpecialFolderOptions() {
+        val account = accountStateRepository.getState()
+        val operation = accountStateRepository.bindServerOperation(account) ?: return showSupersededLoad()
         viewModelScope.launch {
-            val specialFolderOptions = loadSpecialFolderOptions() ?: return@launch
+            val specialFolderOptions = loadSpecialFolderOptions(account, operation) ?: return@launch
+            currentCoroutineContext().ensureActive()
+            if (!operation.isCurrent()) {
+                showSupersededLoad()
+                return@launch
+            }
+            loadedOperation = operation
 
             updateState { state ->
                 state.copy(
@@ -77,7 +90,7 @@ class SpecialFoldersViewModel(
                         )
                     }
 
-                    saveSpecialFolderSettings()
+                    if (!saveSpecialFolderSettings()) return@launch
 
                     delay(WizardConstants.CONTINUE_NEXT_DELAY)
                     navigateNext()
@@ -86,9 +99,12 @@ class SpecialFoldersViewModel(
         }
     }
 
-    private suspend fun loadSpecialFolderOptions(): SpecialFolderOptions? {
+    private suspend fun loadSpecialFolderOptions(
+        accountState: AccountState,
+        operation: ServerOperation,
+    ): SpecialFolderOptions? {
         return try {
-            getSpecialFolderOptions()
+            getSpecialFolderOptions.loadFor(accountState, operation)
         } catch (exception: FolderFetcherException) {
             Log.e(TAG, exception, "Error while loading special folders")
             updateState { state ->
@@ -102,41 +118,46 @@ class SpecialFoldersViewModel(
         }
     }
 
-    private fun saveSpecialFolderSettings() {
+    private fun saveSpecialFolderSettings(): Boolean {
         val formState = state.value.formState
-
-        accountStateRepository.setSpecialFolderSettings(
-            SpecialFolderSettings(
-                archiveSpecialFolderOption = formState.selectedArchiveSpecialFolderOption,
-                draftsSpecialFolderOption = formState.selectedDraftsSpecialFolderOption,
-                sentSpecialFolderOption = formState.selectedSentSpecialFolderOption,
-                spamSpecialFolderOption = formState.selectedSpamSpecialFolderOption,
-                trashSpecialFolderOption = formState.selectedTrashSpecialFolderOption,
-            ),
+        val settings = SpecialFolderSettings(
+            archiveSpecialFolderOption = formState.selectedArchiveSpecialFolderOption,
+            draftsSpecialFolderOption = formState.selectedDraftsSpecialFolderOption,
+            sentSpecialFolderOption = formState.selectedSentSpecialFolderOption,
+            spamSpecialFolderOption = formState.selectedSpamSpecialFolderOption,
+            trashSpecialFolderOption = formState.selectedTrashSpecialFolderOption,
         )
-        updateState { state ->
-            state.copy(
-                isLoading = false,
-            )
+        if (loadedOperation?.commitSpecialFolderSettings(settings) != true) {
+            showSupersededLoad()
+            return false
         }
+        updateState { it.copy(isLoading = false) }
+        return true
+    }
+
+    private fun showSupersededLoad() {
+        loadedOperation = null
+        updateState { State(isLoading = false, error = SpecialFoldersContract.Failure.LoadFoldersFailed(null)) }
     }
 
     private fun onNextClicked() {
-        saveSpecialFolderSettings()
-        navigateNext()
+        if (saveSpecialFolderSettings()) navigateNext()
     }
 
     private fun navigateNext() {
+        if (loadedOperation?.isCurrent() != true) return showSupersededLoad()
         viewModelScope.coroutineContext.cancelChildren()
         emitEffect(Effect.NavigateNext(isManualSetup = state.value.isManualSetup))
     }
 
     private fun onBackClicked() {
+        loadedOperation = null
         viewModelScope.coroutineContext.cancelChildren()
         emitEffect(Effect.NavigateBack)
     }
 
     private fun onRetryClicked() {
+        loadedOperation = null
         viewModelScope.coroutineContext.cancelChildren()
         updateState {
             it.copy(
