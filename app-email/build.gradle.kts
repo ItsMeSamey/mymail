@@ -398,6 +398,8 @@ dependencies {
     "visualImplementation"(libs.androidx.appcompat)
     "visualImplementation"(project(":core:ui:theme:api"))
     "visualImplementation"(libs.koin.core)
+    // AndroidX Test Core uses the 1.2 screenshot adapter from the shared target runtime.
+    "visualRuntimeOnly"("androidx.concurrent:concurrent-futures-ktx:1.2.0")
     androidTestImplementation(project(":app-common"))
     androidTestImplementation(project(":backend:api"))
     androidTestImplementation(project(":backend:demo"))
