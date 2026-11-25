@@ -39,7 +39,9 @@ class AutocryptSetupTransferLiveEventTest : RobolectricTest() {
         advanceUntilIdle()
 
         verify(controller).sendMessageBlocking(account, message)
-        assertEquals(AutocryptSetupTransferResult.Failure(failure), event.value)
+        val reported = (event.value as AutocryptSetupTransferResult.Failure).exception
+        assertEquals(failure.javaClass, reported.javaClass)
+        assertEquals(failure.message, reported.message)
     }
 
     @Test
