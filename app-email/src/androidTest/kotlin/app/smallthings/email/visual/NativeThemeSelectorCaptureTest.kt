@@ -293,6 +293,23 @@ class NativeThemeSelectorCaptureTest {
         }
         awaitDismissal(firstOptions.first())
         capture.onMain { check(fixture.requestedModes.isEmpty()) }
+
+        val dismissOptions = open(requireSettledCapture = true)
+        val dismissedPane = capture.onMain {
+            guard()
+            val pane = checkNotNull(settledPane(dismissOptions))
+            val picker = views(pane).single {
+                it.isShown && it.createAccessibilityNodeInfo().className == "android.widget.NumberPicker"
+            }
+            val node = picker.createAccessibilityNodeInfo()
+            check(node.isDismissable && AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS in node.actionList)
+            check(picker.performAccessibilityAction(AccessibilityNodeInfo.ACTION_DISMISS, null))
+            pane
+        }
+        awaitDismissal(dismissedPane)
+        capture.onMain { check(fixture.requestedModes.isEmpty()) }
+        fixture.assertUnchanged()
+
         val options = open()
         val attempted = capture.onMain {
             guard()
