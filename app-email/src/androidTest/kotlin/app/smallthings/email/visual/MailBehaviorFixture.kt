@@ -174,10 +174,10 @@ internal class MailBehaviorFixture private constructor(
 
     companion object {
         @OptIn(ExperimentalUuidApi::class)
-        fun run(route: String, test: MailBehaviorFixture.() -> Unit) {
+        fun run(route: String, scope: String = "isolated-mail-behavior", test: MailBehaviorFixture.() -> Unit) {
             val args = InstrumentationRegistry.getArguments()
             assumeTrue(args.getString("visualCapture") == "true")
-            check(args.getString("visualFixtureScope") == "isolated-mail-behavior" && args.getString("visualFixture") == route)
+            check(args.getString("visualFixtureScope") == scope && args.getString("visualFixture") == route)
             check(args.getString("visualDisplayIsolation") == "private-own-focus" && args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
             val ins = InstrumentationRegistry.getInstrumentation()
             val context = ins.targetContext
