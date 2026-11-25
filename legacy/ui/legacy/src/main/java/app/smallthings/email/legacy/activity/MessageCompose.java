@@ -1927,7 +1927,7 @@ public class MessageCompose extends BaseActivity implements
         }
     }
 
-    private void processDraftMessage(MessageViewInfo messageViewInfo) {
+    private void processDraftMessage(MessageViewInfo messageViewInfo) throws MessagingException {
         Message message = messageViewInfo.message;
         draftRevision = null;
         draftMessageId = messagingController.getId(message);

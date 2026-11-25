@@ -227,7 +227,8 @@ public class QuotedMessagePresenter {
         populateUIWithQuotedMessage(messageViewInfo, account.isDefaultQuotedTextShown(), action);
     }
 
-    public void processDraftMessage(MessageViewInfo messageViewInfo, Map<IdentityField, String> k9identity) {
+    public void processDraftMessage(MessageViewInfo messageViewInfo, Map<IdentityField, String> k9identity)
+            throws MessagingException {
         generatedQuoteSource = null;
         quoteStyle = k9identity.get(IdentityField.QUOTE_STYLE) != null
                 ? QuoteStyle.valueOf(k9identity.get(IdentityField.QUOTE_STYLE))
@@ -294,53 +295,35 @@ public class QuotedMessagePresenter {
         }
 
         if (messageFormat == MessageFormat.HTML) {
-            String bodyText; // defaults to null
             Part part = MimeUtility.findFirstPartByMimeType(messageViewInfo.rootPart, "text/html");
-            if (part != null) { // Shouldn't happen if we were the one who saved it.
-                quotedTextFormat = SimpleMessageFormat.HTML;
-                String text = MessageExtractor.getTextFromPart(part);
+            String text = part != null ? MessageExtractor.getTextFromPart(part) : null;
+            if (text == null) {
+                throw new MessagingException("Unable to read the HTML draft body");
+            }
+            quotedTextFormat = SimpleMessageFormat.HTML;
+            if (bodyOffset < 0 || bodyLength < 0 || bodyOffset > Integer.MAX_VALUE - bodyLength) {
+                throw new MessagingException("Invalid HTML draft body range");
+            }
+            if (bodyOffset + bodyLength > text.length()) {
+                // The draft may have been edited outside the app. Retain its entire body as before.
+                bodyOffset = 0;
+                bodyLength = 0;
+            }
+            String bodyText = text.substring(bodyOffset, bodyOffset + bodyLength);
+            view.setMessageContentCharacters(HtmlConverter.htmlToText(bodyText));
 
-                if (text == null) {
-                    Log.d(TAG, "Empty message; skipping.");
-                    bodyText = "";
-                } else {
-                    Log.d(TAG, "Loading message with offset %d, length %d. Text length is %d.",
-                            bodyOffset, bodyLength, text.length());
-
-                    if (bodyOffset + bodyLength > text.length()) {
-                        // The draft was edited outside of Email?
-                        Log.d(TAG, "The identity field from the draft contains an invalid LENGTH/OFFSET");
-                        bodyOffset = 0;
-                        bodyLength = 0;
-                    }
-                    // Grab our reply text.
-                    bodyText = text.substring(bodyOffset, bodyOffset + bodyLength);
-                }
-                view.setMessageContentCharacters(HtmlConverter.htmlToText(bodyText));
-
-                // Regenerate the quoted html without our user content in it.
-                StringBuilder quotedHTML = new StringBuilder();
-                quotedHTML.append(text.substring(0, bodyOffset));   // stuff before the reply
-                quotedHTML.append(text.substring(bodyOffset + bodyLength));
-                if (quotedHTML.length() > 0) {
-                    quotedHtmlContent = new InsertableHtmlContent();
-                    quotedHtmlContent.setQuotedContent(quotedHTML);
-                    // We don't know if bodyOffset refers to the header or to the footer
-                    quotedHtmlContent.setHeaderInsertionPoint(bodyOffset);
-                    if (bodyFooterOffset != null) {
-                        quotedHtmlContent.setFooterInsertionPoint(bodyFooterOffset);
-                    } else {
-                        quotedHtmlContent.setFooterInsertionPoint(bodyOffset);
-                    }
-                    view.setQuotedHtml(quotedHtmlContent.getQuotedContent(), messageViewInfo.attachmentResolver);
-                }
+            String quoted = text.substring(0, bodyOffset) + text.substring(bodyOffset + bodyLength);
+            if (!quoted.isEmpty()) {
+                quotedHtmlContent = HtmlQuoteCreator.restoreDraftQuote(quoted, bodyOffset, bodyFooterOffset, quoteStyle);
+                view.setQuotedHtml(quoted, messageViewInfo.attachmentResolver);
             }
             if (bodyPlainOffset != null && bodyPlainLength != null) {
                 processSourceMessageText(messageViewInfo.rootPart, bodyPlainOffset, bodyPlainLength, false);
             }
         } else if (messageFormat == MessageFormat.TEXT) {
             quotedTextFormat = SimpleMessageFormat.TEXT;
-            processSourceMessageText(messageViewInfo.rootPart, bodyOffset, bodyLength, true);
+            Integer plainLength = k9identity.containsKey(IdentityField.LENGTH) ? bodyLength : null;
+            processSourceMessageText(messageViewInfo.rootPart, bodyOffset, plainLength, true);
         } else {
             Log.e(TAG, "Unhandled message format.");
         }
@@ -363,29 +346,34 @@ public class QuotedMessagePresenter {
      * @param viewMessageContent Update mMessageContentView or not.
      */
     private void processSourceMessageText(
-            Part rootMessagePart, int bodyOffset, int bodyLength, boolean viewMessageContent) {
+            Part rootMessagePart, int bodyOffset, Integer bodyLength, boolean viewMessageContent) throws MessagingException {
         Part textPart = MimeUtility.findFirstPartByMimeType(rootMessagePart, "text/plain");
         if (textPart == null) {
+            if (viewMessageContent) {
+                throw new MessagingException("Missing plain text draft body");
+            }
             return;
         }
 
         String messageText = MessageExtractor.getTextFromPart(textPart);
+        if (messageText == null) {
+            throw new MessagingException("Unable to read the plain text draft body");
+        }
 
         Log.d(TAG, "Loading message with offset %d, length %d. Text length is %d.",
                 bodyOffset, bodyLength, messageText.length());
 
         // If we had a body length (and it was valid), separate the composition from the quoted text
         // and put them in their respective places in the UI.
-        if (bodyLength != UNKNOWN_LENGTH) {
+        if (bodyLength != null) {
             try {
                 // Regenerate the quoted text without our user content in it nor added newlines.
                 StringBuilder quotedText = new StringBuilder();
-                if (bodyOffset == UNKNOWN_LENGTH &&
-                        messageText.substring(bodyLength, bodyLength + 4).equals("\r\n\r\n")) {
+                if (bodyOffset == 0 && messageText.startsWith("\r\n\r\n", bodyLength)) {
                     // top-posting: ignore two newlines at start of quote
                     quotedText.append(messageText.substring(bodyLength + 4));
-                } else if (bodyOffset + bodyLength == messageText.length() &&
-                        messageText.substring(bodyOffset - 2, bodyOffset).equals("\r\n")) {
+                } else if (bodyOffset >= 2 && bodyOffset + bodyLength == messageText.length() &&
+                        messageText.startsWith("\r\n", bodyOffset - 2)) {
                     // bottom-posting: ignore newline at end of quote
                     quotedText.append(messageText.substring(0, bodyOffset - 2));
                 } else {
