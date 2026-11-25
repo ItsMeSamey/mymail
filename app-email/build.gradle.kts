@@ -335,6 +335,15 @@ androidComponents {
     }
 }
 
+// This opt-in is only for the isolated visual fixtures and their companion.
+val optimizeVisual = providers.gradleProperty("optimizeVisual")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+    .get()
+require(!optimizeVisual || !(testCoverageEnabled || unsignedDebug || optimizeDebug)) {
+    "optimizeVisual requires isolated signing and cannot be combined with coverage or debug optimization"
+}
+
 // Instrumentation has a separate UID, storage and APK. Personal debug is never a test target.
 android {
     testBuildType = "visual"
@@ -344,15 +353,27 @@ android {
     }
     buildTypes.create("visual") {
         initWith(buildTypes.getByName("debug"))
-        // Visual fixtures remain unminified even when the debug opt-in is enabled.
-        isMinifyEnabled = false
-        isShrinkResources = false
+        isMinifyEnabled = optimizeVisual
+        isShrinkResources = optimizeVisual
+        if (optimizeVisual) {
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+                "proguard-visual-fixture-abi.pro",
+            )
+            testProguardFiles("proguard-visual-tests.pro")
+        }
         applicationIdSuffix = ".visual"
         matchingFallbacks += listOf("debug")
         manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email.visual.disabled"
     }
 }
 androidComponents {
+    if (optimizeVisual) {
+        onVariants(selector().withBuildType("visual")) { variant ->
+            variant.packaging.dex.useLegacyPackaging.set(true)
+        }
+    }
     beforeVariants(selector().all()) { builder ->
         val isolated = builder.buildType == "visual" &&
             builder.productFlavors.any { it.first == "app" && it.second == "foss" }
