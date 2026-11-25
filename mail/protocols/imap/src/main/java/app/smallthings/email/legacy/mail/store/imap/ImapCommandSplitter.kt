@@ -1,71 +1,27 @@
 package app.smallthings.email.legacy.mail.store.imap
 
+import app.smallthings.email.core.common.exception.MessagingException
+
 internal object ImapCommandSplitter {
     fun splitCommand(prefix: String, suffix: String, groupedIds: GroupedIds, lengthLimit: Int): List<String> {
         val commands = mutableListOf<String>()
-        val workingIdSet = sortedSetOf<Long>().apply { addAll(groupedIds.ids) }
-        val workingIdGroups = groupedIds.idGroups.toMutableList()
-        val suffixLength = suffix.length
-        val staticCommandLength = prefix.length + suffixLength + 2
-        while (workingIdSet.isNotEmpty() || workingIdGroups.isNotEmpty()) {
-            val commandBuilder = StringBuilder(prefix).append(' ')
-            var length = staticCommandLength
-            while (length < lengthLimit) {
-                val (appended, newLength) = appendNextItem(
-                    commandBuilder,
-                    workingIdSet,
-                    workingIdGroups,
-                    length,
-                    lengthLimit,
-                )
-                length = newLength
-                if (!appended) break
+        val ending = if (suffix.isEmpty()) "" else " $suffix"
+        val fixedBytes = prefix.toByteArray().size + 1L + ending.toByteArray().size
+        val tokens = groupedIds.ids.sorted().asSequence().map { it.toString() } +
+            groupedIds.idGroups.asSequence().map { it.toString() }
+        val ids = StringBuilder()
+        for (token in tokens) {
+            if (fixedBytes + token.length > lengthLimit) {
+                throw MessagingException("IMAP command exceeds the maximum length for a single UID or range")
             }
-            if (suffixLength != 0) {
-                // Replace the last comma with a space
-                commandBuilder.setCharAt(commandBuilder.length - 1, ' ')
-                commandBuilder.append(suffix)
-            } else {
-                // Remove last comma
-                commandBuilder.setLength(commandBuilder.length - 1)
+            if (ids.isNotEmpty() && fixedBytes + ids.length + 1 + token.length > lengthLimit) {
+                commands.add("$prefix $ids$ending")
+                ids.setLength(0)
             }
-            commands.add(commandBuilder.toString())
+            if (ids.isNotEmpty()) ids.append(',')
+            ids.append(token)
         }
+        if (ids.isNotEmpty()) commands.add("$prefix $ids$ending")
         return commands
-    }
-    private fun appendNextItem(
-        commandBuilder: StringBuilder,
-        workingIdSet: MutableSet<Long>,
-        workingIdGroups: MutableList<ContiguousIdGroup>,
-        currentLength: Int,
-        lengthLimit: Int,
-    ): Pair<Boolean, Int> {
-        return when {
-            workingIdSet.isNotEmpty() -> {
-                val id = workingIdSet.first()
-                val idString = id.toString()
-                val newLength = currentLength + idString.length + 1
-                if (newLength >= lengthLimit) {
-                    false to currentLength
-                } else {
-                    commandBuilder.append(idString).append(',')
-                    workingIdSet.remove(id)
-                    true to newLength
-                }
-            }
-            workingIdGroups.isNotEmpty() -> {
-                val idGroup = workingIdGroups.first()
-                val idGroupString = idGroup.toString()
-                val newLength = currentLength + idGroupString.length + 1
-                if (newLength >= lengthLimit) {
-                    false to currentLength
-                } else {
-                    commandBuilder.append(idGroupString).append(',')
-                    workingIdGroups.remove(idGroup)
-                    true to newLength
-                }
-            }
-            else -> false to currentLength
-        }
     }
 }
