@@ -86,7 +86,7 @@ class ComposerLocalHandoffBehaviorTest {
         val reopened = launchComposer(MessageCompose.ACTION_EDIT_DRAFT, saved.makeMessageReference())
         check(reopened !== initial)
         assertLegacyReplyEditor(reopened, edited, LEGACY_CURSOR + 1)
-        f.capture.captureActivity(reopened, "compose-legacy-reply-draft")
+        captureLegacyReplyEditor(reopened, edited, LEGACY_CURSOR + 1)
         f.finish(reopened)
         awaitWrites()
         assertLegacyReplyParts(uid, edited, replyAfterQuote = false)
@@ -341,6 +341,44 @@ class ComposerLocalHandoffBehaviorTest {
                     quote.clearMatches()
                 }
             }
+        }
+
+        fun captureLegacyReplyEditor(host: MessageCompose, reply: String, caret: Int) {
+            val editor = f.capture.onMain { body(host) }
+            fun checkFocusedCaret() {
+                IsolatedVisualDisplay.checkActivity(host)
+                val decor = host.window.decorView
+                check(decor.hasWindowFocus() && decor.findFocus() === editor && editor.rootView === decor)
+                check(body(host) === editor && editor.isShown && editor.text.toString() == reply)
+                check(editor.selectionStart == caret && editor.selectionEnd == caret)
+            }
+            val cursorWasVisible = f.capture.onMain {
+                checkFocusedCaret()
+                editor.isCursorVisible.also { check(it) { "Expected the focused draft editor to show its cursor" } }
+            }
+            try {
+                f.capture.onMain {
+                    // PixelCopy compares the entire window. Keep the editor focused and suppress only its blinking glyph.
+                    editor.isCursorVisible = false
+                    checkFocusedCaret()
+                    check(!editor.isCursorVisible)
+                }
+                f.capture.captureActivity(host, "compose-legacy-reply-draft")
+                f.capture.onMain {
+                    checkFocusedCaret()
+                    check(!editor.isCursorVisible)
+                }
+            } finally {
+                f.capture.onMain { editor.isCursorVisible = cursorWasVisible }
+            }
+            f.capture.onMain {
+                checkFocusedCaret()
+                check(editor.isCursorVisible == cursorWasVisible)
+            }
+            f.instrumentation.sendStatus(0, Bundle().apply {
+                putString("emailLegacyReplyCapture",
+                    "focused=true selection=$caret..$caret cursorVisibleBefore=$cursorWasVisible cursorVisibleDuring=false cursorVisibleAfter=$cursorWasVisible")
+            })
         }
 
         fun author(host: MessageCompose, withRecipient: Boolean) = f.capture.onMain {
