@@ -9,7 +9,6 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,7 +47,7 @@ internal class DebugNotificationSectionViewModel(
         viewModelScope.launch(ioDispatcher) {
             val accounts = accountProfileRepository.getAll().first()
             withContext(mainDispatcher) {
-                updateState {
+                updateState { state ->
                     val systemNotificationTypes = buildList {
                         add(AuthenticationErrorNotification::class)
                         add(CertificateErrorNotification::class)
@@ -73,7 +72,7 @@ internal class DebugNotificationSectionViewModel(
                         add(MailNotification.SendFailed::class)
                         add(PushServiceNotification.AlarmPermissionMissing::class)
                     }.toPersistentList()
-                    State(
+                    state.copy(
                         accounts = accounts.toPersistentList(),
                         selectedAccount = accounts.firstOrNull(),
                         systemNotificationTypes = systemNotificationTypes,
@@ -89,18 +88,13 @@ internal class DebugNotificationSectionViewModel(
             var pastNotifications = emptySet<InAppNotification>()
             inAppNotificationStream
                 .notifications
-                .collectLatest { notifications ->
-                    val events = notifications
-                        .mapNotNull { notification -> if (notification in pastNotifications) null else notification }
-                        .let { newNotifications ->
-                            newNotifications
-                                .map { notification -> "Show in-app notification: $notification" }
-                                .plus(
-                                    pastNotifications
-                                        .filter { notification -> notification !in newNotifications }
-                                        .map { notification -> "Hide in-app notification: $notification" },
-                                )
-                        }
+                .collect { notifications ->
+                    val events = (notifications - pastNotifications)
+                        .map { notification -> "Show in-app notification: ${notification::class.realName}" } +
+                        (pastNotifications - notifications)
+                            .map { notification -> "Hide in-app notification: ${notification::class.realName}" }
+                    pastNotifications = notifications
+                    if (events.isEmpty()) return@collect
                     updateState { state ->
                         val newLog = state.notificationStatusLog + events
                         state.copy(
