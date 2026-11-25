@@ -269,14 +269,17 @@ class ComposeActionsCaptureTest {
         awaitValue("recovery explanation and both actions") { capture.onMain {
             val labels = window.descendants.filterIsInstance<ParagraphView>().filter { it.isShown }.toList()
             if (!listOf(title, details, retry, asNew).all { name -> labels.any { it.getText() == name } }) return@onMain null
-            val paragraph = labels.single { it.getText() == details }
-            val actual = Rect().also { check(paragraph.getGlobalVisibleRect(it)) }
-            val bounds = Rect().also { check(window.getGlobalVisibleRect(it)) }
-            check(actual.left > bounds.left && actual.right < bounds.right)
-            check(actual.height() == paragraph.height && paragraph.baseline > 0 && paragraph.height > 2 * paragraph.baseline)
             true
         } }
         capture.captureDialog(host, first, "compose-source-recovery")
+        capture.onMain {
+            val paragraph = window.descendants.filterIsInstance<ParagraphView>().single { it.isShown && it.getText() == details }
+            val actual = Rect().also { check(paragraph.getGlobalVisibleRect(it)) }
+            val bounds = Rect().also { check(window.getGlobalVisibleRect(it)) }
+            val geometry = "visible=$actual window=$bounds height=${paragraph.height} baseline=${paragraph.baseline}"
+            check(actual.left > bounds.left && actual.right < bounds.right) { geometry }
+            check(actual.height() == paragraph.height && paragraph.baseline > 0 && paragraph.height > 2 * paragraph.baseline) { geometry }
+        }
         dismiss(host, window, capture)
         retained()
         check(host.intent.getStringExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE) == missingRef)
