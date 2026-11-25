@@ -22,16 +22,22 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 
-/** Actual production forms with static contract implementations: no backend, persistence or effects. */
+/** Actual forms with static synthetic data. Only the route fixture connects outgoing Back navigation. */
 internal object ServerVisualFixtures {
     val ids = setOf("server-incoming", "server-outgoing", "oauth-signin", "oauth-google-signin", "oauth-browser-error", "google-signin-entry")
     val permittedEditableValues = setOf("imap.example.invalid", "smtp.example.invalid", "preview@example.invalid", "993", "465")
 
-    fun create(host: FragmentActivity, id: String): View = when (id) {
+    fun create(
+        host: FragmentActivity,
+        id: String,
+        lifecycleOwner: LifecycleOwner = host,
+        onOutgoingBackEvent: (() -> Unit)? = null,
+        onOutgoingBack: () -> Unit = {},
+    ): View = when (id) {
         "google-signin-entry" -> createGoogleEntry(host)
         "server-incoming" -> IncomingServerSettingsScreen(
             context = host,
-            lifecycleOwner = host,
+            lifecycleOwner = lifecycleOwner,
             onNext = {},
             onBack = {},
             viewModel = IncomingFixtureVm(Incoming.State(
@@ -49,9 +55,9 @@ internal object ServerVisualFixtures {
         )
         "server-outgoing" -> OutgoingServerSettingsScreen(
             context = host,
-            lifecycleOwner = host,
+            lifecycleOwner = lifecycleOwner,
             onNext = {},
-            onBack = {},
+            onBack = onOutgoingBack,
             viewModel = OutgoingFixtureVm(Outgoing.State(
                 server = StringInputField(value = "smtp.example.invalid"),
                 security = ConnectionSecurity.TLS,
@@ -59,7 +65,7 @@ internal object ServerVisualFixtures {
                 authenticationType = AuthenticationType.PasswordCleartext,
                 username = StringInputField(value = "preview@example.invalid"),
                 password = StringInputField(value = ""),
-            )),
+            ), onOutgoingBackEvent),
         )
         "oauth-signin", "oauth-google-signin", "oauth-browser-error" -> AccountOAuthView(
             context = host,
@@ -122,16 +128,24 @@ internal object ServerVisualFixtures {
         override fun event(event: Incoming.Event) = Unit
     }
 
-    private class OutgoingFixtureVm(initial: Outgoing.State) : Outgoing.ViewModel {
+    private class OutgoingFixtureVm(
+        initial: Outgoing.State,
+        private val onBackEvent: (() -> Unit)?,
+    ) : Outgoing.ViewModel {
         override val mode = InteractionMode.Create
         override val state = MutableStateFlow(initial)
-        override val effect = MutableSharedFlow<Outgoing.Effect>()
+        override val effect = MutableSharedFlow<Outgoing.Effect>(extraBufferCapacity = 1)
 
         override suspend fun collectEffects(onEffect: (Outgoing.Effect) -> Unit) {
             effect.collect { onEffect(it) }
         }
 
-        override fun event(event: Outgoing.Event) = Unit
+        override fun event(event: Outgoing.Event) {
+            if (event == Outgoing.Event.OnBackClicked && onBackEvent != null) {
+                onBackEvent.invoke()
+                check(effect.tryEmit(Outgoing.Effect.NavigateBack))
+            }
+        }
     }
 
     private class OAuthFixtureVm(initial: OAuth.State) : OAuth.ViewModel {
