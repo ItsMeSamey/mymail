@@ -1011,6 +1011,63 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun ordinaryFolderClearKeepsAttachmentBytesUntilOuterCommit() {
+        val folderId = remoteDrafts()
+        val messageId = remoteDraft(folderId, "local clear fixture", "41")
+        val folder = localStore.getFolder(folderId)
+        val file = markDraftPartOnDisk(folderId, messageId)
+
+        assertThrows(IllegalStateException::class.java) {
+            localStore.database.execute<Unit>(true) {
+                folder.clearAllMessages()
+                assertEquals("synthetic part bytes", file.readText())
+                error("Synthetic outer rollback")
+            }
+        }
+
+        assertEquals("local clear fixture", messageSubject(messageId))
+        assertEquals("synthetic part bytes", file.readText())
+        folder.clearAllMessages()
+        assertNull(messageSubject(messageId))
+        assertFalse(file.exists())
+        assertNoTransport()
+    }
+
+    @Test
+    fun ordinaryDeletedFlagKeepsAttachmentBytesUntilOuterCommit() {
+        val folderId = remoteDrafts()
+        val messageId = remoteDraft(folderId, "local delete fixture", "41")
+        val folder = localStore.getFolder(folderId)
+        val file = markDraftPartOnDisk(folderId, messageId)
+
+        assertThrows(IllegalStateException::class.java) {
+            localStore.database.execute<Unit>(true) {
+                checkNotNull(folder.getMessage(messageId)).setFlag(Flag.DELETED, true)
+                assertEquals("synthetic part bytes", file.readText())
+                error("Synthetic outer rollback")
+            }
+        }
+
+        assertEquals("local delete fixture", messageSubject(messageId))
+        assertEquals("synthetic part bytes", file.readText())
+        checkNotNull(folder.getMessage(messageId)).setFlag(Flag.DELETED, true)
+        assertNull(messageSubject(messageId))
+        assertFalse(file.exists())
+        assertNoTransport()
+    }
+
+    private fun markDraftPartOnDisk(folderId: Long, messageId: Long): java.io.File {
+        val partId = checkNotNull(localStore.getFolder(folderId).getMessage(messageId)).messagePartId
+        val file = storageFiles.createStorageFilesProvider(accountId).getAttachmentDirectory().resolve(partId.toString())
+        file.parentFile!!.mkdirs()
+        file.writeText("synthetic part bytes")
+        localStore.database.execute(true) {
+            it.execSQL("UPDATE message_parts SET data_location = 2 WHERE id = ?", arrayOf(partId))
+        }
+        return file
+    }
+
+    @Test
     fun acceptedDiscardResumesCleanupOnlyAfterPartialAttachmentUnlink() {
         account = account.copy(isUploadSentMessages = false)
         BinaryTempFileBody.setTempDirectory(RuntimeEnvironment.getApplication().cacheDir)

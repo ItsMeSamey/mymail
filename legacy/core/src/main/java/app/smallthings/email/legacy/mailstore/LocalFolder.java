@@ -43,6 +43,7 @@ import org.apache.james.mime4j.util.MimeUtil;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.util.function.LongConsumer;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -895,7 +896,7 @@ public class LocalFolder {
 
         open();
 
-        this.localStore.getDatabase().execute(false, new DbCallback<Void>() {
+        this.localStore.getDatabase().execute(true, new DbCallback<Void>() {
             @Override
             public Void doDbWork(final SQLiteDatabase db) throws MessagingException {
                 Cursor cursor = db.query("messages", new String[] { "message_part_id" },
@@ -904,7 +905,7 @@ public class LocalFolder {
                 try {
                     while (cursor.moveToNext()) {
                         long messagePartId = cursor.getLong(0);
-                        deleteMessageDataFromDisk(messagePartId);
+                        retireMessagePartFiles(db, messagePartId);
                     }
                 } finally {
                     cursor.close();
@@ -988,21 +989,29 @@ public class LocalFolder {
 
     /** The guard runs under the same writer transaction as attachment cleanup and row deletion. */
     public boolean destroyOutboxMessageIf(LocalMessage message, DbCallback<Boolean> isCurrent) throws MessagingException {
-        return destroyMessage(message.getDatabaseId(), message.getMessagePartId(), message.getMessageId(), isCurrent);
+        return destroyMessage(message.getDatabaseId(), message.getMessagePartId(), message.getMessageId(), isCurrent, true);
     }
 
     private void destroyMessage(long messageId, long messagePartId, String messageIdHeader) throws MessagingException {
-        destroyMessage(messageId, messagePartId, messageIdHeader, db -> true);
+        destroyMessage(messageId, messagePartId, messageIdHeader, db -> true, false);
     }
 
     private boolean destroyMessage(
-            final long messageId, final long messagePartId, final String messageIdHeader, DbCallback<Boolean> isCurrent)
+            final long messageId, final long messagePartId, final String messageIdHeader,
+            DbCallback<Boolean> isCurrent, boolean discardAcceptedSubmission)
             throws MessagingException {
         boolean destroyed = localStore.getDatabase().execute(true, new DbCallback<Boolean>() {
             @Override
             public Boolean doDbWork(final SQLiteDatabase db) throws MessagingException {
                 if (!isCurrent.doDbWork(db)) return false;
-                deleteMessagePartsAndDataFromDisk(messagePartId);
+                if (discardAcceptedSubmission) {
+                    // Outbox already committed a cleanup-only receipt. Retry can continue
+                    // discarding when a previous run already unlinked some bytes.
+                    forEachDiskPart(db, messagePartId, LocalFolder.this::deleteMessagePartFile);
+                } else {
+                    retireMessagePartFiles(db, messagePartId);
+                }
+                deleteMessageParts(db, messagePartId);
 
                 deleteFulltextIndexEntry(db, messageId);
 
@@ -1120,47 +1129,36 @@ public class LocalFolder {
         db.execSQL("INSERT INTO messages_fulltext(messages_fulltext) VALUES('optimize')");
     }
 
-    void deleteMessagePartsAndDataFromDisk(final long rootMessagePartId) throws MessagingException {
-        deleteMessageDataFromDisk(rootMessagePartId);
-        deleteMessageParts(rootMessagePartId);
-    }
-
-    private void deleteMessageParts(final long rootMessagePartId) throws MessagingException {
-        localStore.getDatabase().execute(false, new DbCallback<Void>() {
-            @Override
-            public Void doDbWork(final SQLiteDatabase db) {
-                db.delete("message_parts", "root = ?", new String[] { Long.toString(rootMessagePartId) });
-                return null;
-            }
+    void deleteMessagePartsAndRetireFiles(final long rootMessagePartId) throws MessagingException {
+        localStore.getDatabase().execute(false, db -> {
+            retireMessagePartFiles(db, rootMessagePartId);
+            deleteMessageParts(db, rootMessagePartId);
+            return null;
         });
     }
 
-    private void deleteMessageDataFromDisk(final long rootMessagePartId) throws MessagingException {
-        localStore.getDatabase().execute(false, new DbCallback<Void>() {
-            @Override
-            public Void doDbWork(final SQLiteDatabase db) {
-                deleteMessagePartsFromDisk(db, rootMessagePartId);
-                return null;
-            }
-        });
+    private void deleteMessageParts(SQLiteDatabase db, long rootMessagePartId) {
+        db.delete("message_parts", "root = ?", new String[] { Long.toString(rootMessagePartId) });
     }
 
-    private void deleteMessagePartsFromDisk(SQLiteDatabase db, long rootMessagePartId) {
-        Cursor cursor = db.query("message_parts", new String[] { "id" },
+    private void retireMessagePartFiles(SQLiteDatabase db, long rootMessagePartId) {
+        LockableDatabase database = localStore.getDatabase();
+        forEachDiskPart(db, rootMessagePartId, partId ->
+                database.retireMessagePartFile(partId, () -> deleteMessagePartFile(partId)));
+    }
+
+    private void forEachDiskPart(SQLiteDatabase db, long rootMessagePartId, LongConsumer action) {
+        try (Cursor cursor = db.query("message_parts", new String[] { "id" },
                 "root = ? AND data_location = " + DataLocation.ON_DISK,
-                new String[] { Long.toString(rootMessagePartId) }, null, null, null);
-        try {
-            while (cursor.moveToNext()) {
-                String messagePartId = cursor.getString(0);
-                File file = localStore.getAttachmentFile(messagePartId);
-                if (file.exists()) {
-                    if (!file.delete() && generalSettingsManager.getConfig().getDebugging().isDebugLoggingEnabled()) {
-                        Log.d(TAG, "Couldn't delete message part file: %s", file.getAbsolutePath());
-                    }
-                }
-            }
-        } finally {
-            cursor.close();
+                new String[] { Long.toString(rootMessagePartId) }, null, null, null)) {
+            while (cursor.moveToNext()) action.accept(cursor.getLong(0));
+        }
+    }
+
+    private void deleteMessagePartFile(long partId) {
+        File file = localStore.getAttachmentFile(Long.toString(partId));
+        if (file.exists() && !file.delete() && generalSettingsManager.getConfig().getDebugging().isDebugLoggingEnabled()) {
+            Log.d(TAG, "Could not delete retired attachment file");
         }
     }
 

@@ -346,7 +346,7 @@ public class LocalMessage extends MimeMessage {
 
                 db.update("messages", cv, "id = ?", new String[] { Long.toString(databaseId) });
 
-                mFolder.deleteMessagePartsAndDataFromDisk(messagePartId);
+                mFolder.deleteMessagePartsAndRetireFiles(messagePartId);
 
                 getFolder().deleteFulltextIndexEntry(db, databaseId);
 
@@ -370,7 +370,7 @@ public class LocalMessage extends MimeMessage {
 
                 db.update("messages", cv, "id = ?", new String[] { Long.toString(databaseId) });
 
-                mFolder.deleteMessagePartsAndDataFromDisk(messagePartId);
+                mFolder.deleteMessagePartsAndRetireFiles(messagePartId);
 
                 setFlag(Flag.X_DOWNLOADED_FULL, false);
                 setFlag(Flag.X_DOWNLOADED_PARTIAL, false);
