@@ -11,6 +11,7 @@ import app.smallthings.email.core.preference.notification.NotificationPreference
 import app.smallthings.email.core.preference.privacy.PrivacySettingsPreferenceManager
 import app.smallthings.email.core.preference.storage.InMemoryStorage
 import app.smallthings.email.core.preference.storage.StorageProvider
+import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.account.storageBackedImportAccountModule
 import assertk.assertThat
@@ -158,6 +159,27 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
 
         assertThat(result.globalSettings).isTrue()
         assertNondefaults()
+    }
+
+    @Test
+    fun `version one omitting the font preserves the current percentage and imports other settings`() = runTest {
+        val storageProvider = get<StorageProvider>()
+        val previousFontPercent = LegacyMail.fontSizes.messageViewContentAsPercent
+        try {
+            val editor = storageProvider.createStorageEditor()
+            editor.putInt("fontSizeMessageViewContentPercent", 175)
+            editor.putBoolean("confirmDelete", true)
+            assertThat(editor.commit()).isTrue()
+
+            val result = importer().importSettings(backup(version = 1), globalSettings = true, accountUuids = emptyList())
+
+            assertThat(result.globalSettings).isTrue()
+            assertThat(storageProvider.storage.getBoolean("confirmDelete", true)).isFalse()
+            assertThat(storageProvider.storage.getInt("fontSizeMessageViewContentPercent", -1)).isEqualTo(175)
+            assertThat(LegacyMail.fontSizes.messageViewContentAsPercent).isEqualTo(175)
+        } finally {
+            LegacyMail.fontSizes.messageViewContentAsPercent = previousFontPercent
+        }
     }
 
     @Test
