@@ -1,5 +1,8 @@
 package app.smallthings.email.visual
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Looper
 import android.view.LayoutInflater
@@ -15,6 +18,7 @@ import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.EmailAddress
+import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
@@ -23,27 +27,42 @@ import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
+import app.smallthings.email.feature.mail.message.reader.impl.ui.MessageReaderViewModel
 import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.helper.MessageHelper
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.legacy.mail.Flag
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.internet.AddressHeaderBuilder
+import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
+import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
+import app.smallthings.email.legacy.mailstore.DefaultAttachmentViewInfoMapper
+import app.smallthings.email.legacy.mailstore.DeferredFileBody
+import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.mailstore.LocalPart
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
+import app.smallthings.email.legacy.mailstore.util.FileFactory
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.message.html.HtmlConverter
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.ui.messageview.AttachmentViewCallback
 import app.smallthings.email.legacy.ui.messageview.MessageHeaderClickListener
 import app.smallthings.email.legacy.ui.messageview.MessageTopView
 import app.smallthings.email.legacy.view.MessageWebView
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import java.util.Date
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -59,12 +78,13 @@ import org.koin.core.qualifier.named
  * Methods run on the main thread. Detach [Session.view] before close; no global WebView state is reset.
  */
 object ReaderContentVisualFixtures {
-    val ids: Set<String> = setOf("reader-content-plain", "reader-content-html")
+    const val attachmentRecoveryId = "reader-content-attachment-recovery"
+    val ids: Set<String> = setOf("reader-content-plain", "reader-content-html", attachmentRecoveryId)
 
-    fun create(host: FragmentActivity, id: String): Session {
+    fun create(host: FragmentActivity, id: String, attachmentInfo: MessageViewInfo? = null): Session {
         requireMainThread()
-        require(id in ids)
-        val session = Session(host, id)
+        require(id in ids && (id == attachmentRecoveryId) == (attachmentInfo != null))
+        val session = Session(host, id, attachmentInfo)
         try {
             session.start()
             return session
@@ -78,7 +98,13 @@ object ReaderContentVisualFixtures {
         }
     }
 
-    class Session internal constructor(private val host: FragmentActivity, private val id: String) : AutoCloseable {
+    class Session internal constructor(
+        private val host: FragmentActivity,
+        private val id: String,
+        private val attachmentInfo: MessageViewInfo?,
+    ) : AutoCloseable {
+        internal val openClicks = mutableListOf<AttachmentViewInfo>()
+        internal val saveClicks = mutableListOf<AttachmentViewInfo>()
         private val koin = GlobalContext.get()
         private val originalPreferences = koin.get<MessageListPreferencesManager>()
         private val originalHelper = koin.get<MessageHelper>()
@@ -106,12 +132,24 @@ object ReaderContentVisualFixtures {
             koin.declare<MessageHelper>(helper, allowOverride = true)
             val root = LayoutInflater.from(host).inflate(R.layout.message, null, false) as MessageTopView
             top = root
-            val vm = ReaderFixtureViewModel()
+            val vm = if (attachmentInfo == null) {
+                ReaderFixtureViewModel()
+            } else {
+                MessageReaderViewModel(
+                    attachmentViewInfoMapper = DefaultAttachmentViewInfoMapper(SizeFormatter(host.resources)::formatSize),
+                    initialState = MessageReaderViewContract.State(),
+                )
+            }
             models.put("reader-content", vm)
             root.setMessageReaderViewModel(vm)
             root.setAttachmentCallback(object : AttachmentViewCallback {
-                override fun onViewAttachment(attachment: AttachmentViewInfo) = Unit
-                override fun onSaveAttachment(attachment: AttachmentViewInfo) = Unit
+                override fun onViewAttachment(attachment: AttachmentViewInfo) {
+                    openClicks += attachment
+                }
+
+                override fun onSaveAttachment(attachment: AttachmentViewInfo) {
+                    saveClicks += attachment
+                }
             })
             root.setMessageHeaderClickListener(object : MessageHeaderClickListener {
                 override fun onParticipantsContainerClick() = Unit
@@ -122,9 +160,9 @@ object ReaderContentVisualFixtures {
             root.setOnToggleFlagClickListener { }
             root.setShowAccountIndicator(true)
             root.renderPlainFormat = id == "reader-content-plain"
-            val message = readerMessage(id == "reader-content-html")
+            val info = attachmentInfo ?: readerInfo(readerMessage(id == "reader-content-html"), koin.get(named("MessageView")))
             val account = readerAccount()
-            root.setHeaders(message, account, true)
+            root.setHeaders(info.message, account, true)
             root.setSubject(SUBJECT)
             root.messageHeaderView.hideCryptoStatus()
 
@@ -141,7 +179,7 @@ object ReaderContentVisualFixtures {
                 override fun onChildViewRemoved(parent: View, child: View) = Unit
             })
             try {
-                root.showMessage(account, readerInfo(message, koin.get(named("MessageView"))))
+                root.showMessage(account, info)
             } finally {
                 container.setOnHierarchyChangeListener(null)
             }
@@ -179,7 +217,7 @@ object ReaderContentVisualFixtures {
             val animator = root.findViewById<ViewAnimator>(R.id.message_layout_animator)
             if (!root.isAttachedToWindow || !content.isAttachedToWindow ||
                 animator.displayedChild != 2 || content.progress != 100 ||
-                content.width <= 0 || content.height <= 0 || content.contentHeight <= 0
+                content.width <= 0 || (attachmentInfo == null && (content.height <= 0 || content.contentHeight <= 0))
             ) return false
             if (!visualRequested) {
                 visualRequested = true
@@ -224,9 +262,7 @@ object ReaderContentVisualFixtures {
             }
             attempt { top?.let { (it.parent as? ViewGroup)?.removeView(it) } }
             attempt { top?.findViewById<ViewGroup>(R.id.message_container)?.setOnHierarchyChangeListener(null) }
-            attempt { web?.let { (it.parent as? ViewGroup)?.removeView(it) } }
-            attempt { web?.stopLoading() }
-            attempt { web?.destroy() }
+            attempt { top?.releaseMessageContent() }
             attempt { models.clear() }
             // Each restoration is attempted even when earlier cleanup or an override failed.
             if (helperOverrideAttempted) attempt {
@@ -237,6 +273,108 @@ object ReaderContentVisualFixtures {
             }
             failure?.let { throw it }
         }
+    }
+
+    internal enum class AttachmentPhase(val suffix: String) {
+        ATTACHMENT_ONLY("attachment-only"),
+        MIXED("mixed"),
+        REOPENED("reopened"),
+    }
+
+    /** Test-owned bodies and files. Re-extraction uses the exact same deferred data and MIME parts. */
+    internal class AttachmentRecovery(context: Context, useDarkMode: Boolean) : AutoCloseable {
+        private val decryptedCache = File(context.cacheDir, "decrypted")
+        private val exported = mutableListOf<File>()
+        private var exportAllowed = false
+        private val factory = FileFactory {
+            if (!exportAllowed) throw IOException("Synthetic attachment export failure")
+            check(decryptedCache.isDirectory || decryptedCache.mkdirs())
+            File.createTempFile("visual-reader-recovery-", ".tmp", decryptedCache).also { exported += it }
+        }
+        private val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()
+            .create(HtmlSettings(useDarkMode = useDarkMode, useFixedWidthFont = false))
+        private val reportBytes = ByteArray(256)
+        private val inlineBytes = ByteArrayOutputStream().use { buffer ->
+            val image = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+            try {
+                image.eraseColor(Color.rgb(237, 107, 41))
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, buffer))
+                buffer.toByteArray()
+            } finally {
+                image.recycle()
+            }
+        }
+        private val report = deferredPart("Preview report.pdf", "application/pdf", reportBytes)
+        private val inline = deferredPart("Preview diagram.png", "image/png", inlineBytes, "fixture-diagram")
+        private val remote = RemoteAttachment(readerAccount().id)
+        private val mixedMessage by lazy { message(mixed = true) }
+
+        fun extract(phase: AttachmentPhase): MessageViewInfo {
+            exportAllowed = phase == AttachmentPhase.REOPENED
+            val mixed = phase != AttachmentPhase.ATTACHMENT_ONLY
+            val message = if (mixed) mixedMessage else message(mixed = false)
+            val info = extractor.extractMessageForView(message, null, false)
+            val expectedParts = if (mixed) listOf(report, inline, remote) else listOf(report, inline)
+            val attachments = info.attachments.orEmpty()
+            check(attachments.size == expectedParts.size)
+            expectedParts.zip(attachments).forEach { (part, attachment) -> check(attachment.part === part) }
+            val exportedParts = attachments.take(2)
+            check(exportedParts.map { it.size } == listOf(reportBytes.size.toLong(), inlineBytes.size.toLong()))
+            val cid = info.attachmentResolver.getAttachmentUriForContentId("fixture-diagram")
+            if (exportAllowed) {
+                check(exportedParts.all { !it.isUnavailable && it.isContentAvailable && it.internalUri != Uri.EMPTY })
+                check(exportedParts.last().inlineAttachment && cid == exportedParts.last().internalUri)
+                check(exported.size == 2 && exported.all { it.isFile })
+            } else {
+                check(exportedParts.all { it.isUnavailable && !it.isContentAvailable && it.internalUri == Uri.EMPTY })
+                check(exportedParts.none { it.inlineAttachment } && cid == null && exported.isEmpty())
+            }
+            if (mixed) {
+                val downloadable = attachments.last()
+                check(!downloadable.isUnavailable && !downloadable.isContentAvailable && downloadable.internalUri != Uri.EMPTY)
+            }
+            return info
+        }
+
+        private fun deferredPart(name: String, mimeType: String, bytes: ByteArray, cid: String? = null): MimeBodyPart {
+            val body = DeferredFileBody(factory, "8bit")
+            body.outputStream.use { it.write(bytes) }
+            return MimeBodyPart(body, mimeType).apply {
+                val disposition = if (cid == null) "attachment" else "inline"
+                setHeader("Content-Disposition", "$disposition; filename=\"$name\"")
+                if (cid != null) setHeader("Content-ID", "<$cid>")
+            }
+        }
+
+        private fun message(mixed: Boolean) = readerMessage(html = false).apply {
+            setFlag(Flag.X_DOWNLOADED_FULL, true)
+            val parts = MimeMultipart("visual-reader-attachment-boundary").apply {
+                if (mixed) {
+                    val html = "<p>Attachment preview</p><img src=\"cid:fixture-diagram\" width=\"32\" height=\"32\" alt=\"Diagram\">"
+                    addBodyPart(MimeBodyPart(TextBody(html), "text/html; charset=utf-8"))
+                }
+                addBodyPart(report)
+                addBodyPart(inline)
+                if (mixed) addBodyPart(remote)
+            }
+            MimeMessageHelper.setBody(this, parts)
+        }
+
+        override fun close() {
+            val remaining = exported.filter { it.exists() && !it.delete() }
+            check(remaining.isEmpty()) { "Synthetic attachment exports were not removed" }
+        }
+    }
+
+    private class RemoteAttachment(private val owner: AccountId) : MimeBodyPart(null, "application/pdf"), LocalPart {
+        init {
+            setHeader("Content-Disposition", "attachment; filename=\"Preview download.pdf\"")
+        }
+
+        override fun getAccountId(): AccountId = owner
+        override fun getPartId(): Long = 1L
+        override fun getSize(): Long = 384L
+        override fun getMessage(): LocalMessage = error("Fixture attachments have no stored message")
     }
 
     private class ReaderFixtureViewModel :

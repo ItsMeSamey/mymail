@@ -2,6 +2,11 @@ package app.smallthings.email.visual
 
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.graphics.RectF
+import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -16,9 +21,18 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.helper.SizeFormatter
+import app.smallthings.email.visual.ReaderContentVisualFixtures.AttachmentPhase
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeSettingsRow
+import app.smallthings.email.feature.mail.message.reader.api.R as MessageReaderR
 
 /** Actual reader content renderer: header/body only, excluding outer navigation chrome. */
 @RunWith(AndroidJUnit4::class)
@@ -32,8 +46,16 @@ class ReaderContentCaptureTest {
         check(!args.getString("visualSourceRevision").isNullOrBlank())
         val id = checkNotNull(args.getString("visualFixture"))
         check(id in ReaderContentVisualFixtures.ids)
+        val recovery = id == ReaderContentVisualFixtures.attachmentRecoveryId
+        val theme = if (recovery) {
+            check(IsolatedVisualDisplay.isActive())
+            checkNotNull(args.getString("visualTheme")).also { check(it == "light" || it == "dark") }
+        } else {
+            null
+        }
         VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
         var fixture: ReaderContentVisualFixtures.Session? = null
+        var attachmentRecovery: ReaderContentVisualFixtures.AttachmentRecovery? = null
         lateinit var capture: WindowCapture
         capture = WindowCapture(instrumentation) {
             VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
@@ -45,7 +67,12 @@ class ReaderContentCaptureTest {
             }
         }
         val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
-            component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.VisualFixtureActivity")
+            val host = if (recovery) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
+            component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.$host")
+            if (theme != null) {
+                putExtra("visualCapture", true)
+                putExtra("visualTheme", theme)
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }) as FragmentActivity
         var originalCallback: Window.Callback? = null
@@ -60,46 +87,167 @@ class ReaderContentCaptureTest {
                 }
                 activity.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 activity.getSystemService(AutofillManager::class.java)?.cancel()
-                val created = ReaderContentVisualFixtures.create(activity, id)
-                fixture = created
-                val frame = FrameLayout(activity).apply {
-                    isFocusableInTouchMode = true
-                    addView(created.view, FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                    ))
-                    ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
-                        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                        WindowInsetsCompat.CONSUMED
+            }
+            val phases = if (recovery) AttachmentPhase.entries else listOf(null)
+            if (recovery) {
+                attachmentRecovery = ReaderContentVisualFixtures.AttachmentRecovery(
+                    instrumentation.targetContext, useDarkMode = theme == "dark",
+                )
+            }
+            for (phase in phases) {
+                val info = phase?.let { checkNotNull(attachmentRecovery).extract(it) }
+                val expectedRows = info?.attachments.orEmpty().count { !it.inlineAttachment }
+                capture.onMain {
+                    val created = ReaderContentVisualFixtures.create(activity, id, info)
+                    fixture = created
+                    mountFixture(activity, created.view)
+                }
+                val deadline = SystemClock.uptimeMillis() + 15_000
+                while (!capture.onMain {
+                    val ready = checkNotNull(fixture)
+                    ready.isReady() && (info == null || attachmentRows(ready.view).size == expectedRows)
+                }) {
+                    check(SystemClock.uptimeMillis() < deadline) { "Synthetic reader content did not become visually ready." }
+                    SystemClock.sleep(100)
+                }
+                instrumentation.waitForIdleSync()
+                val captureId = if (phase == null) id else "reader-attachment-${phase.suffix}-$theme"
+                val witness = if (info == null || phase == null) null else capture.onMain {
+                    assertAttachmentWitness(activity, checkNotNull(fixture), info, phase, checkNotNull(theme))
+                }
+                val png = capture.captureActivity(activity, captureId)
+                if (witness != null) {
+                    instrumentation.sendStatus(0, Bundle().apply {
+                        putString("readerAttachmentWitness", witness.put("capture", png.name).toString())
+                    })
+                }
+                if (phase != null) {
+                    // Each phase opens a fresh reader without the previous document, rows or callbacks.
+                    capture.onMain {
+                        activity.setContentView(FrameLayout(activity))
+                        val displayed = fixture
+                        fixture = null
+                        displayed?.close()
                     }
                 }
-                activity.setContentView(frame)
-                ViewCompat.requestApplyInsets(frame)
-                frame.requestFocus()
             }
-            val deadline = SystemClock.uptimeMillis() + 15_000
-            while (!capture.onMain { checkNotNull(fixture).isReady() }) {
-                check(SystemClock.uptimeMillis() < deadline) { "Synthetic reader content did not become visually ready." }
-                SystemClock.sleep(100)
-            }
-            instrumentation.waitForIdleSync()
-            capture.captureActivity(activity, id)
         } finally {
-            capture.onMain {
-                try {
-                    originalCallback?.let { activity.window.callback = it }
-                    if (!activity.isDestroyed) activity.setContentView(FrameLayout(activity))
-                } finally {
+            try {
+                capture.onMain {
                     try {
-                        fixture?.close()
+                        originalCallback?.let { activity.window.callback = it }
+                        if (!activity.isDestroyed) activity.setContentView(FrameLayout(activity))
                     } finally {
-                        activity.viewModelStore.clear()
-                        activity.finish()
+                        try {
+                            fixture?.close()
+                        } finally {
+                            activity.viewModelStore.clear()
+                            activity.finish()
+                        }
                     }
                 }
+                instrumentation.waitForIdleSync()
+            } finally {
+                attachmentRecovery?.close()
             }
-            instrumentation.waitForIdleSync()
         }
+        if (recovery) {
+            instrumentation.sendStatus(0, Bundle().apply { putString("readerAttachmentCleanup", theme) })
+        }
+    }
+
+    private fun mountFixture(activity: FragmentActivity, content: View) {
+        val frame = FrameLayout(activity).apply {
+            isFocusableInTouchMode = true
+            addView(content, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ))
+            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsetsCompat.CONSUMED
+            }
+        }
+        activity.setContentView(frame)
+        ViewCompat.requestApplyInsets(frame)
+        frame.requestFocus()
+    }
+
+    private fun attachmentRows(root: View): List<NativeSettingsRow> {
+        val attachments = root.findViewById<View>(R.id.attachments_container) ?: return emptyList()
+        return views(attachments).filterIsInstance<NativeSettingsRow>()
+            .filter { it.isShown && it.isLaidOut && it.width > 0 && it.height > 0 }
+            .toList()
+    }
+
+    private fun assertAttachmentWitness(
+        activity: FragmentActivity,
+        fixture: ReaderContentVisualFixtures.Session,
+        info: MessageViewInfo,
+        phase: AttachmentPhase,
+        theme: String,
+    ): JSONObject {
+        val nightMode = if (theme == "dark") Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        check(activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == nightMode)
+        val rows = attachmentRows(fixture.view)
+        val attachments = info.attachments.orEmpty().filterNot { it.inlineAttachment }
+        check(rows.size == attachments.size && fixture.openClicks.isEmpty() && fixture.saveClicks.isEmpty())
+        val sizes = SizeFormatter(activity.resources)
+        val status = activity.getString(MessageReaderR.string.reader_attachment_unavailable)
+        val receipts = JSONArray()
+        for ((row, attachment) in rows.zip(attachments)) {
+            val name = checkNotNull(attachment.displayName)
+            val formattedSize = sizes.formatSize(attachment.size)
+            val buttons = views(row).filterIsInstance<NativeMaterialButtonView>().toList()
+            val bounds = fullyVisibleBounds(row)
+            check(row.titleView.isShown && row.titleView.text.toString() == name && row.detailView.isShown)
+            if (attachment.isUnavailable) {
+                check(row.detailView.text.toString() == status)
+                check(row.valueView.isShown && row.valueView.text.toString() == formattedSize)
+                check(!row.isClickable && !row.isFocusable && buttons.isEmpty())
+                check(row.detailView.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO)
+            } else {
+                check(row.detailView.text.toString() == formattedSize && row.isClickable)
+                val button = buttons.single()
+                check(button.isShown && button.isEnabled)
+                IsolatedVisualDisplay.beforeLocalInput(activity, activity.window.decorView)
+                check(button.performClick() && fixture.saveClicks.lastOrNull() === attachment)
+            }
+            receipts.put(JSONObject()
+                .put("name", name)
+                .put("formattedSize", formattedSize)
+                .put("status", if (attachment.isUnavailable) status else JSONObject.NULL)
+                .put("emptyUri", attachment.internalUri == Uri.EMPTY)
+                .put("unavailable", attachment.isUnavailable)
+                .put("downloaded", attachment.isContentAvailable)
+                .put("actionCount", buttons.size)
+                .put("widthPx", bounds.width())
+                .put("heightPx", bounds.height()))
+        }
+        check(fixture.openClicks.isEmpty() && fixture.saveClicks.size == attachments.count { !it.isUnavailable })
+        return JSONObject()
+            .put("theme", theme)
+            .put("phase", phase.suffix)
+            .put("rows", receipts)
+            .put("isolatedSaveCallbacks", fixture.saveClicks.size)
+            .put("inlineCidResolved", info.attachmentResolver.getAttachmentUriForContentId("fixture-diagram") != null)
+    }
+
+    private fun fullyVisibleBounds(view: View): Rect {
+        val expected = Rect(0, 0, view.width, view.height)
+        val transformed = RectF()
+        var child = view
+        val root = view.rootView
+        // Match Android's coordinate placement through the view tree before comparing against clipping.
+        while (child !== root) {
+            val parent = child.parent as ViewGroup
+            transformed.set(expected)
+            check(child.matrix.mapRect(transformed))
+            transformed.offset((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
+            transformed.roundOut(expected)
+            child = parent
+        }
+        return Rect().also { check(view.getGlobalVisibleRect(it) && it == expected) }
     }
 
     private fun views(root: View): Sequence<View> = sequence {
