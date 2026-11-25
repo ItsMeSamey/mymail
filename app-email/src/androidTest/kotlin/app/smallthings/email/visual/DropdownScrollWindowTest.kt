@@ -108,17 +108,35 @@ class DropdownScrollWindowTest {
                 }.getOrElse { "motionUnavailable=" + it.javaClass.simpleName }
                 return "nearest=$label mounted=" + wheel.childCount + " " + motion
             }
-            fun dragOneRow(wheel: ViewGroup, row: View) {
-                guard()
-                val x = wheel.width * .5f
-                val y = row.translationY + row.height * .5f
-                val down = SystemClock.uptimeMillis()
-                for ((step, action) in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP).withIndex()) {
-                    val localY = if (step == 0) y else y - row.height
-                    check(localY in 0f..wheel.height.toFloat())
-                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, localY, 0)
-                    try { check(wheel.dispatchTouchEvent(event)) } finally { event.recycle() }
+            fun dragOneRow(wheel: ViewGroup, row: View, reportRelease: Boolean): String? {
+                val (x, y, height) = capture.onMain {
+                    guard()
+                    check(row.parent === wheel && wheel.rootView === decor)
+                    Triple(wheel.width * .5f, row.translationY + row.height * .5f, row.height)
                 }
+                var downTime = 0L
+                fun dispatch(action: Int, fraction: Float): String? = capture.onMain {
+                    guard()
+                    check(wheel.isAttachedToWindow && wheel.rootView === decor && wheel.hasWindowFocus())
+                    val now = SystemClock.uptimeMillis()
+                    if (action == MotionEvent.ACTION_DOWN) downTime = now
+                    val localY = y - height * fraction
+                    check(localY in 0f..wheel.height.toFloat())
+                    val event = MotionEvent.obtain(downTime, now, action, x, localY, 0)
+                    try { check(wheel.dispatchTouchEvent(event)) } finally { event.recycle() }
+                    if (reportRelease && action == MotionEvent.ACTION_UP) releaseState(wheel) else null
+                }
+                dispatch(MotionEvent.ACTION_DOWN, 0f)
+                for (step in 1..4) {
+                    SystemClock.sleep(32)
+                    dispatch(MotionEvent.ACTION_MOVE, step / 4f)
+                }
+                // Hold the finger still before release so this interaction measures one row.
+                repeat(4) {
+                    SystemClock.sleep(36)
+                    dispatch(MotionEvent.ACTION_MOVE, 1f)
+                }
+                return dispatch(MotionEvent.ACTION_UP, 1f)
             }
             try {
                 val wheel = open()
@@ -133,10 +151,7 @@ class DropdownScrollWindowTest {
                             .onFailure(failure::addSuppressed)
                         throw failure
                     }
-                    val release = capture.onMain {
-                        dragOneRow(wheel, row)
-                        if (current == 500) releaseState(wheel) else null
-                    }
+                    val release = dragOneRow(wheel, row, reportRelease = current == 500)
                     if (release != null) instrumentation.sendStatus(0, Bundle().apply { putString("emailDropdownRelease", release) })
                     current++
                 }
