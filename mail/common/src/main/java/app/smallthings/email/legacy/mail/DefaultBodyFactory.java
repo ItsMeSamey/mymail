@@ -22,14 +22,16 @@ public class DefaultBodyFactory implements BodyFactory {
             tempBody = new BinaryTempFileBody(contentTransferEncoding);
         }
 
-        OutputStream outputStream = tempBody.getOutputStream();
+        boolean complete = false;
         try {
-            copyData(inputStream, outputStream);
+            try (OutputStream outputStream = tempBody.getOutputStream()) {
+                copyData(inputStream, outputStream);
+            }
+            complete = true;
+            return tempBody;
         } finally {
-            outputStream.close();
+            if (!complete && tempBody.getFile() != null) tempBody.getFile().delete();
         }
-
-        return tempBody;
     }
 
     protected void copyData(InputStream inputStream, OutputStream outputStream) throws IOException {

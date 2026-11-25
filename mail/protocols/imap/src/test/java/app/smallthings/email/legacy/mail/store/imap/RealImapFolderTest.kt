@@ -54,6 +54,7 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoMoreInteractions
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
@@ -74,6 +75,7 @@ class RealImapFolderTest {
     @Before
     fun setUp() {
         Log.logger = TestLogger()
+        whenever(imapConnection.sendCommand(startsWith("UID FETCH "), eq(false))).thenReturn("x")
         tempDirectory = Files.createTempDirectory("RealImapFolderTest").toFile()
         BinaryTempFileBody.setTempDirectory(tempDirectory)
     }
@@ -1104,7 +1106,7 @@ class RealImapFolderTest {
         val folder = createFolder("Folder")
         prepareImapFolderForOpen(OpenMode.READ_ONLY)
         folder.open(OpenMode.READ_ONLY)
-        whenever(imapConnection.readResponse(anyOrNull())).thenReturn(createImapResponse("x OK"))
+        scriptFetch("* 1 FETCH (UID 1 BODY[] {4}\r\ntext)", "x OK")
         val messages = createImapMessages("1")
         val fetchProfile = createFetchProfile(FetchProfile.Item.BODY_SANE)
 
@@ -1118,7 +1120,7 @@ class RealImapFolderTest {
         val folder = createFolder("Folder")
         prepareImapFolderForOpen(OpenMode.READ_ONLY)
         folder.open(OpenMode.READ_ONLY)
-        whenever(imapConnection.readResponse(anyOrNull())).thenReturn(createImapResponse("x OK"))
+        scriptFetch("* 1 FETCH (UID 1 BODY[] {4}\r\ntext)", "x OK")
         val messages = createImapMessages("1")
         val fetchProfile = createFetchProfile(FetchProfile.Item.BODY_SANE)
 
@@ -1132,13 +1134,154 @@ class RealImapFolderTest {
         val folder = createFolder("Folder")
         prepareImapFolderForOpen(OpenMode.READ_ONLY)
         folder.open(OpenMode.READ_ONLY)
-        whenever(imapConnection.readResponse(anyOrNull())).thenReturn(createImapResponse("x OK"))
+        scriptFetch("* 1 FETCH (UID 1 BODY[] {4}\r\ntext)", "x OK")
         val messages = createImapMessages("1")
         val fetchProfile = createFetchProfile(FetchProfile.Item.BODY)
 
         folder.fetch(messages, fetchProfile, null, MAX_DOWNLOAD_SIZE)
 
         verify(imapConnection).sendCommand("UID FETCH 1 (UID BODY.PEEK[])", false)
+    }
+
+    @Test
+    fun rejectedOrMissingFullBodyCannotBeSaved() = runTest {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_ONLY)
+        folder.open(OpenMode.READ_ONLY)
+        val profile = createFetchProfile(FetchProfile.Item.BODY)
+        for (reply in listOf(
+            arrayOf("x OK"),
+            arrayOf("* 1 FETCH (UID 1 FLAGS ())", "x OK"),
+            arrayOf("* 1 FETCH (UID 1 BODY[] NIL)", "x OK"),
+            arrayOf("* 1 FETCH (UID 1 BODY[]<0> {4}\r\ntext)", "x OK"),
+            arrayOf("* 1 FETCH (UID 1 BODY[HEADER] {4}\r\ntext)", "x OK"),
+            arrayOf("* 1 FETCH (UID 2 BODY[] {4}\r\ntext)", "x OK"),
+            arrayOf("x NO"),
+            arrayOf("x BAD"),
+            arrayOf("wrong OK"),
+        )) {
+            scriptFetch(*reply)
+            assertFailure { folder.fetch(listOf(ImapMessage("1")), profile, null, 0) }.isInstanceOf<MessagingException>()
+        }
+    }
+
+    @Test
+    fun fetchBodyWaitsForTaggedSuccessBeforeNotifyingStorage() = runTest {
+        val message = ImapMessage("1").apply { subject = "cached subject" }
+        val raw = "Subject: replacement\r\n\r\nreplacement text"
+        val listener = mock<FetchListener>()
+        for (wire in listOf(
+            arrayOf("* 1 FETCH (UID 1 BODY[] {" + raw.length + "}\r\n" + raw + ")", "x NO"),
+            arrayOf("* 1 FETCH (BODY[] {" + raw.length + "}\r\n" + raw + " UID 1)", "x BAD"),
+            arrayOf("* 1 FETCH (UID 1 BODY[] {" + raw.length + "}\r\n" + raw, "x OK"),
+            arrayOf("* 1 FETCH (UID 1 BODY[] INVALID)", "x OK"),
+        )) {
+            val folder = createFolder("Folder")
+            prepareImapFolderForOpen(OpenMode.READ_ONLY)
+            folder.open(OpenMode.READ_ONLY)
+            scriptFetch(*wire)
+            assertFailure {
+                folder.fetch(listOf(message), createFetchProfile(FetchProfile.Item.BODY), listener, 0)
+            }.isInstanceOf<MessagingException>()
+            assertThat(message.subject).isEqualTo("cached subject")
+            assertThat(tempDirectory.listFiles().orEmpty().size).isEqualTo(0)
+        }
+        verifyNoMoreInteractions(listener)
+    }
+
+    @Test
+    fun bodyBeforeUidAndUnknownUidDoNotCrossAssociateMessages() = runTest {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_ONLY)
+        folder.open(OpenMode.READ_ONLY)
+        val raw = "Subject: expected\r\n\r\nbody"
+        scriptFetch(
+            "* 1 FETCH (UID 3 BODY[] {4}\r\nskip)",
+            "* 2 FETCH (BODY[] {4}\r\nskip UID 4)",
+            "* 3 FETCH (BODY[] {" + raw.length + "}\r\n" + raw + " UID 1)",
+            "x OK",
+        )
+        val message = ImapMessage("1")
+        folder.fetch(listOf(message), createFetchProfile(FetchProfile.Item.BODY), null, 0)
+        assertThat(message.subject).isEqualTo("expected")
+        assertThat(tempDirectory.listFiles().orEmpty().count { it.name.startsWith("imap-fetch") }).isEqualTo(0)
+    }
+
+    @Test
+    fun fetchPartRequiresMatchingUidSectionAndSuccessfulCompletion() {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_ONLY)
+        folder.open(OpenMode.READ_ONLY)
+        val part = createPlainTextPart("1.1")
+        for (lines in listOf(
+            arrayOf("* 1 FETCH (UID 1 BODY[1.1] NIL)", "x OK"),
+            arrayOf("* 1 FETCH (UID 1 BODY[1.2] {4}\r\nskip)", "x OK"),
+            arrayOf("* 1 FETCH (UID 2 BODY[1.1] {4}\r\nskip)", "x OK"),
+            arrayOf("* 1 FETCH (UID 1 BODY[1.1] {4}\r\nskip)", "x BAD"),
+        )) {
+            scriptFetch(*lines)
+            assertFailure { folder.fetchPart(ImapMessage("1"), part, DefaultBodyFactory(), 0) }
+                .isInstanceOf<MessagingException>()
+        }
+        verify(part, never()).body = anyOrNull()
+        scriptFetch("* 1 FETCH (BODY[1.1] {3}\r\nNIL UID 1)", "x OK")
+        folder.fetchPart(ImapMessage("1"), part, DefaultBodyFactory(), 0)
+        val body = argumentCaptor<Body>()
+        verify(part).body = body.capture()
+        assertThat(body.firstValue.inputStream.use { it.readBytes().decodeToString() }).isEqualTo("NIL")
+    }
+
+    @Test
+    fun validQuotedPartBytesAreDistinctFromBareSyntaxAndRejectedFilesAreRemoved() {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_ONLY)
+        folder.open(OpenMode.READ_ONLY)
+        val uid = ImapMessage("1")
+        for (value in listOf(")", "]", "NIL", "<0>", "UID", "FLAGS", "")) {
+            val part = createPlainTextPart("1.1")
+            scriptFetch("* 1 FETCH (BODY[1.1] \"$value\" UID 1)", "x OK")
+            folder.fetchPart(uid, part, DefaultBodyFactory(), 0)
+            val body = argumentCaptor<Body>()
+            verify(part).body = body.capture()
+            assertThat(body.firstValue.inputStream.use { it.readBytes().decodeToString() }).isEqualTo(value)
+        }
+        val part = createPlainTextPart("1.1")
+        scriptFetch("* 1 FETCH (UID 1 BODY[1.1] {4}\r\nskip)", "x NO")
+        assertFailure { folder.fetchPart(uid, part, DefaultBodyFactory(), 0) }.isInstanceOf<MessagingException>()
+        assertThat(tempDirectory.listFiles().orEmpty().size).isEqualTo(0)
+    }
+
+    @Test
+    fun duplicateBodyFramesTransferOnlyTheFinalCandidateAndReleaseUnclaimedFiles() = runTest {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_ONLY)
+        folder.open(OpenMode.READ_ONLY)
+        val profile = createFetchProfile(FetchProfile.Item.BODY)
+        val raw = "Subject: fixture\r\n\r\n"
+        fun frame(uid: String, text: String): String {
+            val body = raw + text
+            return "* 1 FETCH (UID $uid BODY[] {" + body.length + "}\r\n" + body + ")"
+        }
+        scriptFetch(frame("1", "first"), frame("1", "second"), "x OK")
+        val delivered = mutableListOf<String>()
+        val listener = object : FetchListener {
+            override suspend fun onFetchResponse(message: ImapMessage, isFirstResponse: Boolean) {
+                delivered += message.body.inputStream.use { it.readBytes().decodeToString() }
+            }
+        }
+        folder.fetch(listOf(ImapMessage("1")), profile, listener, 0)
+        assertThat(delivered).isEqualTo(listOf("second"))
+        assertThat(tempDirectory.listFiles().orEmpty().size).isEqualTo(0)
+
+        scriptFetch(frame("1", "one"), frame("2", "two"), "x OK")
+        val interrupted = object : FetchListener {
+            override suspend fun onFetchResponse(message: ImapMessage, isFirstResponse: Boolean) {
+                error("Synthetic store failure")
+            }
+        }
+        assertFailure { folder.fetch(listOf(ImapMessage("1"), ImapMessage("2")), profile, interrupted, 0) }
+            .isInstanceOf<IllegalStateException>()
+        assertThat(tempDirectory.listFiles().orEmpty().size).isEqualTo(0)
     }
 
     @Test
@@ -1177,10 +1320,10 @@ class RealImapFolderTest {
         prepareImapFolderForOpen(OpenMode.READ_ONLY)
         folder.open(OpenMode.READ_ONLY)
         val message = createImapMessage("1")
-        val part = createPart("TEXT")
-        whenever(imapConnection.readResponse(anyOrNull())).thenReturn(createImapResponse("x OK"))
+        val part = createPlainTextPart("TEXT")
+        scriptFetch("* 1 FETCH (UID 1 BODY[TEXT] {4}\r\ntext)", "x OK")
 
-        folder.fetchPart(message, part, mock(), 4096)
+        folder.fetchPart(message, part, DefaultBodyFactory(), 4096)
 
         verify(imapConnection).sendCommand("UID FETCH 1 (UID BODY.PEEK[TEXT]<0.4096>)", false)
     }
@@ -1191,10 +1334,10 @@ class RealImapFolderTest {
         prepareImapFolderForOpen(OpenMode.READ_ONLY)
         folder.open(OpenMode.READ_ONLY)
         val message = createImapMessage("1")
-        val part = createPart("1.1")
-        whenever(imapConnection.readResponse(anyOrNull())).thenReturn(createImapResponse("x OK"))
+        val part = createPlainTextPart("1.1")
+        scriptFetch("* 1 FETCH (UID 1 BODY[1.1] {4}\r\ntext)", "x OK")
 
-        folder.fetchPart(message, part, mock(), MAX_DOWNLOAD_SIZE)
+        folder.fetchPart(message, part, DefaultBodyFactory(), MAX_DOWNLOAD_SIZE)
 
         verify(imapConnection).sendCommand("UID FETCH 1 (UID BODY.PEEK[1.1])", false)
     }
@@ -1206,7 +1349,7 @@ class RealImapFolderTest {
         folder.open(OpenMode.READ_ONLY)
         val message = createImapMessage("1")
         val part = createPlainTextPart("1.1")
-        setupSingleFetchResponseToCallback()
+        scriptFetch("* 1 FETCH (UID 1 BODY[1.1] {4}\r\ntext)", "x OK")
 
         folder.fetchPart(message, part, DefaultBodyFactory(), MAX_DOWNLOAD_SIZE)
 
@@ -1793,30 +1936,11 @@ class RealImapFolderTest {
         return part
     }
 
-    private fun setupSingleFetchResponseToCallback() {
-        whenever(imapConnection.readResponse(anyOrNull()))
-            .thenAnswer { invocation ->
-                val callback = invocation.arguments[0] as ImapResponseCallback
-                buildImapFetchResponse(callback)
-            }
-            .thenAnswer { invocation ->
-                val callback = invocation.arguments[0] as ImapResponseCallback
-                ImapResponse.newTaggedResponse(callback, "TAG")
-            }
-    }
-
-    private fun buildImapFetchResponse(callback: ImapResponseCallback): ImapResponse {
-        val response = ImapResponse.newContinuationRequest(callback)
-        response.add("1")
-        response.add("FETCH")
-        val fetchList = ImapList()
-        fetchList.add("UID")
-        fetchList.add("1")
-        fetchList.add("BODY")
-        fetchList.add("1.1")
-        fetchList.add("text")
-        response.add(fetchList)
-        return response
+    private fun scriptFetch(vararg lines: String) {
+        val bytes = lines.joinToString("\r\n", postfix = "\r\n").byteInputStream()
+        val parser = ImapResponseParser(app.smallthings.email.legacy.mail.filter.PeekableInputStream(bytes), FolderNameCodec())
+        doAnswer { call -> parser.readResponse(call.getArgument<ImapResponseCallback?>(0)) }
+            .whenever(imapConnection).readResponse(anyOrNull())
     }
 
     private fun createFolder(

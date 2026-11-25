@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.mail.store.imap
 
 import app.smallthings.email.legacy.mail.Body
+import app.smallthings.email.legacy.mail.DefaultBodyFactory
+import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.BodyFactory
 import app.smallthings.email.legacy.mail.FetchProfile
 import app.smallthings.email.legacy.mail.FolderType
@@ -627,58 +629,45 @@ internal class RealImapFolder(
             try {
                 val commaSeparatedUids = uidWindow.joinToString(",")
                 val command = String.format("UID FETCH %s (%s)", commaSeparatedUids, spaceSeparatedFetchFields)
-                connection!!.sendCommand(command, false)
-
-                var callback: ImapResponseCallback? = null
-                if (fetchProfile.contains(FetchProfile.Item.BODY) ||
-                    fetchProfile.contains(FetchProfile.Item.BODY_SANE)
-                ) {
-                    callback = FetchBodyCallback(messageMap)
-                }
-
-                var response: ImapResponse
-                do {
-                    response = connection!!.readResponse(callback)
-                    if (response.tag == null && ImapResponseParser.equalsIgnoreCase(response[1], "FETCH")) {
-                        val fetchList = response.getKeyedValue("FETCH") as ImapList
-                        val uid = fetchList.getKeyedString("UID")
-
-                        val message = messageMap[uid]
-                        if (message == null) {
-                            if (LegacyMailLib.isDebug()) {
-                                Log.d(TAG, "Received an unexpected message for %s", logId)
-                            }
-                            handleUntaggedResponse(response)
-                            continue
-                        }
-
-                        val literal = handleFetchResponse(message, fetchList)
-                        if (literal != null) {
-                            when (literal) {
-                                is String -> {
-                                    val bodyStream: InputStream = literal.toByteArray().inputStream()
-                                    message.parse(bodyStream)
-                                }
-
-                                is Int -> {
-                                    // All the work was done in FetchBodyCallback.foundLiteral()
-                                }
-
-                                else -> {
-                                    // This shouldn't happen
-                                    throw MessagingException("Got FETCH response with bogus parameters")
-                                }
-                            }
-                        }
-
-                        val isFirstResponse = uid !in processedUids
-                        processedUids.add(uid)
-
-                        listener?.onFetchResponse(message, isFirstResponse)
-                    } else {
-                        handleUntaggedResponse(response)
+                val expected = uidWindow.toSet()
+                val wantsBody = FetchProfile.Item.BODY in fetchProfile || FetchProfile.Item.BODY_SANE in fetchProfile
+                val callback = if (wantsBody) {
+                    val partial = FetchProfile.Item.BODY !in fetchProfile && maxDownloadSize > 0
+                    FetchBodyCallback(expected, "", partial, DefaultBodyFactory()) { input, factory ->
+                        MimeMessage.parseMimeMessage(input, false, factory)
                     }
-                } while (response.tag == null)
+                } else null
+                val received = mutableListOf<ImapMessage>()
+                val bodies = mutableMapOf<String, FetchBodyCallback.Candidate>()
+                callback.use {
+                    readFetchResponses(command, callback) { list ->
+                        val uid = list.getKeyedValue("UID") as? String ?: return@readFetchResponses
+                        if (uid !in expected) return@readFetchResponses
+                        val message = messageMap.getValue(uid)
+                        val literal = handleFetchResponse(message, list)
+                        if (callback == null) {
+                            if (literal is String) message.parse(literal.byteInputStream())
+                            received.add(message)
+                        } else {
+                            val body = callback.bodyFor(list, uid) ?: return@readFetchResponses
+                            bodies[uid] = body
+                        }
+                    }
+                    if (callback != null) {
+                        if (listener == null && !bodies.keys.containsAll(expected)) {
+                            throw MessagingException("Requested message body was unavailable")
+                        }
+                        for ((uid, candidate) in bodies) {
+                            val message = messageMap.getValue(uid)
+                            message.adoptMimeContent(candidate.value as MimeMessage)
+                            listener?.onFetchResponse(message, processedUids.add(uid))
+                            callback.adopt(candidate)
+                        }
+                    }
+                }
+                for (message in received) {
+                    listener?.onFetchResponse(message, processedUids.add(message.uid))
+                }
             } catch (ioe: IOException) {
                 throw ioExceptionHandler(connection, ioe)
             }
@@ -696,64 +685,70 @@ internal class RealImapFolder(
     ) {
         checkOpen()
 
-        val partId = part.serverExtra
+        val partId = part.serverExtra ?: throw MessagingException("Missing message part identifier")
 
-        val fetch = if ("TEXT".equals(partId, ignoreCase = true)) {
-            String.format(Locale.US, "BODY.PEEK[TEXT]<0.%d>", maxDownloadSize)
-        } else {
-            String.format("BODY.PEEK[%s]", partId)
-        }
+        val partial = "TEXT".equals(partId, ignoreCase = true) && maxDownloadSize > 0
+        val fetch = if (partial) "BODY.PEEK[TEXT]<0.$maxDownloadSize>" else "BODY.PEEK[$partId]"
 
         try {
-            val command = String.format("UID FETCH %s (UID %s)", message.uid, fetch)
-            connection!!.sendCommand(command, false)
-
-            val callback: ImapResponseCallback = FetchPartCallback(part, bodyFactory)
-
-            var response: ImapResponse
-            do {
-                response = connection!!.readResponse(callback)
-
-                if (response.tag == null && ImapResponseParser.equalsIgnoreCase(response[1], "FETCH")) {
-                    val fetchList = response.getKeyedValue("FETCH") as ImapList
-                    val uid = fetchList.getKeyedString("UID")
-                    if (message.uid != uid) {
-                        if (LegacyMailLib.isDebug()) {
-                            Log.d(TAG, "Received an unexpected message part for %s", logId)
-                        }
-                        handleUntaggedResponse(response)
-                        continue
+            val command = "UID FETCH ${message.uid} (UID $fetch)"
+            val callback = FetchBodyCallback(setOf(message.uid), partId, partial, bodyFactory) { input, factory ->
+                val encoding = part.getHeader(MimeHeader.HEADER_CONTENT_TRANSFER_ENCODING).firstOrNull()
+                val type = part.getHeader(MimeHeader.HEADER_CONTENT_TYPE).firstOrNull()
+                factory.createBody(encoding, type, input)
+            }
+            var fetched: FetchBodyCallback.Candidate? = null
+            callback.use {
+                readFetchResponses(command, callback) { list ->
+                    val uid = list.getKeyedValue("UID") as? String ?: return@readFetchResponses
+                    if (uid == message.uid) {
+                        val result = callback.bodyFor(list, uid)
+                        if (result != null) fetched = result
                     }
-
-                    val literal = handleFetchResponse(message, fetchList)
-                    if (literal != null) {
-                        when (literal) {
-                            is Body -> {
-                                // Most of the work was done in FetchAttachmentCallback.foundLiteral()
-                                MimeMessageHelper.setBody(part, literal as Body?)
-                            }
-
-                            is String -> {
-                                val bodyStream: InputStream = literal.toByteArray().inputStream()
-                                val contentTransferEncoding =
-                                    part.getHeader(MimeHeader.HEADER_CONTENT_TRANSFER_ENCODING)[0]
-                                val contentType = part.getHeader(MimeHeader.HEADER_CONTENT_TYPE)[0]
-                                val body = bodyFactory.createBody(contentTransferEncoding, contentType, bodyStream)
-                                MimeMessageHelper.setBody(part, body)
-                            }
-
-                            else -> {
-                                // This shouldn't happen
-                                throw MessagingException("Got FETCH response with bogus parameters")
-                            }
-                        }
-                    }
-                } else {
-                    handleUntaggedResponse(response)
                 }
-            } while (response.tag == null)
+                val candidate = fetched ?: throw MessagingException("Requested message part was unavailable")
+                MimeMessageHelper.setBody(part, candidate.value as Body)
+                callback.adopt(candidate)
+            }
         } catch (ioe: IOException) {
             throw ioExceptionHandler(connection, ioe)
+        }
+    }
+
+    private inline fun readFetchResponses(command: String, callback: FetchBodyCallback?, onFetch: (ImapList) -> Unit) {
+        val current = checkNotNull(connection)
+        val tag = current.sendCommand(command, false)
+        var completed = false
+        try {
+            while (true) {
+                val response = current.readResponse(callback)
+                if (response.isTagged) {
+                    if (response.tag != tag) throw IOException("Unexpected FETCH response tag")
+                    completed = true
+                    if (!ImapResponseParser.equalsIgnoreCase(response.firstOrNull(), "OK")) {
+                        throw MessagingException("IMAP FETCH was rejected")
+                    }
+                    return
+                }
+                if (response.isContinuationRequested || ImapResponseParser.equalsIgnoreCase(response.firstOrNull(), "BYE")) {
+                    throw IOException("Unexpected response during FETCH")
+                }
+                val data = response.getKeyedValue("FETCH") as? ImapList
+                if (data == null) {
+                    handleUntaggedResponse(response)
+                } else {
+                    if (response.size != 3 || !response.isLong(0) || response.getLong(0) <= 0) {
+                        throw IOException("Invalid IMAP FETCH response")
+                    }
+                    onFetch(data)
+                    callback?.finishResponse()
+                }
+            }
+        } catch (e: ImapResponseParserException) {
+            throw IOException("Unable to parse FETCH response", e)
+        } finally {
+            // A failed callback or mismatched tag leaves unread bytes belonging to this command.
+            if (!completed) current.close()
         }
     }
 
