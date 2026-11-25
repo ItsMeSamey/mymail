@@ -1130,4 +1130,7 @@ You can keep this message and use it as a backup for your secret key. If you wan
     <string name="compose_recovery_acknowledge">Acknowledge</string>
     <string name="compose_recovery_retire">End attempt</string>
     <string name="compose_recovery_unavailable">Could not check the previous send attempt. Try again.</string>
+    <string name="compose_source_unavailable">Original message unavailable</string>
+    <string name="compose_source_recovery_details">Retry loading the original, or keep your subject and text in a new message. Starting a new message removes the original quote, forwarded attachments, and To and Cc addresses. Choose a recipient before sending or saving.</string>
+    <string name="compose_continue_as_new">Continue as new message</string>
 </resources>

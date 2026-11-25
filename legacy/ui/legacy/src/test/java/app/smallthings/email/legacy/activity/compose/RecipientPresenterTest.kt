@@ -6,6 +6,7 @@ import androidx.loader.content.Loader
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
@@ -33,7 +34,6 @@ import app.smallthings.email.legacy.view.RecipientSelectView.RecipientCryptoStat
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.testing.RobolectricPendingWorkRule
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.koin.test.inject
@@ -97,38 +97,90 @@ class RecipientPresenterTest : LegacyMailRobolectricTest() {
             autocryptStatusInteractor,
             replyToParser,
             autocryptDraftStateHeaderParser,
-            alwaysBccLoaderFactory = { _, _ -> mock<RecipientLoader>().also(alwaysBccLoaders::add) },
+            recipientMetadataLoaderFactory = { _, _ -> mock<RecipientLoader>().also(alwaysBccLoaders::add) },
         )
 
     @Test
-    @Ignore("It looks like the support version of AsyncTaskLoader handles background tasks differently")
-    fun testInitFromReplyToMessage() {
-        val message = mock<Message>()
-        stubbing(replyToParser) {
-            on { getRecipientsToReplyTo(message, account) } doReturn ReplyToAddresses(arrayOf(TO_ADDRESS))
-        }
-
-        recipientPresenter.initFromReplyToMessage(message, false)
-        pendingWork.runNextTask()
-
-        verify(recipientMvpView).addRecipients(eq(RecipientType.TO), eq(Recipient(TO_ADDRESS)))
+    fun replyIncludesParsedToAlongsideDefaultBccBeforeMetadata() {
+        checkReplyMembership(replyAll = false)
     }
 
     @Test
-    @Ignore("It looks like the support version of AsyncTaskLoader handles background tasks differently")
-    fun testInitFromReplyToAllMessage() {
-        val message = mock<Message>()
-        val replyToAddresses = ReplyToAddresses(listOf(TO_ADDRESS), listOf(CC_ADDRESS))
-        stubbing(replyToParser) {
-            on { getRecipientsToReplyAllTo(message, account) } doReturn replyToAddresses
+    fun replyAllIncludesParsedToAndCcBeforeMetadataAndLateResultsCannotRestoreRemovedTokens() {
+        checkReplyMembership(replyAll = true)
+    }
+
+    private fun checkReplyMembership(replyAll: Boolean) {
+        val to = mutableListOf<Recipient>()
+        val cc = mutableListOf<Recipient>()
+        trackReplyTokens(to, cc)
+        trackBccTokens()
+        val automatic = Address("archive@example.invalid")
+        stubbing(account) {
+            on { alwaysBcc } doReturn automatic.address
+            on { openPgpProvider } doReturn CRYPTO_PROVIDER
         }
+        val message = mock<Message>()
+        stubbing(replyToParser) {
+            on { getRecipientsToReplyTo(message, account) } doReturn ReplyToAddresses(arrayOf(TO_ADDRESS))
+            on { getRecipientsToReplyAllTo(message, account) } doReturn ReplyToAddresses(listOf(TO_ADDRESS), listOf(CC_ADDRESS))
+        }
+        recipientPresenter.startAlwaysBccLookup()
+        recipientPresenter.initFromReplyToMessage(message, replyAll)
+        val loader = alwaysBccLoaders.last()
+        val callback = lookupCallback(loader)
+        assertThat(recipientPresenter.checkRecipientsOkForSending()).isFalse()
+        val builder = mock<app.smallthings.email.legacy.message.SimpleMessageBuilder>(defaultAnswer = org.mockito.Mockito.CALLS_REAL_METHODS)
+        recipientPresenter.builderSetProperties(builder)
+        fun addresses(field: String) =
+            org.robolectric.util.ReflectionHelpers.getField<Array<Address>>(builder, field).toList()
+        assertThat(addresses("to")).isEqualTo(listOf(TO_ADDRESS))
+        assertThat(addresses("cc")).isEqualTo(if (replyAll) listOf(CC_ADDRESS) else emptyList())
+        assertThat(addresses("bcc")).isEqualTo(listOf(automatic))
 
-        recipientPresenter.initFromReplyToMessage(message, true)
-        pendingWork.runNextTask()
-        pendingWork.runNextTask()
+        if (replyAll) {
+            to.single().address = Address("changed@example.invalid")
+            cc.clear()
+            recipientPresenter.onCcTokenRemoved()
+        }
+        callback.onLoadComplete(loader, listOf(trustedRecipient(TO_ADDRESS), trustedRecipient(CC_ADDRESS)))
+        if (replyAll) {
+            assertThat(to.single().cryptoStatus).isNotEqualTo(RecipientCryptoStatus.AVAILABLE_TRUSTED)
+        } else {
+            assertThat(to.single().cryptoStatus).isEqualTo(RecipientCryptoStatus.AVAILABLE_TRUSTED)
+        }
+        assertThat(cc.isEmpty()).isTrue()
+    }
 
-        verify(recipientMvpView).addRecipients(eq(RecipientType.TO), eq(Recipient(TO_ADDRESS)))
-        verify(recipientMvpView).addRecipients(eq(RecipientType.CC), eq(Recipient(CC_ADDRESS)))
+    @Test
+    fun invalidReplyTokenBlocksUntilItIsCorrectedEvenWithDefaultBcc() {
+        val to = mutableListOf<Recipient>()
+        trackReplyTokens(to, mutableListOf())
+        val bcc = trackBccTokens()
+        bcc += Recipient(Address("archive@example.invalid"))
+        val message = mock<Message>()
+        stubbing(replyToParser) {
+            on { getRecipientsToReplyTo(message, account) } doReturn ReplyToAddresses(arrayOf(Address("é@example.invalid")))
+        }
+        recipientPresenter.initFromReplyToMessage(message, false)
+        assertThat(recipientPresenter.checkRecipientsOkForSending()).isTrue()
+        verify(recipientMvpView).showToUncompletedError()
+        to.single().address = Address("author@[192.0.2.1]")
+        assertThat(recipientPresenter.checkRecipientsOkForSending()).isFalse()
+    }
+
+    private fun trackReplyTokens(to: MutableList<Recipient>, cc: MutableList<Recipient>) {
+        stubbing(recipientMvpView) {
+            on { toRecipients } doAnswer { to.toList() }
+            on { ccRecipients } doAnswer { cc.toList() }
+            on { toAddresses } doAnswer { to.map { it.address } }
+            on { ccAddresses } doAnswer { cc.map { it.address } }
+            on { silentlyAddRecipients(any(), anyVararg<Recipient>()) } doAnswer { invocation ->
+                val tokens = if (invocation.getArgument<RecipientType>(0) == RecipientType.TO) to else cc
+                tokens.addAll(invocation.arguments.filterIsInstance<Recipient>())
+                Unit
+            }
+        }
     }
 
     @Test

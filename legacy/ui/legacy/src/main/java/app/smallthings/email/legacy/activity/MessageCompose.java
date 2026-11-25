@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.activity;
 
 
 import java.io.File;
+import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet;
+import app.smallthings.email.legacy.view.RecipientSelectView;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -286,6 +288,27 @@ public class MessageCompose extends BaseActivity implements
      * have already been added from the restore of the view state.
      */
     private boolean relatedMessageProcessed = false;
+    private boolean sourceFailed;
+    private boolean continuedWithoutSource;
+    private NativeLegacyDialogSheet sourceRecovery;
+
+    private boolean isReply() {
+        return action == Action.REPLY || action == Action.REPLY_ALL;
+    }
+
+    private boolean requiresMessageSource() {
+        return isReply() || action == Action.FORWARD || action == Action.FORWARD_AS_ATTACHMENT;
+    }
+
+    private boolean sourcePending(boolean interactive) {
+        if (!requiresMessageSource() || relatedMessageProcessed) return false;
+        if (interactive) {
+            if (sourceFailed) showSourceRecovery();
+            else Toast.makeText(this, R.string.status_loading_more, Toast.LENGTH_SHORT).show();
+        }
+        return true;
+    }
+
     private MessageLoaderCallbacks messageLoaderCallbacks;
     private MessageViewInfo currentMessageViewInfo;
 
@@ -368,7 +391,11 @@ public class MessageCompose extends BaseActivity implements
         setProgressBarIndeterminateVisibility(false);
 
         final Intent intent = getIntent();
-
+        if (savedInstanceState != null && savedInstanceState.getBoolean("continuedWithoutSource")) {
+            continuedWithoutSource = true;
+            intent.setAction(ACTION_COMPOSE).removeExtra(EXTRA_MESSAGE_REFERENCE);
+            intent.putExtra(EXTRA_ACCOUNT, savedInstanceState.getString(STATE_COMPOSE_ACCOUNT));
+        }
         fetchAccount(intent);
         if (savedInstanceState != null && savedInstanceState.containsKey(STATE_COMPOSE_ACCOUNT)) {
             AccountId restored = AccountIdFactory.INSTANCE.of(savedInstanceState.getString(STATE_COMPOSE_ACCOUNT));
@@ -567,6 +594,12 @@ public class MessageCompose extends BaseActivity implements
             }
         }
 
+        if (savedInstanceState != null && requiresMessageSource()) {
+            // Older Activities could mark a source processed before its recipient loaders finished.
+            sourceFailed = savedInstanceState.getBoolean("composeSourceFailed") ||
+                    (relatedMessageProcessed && !savedInstanceState.containsKey("composeSourceFailed"));
+            if (sourceFailed) relatedMessageProcessed = false;
+        }
         if (identity == null) {
             identity = account.getIdentity(0);
         }
@@ -604,21 +637,7 @@ public class MessageCompose extends BaseActivity implements
         if (!relatedMessageProcessed) {
             if (action == Action.REPLY || action == Action.REPLY_ALL ||
                     action == Action.FORWARD || action == Action.FORWARD_AS_ATTACHMENT) {
-                messageLoaderHelper = messageLoaderHelperFactory.createForMessageCompose(this,
-                        getSupportLoaderManager(), getSupportFragmentManager(), messageLoaderCallbacks);
-                internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_ON);
-
-                if (action == Action.FORWARD_AS_ATTACHMENT) {
-                    messageLoaderHelper.asyncStartOrResumeLoadingMessageMetadata(relatedMessageReference);
-                } else {
-                    Parcelable cachedDecryptionResult = IntentCompat.getParcelableExtra(
-                        intent,
-                        EXTRA_MESSAGE_DECRYPTION_RESULT,
-                        Parcelable.class
-                    );
-                    messageLoaderHelper.asyncStartOrResumeLoadingMessage(
-                            relatedMessageReference, cachedDecryptionResult);
-                }
+                if (!sourceFailed) startSourceLoad(intent);
             }
         }
 
@@ -715,6 +734,90 @@ public class MessageCompose extends BaseActivity implements
         internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_ON);
         messageLoaderHelper.asyncStartOrResumeLoadingMessage(
                 relatedMessageReference, cachedDecryptionResult, true);
+    }
+
+    private void startSourceLoad(Intent intent) {
+        messageLoaderHelper = messageLoaderHelperFactory.createForMessageCompose(this,
+                getSupportLoaderManager(), getSupportFragmentManager(), messageLoaderCallbacks);
+        internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_ON);
+
+        if (action == Action.FORWARD_AS_ATTACHMENT) {
+            messageLoaderHelper.asyncStartOrResumeLoadingMessageMetadata(relatedMessageReference);
+        } else {
+            Parcelable cachedDecryptionResult = IntentCompat.getParcelableExtra(
+                intent,
+                EXTRA_MESSAGE_DECRYPTION_RESULT,
+                Parcelable.class
+            );
+            messageLoaderHelper.asyncStartOrResumeLoadingMessage(
+                    relatedMessageReference, cachedDecryptionResult);
+        }
+    }
+
+    private void closeSourceRecovery() {
+        NativeLegacyDialogSheet sheet = sourceRecovery;
+        sourceRecovery = null;
+        if (sheet != null) {
+            sheet.getDialog().dismiss();
+            sheet.close();
+        }
+    }
+
+    private void showSourceRecovery() {
+        if (sourceRecovery != null || isFinishing() || isDestroyed()) return;
+        sourceRecovery = NativeLegacyDialogSheet.confirmation(getWindow().getDecorView(),
+                getString(R.string.compose_source_unavailable), getString(R.string.compose_source_recovery_details),
+                getString(R.string.messageview_decrypt_retry), getString(R.string.compose_continue_as_new), this::resolveSourceRecovery, this::closeSourceRecovery);
+        sourceRecovery.getDialog().show();
+        sourceRecovery.setOwnerResumed(true);
+    }
+
+    private void resolveSourceRecovery(int which) {
+        if (sourceRecovery == null) return;
+        closeSourceRecovery();
+        if (!sourceFailed || !requiresMessageSource() || isFinishing() || isDestroyed()) return;
+        if (messageLoaderHelper != null) {
+            messageLoaderHelper.retireFailedComposeSource();
+            messageLoaderHelper = null;
+        }
+        if (which == android.content.DialogInterface.BUTTON_POSITIVE) {
+            sourceFailed = false;
+            startSourceLoad(getIntent());
+        } else if (which == android.content.DialogInterface.BUTTON_NEGATIVE) {
+            continueWithoutSource();
+        }
+    }
+
+    private void continueWithoutSource() {
+        attachmentPresenter.attachmentProgressDialogCancelled();
+        continuedWithoutSource = true;
+        action = Action.COMPOSE;
+        relatedMessageReference = null;
+        relatedFlag = null;
+        repliedToMessageId = null;
+        referencedMessageIds = null;
+        currentMessageViewInfo = null;
+        relatedMessageProcessed = true;
+        sourceFailed = false;
+        getIntent().setAction(ACTION_COMPOSE).removeExtra(EXTRA_MESSAGE_REFERENCE);
+        getIntent().putExtra(EXTRA_ACCOUNT, account.getId().toString());
+        for (int fieldId : new int[]{R.id.to, R.id.cc}) {
+            RecipientSelectView field = findViewById(fieldId);
+            for (RecipientSelectView.Recipient recipient : new ArrayList<>(field.getObjects())) {
+                field.removeObjectSync(recipient);
+            }
+        }
+        recipientPresenter.requireExplicitDestination();
+        QuotedMessageMvpView quote = new QuotedMessageMvpView(this);
+        quote.setQuotedText("");
+        quotedMessagePresenter = new QuotedMessagePresenter(this, quote, account);
+        quotedMessagePresenter.showOrHideQuotedText(QuotedTextMode.NONE);
+        for (app.smallthings.email.legacy.activity.misc.Attachment part : attachmentPresenter.createAttachmentList()) {
+            if (part.isInternalAttachment()) attachmentPresenter.onClickRemoveAttachment(part.uri);
+        }
+        changesMadeSinceLastSave = true;
+        updateMessageFormat();
+        invalidateOptionsMenu();
     }
 
     private boolean isDraftInitializationPending() {
@@ -867,6 +970,7 @@ public class MessageCompose extends BaseActivity implements
     @Override
     public void onPause() {
         super.onPause();
+        closeSourceRecovery();
         if (recovery != null) recovery.close();
         cancelComposerUiInput();
         messagingController.removeListener(messagingListener);
@@ -893,6 +997,8 @@ public class MessageCompose extends BaseActivity implements
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putBoolean("composeSourceFailed", sourceFailed);
+        outState.putBoolean("continuedWithoutSource", continuedWithoutSource);
         outState.putString("composeSession", composerSession);
         outState.putString("composeAction", composerAction);
         outState.putString("composeDraftRevision", draftRevision);
@@ -1044,7 +1150,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void checkToSendMessage() {
-        if (hasPendingWrite() || isDraftInitializationPending()) {
+        if (hasPendingWrite() || isDraftInitializationPending() || sourcePending(true)) {
             return;
         }
         if (subjectView.getText().length() == 0 && !alreadyNotifiedUserOfEmptySubject) {
@@ -1072,6 +1178,7 @@ public class MessageCompose extends BaseActivity implements
         if (hasPendingWrite() || isDraftInitializationPending()) {
             return;
         }
+        if (sourcePending(true) || recipientPresenter.hasUnresolvedDraftRecipients(action == Action.REPLY || action == Action.REPLY_ALL, true)) return;
         if (!account.hasDraftsFolder()) {
             Toast.makeText(this, R.string.compose_error_no_draft_folder, Toast.LENGTH_SHORT).show();
             return;
@@ -1107,7 +1214,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void performSaveAfterChecks() {
-        if (hasPendingWrite()) return;
+        if (hasPendingWrite() || sourcePending(false) || recipientPresenter.hasUnresolvedDraftRecipients(action == Action.REPLY || action == Action.REPLY_ALL, false)) return;
         currentMessageBuilder = createMessageBuilder(true);
         if (currentMessageBuilder != null) {
             setProgressBarIndeterminateVisibility(true);
@@ -1126,6 +1233,7 @@ public class MessageCompose extends BaseActivity implements
         }
         if (hasPendingWrite()) return;
 
+        if (sourcePending(true) || recipientPresenter.hasUnresolvedRecipients(true)) return;
         if (confirmedAccountUuid != null && !account.getId().toString().equals(confirmedAccountUuid)) return;
         AccountId expected = account.getId();
         recovery.check(expected, composerAction, draftMessageId, composerSession, () -> account != null && expected.equals(account.getId()) &&
@@ -1134,6 +1242,7 @@ public class MessageCompose extends BaseActivity implements
 
     private void beginCheckedSend(String confirmedAccountUuid) {
         if (hasPendingWrite() || account == null || isDraftInitializationPending()) return;
+        if (sourcePending(true) || recipientPresenter.hasUnresolvedRecipients(true)) return;
         if (confirmedAccountUuid != null && !account.getId().toString().equals(confirmedAccountUuid)) return;
 
         if (confirmedAccountUuid == null && account.isUploadSentMessages() && !account.hasSentFolder()) {
@@ -1682,6 +1791,7 @@ public class MessageCompose extends BaseActivity implements
      *         The source message used to populate the various text fields.
      */
     private boolean processSourceMessage(MessageViewInfo messageViewInfo) {
+        boolean keepSourceEdits = requiresMessageSource() && changesMadeSinceLastSave && draftIsNotEmpty();
         try {
             switch (action) {
                 case REPLY:
@@ -1712,6 +1822,11 @@ public class MessageCompose extends BaseActivity implements
              * the source message. Log it as an error, though.
              */
             Log.e(TAG, e, "Error while processing source message: ");
+            if (requiresMessageSource()) {
+                sourceFailed = true;
+                Toast.makeText(this, R.string.status_invalid_id_error, Toast.LENGTH_SHORT).show();
+                return false;
+            }
             if (action == Action.EDIT_DRAFT) {
                 failInitialDraftLoad();
                 return false;
@@ -1719,7 +1834,9 @@ public class MessageCompose extends BaseActivity implements
         }
 
         relatedMessageProcessed = true;
-        changesMadeSinceLastSave = false;
+        sourceFailed = false;
+        closeSourceRecovery();
+        changesMadeSinceLastSave = keepSourceEdits;
         updateMessageFormat();
         return true;
     }
@@ -1727,7 +1844,7 @@ public class MessageCompose extends BaseActivity implements
     private void processMessageToReplyTo(MessageViewInfo messageViewInfo) throws MessagingException {
         Message message = messageViewInfo.message;
 
-        if (messageViewInfo.subject != null) {
+        if (subjectView.length() == 0 && messageViewInfo.subject != null) {
             final String subject = PREFIX.matcher(messageViewInfo.subject).replaceFirst("");
 
             if (!subject.toLowerCase(Locale.US).startsWith("re:")) {
@@ -1735,8 +1852,6 @@ public class MessageCompose extends BaseActivity implements
             } else {
                 subjectView.setText(subject);
             }
-        } else {
-            subjectView.setText("");
         }
 
         /*
@@ -1773,10 +1888,12 @@ public class MessageCompose extends BaseActivity implements
         Message message = messageViewInfo.message;
 
         String subject = messageViewInfo.subject;
-        if (subject != null && !subject.toLowerCase(Locale.US).startsWith("fwd:")) {
-            subjectView.setText("Fwd: " + subject);
-        } else {
-            subjectView.setText(subject);
+        if (subjectView.length() == 0) {
+            if (subject != null && !subject.toLowerCase(Locale.US).startsWith("fwd:")) {
+                subjectView.setText("Fwd: " + subject);
+            } else {
+                subjectView.setText(subject);
+            }
         }
 
         // "Be Like Email" - on forwarded messages, set the message ID
@@ -2365,6 +2482,7 @@ public class MessageCompose extends BaseActivity implements
             if (failInitialDraftLoad()) {
                 return;
             }
+            if (requiresMessageSource() && !relatedMessageProcessed) sourceFailed = true;
             internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_OFF);
             Toast.makeText(MessageCompose.this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
         }
@@ -2405,6 +2523,7 @@ public class MessageCompose extends BaseActivity implements
             if (failInitialDraftLoad()) {
                 return;
             }
+            if (requiresMessageSource() && !relatedMessageProcessed) sourceFailed = true;
             internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_OFF);
             Toast.makeText(MessageCompose.this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
         }
@@ -2435,6 +2554,7 @@ public class MessageCompose extends BaseActivity implements
                     if (failInitialDraftLoad()) {
                         return;
                     }
+                    if (requiresMessageSource() && !relatedMessageProcessed) sourceFailed = true;
                     Toast.makeText(MessageCompose.this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
                     attachmentPresenter.onCompleteMessageDownloadFailed();
                 }
@@ -2450,6 +2570,7 @@ public class MessageCompose extends BaseActivity implements
                     if (failInitialDraftLoad()) {
                         return;
                     }
+                    if (requiresMessageSource() && !relatedMessageProcessed) sourceFailed = true;
                     Toast.makeText(MessageCompose.this, R.string.status_network_error, Toast.LENGTH_LONG).show();
                     attachmentPresenter.onCompleteMessageDownloadFailed();
                 }

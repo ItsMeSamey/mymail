@@ -609,6 +609,190 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun legacyProcessedForwardAsAttachmentRequiresRecoveryAndRetriesMetadataOnly() {
+        scheduleRecoveryOnTestWorker()
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_FORWARD_AS_ATTACHMENT)
+            .putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, reference.toIdentityString())
+        val first = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+        body(first.get()).setText("retain on recovery")
+        val state = Bundle()
+        first.pause().saveInstanceState(state).stop().destroy()
+        state.remove("composeSourceFailed")
+        state.putBoolean("app.smallthings.email.legacy.activity.MessageCompose.stateKeySourceMessageProced", true)
+        val restored = Robolectric.buildActivity(MessageCompose::class.java, intent)
+            .create(state).start().restoreInstanceState(state).postCreate(state).resume().visible()
+        try {
+            val activity = restored.get()
+            activity.performSendAfterChecks()
+            drainTasks()
+            assertNoWrites()
+            assertTrue(requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()).isShowing)
+            assertEquals("retain on recovery", body(activity).text.toString())
+            ReflectionHelpers.callInstanceMethod<Unit>(activity, "resolveSourceRecovery",
+                ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType!!, android.content.DialogInterface.BUTTON_POSITIVE))
+            assertTrue(ReflectionHelpers.getField<Boolean>(sessions.last().helper, "onlyLoadMetadata"))
+            sessions.last().local(null)
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            drainTasks()
+            assertTrue(requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()).isShowing)
+            assertNoWrites()
+        } finally {
+            restored.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun ordinaryDraftCanSaveACorrectableAddressWhileSendIsBlocked() {
+        scheduleRecoveryOnTestWorker()
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_COMPOSE)
+            .putExtra(MessageCompose.EXTRA_ACCOUNT, accountId.toString())
+        val controller = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+        try {
+            val activity = controller.get()
+            body(activity).setText("keep this draft")
+            val to = activity.findViewById<app.smallthings.email.legacy.view.RecipientSelectView>(R.id.to)
+            to.addRecipients(app.smallthings.email.legacy.view.RecipientSelectView.Recipient(
+                app.smallthings.email.legacy.mail.Address("é@example.invalid")))
+            activity.performSendAfterChecks()
+            drainTasks()
+            assertNoWrites()
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            drainTasks()
+            val saved = argumentCaptor<Message>()
+            verify(mail).saveComposerDraft(eq(accountId), saved.capture(), isNull(), isNull(), any())
+            assertEquals(listOf("é@example.invalid"), saved.firstValue.getRecipients(Message.RecipientType.TO).map { it.address })
+            verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun failedForwardRequiresARecoveryChoiceAndNeverSendsFromTheChoice() {
+        scheduleRecoveryOnTestWorker()
+        whenever(accounts.findById(accountId)).thenReturn(account.copy(alwaysBcc = "archive@example.invalid"))
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_FORWARD)
+            .putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, reference.toIdentityString())
+        val controller = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+        try {
+            val activity = controller.get()
+            val subject = activity.findViewById<EditText>(R.id.subject)
+            subject.setText("my notes")
+            body(activity).setText("keep this text")
+            activity.performSendAfterChecks()
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            drainTasks()
+            assertNoWrites()
+            val retired = sessions.single()
+            retired.local(complete())
+            retired.activityCallbacks.onMessageViewInfoLoadFailed(viewInfo("original"))
+            fun requestRecovery() {
+                activity.performSendAfterChecks()
+                drainTasks()
+                assertTrue(requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()).isShowing)
+            }
+            fun choose(button: Int) {
+                ReflectionHelpers.callInstanceMethod<Unit>(activity, "resolveSourceRecovery",
+                    ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType!!, button))
+                drainTasks()
+            }
+
+            requestRecovery()
+            requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()).onBackPressed()
+            drainTasks()
+            assertNoWrites()
+            requestRecovery()
+            choose(android.content.DialogInterface.BUTTON_POSITIVE)
+            assertEquals(2, sessions.size)
+            retired.decoded(viewInfo("old callback must be ignored"))
+            activity.performSendAfterChecks()
+            assertNoWrites()
+            sessions.last().local(null)
+            requestRecovery()
+            choose(android.content.DialogInterface.BUTTON_NEGATIVE)
+            assertEquals(MessageCompose.ACTION_COMPOSE, activity.intent.action)
+            assertFalse(activity.intent.hasExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE))
+            assertEquals("my notes", subject.text.toString())
+            assertEquals("keep this text", body(activity).text.toString())
+            activity.performSendAfterChecks()
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            drainTasks()
+            assertNoWrites()
+
+            controller.recreate()
+            val restored = controller.get()
+            restored.performSendAfterChecks()
+            drainTasks()
+            assertNoWrites()
+            val to = restored.findViewById<app.smallthings.email.legacy.view.RecipientSelectView>(R.id.to)
+            to.addRecipients(app.smallthings.email.legacy.view.RecipientSelectView.Recipient(
+                app.smallthings.email.legacy.mail.Address("chosen@example.invalid")))
+            restored.onOptionsItemSelected(menuItem(R.id.save))
+            drainTasks()
+            val saved = argumentCaptor<Message>()
+            verify(mail).saveComposerDraft(eq(accountId), saved.capture(), isNull(), isNull(), any())
+            assertEquals("my notes", saved.firstValue.subject)
+            assertEquals(listOf("chosen@example.invalid"), saved.firstValue.getRecipients(Message.RecipientType.TO).map { it.address })
+            assertTrue(saved.firstValue.getHeader("In-Reply-To").isEmpty())
+            assertTrue(saved.firstValue.getHeader("References").isEmpty())
+            verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun delayedReplyAllSourceCannotSendOrSaveDefaultBccAloneAndKeepsTypedEditsAcrossRotation() {
+        scheduleRecoveryOnTestWorker()
+        whenever(accounts.findById(accountId)).thenReturn(account.copy(alwaysBcc = "archive@example.invalid"))
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_REPLY_ALL)
+            .putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, reference.toIdentityString())
+        val controller = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+        try {
+            val activity = controller.get()
+            body(activity).setText("typed before source")
+            activity.findViewById<EditText>(R.id.subject).setText("my own subject")
+            activity.performSendAfterChecks()
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            controller.recreate()
+            val current = controller.get()
+            current.performSendAfterChecks()
+            drainTasks()
+            assertFalse(current.isFinishing)
+            assertNoWrites()
+            verify(mail, never()).prepareComposerSend(any(), any(), any(), anyOrNull(), anyOrNull())
+
+            val info = viewInfo("source body")
+            (info.message as MimeMessage).apply {
+                setHeader("From", "Sender <sender@example.invalid>")
+                setHeader("To", identity.email)
+                setHeader("Cc", "copy@example.invalid")
+            }
+            sessions.last().local(complete())
+            sessions.last().decoded(info)
+            assertEquals("typed before source", body(current).text.toString())
+            assertEquals("my own subject", current.findViewById<EditText>(R.id.subject).text.toString())
+            assertNoWrites()
+
+            whenever(mail.queueComposerSend(eq(accountId), any(), any(), any(), isNull())).thenReturn(true)
+            current.performSendAfterChecks()
+            drainTasks()
+            val queued = argumentCaptor<Message>()
+            verify(mail).queueComposerSend(eq(accountId), any(), any(), queued.capture(), isNull())
+            assertEquals(listOf("sender@example.invalid"), queued.firstValue.getRecipients(Message.RecipientType.TO).map { it.address })
+            assertEquals(listOf("copy@example.invalid"), queued.firstValue.getRecipients(Message.RecipientType.CC).map { it.address })
+            assertEquals(listOf("archive@example.invalid"), queued.firstValue.getRecipients(Message.RecipientType.BCC).map { it.address })
+            assertTrue(current.isFinishing)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun failedOutboxWriteKeepsEditedDraftAndDoesNotMarkItReplied() {
         scheduleRecoveryOnTestWorker()
         val controller = start()
