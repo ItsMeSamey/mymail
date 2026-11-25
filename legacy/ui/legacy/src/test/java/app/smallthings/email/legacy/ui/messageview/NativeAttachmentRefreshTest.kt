@@ -35,6 +35,7 @@ import org.junit.Test
 import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -231,6 +232,35 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     }
 
     @Test
+    fun `reordered cards use the first exact current attachment and skip unmatched emissions`() {
+        val selectedPart = EquivalentMimePart()
+        val otherPart = EquivalentMimePart()
+        val retired = attachment(part = EquivalentMimePart())
+        bind(listOf(retired))
+        reset()
+
+        val first = attachment(part = selectedPart)
+        val exactDuplicate = attachment(part = selectedPart)
+        val differentPart = attachment(part = otherPart)
+        val differentUri = attachment("content://attachment-fixture/other", selectedPart)
+        val noPart = attachment(part = null)
+        val noPartDuplicate = attachment(part = null)
+        bind(listOf(first, exactDuplicate, differentPart, differentUri, noPart, noPartDuplicate))
+
+        val unknownUri = attachment("content://attachment-fixture/missing", selectedPart)
+        val emitted = listOf(differentUri, retired, differentPart, exactDuplicate, unknownUri, noPartDuplicate, first)
+        model.publish(with(mapper) { emitted.map { it.toUiItem(encrypted = false) } })
+        advanceUntil("reordered attachment cards were not mounted") { cards().childCount == 5 }
+
+        repeat(cards().childCount) { index ->
+            assertTrue((cardAt(index) as ViewGroup).getChildAt(0).performClick())
+        }
+        val opened = argumentCaptor<AttachmentViewInfo>()
+        verify(callback, times(5)).onViewAttachment(opened.capture())
+        assertEquals(listOf(differentUri, differentPart, first, noPart, first), opened.allValues)
+    }
+
+    @Test
     fun `late same URI null Part completion and retired card cannot target a new message`() {
         val old = attachment(part = null)
         bind(listOf(old))
@@ -363,6 +393,11 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         original.setContentAvailable()
         container.refreshAttachmentThumbnail(original)
         assertTrue(model.events.isEmpty())
+    }
+
+    private class EquivalentMimePart : MimeBodyPart() {
+        override fun equals(other: Any?): Boolean = other is EquivalentMimePart
+        override fun hashCode(): Int = 0
     }
 
     private fun attachment(
