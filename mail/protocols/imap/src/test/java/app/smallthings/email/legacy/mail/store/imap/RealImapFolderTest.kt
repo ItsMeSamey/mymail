@@ -104,6 +104,23 @@ class RealImapFolderTest {
     }
 
     @Test
+    fun newSelectionWithoutUidValidityDoesNotReusePreviousGeneration() {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        folder.open(OpenMode.READ_WRITE)
+        assertThat(folder.getUidValidity()).isEqualTo(1125022061L)
+        val responses = listOf(
+            createImapResponse("* 1 EXISTS"),
+            createImapResponse("2 OK [READ-ONLY] Examine completed."),
+        )
+        whenever(imapConnection.executeSimpleCommand("EXAMINE \"Folder\"")).thenReturn(responses)
+
+        folder.open(OpenMode.READ_ONLY)
+
+        assertThat(folder.getUidValidity()).isNull()
+    }
+
+    @Test
     fun open_shouldFetchMessageCount() {
         val imapFolder = createFolder("Folder")
         prepareImapFolderForOpen(OpenMode.READ_WRITE)

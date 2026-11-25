@@ -4,6 +4,7 @@ import app.smallthings.email.compat.backend.testing.InMemoryBackendStorage
 import assertk.assertThat
 import assertk.assertions.containsAtLeast
 import assertk.assertions.containsExactlyInAnyOrder
+import assertk.assertions.isEqualTo
 import assertk.assertions.isEmpty
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
@@ -203,6 +204,25 @@ class ImapSyncTest {
         imapSync.sync(FOLDER_SERVER_ID, defaultSyncConfig, syncListener)
 
         assertThat(backendFolder.getMessageFlags(messageServerId = "2")).containsAtLeast(Flag.SEEN, Flag.ANSWERED)
+    }
+
+    @Test
+    fun `missing UIDVALIDITY preserves cached messages and generation for retry`() = runTest {
+        imapFolder.setUidValidity(15)
+        addMessageToImapFolder(uid = 300)
+        imapSync.sync(FOLDER_SERVER_ID, defaultSyncConfig, syncListener)
+        val expectedMetadata = backendFolder.extraNumbers.toMap()
+
+        imapFolder.removeAllMessages()
+        addMessageToImapFolder(uid = 1)
+        imapFolder.setUidValidity(null)
+        imapSync.sync(FOLDER_SERVER_ID, defaultSyncConfig, syncListener)
+
+        assertThat(backendFolder.getMessageServerIds()).containsExactlyInAnyOrder("300")
+        assertThat(backendFolder.extraNumbers).isEqualTo(expectedMetadata)
+        verify(syncListener).syncFailed(folderServerId = eq(FOLDER_SERVER_ID), message = any(), exception = any())
+        verify(syncListener, never()).syncNewMessage(eq(FOLDER_SERVER_ID), eq("1"), any())
+        assertThat(imapFolder.isClosed).isTrue()
     }
 
     @Test
