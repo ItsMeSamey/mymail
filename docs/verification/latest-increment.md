@@ -1,5 +1,18 @@
 # Current verification increment
 
+## Candidate 51 stabilization
+
+The current verification covers local draft persistence, send admission,
+selection, drawer counts, avatar editing, theme changes and Special Folders.
+The source evidence includes all 2,779 scoped implementation and support files.
+[Stabilization report](stabilization-2026-11-25.md)
+
+Candidate 51 is installed on CM with its original signer and existing data directories retained.
+Its source is published to the sole remote branch, `main`. The following
+report and evidence additions change documentation only.
+
+The following delivery and performance records retain their original candidate attribution.
+
 ## Delivery record
 
 Shipping source `1b1f5a02b1b26b23613aca7b0d01e8ea6339960a`, tree

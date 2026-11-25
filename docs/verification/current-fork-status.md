@@ -1,5 +1,18 @@
 # Current fork status
 
+## Stabilization on 25 November 2026
+
+Candidate 51 passed 58 focused host tests and eight optimized device scenarios.
+Reviewers inspected 14 screenshots. The report identifies the shipping artifact,
+the two carried SQLite checks and the limits of device coverage.
+[Stabilization report](stabilization-2026-11-25.md)
+
+Candidate 51 is installed on CM with its original signer and existing data directories retained.
+Its source is published to the sole remote branch, `main`. The following
+report and evidence additions change documentation only.
+
+## Historical Candidate 36 delivery
+
 The personal app was updated in place to the signed Candidate 36 build from
 `1b1f5a02b1b26b23613aca7b0d01e8ea6339960a`, version **0.1.0/code 4**. The
 13,414,504-byte APK matched the installed bytes. The signing certificate,
