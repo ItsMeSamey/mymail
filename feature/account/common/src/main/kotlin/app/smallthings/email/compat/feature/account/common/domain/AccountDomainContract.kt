@@ -13,6 +13,7 @@ interface AccountDomainContract {
     interface ServerOperation : AuthStateStorage {
         fun isCurrent(): Boolean
         fun commitAuthorizationState(authorizationState: AuthorizationState): Boolean
+        fun revokeAuthorizationForStage(): Boolean
         fun commitSpecialFolderSettings(settings: SpecialFolderSettings): Boolean
     }
 
