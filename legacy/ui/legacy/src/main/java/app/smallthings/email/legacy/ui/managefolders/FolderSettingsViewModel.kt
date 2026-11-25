@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.helper.SingleLiveEvent
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.legacy.logging.Log
 
@@ -21,8 +22,8 @@ internal class FolderSettingsViewModel(
     private val actionLiveData = SingleLiveEvent<Action>()
     private var folderSettingsLiveData: LiveData<FolderSettingsResult>? = null
 
-    var showClearFolderInMenu = false
-        private set
+    private var clearableFolder: Pair<AccountId, Long>? = null
+    val showClearFolderInMenu: Boolean get() = clearableFolder != null
 
     fun getFolderSettingsLiveData(accountId: AccountId, folderId: Long): LiveData<FolderSettingsResult> {
         return folderSettingsLiveData ?: createFolderSettingsLiveData(accountId, folderId).also {
@@ -35,6 +36,7 @@ internal class FolderSettingsViewModel(
         folderId: Long,
     ): LiveData<FolderSettingsResult> {
         return liveData(context = viewModelScope.coroutineContext) {
+            clearableFolder = null
             val folderDetails = folderSettingsWriter.load(accountId, folderId)
             if (folderDetails == null) {
                 Log.w(TAG, "Folder with ID $folderId not found")
@@ -42,7 +44,7 @@ internal class FolderSettingsViewModel(
                 return@liveData
             }
 
-            showClearFolderInMenu = folderId != NO_FOLDER_ID
+            clearableFolder = if (folderDetails.folder.canClearLocalMessages()) accountId to folderId else null
 
             val folderSettingsData = FolderSettingsData(
                 folder = folderDetails.folder,
@@ -53,11 +55,11 @@ internal class FolderSettingsViewModel(
     }
 
     fun showClearFolderConfirmationDialog() {
-        sendActionEvent(Action.ShowClearFolderConfirmationDialog)
+        if (showClearFolderInMenu) sendActionEvent(Action.ShowClearFolderConfirmationDialog)
     }
 
     fun onClearFolderConfirmation(accountId: AccountId, folderId: Long) {
-        if (folderId != NO_FOLDER_ID) messagingController.clearFolder(accountId, folderId)
+        if (clearableFolder == (accountId to folderId)) messagingController.clearFolder(accountId, folderId)
     }
 
     fun getActionEvents(): LiveData<Action> = actionLiveData
@@ -66,6 +68,8 @@ internal class FolderSettingsViewModel(
         actionLiveData.value = action
     }
 }
+
+internal fun Folder.canClearLocalMessages(): Boolean = id != NO_FOLDER_ID && type != FolderType.OUTBOX
 
 internal sealed class FolderSettingsResult
 internal object FolderNotFound : FolderSettingsResult()

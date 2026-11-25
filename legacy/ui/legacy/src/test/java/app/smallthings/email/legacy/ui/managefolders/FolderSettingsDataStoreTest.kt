@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.managefolders
 
 import android.app.Application
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.Observer
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.preference.CheckBoxPreference
@@ -17,6 +18,14 @@ import app.smallthings.email.feature.mail.folder.api.data.repository.FolderDetai
 import app.smallthings.email.feature.mail.folder.api.data.repository.PartialUpdatableFolderDetails
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import app.smallthings.email.legacy.controller.MessagingController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.resetMain
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -45,6 +54,42 @@ class FolderSettingsDataStoreTest {
         isNotificationsEnabled = false,
         isPushEnabled = false,
     )
+
+    @Test
+    fun `clear confirmation dispatches only for the loaded regular folder and account`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = mock<MessagingController>()
+            val vm = FolderSettingsViewModel(writer(Repository(initial)), controller)
+            vm.onClearFolderConfirmation(accountId, folderId)
+            verifyNoInteractions(controller)
+
+            val data = vm.getFolderSettingsLiveData(accountId, folderId)
+            val observer = Observer<FolderSettingsResult> {}
+            data.observeForever(observer)
+            try {
+                advanceUntilIdle()
+                assertThat(vm.showClearFolderInMenu).isEqualTo(true)
+                vm.onClearFolderConfirmation(AccountIdFactory.create(), folderId)
+                vm.onClearFolderConfirmation(accountId, folderId + 1)
+                verifyNoInteractions(controller)
+                vm.onClearFolderConfirmation(accountId, folderId)
+                verify(controller).clearFolder(accountId, folderId)
+                verifyNoMoreInteractions(controller)
+            } finally {
+                data.removeObserver(observer)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `clear local messages is unavailable for the delivery queue or a missing folder`() {
+        assertThat(initial.folder.canClearLocalMessages()).isEqualTo(true)
+        assertThat(initial.folder.copy(type = FolderType.OUTBOX).canClearLocalMessages()).isEqualTo(false)
+        assertThat(initial.folder.copy(id = 0L).canClearLocalMessages()).isEqualTo(false)
+    }
 
     @Test
     fun `rapid changes persist in admission order without rewriting other fields`() = runTest {
