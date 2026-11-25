@@ -1,6 +1,8 @@
 package app.smallthings.email.compat.feature.migration.qrcode.payload
 
 import assertk.assertThat
+import assertk.assertions.contains
+import assertk.assertions.doesNotContain
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
@@ -11,11 +13,24 @@ import org.junit.Before
 
 @Suppress("LongMethod")
 class QrCodePayloadParserTest {
+    private val logger = TestLogger()
     private val parser = QrCodePayloadParser(QrCodePayloadAdapter())
 
     @Before
     fun setUp() {
-        Log.logger = TestLogger()
+        Log.logger = logger
+    }
+
+    @Test
+    fun `malformed QR diagnostics do not disclose payload values`() {
+        val marker = "synthetic-redaction-fixture"
+
+        assertThat(parser.parse("""["$marker",[1,1]]""")).isNull()
+
+        val messages = logger.events.joinToString { it.message.orEmpty() }
+        assertThat(messages).contains("Failed to parse QR settings JSON")
+        assertThat(messages).doesNotContain(marker)
+        assertThat(logger.events.all { it.throwable == null }).isEqualTo(true)
     }
 
     @Test

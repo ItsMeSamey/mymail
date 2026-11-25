@@ -19,8 +19,8 @@ internal class QrCodePayloadValidator {
         return try {
             validateData(data)
             true
-        } catch (e: IllegalArgumentException) {
-            Log.d(TAG, e, "QR code payload failed validation")
+        } catch (_: IllegalArgumentException) {
+            Log.d(TAG, "QR code payload failed validation")
             false
         }
     }
