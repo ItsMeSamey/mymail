@@ -50,14 +50,14 @@ internal object HomeOverviewVisualFixtures {
     )
 
     @OptIn(ExperimentalUuidApi::class)
-    fun seed(context: Context): Session {
+    fun seed(context: Context, populateInbox: Boolean = true): Session {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Seed on the instrumentation thread." }
         assertIsolatedProcess(context)
         val manager = GlobalContext.get().get<LegacyAccountManager>()
         check(manager.findAll().isEmpty()) { "Visual seed requires an initially empty account store." }
         val session = Session(context.applicationContext, manager, AccountId(Uuid.random()))
         try {
-            session.seed()
+            session.seed(populateInbox)
             return session
         } catch (failure: Throwable) {
             // close() first rechecks ownership. Unexpected accounts abort cleanup as well.
@@ -97,7 +97,7 @@ internal object HomeOverviewVisualFixtures {
         var inboxFolderId: Long = -1L
             private set
 
-        internal fun seed() {
+        internal fun seed(populateInbox: Boolean) {
             val koin = GlobalContext.get()
             checkOwned(allowMissing = true)
             val server = ServerSettings(
@@ -152,24 +152,27 @@ internal object HomeOverviewVisualFixtures {
             check(!backend.isPushCapable)
             backend.refreshFolderList()
             checkOwned()
-            val listener = RecordingSyncListener()
-            backend.sync(
-                "inbox",
-                SyncConfig(
-                    expungePolicy = SyncConfig.ExpungePolicy.MANUALLY,
-                    earliestPollDate = null,
-                    syncRemoteDeletions = false,
-                    maximumAutoDownloadMessageSize = 131072,
-                    defaultVisibleLimit = 25,
-                    syncFlags = emptySet(),
-                ),
-                listener,
-            )
-            check(listener.finished) { "Offline demo sync did not finish." }
+            if (populateInbox) {
+                val listener = RecordingSyncListener()
+                backend.sync(
+                    "inbox",
+                    SyncConfig(
+                        expungePolicy = SyncConfig.ExpungePolicy.MANUALLY,
+                        earliestPollDate = null,
+                        syncRemoteDeletions = false,
+                        maximumAutoDownloadMessageSize = 131072,
+                        defaultVisibleLimit = 25,
+                        syncFlags = emptySet(),
+                    ),
+                    listener,
+                )
+                check(listener.finished) { "Offline demo sync did not finish." }
+            }
             checkOwned()
             val storedIds = koin.get<BackendStorageFactory>().createBackendStorage(accountId)
                 .getFolder("inbox").getMessageServerIds()
-            check(storedIds == expectedInboxMessageIds) { "Unexpected demo inbox contents." }
+            val expectedIds = if (populateInbox) expectedInboxMessageIds else emptySet()
+            check(storedIds == expectedIds) { "Unexpected demo inbox contents." }
             val folder = koin.get<LocalStoreProvider>().getInstance(accountId).getFolder("inbox")
             folder.open()
             inboxFolderId = folder.databaseId
