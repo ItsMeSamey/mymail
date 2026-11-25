@@ -43,6 +43,8 @@ class PerformanceRoutesTest {
         val id = checkNotNull(args.getString("visualFixture"))
         val mail = PerfMail.values().singleOrNull { "perf-reader-" + it.name.lowercase() == id }
         check(mail != null || id == "perf-settings")
+        val settingsSampling = args.getString("visualSettingsSampling")
+        check(settingsSampling == null || (id == "perf-settings" && settingsSampling == "main-stack"))
         val readerTiming = args.getString("visualReaderTiming")
         check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle")))
         VisualFixtureAdapter.assertIsolatedPackage(context)
@@ -57,13 +59,17 @@ class PerformanceRoutesTest {
             mail?.seed(session)
             IsolatedVisualDisplay.runIfRequested {
                 val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
-                PerfWindowFrames(capture).use { frames ->
+                PerfWindowFrames(capture, sampledSettingsCohort = settingsSampling != null).use { frames ->
                     if (mail != null) {
                         readerTiming?.let { ReaderOpenTiming(it, capture) }.use { timing ->
                             val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
                             PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing)
                         }
-                    } else measureSettings(capture, frames)
+                    } else {
+                        settingsSampling?.let { SettingsMainThreadSamples(instrumentation) }.use { samples ->
+                            measureSettings(capture, frames, samples)
+                        }
+                    }
                 }
             }
         } finally {
@@ -138,7 +144,8 @@ class PerformanceRoutesTest {
         frames.report(route, pass, start, ready, System.nanoTime(), stages)
     }
 
-    private fun measureSettings(capture: WindowCapture, frames: PerfWindowFrames) {
+    private fun measureSettings(capture: WindowCapture, frames: PerfWindowFrames, samples: SettingsMainThreadSamples?) {
+        samples?.begin()
         frames.beginSettingsOpening()
         val start = System.nanoTime()
         val host = IsolatedVisualDisplay.startActivity(Intent(context, SettingsActivity::class.java)
@@ -146,9 +153,13 @@ class PerformanceRoutesTest {
         val launchReturned = System.nanoTime()
         fun accountRow() = host.findViewById<RecyclerView>(R.id.settings_list)?.let { list -> label(list, "Visual Mail") }
         await("settings account row", capture) { accountRow()?.takeIf { host.window.decorView.hasWindowFocus() } }
-        finish(frames, "settings-launch", 1, start, System.nanoTime(), mapOf("isolatedLaunchReturnedMs" to launchReturned))
+        val settingsReady = System.nanoTime()
+        samples?.stop()
+        finish(frames, "settings-launch", 1, start, settingsReady, mapOf("isolatedLaunchReturnedMs" to launchReturned))
+        samples?.report("settings-launch", 1, start, settingsReady)
         repeat(3) { index ->
             val pass = index + 1
+            samples?.begin()
             frames.beginSettingsOpening()
             val entry = capture.onMain { tap(host, host.window.decorView, checkNotNull(accountRow())) }
             val child = await("account overview Activity", capture) {
@@ -164,7 +175,10 @@ class PerformanceRoutesTest {
                     name?.isEnabled == true && fragment.listView.findViewHolderForAdapterPosition(pos)?.itemView?.let(::visible) == true
                 }
             }
-            finish(frames, "account-open", pass, entry, System.nanoTime(), mapOf("focusedActivityMs" to activityReady))
+            val accountReady = System.nanoTime()
+            samples?.stop()
+            finish(frames, "account-open", pass, entry, accountReady, mapOf("focusedActivityMs" to activityReady))
+            samples?.report("account-open", pass, entry, accountReady)
             val notifications = row(main, "notifications", capture)
             val push = capture.onMain { tap(child, child.window.decorView, notifications) }
             await("notifications settings rendered", capture) { section(child, "notifications") }
