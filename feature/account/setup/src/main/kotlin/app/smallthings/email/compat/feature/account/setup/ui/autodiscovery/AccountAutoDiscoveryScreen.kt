@@ -118,6 +118,7 @@ internal fun AccountAutoDiscoveryScreen(
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) {
         viewModel.event(Event.PasswordChanged(it))
     }
+    password.view.editor.isSaveEnabled = false
     password.view.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
     var passwordVisible = false
     lateinit var passwordToggle: NativeMaterialButtonView
