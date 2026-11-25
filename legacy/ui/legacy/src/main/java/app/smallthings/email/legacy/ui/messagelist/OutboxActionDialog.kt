@@ -77,7 +77,9 @@ internal fun Fragment.showOutboxDeliveryActions(
             DeliveryAction(R.string.outbox_delivery_review_one)
         } else {
             when (statuses.first()) {
-                OutboxDeliveryStatus.SENDING -> DeliveryAction(R.string.outbox_delivery_busy)
+                OutboxDeliveryStatus.SENDING -> DeliveryAction(
+                    R.string.outbox_delivery_busy, dismissLabel = R.string.outbox_delivery_close,
+                )
                 OutboxDeliveryStatus.UNCONFIRMED -> if (hasDraftsFolder) {
                     DeliveryAction(R.string.outbox_delivery_create_draft_warning, R.string.outbox_delivery_create_draft) {
                         moveToDrafts(true)
@@ -105,6 +107,7 @@ internal fun Fragment.showOutboxDeliveryActions(
 private data class DeliveryAction(
     val message: Int,
     val confirm: Int? = null,
+    val dismissLabel: Int = android.R.string.cancel,
     val onConfirm: (() -> Unit)? = null,
 )
 
@@ -116,7 +119,7 @@ private fun Fragment.presentOutboxAction(lifecycle: Lifecycle, action: DeliveryA
         getString(R.string.outbox_delivery_title),
         getString(action.message),
         action.confirm?.let { getString(it) },
-        getString(android.R.string.cancel),
+        getString(action.dismissLabel),
         { button ->
             if (!decided && button == DialogInterface.BUTTON_POSITIVE &&
                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
