@@ -29,7 +29,8 @@ class MessageLoaderHelperFactory(
     private val readerPreparation = Dispatchers.IO.limitedParallelism(1)
 
     internal fun openSelectedReaderHtml(message: LocalMessage, generation: Long): SelectedReaderHtmlSource? {
-        if (!canPrepareSelectedReaderHtml(message.accountId, generation)) return null
+        val accountId = message.accountId ?: return null
+        if (!canPrepareSelectedReaderHtml(accountId, generation)) return null
         return SelectedReaderHtmlSource.open(message, generation)
     }
 

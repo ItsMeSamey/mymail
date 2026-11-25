@@ -41,6 +41,7 @@ internal class SelectedReaderHtmlSource(
 
     companion object {
         fun open(message: LocalMessage, generation: Long): SelectedReaderHtmlSource? {
+            val accountId = message.accountId ?: return null
             if (!message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
                 message.hasAttachments() || !message.isMimeType("text/html") ||
                 message.disposition != null || !message.charset.equals("utf-8", ignoreCase = true)
@@ -55,7 +56,7 @@ internal class SelectedReaderHtmlSource(
             val size = (body as SizeAware).size
             if (size !in 1L..ReaderHtmlCache.MAX_INPUT_CHARS.toLong()) return null
             val owner = ReaderHtmlCache.shared.messageAtGeneration(
-                generation, message.accountId.toString(), message.folder.databaseId, message.databaseId, message.uid,
+                generation, accountId.toString(), message.folder.databaseId, message.databaseId, message.uid,
             ) ?: return null
 
             // The authoritative extractor hashes its own full source, including if storage
