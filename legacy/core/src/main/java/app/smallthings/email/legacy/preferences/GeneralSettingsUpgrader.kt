@@ -12,9 +12,16 @@ internal class GeneralSettingsUpgrader {
         for (key in OPTIONAL_INTERACTION_SETTINGS) {
             if (key !in internalSettings) upgradedSettings.remove(key)
         }
+        // Version 31 introduced the percentage key. The generic upgrader inserts its
+        // default even when the old font was absent, which would replace the destination value.
+        if (contentVersion < FONT_PERCENT_VERSION && "fontSizeMessageViewContent" !in internalSettings) {
+            upgradedSettings.remove("fontSizeMessageViewContentPercent")
+        }
         return upgradedSettings
     }
 }
+
+private const val FONT_PERCENT_VERSION = 31
 
 private val OPTIONAL_INTERACTION_SETTINGS = setOf(
     "incognitoKeyboard",
