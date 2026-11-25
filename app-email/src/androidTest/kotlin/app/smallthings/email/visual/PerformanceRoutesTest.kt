@@ -48,7 +48,7 @@ class PerformanceRoutesTest {
         val settingsFromInbox = id == "perf-settings-from-inbox"
         check(mail != null || id == "perf-settings" || settingsFromInbox)
         val settingsSampling = args.getString("visualSettingsSampling")
-        check(settingsSampling == null || (id == "perf-settings" && settingsSampling in setOf("main-stack", "art-method")))
+        check(settingsSampling == null || (id == "perf-settings" && settingsSampling in setOf("main-stack", "art-method", "account-layout-calls")))
         val readerTiming = args.getString("visualReaderTiming")
         check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle")))
         VisualFixtureAdapter.assertIsolatedPackage(context)
@@ -59,13 +59,15 @@ class PerformanceRoutesTest {
             })
         }
         val artSamples = if (settingsSampling == "art-method") SettingsArtMethodSamples(instrumentation, args) else null
-        artSamples.use {
+        val layoutCalls = if (settingsSampling == "account-layout-calls") AccountLayoutCallTrace(instrumentation, args) else null
+        val trace: AutoCloseable? = artSamples ?: layoutCalls
+        trace.use {
             val session = HomeOverviewVisualFixtures.seed(context)
             try {
                 mail?.seed(session)
                 IsolatedVisualDisplay.runIfRequested {
                     val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
-                    PerfWindowFrames(capture, settingsTimingCohort = settingsSampling?.let { "$it-diagnostic" }).use { frames ->
+                    PerfWindowFrames(capture, settingsTimingCohort = settingsSampling?.let { "$it-diagnostic" }, accountLayoutCalls = layoutCalls).use { frames ->
                         if (mail != null) {
                             readerTiming?.let { ReaderOpenTiming(it, capture) }.use { timing ->
                                 val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
@@ -76,8 +78,12 @@ class PerformanceRoutesTest {
                         } else {
                             val samples = if (settingsSampling == "main-stack") SettingsMainThreadSamples(instrumentation) else null
                             samples.use {
-                                if (artSamples == null) measureSettings(capture, frames, session, samples, null)
-                                else artSamples.measure { measureSettings(capture, frames, session, null, artSamples) }
+                                if (artSamples != null) artSamples.measure { measureSettings(capture, frames, session, null, artSamples) }
+                                else try {
+                                    measureSettings(capture, frames, session, samples, null, layoutCalls)
+                                } finally {
+                                    layoutCalls?.endObservation()
+                                }
                             }
                         }
                     }
@@ -86,6 +92,7 @@ class PerformanceRoutesTest {
                 session.close()
             }
             artSamples?.handToCollector()
+            layoutCalls?.publish()
         }
     }
 
@@ -229,6 +236,7 @@ class PerformanceRoutesTest {
         session: HomeOverviewVisualFixtures.Session,
         samples: SettingsMainThreadSamples?,
         artSamples: SettingsArtMethodSamples?,
+        layoutCalls: AccountLayoutCallTrace? = null,
     ) {
         samples?.begin()
         if (artSamples != null) {
@@ -259,7 +267,11 @@ class PerformanceRoutesTest {
                 artSamples.begin(SettingsArtMethodSamples.Opening.ACCOUNT)
             }
             frames.beginSettingsOpening()
-            val entry = capture.onMain { tap(host, host.window.decorView, checkNotNull(accountRow())) }
+            if (layoutCalls != null) session.assertOwnedAccountsOnly()
+            val entry = capture.onMain {
+                layoutCalls?.arm(host)
+                tap(host, host.window.decorView, checkNotNull(accountRow()))
+            }
             val child = await("account overview Activity", capture) {
                 ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
                     .filterIsInstance<AccountSettingsActivity>().singleOrNull()?.takeIf { it.window.decorView.hasWindowFocus() }
@@ -278,6 +290,10 @@ class PerformanceRoutesTest {
             if (pass == 1) artSamples?.finish(entry, accountReady, activityReady)
             finish(frames, "account-open", pass, entry, accountReady, mapOf("focusedActivityMs" to activityReady))
             samples?.report("account-open", pass, entry, accountReady)
+            if (layoutCalls != null) {
+                capture.onMain { layoutCalls.verify(child) }
+                return
+            }
             val notifications = row(main, "notifications", capture)
             val push = capture.onMain { tap(child, child.window.decorView, notifications) }
             await("notifications settings rendered", capture) { section(child, "notifications") }
