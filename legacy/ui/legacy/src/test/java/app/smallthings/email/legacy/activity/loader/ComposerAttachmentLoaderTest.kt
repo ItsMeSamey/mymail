@@ -27,7 +27,8 @@ class ComposerAttachmentLoaderTest : RobolectricTest() {
     fun missingProviderTypeRetainsConcreteShareTypeAndLongSize() {
         registerProvider()
         val source = Attachment.createAttachment(uri, 1, "application/pdf", false, false)
-        val loaded = AttachmentInfoLoader(context, source).loadInBackground()
+        val loaded = requireNotNull(AttachmentInfoLoader(context, source).loadInBackground())
+        assertEquals(LoadingState.METADATA, loaded.state)
         assertEquals("application/pdf", loaded.contentType)
         assertEquals(3_000_000_000L, requireNotNull(loaded.size))
     }
@@ -36,7 +37,9 @@ class ComposerAttachmentLoaderTest : RobolectricTest() {
     fun wildcardShareTypeFallsBackToFileExtension() {
         registerProvider()
         val source = Attachment.createAttachment(uri, 1, "image/*", false, false)
-        assertEquals("image/png", AttachmentInfoLoader(context, source).loadInBackground().contentType)
+        val loaded = requireNotNull(AttachmentInfoLoader(context, source).loadInBackground())
+        assertEquals(LoadingState.METADATA, loaded.state)
+        assertEquals("image/png", loaded.contentType)
     }
 
     @Test
@@ -45,7 +48,7 @@ class ComposerAttachmentLoaderTest : RobolectricTest() {
             .deriveWithMetadataLoaded("application/pdf", "fixture.pdf", 1)
         shadowOf(context.contentResolver).registerInputStream(uri, byteArrayOf(42).inputStream())
         val loader = AttachmentContentLoader(context, source)
-        val completed = loader.loadInBackground()
+        val completed = requireNotNull(loader.loadInBackground())
         assertEquals(LoadingState.COMPLETE, completed.state)
         val cachedFile = File(requireNotNull(completed.fileName))
         try {
@@ -73,7 +76,7 @@ class ComposerAttachmentLoaderTest : RobolectricTest() {
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
             selectionArgs: Array<out String>?, sortOrder: String?): Cursor =
             MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
-                addRow(arrayOf("fixture.png", 3_000_000_000L))
+                addRow(arrayOf<Any>("fixture.png", 3_000_000_000L))
             }
         override fun insert(uri: Uri, values: ContentValues?): Uri? = null
         override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
