@@ -1,5 +1,59 @@
 # Current verification increment
 
+## Delivery record
+
+Shipping source `1b1f5a02b1b26b23613aca7b0d01e8ea6339960a`, tree
+`bda9cadfb7cbfb34695ff0f4783343834c7fe30c`. The unsigned APK is 13,408,032
+bytes and passed the package audits. SHA-256
+`cf1e4795abd126af59404465abe3c26b9fd5a6484fff4bf797c42f5f2bc2d4ba`.
+The pinned SmallThingz Kotlin UI revision `0f563378e3c6967936ace0f0b1aedb0675e4b83c`
+was published to library main.
+
+The signed APK installed in place and matched the read-back artifact.
+Package `app.smallthings.email.debug`, version **0.1.0/code 4**, signed APK
+**13,414,504 bytes**, SHA-256
+`02f35944912bf3028271850442f3553005f5008721afbbd71394855ff20df4e6`.
+The signing certificate, existing UID, first-install record and credential-
+and device-encrypted data directory identities were preserved. Primary
+foreground focus was unchanged. The personal app was not launched, and
+the check did not read personal content.
+
+| Record | SHA-256 |
+| --- | --- |
+| Signing | `7bbcb001fb7a589ef59e62444884faf732926dbaf854515cb1c53c7a898c1dc1` |
+| In-place installation | `e1f82e65b68e1ecb1285e217ad09d2c0036ec542669cf38123f17ef2ab093db7` |
+
+Candidate 36 adds documentation to Candidate 35. The six ordinary device
+flows and four matched optimized performance pairs used isolated C35 APKs.
+Those APKs use a separate package from the signed personal build.
+
+Email published the shipping commit to main by fast-forward on
+25 November 2026 at 02:51 UTC. Main was the only remote branch at verification.
+Five annotated tags preserve the theme baseline and optimized measurement
+producers.
+
+| Tag | Preserved source |
+| --- | --- |
+| `archive/2026-11-25/email-performance-theme-baseline` | `fd9f6d517f96821bfb17027517535540e278199d` |
+| `verification/2026-11-25/optimized-baseline` | `944980bf561930bf34c8e5bf8340b120bd4f48cd` |
+| `verification/2026-11-25/optimized-c31` | `bdefc00b8fd8ed50af2e64e0d4fa4ed432e5efd4` |
+| `verification/2026-11-25/optimized-c32` | `e960dc8a34b5044a937d593d6127a2ab188bdd7c` |
+| `verification/2026-11-25/optimized-c35` | `b0744cc245ecbd0c48c29582277091de7de7ff0c` |
+
+## Behavior coverage
+
+| Area | Change and evidence |
+| --- | --- |
+| Accounts and import | Account removal revokes MCP permissions while retaining durable operation receipts. Transport edits fence stale OAuth state, and existing accounts reject incoming mailbox changes before probe or save. Import publishes accounts after provisioning and reconciles pending preference writes by key. Imported language updates while the app is running. C26 covered account manager, mailbox gate, updater and importer contracts. The language tests reran in C31. |
+| Drafts, recipients and delivery | Compose waits for durable draft saves and Outbox admission, retains newer draft revisions, and blocks incomplete replies from sending with only the default Bcc. Delivery records accepted SMTP sends before filing and supports filing recovery. Confirmed folder emptying keeps its original mailbox scope. C26 exercised local storage transactions and scripted protocol paths. C31 reran composer, recipient and draft-loader cases. |
+| Push and diagnostics | Account removal retires push workers and releases their locks. Protocol diagnostics suppress credentials and mailbox details. OpenPGP cancellation releases ownership, and encrypted draft saves require a key. The recorded runs cover local and scripted paths. |
+| Settings and UI | The source inventory classified 199 settings definitions, including routes, presentation rows and gated controls. The physical runs cover the named routes, widths and revisions in the checks below. |
+
+The source review and test runs cover selected implementation paths. Live
+providers, real mail transport, warm remote WebView cache exclusion and
+normal-speed visual transitions remain unverified. The historical optimized
+recipient serialization replay requires its original producer and verifier.
+
 ## Current checkpoints
 
 | Checkpoint | App source | SmallThingz Kotlin UI pin |
@@ -176,8 +230,7 @@ all four negative controls. Only the baseline revision and checkout path
 were adapted. The 536 baseline icon blob matches the upstream change's parent,
 and the candidate source is `0f563378e3c6967936ace0f0b1aedb0675e4b83c`.
 The historical e17 baseline was unavailable, so the original replay remains
-unverified. The current source has not been signed for personal delivery,
-installed on the personal app, or published.
+unverified. The delivery record above identifies the later signed personal APK.
 
 ## Previous shared dropdowns and composer fields
 
