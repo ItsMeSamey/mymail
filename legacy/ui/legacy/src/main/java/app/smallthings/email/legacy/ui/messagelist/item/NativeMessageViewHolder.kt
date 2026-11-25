@@ -22,19 +22,24 @@ class NativeMessageViewHolder(
     private val appearance: () -> MessageListAppearance,
     private val contactsPictureLoader: ContactPictureLoader,
     private val resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+    private val groupingGeneration: () -> Long = { 0L },
 ) : MessageListViewHolder(container) {
     var uniqueId: Long = -1L
         private set
     private var boundItem: MessageListItem? = null
+    private var boundGeneration = -1L
+    internal val actionableItem: MessageListItem?
+        get() = boundItem.takeIf { boundGeneration == groupingGeneration() }
     private var row: NativeMessageItemView? = null
-    private val click = { boundItem?.let(onClick); Unit }
-    private val longClick = { boundItem?.let(onLongClick); Unit }
-    private val avatarClick = { boundItem?.let(onAvatarClick); Unit }
-    private val favouriteClick: (Boolean) -> Unit = { boundItem?.let(onFavouriteClick); Unit }
+    private val click = { actionableItem?.let(onClick); Unit }
+    private val longClick = { actionableItem?.let(onLongClick); Unit }
+    private val avatarClick = { actionableItem?.let(onAvatarClick); Unit }
+    private val favouriteClick: (Boolean) -> Unit = { actionableItem?.let(onFavouriteClick); Unit }
 
     fun bind(item: MessageListItem, isActive: Boolean, isSelected: Boolean) {
         val previous = boundItem
-        val identityChanged = previous == null || previous.uniqueId != item.uniqueId ||
+        val generation = groupingGeneration()
+        val identityChanged = boundGeneration != generation || previous == null || previous.uniqueId != item.uniqueId ||
             previous.account.id != item.account.id || previous.folderId != item.folderId ||
             previous.messageUid != item.messageUid
         if (identityChanged) {
@@ -42,6 +47,7 @@ class NativeMessageViewHolder(
             row?.cancelBindingInput()
         }
         boundItem = item
+        boundGeneration = generation
         uniqueId = item.uniqueId
         val retained = row
         val updated = MessageItemContent(
@@ -77,13 +83,14 @@ class NativeMessageViewHolder(
             onAvatarClick: (MessageListItem) -> Unit,
             appearance: () -> MessageListAppearance,
             resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+            groupingGeneration: () -> Long = { 0L },
         ): NativeMessageViewHolder {
             val container = FrameLayout(context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             return NativeMessageViewHolder(
                 container, onClick, onLongClick, onAvatarClick, onFavouriteClick, appearance,
-                contactsPictureLoader, resolveColors,
+                contactsPictureLoader, resolveColors, groupingGeneration,
             ).also { container.tag = it }
         }
     }

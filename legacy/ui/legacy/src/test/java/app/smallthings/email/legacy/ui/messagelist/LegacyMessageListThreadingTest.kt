@@ -101,6 +101,17 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
     }
 
     @Test
+    fun confirmedIndividualDeleteKeepsOriginalScopeAfterGroupingChanges() {
+        val fragment = createFragment(allowThreading = true)
+        assertTrue(fragment.applyThreadingPreference(true))
+
+        fragment.onDeleteConfirmed(messages, threaded = false)
+
+        verify(messagingController).deleteMessages(messages)
+        verify(messagingController, never()).deleteThreads(messages)
+    }
+
+    @Test
     fun restoredOrdinaryFolderStartsWithCurrentPreferenceBeforeASettingsEmission() {
         val oldFlat = createFragment(allowThreading = true)
         val oldGrouped = createFragment(allowThreading = true, initiallyThreaded = true)

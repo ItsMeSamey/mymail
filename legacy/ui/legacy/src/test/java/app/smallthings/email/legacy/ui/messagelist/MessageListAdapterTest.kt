@@ -70,6 +70,9 @@ import kotlin.time.ExperimentalTime
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.compat.ui.utils.itemtouchhelper.ItemTouchHelper
+import app.smallthings.email.core.common.action.SwipeAction
+import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.core.featureflag.FeatureFlagKey
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
@@ -83,11 +86,13 @@ import app.smallthings.email.feature.account.storage.profile.ProfileDto
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
@@ -164,6 +169,63 @@ class MessageListAdapterTest : RobolectricTest() {
         assertThat(adapter.selectedMessages).isEqualTo(listOf(updated))
         assertThat(adapter.selectedCount).isEqualTo(4)
         assertThat(adapter.getPosition(updated)).isEqualTo(1)
+    }
+
+    @Test
+    fun supersededGroupingCannotWidenSelectionAndCommittedGroupingRequiresReselection() = runTest {
+        val adapter = createAdapter()
+        val first = createMessageListItem(uniqueId = 8, messageUid = "first")
+        val second = createMessageListItem(uniqueId = 9, messageUid = "second")
+        val rows = listOf(MessageListViewItem.Message(first), MessageListViewItem.Message(second))
+        adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = false)
+        adapter.selectMessage(first)
+        val delayed = StandardTestDispatcher(testScheduler)
+        val superseded = async(start = CoroutineStart.UNDISPATCHED) {
+            adapter.submitMessages(rows.reversed(), delayed, threaded = true)
+        }
+        assertThat(adapter.committedThreading).isEqualTo(false)
+        assertThat(adapter.selectedMessages).isEqualTo(listOf(first))
+        adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = false)
+        assertFalse(superseded.await())
+        assertThat(adapter.selectedMessages).isEqualTo(listOf(first))
+        adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = true)
+        assertThat(adapter.committedThreading).isEqualTo(true)
+        assertTrue(adapter.selected.isEmpty())
+    }
+
+    @Test
+    fun deferredSwipeCannotActOnARegroupedRowOrRestoreItsOldSelection() = runTest {
+        val adapter = createAdapter(showingThreadedList = false)
+        val item = createMessageListItem(uniqueId = 8, messageUid = "first")
+        val rows = listOf(MessageListViewItem.Message(item))
+        adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = false)
+        adapter.selectMessage(item)
+        val holder = adapter.onCreateViewHolder(LinearLayout(context), 0) as NativeMessageViewHolder
+        adapter.onBindViewHolder(holder, 0)
+        val listener = mock<MessageListSwipeListener>()
+        val actions = MutableStateFlow(mapOf(item.account.id to SwipeActions(SwipeAction.None, SwipeAction.Delete)))
+        val swipe = MessageListSwipeCallback(
+            context, backgroundScope, SwipeResourceProvider(context), { _, _ -> true },
+            actions, adapter, listener, listOf(item.account),
+        )
+        swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
+        verify(listener).onSwipeStarted(item, SwipeAction.Delete)
+
+        adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = true)
+        assertNull(holder.actionableItem)
+        adapter.onBindViewHolder(holder, 0)
+        swipe.onSwipeDirectionChanged(holder, ItemTouchHelper.RIGHT)
+        swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
+        swipe.onSwipeEnded(holder)
+        verify(listener, never()).onSwipeActionChanged(any(), any(), any())
+        verify(listener, never()).onSwipeAction(any(), any())
+        verify(listener).resetObsoleteSwipe(holder)
+        verify(listener).onSwipeEnded(null)
+
+        swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
+        adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = true)
+        swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
+        verify(listener).onSwipeAction(item, SwipeAction.Delete)
     }
 
     @Test

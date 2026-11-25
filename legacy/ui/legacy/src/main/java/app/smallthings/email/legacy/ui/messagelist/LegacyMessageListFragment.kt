@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.widget.ImageView
+import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeBackdropBinding
@@ -187,14 +188,14 @@ open class LegacyMessageListFragment :
 
     private val chooseFolderForMoveLauncher: ActivityResultLauncher<ChooseFolderResultContract.Input> =
         registerForActivityResult(ChooseFolderResultContract(ChooseFolderActivity.Action.MOVE)) { result ->
-            handleChooseFolderResult(result) { folderId, messages ->
-                move(messages, folderId)
+            handleChooseFolderResult(result) { folderId, action ->
+                copyOrMove(action.messages, folderId, FolderOperation.MOVE, action.threaded)
             }
         }
     private val chooseFolderForCopyLauncher: ActivityResultLauncher<ChooseFolderResultContract.Input> =
         registerForActivityResult(ChooseFolderResultContract(ChooseFolderActivity.Action.COPY)) { result ->
-            handleChooseFolderResult(result) { folderId, messages ->
-                copy(messages, folderId)
+            handleChooseFolderResult(result) { folderId, action ->
+                copyOrMove(action.messages, folderId, FolderOperation.COPY, action.threaded)
             }
         }
 
@@ -239,8 +240,12 @@ open class LegacyMessageListFragment :
      * Relevant messages for the current context when we have to remember the chosen messages
      * between user interactions (e.g. selecting a folder for move operation).
      */
-    private var activeMessages: List<MessageReference>? = null
-    private var showingThreadedList = false
+    private data class PendingMessageAction(val messages: List<MessageReference>, val threaded: Boolean)
+    private var activeMessages: PendingMessageAction? = null
+    private var requestedThreading = false
+    private var restoredSelectionThreading: Boolean? = null
+    private val showingThreadedList: Boolean
+        get() = if (::adapter.isInitialized) adapter.committedThreading ?: requestedThreading else requestedThreading
     private var isThreadDisplay = false
     private var activeMessage: MessageReference? = null
     private var rememberedSelected: Set<Long>? = null
@@ -348,7 +353,12 @@ open class LegacyMessageListFragment :
         if (savedInstanceState == null) return
 
         activeMessages = savedInstanceState.getStringArray(STATE_ACTIVE_MESSAGES)
-            ?.map { MessageReference.parse(it)!! }
+            ?.let { identities ->
+                PendingMessageAction(
+                    messages = identities.map { MessageReference.parse(it)!! },
+                    threaded = savedInstanceState.getBoolean(STATE_ACTION_THREADED),
+                )
+            }
         restoreSelectedMessages(savedInstanceState)
         isRemoteSearch = savedInstanceState.getBoolean(STATE_REMOTE_SEARCH_PERFORMED)
         initialSearchViewQuery = savedInstanceState.getString(STATE_SEARCH_VIEW_QUERY)
@@ -359,6 +369,10 @@ open class LegacyMessageListFragment :
 
     private fun restoreSelectedMessages(savedInstanceState: Bundle) {
         rememberedSelected = savedInstanceState.getLongArray(STATE_SELECTED_MESSAGES)?.toSet()
+        if (rememberedSelected != null) {
+            // Older states did not record the scope of the selection. Keep those IDs individual.
+            restoredSelectionThreading = savedInstanceState.getBoolean(STATE_SELECTION_THREADED)
+        }
     }
 
     internal fun applyThreadingPreference(enabled: Boolean): Boolean {
@@ -369,8 +383,8 @@ open class LegacyMessageListFragment :
             arguments.getBoolean(ARG_THREADED_LIST, false),
         )
         val threaded = enabled && allowThreading && !arguments.getBoolean(ARG_IS_THREAD_DISPLAY, false)
-        if (showingThreadedList == threaded) return false
-        showingThreadedList = threaded
+        if (requestedThreading == threaded) return false
+        requestedThreading = threaded
         return true
     }
 
@@ -484,6 +498,7 @@ open class LegacyMessageListFragment :
 
         if (error == null) {
             legacyViewModel.getMessageListLiveData().observe(viewLifecycleOwner, ::setMessageList)
+            legacyViewModel.loadFailed.observe(viewLifecycleOwner, ::showLoadFailure)
             initializeMessageListLayout(view)
         } else {
             initializeErrorLayout(view)
@@ -503,6 +518,9 @@ open class LegacyMessageListFragment :
             ?.bindNativeTextRole(NativeTextRole.CONTENT)
         view.findViewById<NativeXmlTextView>(R.id.message_list_empty_hint)
             ?.bindNativeTextRole(NativeTextRole.MUTED)
+        view.findViewById<NativeXmlTextView>(R.id.message_list_load_error)
+            ?.bindNativeTextRole(NativeTextRole.CONTENT)
+        view.findViewById<NativeXmlButton>(R.id.message_list_retry)?.rebindAppearance()
         view.findViewById<NativeXmlTextView>(R.id.message_list_error_message)
             ?.bindNativeTextRole(NativeTextRole.CONTENT)
         view.findViewById<ImageView>(R.id.message_list_error_icon)
@@ -529,6 +547,10 @@ open class LegacyMessageListFragment :
         initializeFloatingActionButton(view)
         initializeRecyclerView(view)
         emptyView = view.findViewById(R.id.message_list_empty)
+        view.findViewById<NativeXmlButton>(R.id.message_list_retry).setOnClickListener { retry ->
+            retry.isEnabled = false
+            legacyViewModel.retryMessageList()
+        }
 
         // This needs to be done before loading the message list below
         initializeSortSettings()
@@ -714,7 +736,7 @@ open class LegacyMessageListFragment :
     private fun loadMessageList(forceUpdate: Boolean = false) {
         val config = MessageListConfig(
             localSearch,
-            showingThreadedList,
+            requestedThreading,
             sortType,
             sortAscending,
             sortDateAscending,
@@ -878,7 +900,8 @@ open class LegacyMessageListFragment :
 
         if (error != null) return
 
-        outState.putLongArray(STATE_SELECTED_MESSAGES, adapter.selected.toLongArray())
+        outState.putLongArray(STATE_SELECTED_MESSAGES, (rememberedSelected ?: adapter.selected).toLongArray())
+        outState.putBoolean(STATE_SELECTION_THREADED, restoredSelectionThreading ?: showingThreadedList)
         outState.putBoolean(STATE_REMOTE_SEARCH_PERFORMED, isRemoteSearch)
         searchView?.let { searchView ->
             outState.putString(STATE_SEARCH_VIEW_QUERY, searchView.query.toString())
@@ -886,8 +909,9 @@ open class LegacyMessageListFragment :
         }
         outState.putStringArray(
             STATE_ACTIVE_MESSAGES,
-            activeMessages?.map(MessageReference::toIdentityString)?.toTypedArray(),
+            activeMessages?.messages?.map(MessageReference::toIdentityString)?.toTypedArray(),
         )
+        activeMessages?.let { outState.putBoolean(STATE_ACTION_THREADED, it.threaded) }
         if (activeMessage != null) {
             outState.putString(STATE_ACTIVE_MESSAGE, activeMessage!!.toIdentityString())
         }
@@ -1041,23 +1065,23 @@ open class LegacyMessageListFragment :
     private fun onDelete(messages: List<MessageReference>, count: Int) {
         if (interactionSettings.isConfirmDelete) {
             // remember the message selection for #onCreateDialog(int)
-            activeMessages = messages
+            activeMessages = PendingMessageAction(messages, showingThreadedList)
             showDialog(R.id.dialog_confirm_delete, count)
         } else {
             onDeleteConfirmed(messages)
         }
     }
 
-    internal fun onDeleteConfirmed(messages: List<MessageReference>) {
+    internal fun onDeleteConfirmed(messages: List<MessageReference>, threaded: Boolean = showingThreadedList) {
         if (isOutbox) {
-            performOutboxDeleteIfAvailable(messagingController, messages) { deleteConfirmedMessages(messages) }
+            performOutboxDeleteIfAvailable(messagingController, messages) { deleteConfirmedMessages(messages, threaded) }
         } else {
-            deleteConfirmedMessages(messages)
+            deleteConfirmedMessages(messages, threaded)
         }
     }
 
-    private fun deleteConfirmedMessages(messages: List<MessageReference>) {
-        if (showingThreadedList) {
+    private fun deleteConfirmedMessages(messages: List<MessageReference>, threaded: Boolean) {
+        if (threaded) {
             messagingController.deleteThreads(messages)
         } else {
             messagingController.deleteMessages(messages)
@@ -1633,7 +1657,7 @@ open class LegacyMessageListFragment :
         messages: List<MessageReference>,
     ) {
         // Remember the selected messages so they are available in the registerForActivityResult() callbacks
-        activeMessages = messages
+        activeMessages = PendingMessageAction(messages, showingThreadedList)
 
         val input = ChooseFolderResultContract.Input(
             accountId = accountId,
@@ -1647,19 +1671,19 @@ open class LegacyMessageListFragment :
 
     private fun handleChooseFolderResult(
         result: ChooseFolderResultContract.Result?,
-        action: (Long, List<MessageReference>) -> Unit,
+        action: (Long, PendingMessageAction) -> Unit,
     ) {
         if (result == null) return
 
         val destinationFolderId = result.folderId
-        val messages = activeMessages!!
+        val pending = activeMessages ?: return
 
         if (destinationFolderId != -1L) {
             activeMessages = null
 
-            setLastSelectedFolder(messages, destinationFolderId)
+            setLastSelectedFolder(pending.messages, destinationFolderId)
 
-            action(destinationFolderId, messages)
+            action(destinationFolderId, pending)
         }
     }
 
@@ -1699,17 +1723,17 @@ open class LegacyMessageListFragment :
     private fun onSpam(messages: List<MessageReference>, count: Int) {
         if (interactionSettings.isConfirmSpam) {
             // remember the message selection for #onCreateDialog(int)
-            activeMessages = messages
+            activeMessages = PendingMessageAction(messages, showingThreadedList)
             showDialog(R.id.dialog_confirm_spam, count)
         } else {
             onSpamConfirmed(messages)
         }
     }
 
-    private fun onSpamConfirmed(messages: List<MessageReference>) {
+    private fun onSpamConfirmed(messages: List<MessageReference>, threaded: Boolean = showingThreadedList) {
         for ((account, messagesInAccount) in groupMessagesByAccount(messages)) {
             account.spamFolderId?.let { spamFolderId ->
-                move(messagesInAccount, spamFolderId)
+                copyOrMove(messagesInAccount, spamFolderId, FolderOperation.MOVE, threaded)
             }
         }
     }
@@ -1746,15 +1770,12 @@ open class LegacyMessageListFragment :
         return true
     }
 
-    private fun copy(messages: List<MessageReference>, folderId: Long) {
-        copyOrMove(messages, folderId, FolderOperation.COPY)
-    }
-
-    private fun move(messages: List<MessageReference>, folderId: Long) {
-        copyOrMove(messages, folderId, FolderOperation.MOVE)
-    }
-
-    private fun copyOrMove(messages: List<MessageReference>, destinationFolderId: Long, operation: FolderOperation) {
+    private fun copyOrMove(
+        messages: List<MessageReference>,
+        destinationFolderId: Long,
+        operation: FolderOperation,
+        threaded: Boolean,
+    ) {
         if (!checkCopyOrMovePossible(messages, operation)) return
 
         val folderMap = messages.asSequence()
@@ -1771,7 +1792,7 @@ open class LegacyMessageListFragment :
             }
 
             when (operation) {
-                FolderOperation.MOVE if showingThreadedList -> {
+                FolderOperation.MOVE if threaded -> {
                     messagingController.moveMessagesInThread(
                         account.id,
                         folderId,
@@ -1789,7 +1810,7 @@ open class LegacyMessageListFragment :
                     )
                 }
 
-                FolderOperation.COPY if showingThreadedList -> {
+                FolderOperation.COPY if threaded -> {
                     messagingController.copyMessagesInThread(
                         account.id,
                         folderId,
@@ -1840,12 +1861,15 @@ open class LegacyMessageListFragment :
     override fun doPositiveClick(dialogId: Int) {
         when (dialogId) {
             R.id.dialog_confirm_spam -> {
-                onSpamConfirmed(activeMessages!!)
+                val pending = activeMessages ?: return
+                onSpamConfirmed(pending.messages, pending.threaded)
                 activeMessages = null
             }
 
             R.id.dialog_confirm_delete -> {
-                onDeleteConfirmed(activeMessages!!)
+                val pending = activeMessages ?: return
+                onDeleteConfirmed(pending.messages, pending.threaded)
+                activeMessages = null
                 activeMessage = null
                 adapter.activeMessage = null
             }
@@ -1859,7 +1883,7 @@ open class LegacyMessageListFragment :
 
     override fun doNegativeClick(dialogId: Int) {
         if (dialogId == R.id.dialog_confirm_spam || dialogId == R.id.dialog_confirm_delete) {
-            val activeMessages = this.activeMessages ?: return
+            val activeMessages = this.activeMessages?.messages ?: return
             if (activeMessages.size == 1) {
                 // List item might have been swiped and is still showing the "swipe action background"
                 resetSwipedView(activeMessages.first())
@@ -2077,7 +2101,9 @@ open class LegacyMessageListFragment :
             messageListItems.forEach { add(MessageListViewItem.Message(it)) }
         }
         listUpdate = viewLifecycleOwner.lifecycleScope.launch {
-            if (adapter.submitMessages(rows)) displayCommittedList(messageListInfo)
+            if (adapter.submitMessages(rows, threaded = messageListInfo.showingThreadedList)) {
+                displayCommittedList(messageListInfo)
+            }
         }
     }
 
@@ -2107,7 +2133,10 @@ open class LegacyMessageListFragment :
 
         rememberedSelected?.let {
             rememberedSelected = null
-            adapter.restoreSelected(it)
+            if (restoredSelectionThreading == null || restoredSelectionThreading == messageListInfo.showingThreadedList) {
+                adapter.restoreSelected(it)
+            }
+            restoredSelectionThreading = null
         }
 
         messageListItems.mapTo(mutableSetOf()) { it.account.id }
@@ -2130,7 +2159,19 @@ open class LegacyMessageListFragment :
         }
     }
 
+    private fun showLoadFailure(failed: Boolean) {
+        val root = view ?: return
+        root.findViewById<View>(R.id.message_list_load_error_panel).isVisible = failed
+        if (failed) {
+            root.findViewById<View>(R.id.message_list_retry).isEnabled = true
+            swipeRefreshLayout?.isRefreshing = false
+            isShowingUnsyncedFolders = false
+            emptyView?.isVisible = false
+        }
+    }
+
     private fun updateEmptyState(messageListInfo: MessageListInfo) {
+        if (legacyViewModel.loadFailed.value == true) return
         val isEmpty = messageListInfo.messageListItems.isEmpty()
         isShowingUnsyncedFolders = isEmpty && messageListInfo.hasUnsyncedFolders
 
@@ -2289,20 +2330,17 @@ open class LegacyMessageListFragment :
     private val isPullToRefreshAllowed: Boolean
         get() = isRemoteSearchAllowed || isCheckMailAllowed
 
-    private var itemSelectedOnSwipeStart = false
-
     private val swipeListener = object : MessageListSwipeListener {
         override fun onSwipeStarted(item: MessageListItem, action: SwipeAction) {
             swipeRefreshLayout?.isEnabled = false
-            itemSelectedOnSwipeStart = isMessageSelected(item)
-            if (itemSelectedOnSwipeStart && action != SwipeAction.ToggleSelection) {
+            if (isMessageSelected(item) && action != SwipeAction.ToggleSelection) {
                 deselectMessage(item)
             }
         }
 
-        override fun onSwipeActionChanged(item: MessageListItem, action: SwipeAction) {
+        override fun onSwipeActionChanged(item: MessageListItem, action: SwipeAction, initiallySelected: Boolean) {
             if (action == SwipeAction.ToggleSelection) {
-                if (itemSelectedOnSwipeStart && !isMessageSelected(item)) {
+                if (initiallySelected && !isMessageSelected(item)) {
                     selectMessage(item)
                 }
             } else if (isMessageSelected(item)) {
@@ -2311,10 +2349,6 @@ open class LegacyMessageListFragment :
         }
 
         override fun onSwipeAction(item: MessageListItem, action: SwipeAction) {
-            if (action.removesItem || action == SwipeAction.ToggleSelection) {
-                itemSelectedOnSwipeStart = false
-            }
-
             when (action) {
                 SwipeAction.None -> Unit
                 SwipeAction.ToggleSelection -> {
@@ -2363,11 +2397,15 @@ open class LegacyMessageListFragment :
             }
         }
 
-        override fun onSwipeEnded(item: MessageListItem) {
+        override fun onSwipeEnded(restoreSelection: MessageListItem?) {
             swipeRefreshLayout?.isEnabled = isPullToRefreshAllowed
-            if (itemSelectedOnSwipeStart && !isMessageSelected(item)) {
-                selectMessage(item)
+            if (restoreSelection != null && !isMessageSelected(restoreSelection)) {
+                selectMessage(restoreSelection)
             }
+        }
+
+        override fun resetObsoleteSwipe(holder: RecyclerView.ViewHolder) {
+            if (holder.itemView.parent === recyclerView && recyclerView != null) itemTouchHelper?.stopSwipe(holder)
         }
     }
 
@@ -2818,6 +2856,8 @@ open class LegacyMessageListFragment :
         private const val ARG_EMPTY_FOLDER = "emptyFolder"
         private const val ARG_EMPTY_SERVER_ID = "emptyServerId"
         protected const val STATE_ACTIVE_MESSAGES = "activeMessages"
+        private const val STATE_ACTION_THREADED = "activeMessagesThreaded"
+        private const val STATE_SELECTION_THREADED = "selectedMessagesThreaded"
         protected const val STATE_ACTIVE_MESSAGE = "activeMessage"
         protected const val STATE_REMOTE_SEARCH_PERFORMED = "remoteSearchPerformed"
         protected const val STATE_SEARCH_VIEW_QUERY = "searchViewQuery"

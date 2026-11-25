@@ -1052,6 +1052,8 @@ You can keep this message and use it as a backup for your secret key. If you wan
     <string name="message_list_error_title">Error</string>
     <!-- Displayed instead of the message list when a folder couldn't be found, e.g. due to an outdated home screen shortcut. -->
     <string name="message_list_error_folder_not_found">Folder not found</string>
+    <string name="message_list_load_error">Couldn’t load messages</string>
+    <string name="message_list_retry">Retry</string>
     <!-- Displayed instead of the message list when a folder contains no messages. -->
     <string name="message_list_empty">No messages</string>
     <!-- Displayed instead of the message list when a search found no messages. -->

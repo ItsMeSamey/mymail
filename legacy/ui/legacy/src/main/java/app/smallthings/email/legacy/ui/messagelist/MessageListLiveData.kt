@@ -5,6 +5,7 @@ import app.smallthings.email.compat.legacy.mailstore.MessageListChangedListener
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.legacy.search.getLegacyAccounts
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,7 @@ class MessageListLiveData(
     private val coroutineScope: CoroutineScope,
     val config: MessageListConfig,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : LiveData<MessageListInfo>() {
+) : LiveData<MessageListLoadResult>() {
 
     private var refreshJob: Job? = null
 
@@ -31,8 +32,15 @@ class MessageListLiveData(
         val listener = MessageListChangedListener { refreshes.trySend(Unit) }
         refreshJob = coroutineScope.launch(Dispatchers.Main) {
             try {
-                val accountIds = withContext(ioDispatcher) { config.search.getLegacyAccounts(accountManager).map { it.id } }
-                accountIds.forEach { accountId -> messageListRepository.addListener(accountId, listener) }
+                try {
+                    val accounts = withContext(ioDispatcher) { config.search.getLegacyAccounts(accountManager) }
+                    accounts.forEach { account -> messageListRepository.addListener(account.id, listener) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    value = MessageListLoadResult.Failed
+                    return@launch
+                }
                 refreshes.trySend(Unit)
                 // Sync can notify once per message; retain at most one pending mailbox reload.
                 for (refresh in refreshes) {

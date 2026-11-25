@@ -13,16 +13,13 @@ import app.smallthings.email.legacy.search.unifiedFolderRole
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.SortType
-import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.legacy.api.MessageSearchField
 import app.smallthings.email.feature.search.legacy.SearchConditionTreeNode
 import app.smallthings.email.feature.search.legacy.sql.SqlWhereClause
-import app.smallthings.email.legacy.logging.Log
-
-private const val TAG = "MessageListLoader"
+import kotlinx.coroutines.CancellationException
 
 @Suppress("LongParameterList")
 class MessageListLoader(
@@ -35,19 +32,13 @@ class MessageListLoader(
     private val contactLetterBitmapCreator: ContactLetterBitmapCreator,
 ) {
 
-    fun getMessageList(config: MessageListConfig): MessageListInfo {
+    fun getMessageList(config: MessageListConfig): MessageListLoadResult {
         return try {
             getMessageListInfo(config)
-        } catch (e: Exception) {
-            Log.e(TAG, e, "Error while fetching message list")
-
-            // TODO: Return an error object instead of an empty list
-            MessageListInfo(
-                messageListItems = emptyList(),
-                hasMoreMessages = false,
-                hasUnsyncedFolders = false,
-                hasRemoteFolders = true,
-            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            MessageListLoadResult.Failed
         }
     }
 
@@ -67,7 +58,9 @@ class MessageListLoader(
             folders.orEmpty().any { folder -> !folder.isLocalOnly && folder.lastChecked == 0L }
         val hasRemoteFolders = folders?.any { folder -> !folder.isLocalOnly } ?: true
 
-        return MessageListInfo(messageListItems, hasMoreMessages, hasUnsyncedFolders, hasRemoteFolders)
+        return MessageListInfo(
+            messageListItems, hasMoreMessages, hasUnsyncedFolders, hasRemoteFolders, config.showingThreadedList,
+        )
     }
 
     /**
@@ -85,15 +78,8 @@ class MessageListLoader(
             else -> return null
         }
 
-        return folderIds.mapNotNull { (account, folderId) -> loadFolder(account, folderId) }
-    }
-
-    private fun loadFolder(account: LegacyAccount, folderId: Long): LocalFolder? {
-        return try {
+        return folderIds.map { (account, folderId) ->
             localStoreProvider.getInstance(account.id).getFolder(folderId).apply { open() }
-        } catch (e: MessagingException) {
-            Log.w(TAG, e, "Couldn't load folder %d", folderId)
-            null
         }
     }
 
@@ -256,8 +242,12 @@ private fun Comparator<MessageListItem>.thenByDate(config: MessageListConfig): C
     }
 }
 
+sealed interface MessageListLoadResult {
+    data object Failed : MessageListLoadResult
+}
+
 /**
- * The result of loading a message list.
+ * A successfully loaded message list.
  *
  * @property messageListItems The messages to show, sorted.
  * @property hasMoreMessages `true` if the folder has more messages on the server that can be loaded. Only set for a
@@ -272,4 +262,5 @@ data class MessageListInfo(
     val hasMoreMessages: Boolean,
     val hasUnsyncedFolders: Boolean,
     val hasRemoteFolders: Boolean,
-)
+    val showingThreadedList: Boolean,
+) : MessageListLoadResult
