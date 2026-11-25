@@ -5,6 +5,7 @@ plugins {
 
 android {
     namespace = "app.smallthings.email.app.common"
+    testOptions.unitTests.isIncludeAndroidResources = true
 
     buildFeatures {
         buildConfig = true
