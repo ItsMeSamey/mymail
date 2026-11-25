@@ -55,7 +55,7 @@ class NotificationActionService : Service() {
         }
 
         if (accountId == null) {
-            logger.warn(TAG) { "Missing account id: $rawId" }
+            logger.warn(TAG) { "Missing or invalid account ID" }
             return
         }
 
@@ -113,7 +113,7 @@ class NotificationActionService : Service() {
         val messageReference = MessageReference.parse(messageReferenceString)
 
         if (messageReference == null) {
-            logger.warn(TAG) { "Invalid message reference: $messageReferenceString" }
+            logger.warn(TAG) { "Invalid notification message reference" }
             return
         }
 
@@ -157,7 +157,7 @@ class NotificationActionService : Service() {
             if (messageReference != null) {
                 messagingController.cancelNotificationForMessage(accountId, messageReference)
             } else {
-                logger.warn(TAG) { "Invalid message reference: $messageReferenceString" }
+                logger.warn(TAG) { "Invalid notification message reference" }
             }
         } else if (intent.hasExtra(EXTRA_MESSAGE_REFERENCES)) {
             val messageReferenceStrings = intent.getStringArrayListExtra(EXTRA_MESSAGE_REFERENCES)
