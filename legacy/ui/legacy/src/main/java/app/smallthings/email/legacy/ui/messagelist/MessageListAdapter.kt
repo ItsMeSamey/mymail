@@ -51,6 +51,10 @@ class MessageListAdapter internal constructor(
     private var footer: MessageListViewItem.Footer? = null
     private var messagePositions = emptyMap<Long, Int>()
     private var submission = 0L
+    internal var committedThreading: Boolean? = null
+        private set
+    internal var groupingGeneration = 0L
+        private set
     private var paletteContext: Context? = null
     private var palette: NativeColorScheme? = null
 
@@ -77,12 +81,21 @@ class MessageListAdapter internal constructor(
     internal suspend fun submitMessages(
         next: List<MessageListViewItem>,
         dispatcher: CoroutineDispatcher = mailboxDiffDispatcher,
+        threaded: Boolean = appearance().showingThreadedList,
     ): Boolean {
         val ticket = ++submission
         val change = plan(next)
         val diff = if (change.needsDiff) withContext(dispatcher) { change.calculate(coroutineContext) } else null
         if (ticket != submission) return false
+        val groupingChanged = committedThreading?.let { it != threaded } == true
+        // A previously selected individual message might now represent an entire thread.
+        if (groupingChanged) {
+            groupingGeneration++
+            clearSelected()
+        }
+        committedThreading = threaded
         applyRows(next, change, diff)
+        if (groupingChanged) notifyItemRangeChanged(0, next.size)
         return true
     }
 
@@ -275,6 +288,7 @@ class MessageListAdapter internal constructor(
             onAvatarClick = { listItemListener.onToggleMessageSelection(it) },
             appearance = appearance,
             resolveColors = ::colorsFor,
+            groupingGeneration = { groupingGeneration },
         )
 
     override fun onBindViewHolder(holder: MessageListViewHolder, position: Int) {

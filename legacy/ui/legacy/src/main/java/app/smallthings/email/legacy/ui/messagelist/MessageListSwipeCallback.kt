@@ -27,6 +27,7 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.feature.account.AccountId
+import java.util.WeakHashMap
 
 @SuppressLint("InflateParams")
 @Suppress("LongParameterList")
@@ -56,6 +57,12 @@ class MessageListSwipeCallback(
     private var maxSwipeRightDistance: Int = -1
     private var maxSwipeLeftDistance: Int = -1
     private var activeSwipingMessageListItem: MessageListItem? = null
+    private data class SwipeTarget(
+        val item: MessageListItem,
+        val groupingGeneration: Long,
+        var restoreSelection: Boolean,
+    )
+    private val swipes = WeakHashMap<ViewHolder, SwipeTarget>()
 
     init {
         val layoutInflater = LayoutInflater.from(context)
@@ -133,6 +140,7 @@ class MessageListSwipeCallback(
     override fun onSwipeStarted(viewHolder: ViewHolder, direction: Int) {
         val item = viewHolder.messageListItem ?: return
         activeSwipingMessageListItem = item
+        swipes[viewHolder] = SwipeTarget(item, adapter.groupingGeneration, adapter.isSelected(item))
 
         // Mark view to prevent MessageListItemAnimator from interfering with swipe animations
         viewHolder.markAsSwiped(true)
@@ -148,7 +156,7 @@ class MessageListSwipeCallback(
     }
 
     override fun onSwipeDirectionChanged(viewHolder: ViewHolder, direction: Int) {
-        val item = viewHolder.messageListItem ?: return
+        val item = currentSwipeItem(viewHolder) ?: return
 
         val (swipeLeftAction, swipeRightAction) = item.swipeActions
         val swipeAction = when (direction) {
@@ -157,30 +165,48 @@ class MessageListSwipeCallback(
             else -> error("Unsupported direction: $direction")
         }
 
-        listener.onSwipeActionChanged(item, swipeAction)
+        listener.onSwipeActionChanged(item, swipeAction, swipes.getValue(viewHolder).restoreSelection)
     }
 
     override fun onSwiped(viewHolder: ViewHolder, direction: Int) {
-        val item = viewHolder.messageListItem ?: return
+        val item = currentSwipeItem(viewHolder)
+        if (item == null) {
+            listener.resetObsoleteSwipe(viewHolder)
+            return
+        }
 
         val (swipeLeftAction, swipeRightAction) = item.swipeActions
-        when (direction) {
-            ItemTouchHelper.RIGHT -> listener.onSwipeAction(item, swipeRightAction)
-            ItemTouchHelper.LEFT -> listener.onSwipeAction(item, swipeLeftAction)
+        val action = when (direction) {
+            ItemTouchHelper.RIGHT -> swipeRightAction
+            ItemTouchHelper.LEFT -> swipeLeftAction
             else -> error("Unsupported direction: $direction")
         }
+        if (action.removesItem || action == SwipeAction.ToggleSelection) {
+            swipes.getValue(viewHolder).restoreSelection = false
+        }
+        listener.onSwipeAction(item, action)
     }
 
     override fun onSwipeEnded(viewHolder: ViewHolder) {
-        val item = viewHolder.messageListItem ?: return
+        val item = currentSwipeItem(viewHolder)
+        val target = swipes.remove(viewHolder) ?: return
+        if (activeSwipingMessageListItem === target.item) activeSwipingMessageListItem = null
+        listener.onSwipeEnded(item.takeIf { target.restoreSelection })
+    }
 
-        listener.onSwipeEnded(item)
-        activeSwipingMessageListItem = null
+    private fun currentSwipeItem(holder: ViewHolder): MessageListItem? {
+        val target = swipes[holder] ?: return null
+        if (target.groupingGeneration != adapter.groupingGeneration) return null
+        return holder.messageListItem?.takeIf {
+            it.messageReference == target.item.messageReference &&
+                (adapter.committedThreading != true || it.threadRoot == target.item.threadRoot)
+        }
     }
 
     override fun clearView(recyclerView: RecyclerView, viewHolder: ViewHolder) {
         super.clearView(recyclerView, viewHolder)
         viewHolder.markAsSwiped(false)
+        if (!viewHolder.itemView.isAttachedToWindow || currentSwipeItem(viewHolder) == null) onSwipeEnded(viewHolder)
     }
 
     override fun getSwipeThreshold(viewHolder: ViewHolder): Float {
@@ -387,7 +413,9 @@ class MessageListSwipeCallback(
 
     private val ViewHolder.messageListItem: MessageListItem?
         get() = when (this) {
-            is NativeMessageViewHolder -> adapter.getItemById(uniqueId)
+            is NativeMessageViewHolder -> actionableItem?.let { bound ->
+                if (adapter.getPosition(bound) == null) null else adapter.getItemById(bound.uniqueId)
+            }
             else -> null
         }
 }
@@ -398,9 +426,10 @@ fun interface SwipeActionSupportProvider {
 
 interface MessageListSwipeListener {
     fun onSwipeStarted(item: MessageListItem, action: SwipeAction)
-    fun onSwipeActionChanged(item: MessageListItem, action: SwipeAction)
+    fun onSwipeActionChanged(item: MessageListItem, action: SwipeAction, initiallySelected: Boolean)
     fun onSwipeAction(item: MessageListItem, action: SwipeAction)
-    fun onSwipeEnded(item: MessageListItem)
+    fun onSwipeEnded(restoreSelection: MessageListItem?)
+    fun resetObsoleteSwipe(holder: ViewHolder)
 }
 
 private data class SwipeActionConfig(

@@ -7,8 +7,17 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
+import app.smallthings.email.feature.search.legacy.api.MessageSearchField
+import app.smallthings.email.feature.search.legacy.api.SearchAttribute
+import app.smallthings.email.legacy.mailstore.LocalFolder
+import app.smallthings.email.legacy.mailstore.LocalStore
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import assertk.assertThat
+import assertk.assertions.isEqualTo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -17,7 +26,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Test
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.times
@@ -46,11 +57,11 @@ class MessageListLiveDataTest : RobolectricTest() {
         )
         val loader = mock<MessageListLoader>()
         whenever(loader.getMessageList(config)).thenReturn(
-            MessageListInfo(emptyList(), hasMoreMessages = false, hasUnsyncedFolders = false, hasRemoteFolders = true),
+            MessageListInfo(emptyList(), false, false, true, showingThreadedList = false),
         )
         val repository = mock<MessageListRepository>()
         val subject = MessageListLiveData(loader, accountManager, repository, backgroundScope, config, dispatcher)
-        val observer = Observer<MessageListInfo> {}
+        val observer = Observer<MessageListLoadResult> {}
 
         try {
             subject.observeForever(observer)
@@ -76,5 +87,118 @@ class MessageListLiveDataTest : RobolectricTest() {
             runCurrent()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun failedSearchRetainsLastSuccessfulRowsUntilRetryReturnsARealEmptyResult() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val accountId = AccountIdFactory.of("6b84207b-25de-4dab-97c3-953bbf03fec6")
+        val account = mock<LegacyAccount>()
+        whenever(account.id).thenReturn(accountId)
+        val accounts = mock<LegacyAccountManager>()
+        whenever(accounts.findAll()).thenReturn(listOf(account))
+        val config = MessageListConfig(
+            search = LocalMessageSearch().apply {
+                isManualSearch = true
+                addAccountId(accountId)
+                and(MessageSearchField.SUBJECT, "fixture", SearchAttribute.CONTAINS)
+            },
+            showingThreadedList = false,
+            sortType = SortType.SORT_DATE,
+            sortAscending = false,
+            sortDateAscending = false,
+            activeMessage = null,
+            sortOverrides = emptyMap(),
+        )
+        val row = mock<MessageListItem>()
+        val repository = mock<MessageListRepository>()
+        whenever(repository.getMessages<MessageListItem>(eq(accountId), any(), any(), any(), any()))
+            .thenThrow(IllegalStateException("Initial query failed"))
+            .thenReturn(listOf(row))
+            .thenThrow(IllegalStateException("Refresh failed"))
+        whenever(repository.getThreadedMessages<MessageListItem>(eq(accountId), any(), any(), any(), any()))
+            .thenThrow(IllegalStateException("Grouped query failed"))
+            .thenReturn(emptyList())
+        val loader = MessageListLoader(accounts, mock(), repository, mock(), mock(), mock(), mock())
+        val factory = mock<MessageListLiveDataFactory>()
+        whenever(factory.create(any(), any())).thenAnswer { call ->
+            MessageListLiveData(loader, accounts, repository, backgroundScope, call.getArgument(1), dispatcher)
+        }
+        val model = MessageListViewModel(factory, mock())
+        val snapshots = mutableListOf<List<MessageListItem>>()
+        val observer = Observer<MessageListInfo> { snapshots.add(it.messageListItems) }
+        val lists = model.getMessageListLiveData()
+
+        Dispatchers.setMain(dispatcher)
+        try {
+            lists.observeForever(observer)
+            model.loadMessageList(config)
+            runCurrent()
+            assertThat(model.loadFailed.value).isEqualTo(true)
+            assertThat(snapshots.size).isEqualTo(0)
+
+            model.retryMessageList()
+            runCurrent()
+            assertThat(model.loadFailed.value).isEqualTo(false)
+            assertThat(snapshots).isEqualTo(listOf(listOf(row)))
+
+            val listener = argumentCaptor<MessageListChangedListener>().run {
+                verify(repository, times(2)).addListener(eq(accountId), capture())
+                lastValue
+            }
+            listener.onMessageListChanged()
+            runCurrent()
+            assertThat(model.loadFailed.value).isEqualTo(true)
+            assertThat(lists.value?.messageListItems).isEqualTo(listOf(row))
+            assertThat(snapshots.size).isEqualTo(1)
+
+            model.loadMessageList(config.copy(showingThreadedList = true))
+            runCurrent()
+            assertThat(model.loadFailed.value).isEqualTo(true)
+            assertThat(lists.value?.showingThreadedList).isEqualTo(false)
+            assertThat(snapshots.size).isEqualTo(1)
+
+            model.retryMessageList()
+            runCurrent()
+            assertThat(model.loadFailed.value).isEqualTo(false)
+            assertThat(lists.value?.showingThreadedList).isEqualTo(true)
+            assertThat(snapshots).isEqualTo(listOf(listOf(row), emptyList()))
+        } finally {
+            lists.removeObserver(observer)
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedFolderMetadataIsRetryableButAnUnmappedUnifiedFolderIsEmpty() {
+        val accountId = AccountIdFactory.create()
+        val account = mock<LegacyAccount>()
+        whenever(account.id).thenReturn(accountId)
+        val accounts = mock<LegacyAccountManager>()
+        whenever(accounts.findAll()).thenReturn(listOf(account))
+        val repository = mock<MessageListRepository>()
+        whenever(repository.getMessages<MessageListItem>(eq(accountId), any(), any(), any(), any()))
+            .thenReturn(emptyList())
+        val stores = mock<LocalStoreProvider>()
+        val store = mock<LocalStore>()
+        val folder = mock<LocalFolder>()
+        whenever(stores.getInstance(accountId)).thenReturn(store)
+        whenever(store.getFolder(42L)).thenReturn(folder)
+        doThrow(MessagingException("Folder could not be opened")).doNothing().whenever(folder).open()
+        val loader = MessageListLoader(accounts, stores, repository, mock(), mock(), mock(), mock())
+        val config = MessageListConfig(
+            LocalMessageSearch().apply { addAllowedFolder(42L) }, false, SortType.SORT_DATE, false, false, null, emptyMap(),
+        )
+        assertThat(loader.getMessageList(config)).isEqualTo(MessageListLoadResult.Failed)
+        val recovered = loader.getMessageList(config) as MessageListInfo
+        assertThat(recovered.messageListItems).isEqualTo(emptyList())
+        assertThat(recovered.hasUnsyncedFolders).isEqualTo(true)
+
+        whenever(account.archiveFolderId).thenReturn(null)
+        val unified = config.copy(search = LocalMessageSearch.createUnifiedSearch(FolderRole.ARCHIVE))
+        val unmapped = loader.getMessageList(unified) as MessageListInfo
+        assertThat(unmapped.messageListItems).isEqualTo(emptyList())
+        assertThat(unmapped.hasUnsyncedFolders).isEqualTo(false)
     }
 }

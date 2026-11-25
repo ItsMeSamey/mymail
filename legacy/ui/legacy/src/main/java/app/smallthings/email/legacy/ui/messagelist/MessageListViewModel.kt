@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.messagelist
 
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MediatorLiveData
+import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
@@ -16,6 +17,8 @@ class MessageListViewModel(
 ) : ViewModel() {
     private var currentMessageListLiveData: MessageListLiveData? = null
     private val messageListLiveData = MediatorLiveData<MessageListInfo>()
+    private val mutableLoadFailed = MutableLiveData(false)
+    val loadFailed: LiveData<Boolean> = mutableLoadFailed
 
     val messageSortOverrides = LinkedList<Pair<MessageReference, MessageSortOverride>>()
 
@@ -32,9 +35,23 @@ class MessageListViewModel(
         val liveData = messageListLiveDataFactory.create(viewModelScope, config)
         currentMessageListLiveData = liveData
 
-        messageListLiveData.addSource(liveData) { items ->
-            messageListLiveData.value = items
+        messageListLiveData.addSource(liveData) { result ->
+            when (result) {
+                is MessageListInfo -> {
+                    mutableLoadFailed.value = false
+                    messageListLiveData.value = result
+                }
+                MessageListLoadResult.Failed -> {
+                    // Both the list and the reader keep the last successfully loaded rows.
+                    logger.error(TAG) { "Error loading message list" }
+                    mutableLoadFailed.value = true
+                }
+            }
         }
+    }
+
+    fun retryMessageList() {
+        currentMessageListLiveData?.config?.let { loadMessageList(it, forceUpdate = true) }
     }
 
     private fun removeCurrentMessageListLiveData() {
