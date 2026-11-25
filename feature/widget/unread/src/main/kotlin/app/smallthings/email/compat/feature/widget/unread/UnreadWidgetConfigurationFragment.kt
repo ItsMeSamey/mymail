@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
 import androidx.activity.result.ActivityResultLauncher
+import androidx.annotation.VisibleForTesting
 import androidx.core.view.MenuProvider
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -124,7 +125,8 @@ class UnreadWidgetConfigurationFragment : Fragment() {
         super.onDestroyView()
     }
 
-    private fun restoreInstanceState(state: Bundle) {
+    @VisibleForTesting
+    internal fun restoreInstanceState(state: Bundle) {
         state.getString(STATE_SELECTED_ACCOUNT_UUID)?.let { handleChooseAccount(AccountIdFactory.of(it)) }
         val folderId = if (state.containsKey(STATE_SELECTED_FOLDER_ID)) state.getLong(STATE_SELECTED_FOLDER_ID) else null
         folderCountEnabled = hasRegularAccount() && state.getBoolean(STATE_FOLDER_COUNT_ENABLED, folderId != null)
@@ -133,16 +135,26 @@ class UnreadWidgetConfigurationFragment : Fragment() {
     }
 
     private fun handleChooseAccount(accountId: AccountId) {
-        if (accountId == selectedAccountId) return
-        selectedAccountId = accountId
-        clearFolder()
-        if (accountId == UnifiedAccountId) {
-            selectedAccountName = null
-            folderCountEnabled = false
-        } else {
-            selectedAccountName = (accountManager.findById(accountId) ?: error("Account $accountId not found")).profile.name
+        val account = if (accountId == UnifiedAccountId) null else accountManager.findById(accountId)
+        if (accountId != UnifiedAccountId && account == null) {
+            clearAccountSelection()
+            bindContent()
+            return
         }
+        if (accountId == selectedAccountId) return
+
+        selectedAccountId = accountId
+        selectedAccountName = account?.profile?.name
+        clearFolder()
+        if (accountId == UnifiedAccountId) folderCountEnabled = false
         bindContent()
+    }
+
+    private fun clearAccountSelection() {
+        selectedAccountId = null
+        selectedAccountName = null
+        folderCountEnabled = false
+        clearFolder()
     }
 
     private fun handleChooseFolder(folderId: Long, folderDisplayName: String) {
@@ -173,6 +185,12 @@ class UnreadWidgetConfigurationFragment : Fragment() {
     }
 
     private fun validateWidget(): Boolean {
+        selectedAccountId?.takeIf { it != UnifiedAccountId }?.let { accountId ->
+            if (accountManager.findById(accountId) == null) {
+                clearAccountSelection()
+                bindContent()
+            }
+        }
         val error = when {
             selectedAccountId == null -> R.string.unread_widget_account_not_selected
             folderCountEnabled && selectedFolderId == null -> R.string.unread_widget_folder_not_selected
