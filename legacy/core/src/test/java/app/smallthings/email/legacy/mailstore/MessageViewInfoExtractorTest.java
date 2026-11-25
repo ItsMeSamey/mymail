@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.mailstore;
 
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Date;
@@ -12,6 +13,7 @@ import java.util.TimeZone;
 import android.app.Application;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.net.Uri;
 import androidx.annotation.NonNull;
 
 import app.smallthings.email.compat.legacy.di.DI;
@@ -50,6 +52,7 @@ import static app.smallthings.email.legacy.mail.testing.message.TestMessageConst
 import static app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.messageFromBody;
 import static app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.multipart;
 import static junit.framework.Assert.assertEquals;
+import static junit.framework.Assert.assertFalse;
 import static junit.framework.Assert.assertNull;
 import static junit.framework.Assert.assertSame;
 import static junit.framework.Assert.assertTrue;
@@ -84,6 +87,72 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         attachmentInfoExtractor = spy(DI.get(AttachmentInfoExtractor.class));
         messageViewInfoExtractor = new MessageViewInfoExtractor(attachmentInfoExtractor, htmlProcessor,
                 new TestCoreResourceProvider());
+    }
+
+    @Test
+    public void extractDecryptedMultipartKeepsReadableBodyAndOtherAttachmentWhenExportFails() throws Exception {
+        DeferredFileBody unavailableBody = mock(DeferredFileBody.class);
+        when(unavailableBody.getSize()).thenReturn(17L);
+        when(unavailableBody.getFile()).thenThrow(new IOException("Attachment export unavailable"));
+        MimeBodyPart unavailableAttachment = new MimeBodyPart(unavailableBody, "image/png");
+        unavailableAttachment.setHeader(MimeHeader.HEADER_CONTENT_ID, "<unavailable-image>");
+        unavailableAttachment.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, "inline; filename=image.png");
+        BodyPart availableAttachment = bodypart("application/octet-stream");
+        AttachmentViewInfo availableAttachmentInfo = new AttachmentViewInfo(
+                "application/octet-stream", "available.bin", 3, Uri.parse("content://test/attachment"),
+                false, availableAttachment, true);
+        setupAttachmentInfoForPart(availableAttachment, availableAttachmentInfo);
+        String html = "<p>Readable decrypted text</p><img src=\"cid:unavailable-image\">";
+        MimeBodyPart decryptedPayload = multipart("mixed",
+                bodypart("text/html", html), unavailableAttachment, availableAttachment);
+        Message message = messageFromBody(multipart("encrypted", "protocol=\"application/pgp-encrypted\"",
+                bodypart("application/pgp-encrypted"), bodypart("application/octet-stream")));
+        CryptoResultAnnotation annotation = CryptoResultAnnotation.createOpenPgpResultAnnotation(
+                new OpenPgpDecryptionResult(OpenPgpDecryptionResult.RESULT_ENCRYPTED),
+                null, null, null, decryptedPayload, false);
+
+        MessageViewInfo result = messageViewInfoExtractor.extractMessageForView(
+                message, createAnnotations(message, annotation), true);
+
+        assertEquals(html, result.text);
+        assertSame(annotation, result.cryptoResultAnnotation);
+        assertEquals(2, result.attachments.size());
+        AttachmentViewInfo unavailable = result.attachments.get(0);
+        assertSame(unavailableAttachment, unavailable.part);
+        assertEquals("image.png", unavailable.displayName);
+        assertEquals(17L, unavailable.size);
+        assertEquals(Uri.EMPTY, unavailable.internalUri);
+        assertFalse(unavailable.isContentAvailable());
+        assertFalse(unavailable.inlineAttachment);
+        assertSame(availableAttachmentInfo, result.attachments.get(1));
+        assertNull(result.attachmentResolver.getAttachmentUriForContentId("unavailable-image"));
+        verify(unavailableBody).getFile();
+    }
+
+    @Test
+    public void extractDecryptedAttachmentOnlyKeepsSubjectAndCryptoStateWhenExportFails() throws Exception {
+        DeferredFileBody unavailableBody = mock(DeferredFileBody.class);
+        when(unavailableBody.getFile()).thenThrow(new IOException("Attachment export unavailable"));
+        MimeBodyPart decryptedPayload = new MimeBodyPart(unavailableBody, "application/octet-stream");
+        decryptedPayload.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, "attachment; filename=file.bin");
+        Message message = messageFromBody(multipart("encrypted", "protocol=\"application/pgp-encrypted\"",
+                bodypart("application/pgp-encrypted"), bodypart("application/octet-stream")));
+        message.setSubject(SUBJECT);
+        CryptoResultAnnotation annotation = CryptoResultAnnotation.createOpenPgpResultAnnotation(
+                new OpenPgpDecryptionResult(OpenPgpDecryptionResult.RESULT_ENCRYPTED),
+                null, null, null, decryptedPayload, false);
+
+        MessageViewInfo result = messageViewInfoExtractor.extractMessageForView(
+                message, createAnnotations(message, annotation), true);
+
+        assertEquals(SUBJECT, result.subject);
+        assertSame(annotation, result.cryptoResultAnnotation);
+        assertEquals("", result.text);
+        assertEquals(1, result.attachments.size());
+        AttachmentViewInfo attachment = result.attachments.get(0);
+        assertEquals("file.bin", attachment.displayName);
+        assertEquals(Uri.EMPTY, attachment.internalUri);
+        assertFalse(attachment.isContentAvailable());
     }
 
     @Test

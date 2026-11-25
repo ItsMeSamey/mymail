@@ -111,6 +111,26 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
     }
 
     @Test
+    fun `unfinished account removal ticket survives restart and is cleared for UUID reuse`() {
+        val original = createAccount().copy(isFinishedSetup = false)
+        testSubject.save(original)
+        val ticketKey = "${original.id}.removalId"
+        storageProvider.createStorageEditor().putString(ticketKey, "synthetic-original-ticket").commit()
+
+        val reopened = createTestSubject(createStorageProvider())
+        val recovered = requireNotNull(reopened.getById(original.id))
+        assertThat(recovered.isFinishedSetup).isEqualTo(false)
+        reopened.delete(original.id)
+        assertThat(createStorageProvider().storage.getStringOrNull(ticketKey)).isNull()
+        // Save the reloaded model after clearing storage to prove the ticket made the round trip.
+        reopened.save(recovered)
+        assertThat(createStorageProvider().storage.getStringOrNull(ticketKey)).isEqualTo("synthetic-original-ticket")
+        reopened.delete(original.id)
+        reopened.save(original.copy(isFinishedSetup = true))
+        assertThat(createStorageProvider().storage.getStringOrNull(ticketKey)).isNull()
+    }
+
+    @Test
     fun `saving an account should keep values written by another editor`() {
         val account = createAccount()
         testSubject.save(account)
