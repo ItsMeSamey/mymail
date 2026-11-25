@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -465,37 +466,63 @@ public class Pop3Folder {
 
     public void setFlags(List<Pop3Message> messages, final Set<Flag> flags, boolean value)
     throws MessagingException {
-        if (!value || !flags.contains(Flag.DELETED)) {
-            /*
-             * The only flagging we support is setting the Deleted flag.
-             */
-            return;
-        }
+        if (!value || !flags.contains(Flag.DELETED)) return;
         List<String> uids = new ArrayList<>();
+        for (Pop3Message message : messages) uids.add(message.getUid());
+        pop3Store.deleteMessages(name, uids);
+    }
+
+    void deleteMessages(List<String> uids) throws MessagingException {
+        if (uids.isEmpty()) return;
         try {
-            for (Pop3Message message : messages) {
-                uids.add(message.getUid());
-            }
-
-            indexUids(uids);
-        } catch (IOException ioe) {
-            handleIOException(ioe);
-        }
-        for (Pop3Message message : messages) {
-
-            Integer msgNum = uidToMsgNumMap.get(message.getUid());
-            if (msgNum == null) {
-                throw new MessagingException(
-                        "Could not delete message because no POP3 message number was found",
-                        true
-                );
-            }
             open();
-            try {
-                connection.executeSimpleCommand(String.format(DELE_COMMAND + " %s", msgNum));
-            } catch (IOException e) {
-                handleIOException(e);
+            Set<String> requestedUids = new LinkedHashSet<>(uids);
+            Map<String, Integer> numbers = getDeletionSnapshot(requestedUids);
+            for (String uid : requestedUids) {
+                Integer number = numbers.get(uid);
+                if (number != null) {
+                    requirePositiveReply(connection.executeSimpleCommand(DELE_COMMAND + " " + number));
+                }
             }
+            // DELE only marks messages. QUIT's positive reply confirms the update.
+            requirePositiveReply(connection.executeSimpleCommand(QUIT_COMMAND));
+        } catch (Pop3ErrorResponse | IOException failure) {
+            throw new MessagingException("POP3 deletion was not confirmed", failure);
+        } finally {
+            // Disconnect without QUIT on failure, rolling back uncommitted DELE marks.
+            if (connection != null) {
+                connection.close();
+                connection = null;
+            }
+        }
+    }
+
+    private Map<String, Integer> getDeletionSnapshot(Set<String> requestedUids) throws IOException, MessagingException {
+        requirePositiveReply(connection.executeSimpleCommand(UIDL_COMMAND));
+        Map<String, Integer> numbers = new HashMap<>();
+        Set<Integer> seenNumbers = new HashSet<>();
+        String line;
+        while (!".".equals(line = connection.readLine())) {
+            if (line == null) throw new IOException("Incomplete POP3 UID listing");
+            String[] parts = line.split(" +");
+            int start = parts.length > 0 && "+OK".equals(parts[0]) ? 1 : 0;
+            if (parts.length != start + 2) throw new IOException("Invalid POP3 UID listing");
+            int number = parseNumber(parts, start);
+            String uid = parts[start + 1];
+            if (number < 1 || !seenNumbers.add(number)) {
+                throw new IOException("Invalid POP3 message number in UID listing");
+            }
+            if (requestedUids.contains(uid) && numbers.put(uid, number) != null) {
+                throw new IOException("Ambiguous POP3 UID listing");
+            }
+        }
+        if (seenNumbers.size() != messageCount) throw new IOException("Incomplete POP3 UID listing");
+        return numbers;
+    }
+
+    private static void requirePositiveReply(String response) throws IOException {
+        if (response == null || !(response.equals("+OK") || response.startsWith("+OK "))) {
+            throw new IOException("Invalid POP3 acknowledgement");
         }
     }
 

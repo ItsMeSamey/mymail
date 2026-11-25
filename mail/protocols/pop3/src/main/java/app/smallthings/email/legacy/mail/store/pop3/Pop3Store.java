@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.mail.store.pop3;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 
 import app.smallthings.email.legacy.mail.AuthType;
 import app.smallthings.email.legacy.mail.ConnectionSecurity;
@@ -50,6 +51,11 @@ public class Pop3Store {
             mFolders.put(folder.getServerId(), folder);
         }
         return folder;
+    }
+
+    public void deleteMessages(String folderServerId, List<String> uids) throws MessagingException {
+        // Deletion owns this connection through QUIT. A concurrent reader must not close it.
+        new Pop3Folder(this, folderServerId).deleteMessages(uids);
     }
 
     public void checkSettings() throws MessagingException {
