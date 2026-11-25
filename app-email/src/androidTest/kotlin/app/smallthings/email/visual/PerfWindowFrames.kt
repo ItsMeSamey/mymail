@@ -91,7 +91,15 @@ internal class PerfWindowFrames(
                 decor.findViewById<View>(R.id.message_view_container), decor.findViewById<View>(R.id.accountSettingsContainer),
                 decor.findViewById<View>(android.R.id.content))
             val visible = candidates.flatMap { group ->
-                if (group is ViewGroup) listOfNotNull(group, group.getChildAt(0)) else listOf(group)
+                when {
+                    group !is ViewGroup -> listOf(group)
+                    group.id == R.id.accountSettingsContainer -> buildList {
+                        add(group)
+                        // The hidden overview stays at index zero while the arriving section animates.
+                        for (index in 0 until group.childCount) add(group.getChildAt(index))
+                    }
+                    else -> listOfNotNull(group, group.getChildAt(0))
+                }
             }.filter { it.isShown }
             poses.add(Pose(System.nanoTime(), visible.any { it.translationX != 0f || it.translationY != 0f },
                 visible.any { it.alpha in 0f..0.999f }, visible.any { it.animation?.hasEnded() == false },
