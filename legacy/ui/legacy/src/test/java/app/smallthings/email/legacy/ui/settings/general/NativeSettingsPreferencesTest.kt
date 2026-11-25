@@ -491,12 +491,13 @@ class NativeSettingsPreferencesTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun wideningAnOpenAvatarPreferenceRestoresTheWideSelectorWithoutEditing() {
-        val menu = openNarrowAvatarMenu()
+        val menu = openNarrowAvatarMenu { assertTrue(it.requestFocusFromTouch()) }
         val row = menu.holder.itemView
         // Let the attached window traverse both the resized preference and its live sibling overlay.
         resizePreferenceRow(row, 360)
         val choices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
         awaitDropdown { choices.isShown && choices.width > 0 && !checkNotNull(dropdownOwner).isExpanded }
+        assertTrue(choices.hasFocus())
         assertFalse(menu.iconOption.isAttachedToWindow)
         menu.iconOption.performClick()
         assertTrue(menu.edits.isEmpty())
@@ -505,6 +506,21 @@ class NativeSettingsPreferencesTest {
         val icon = descendants(choices).filterIsInstance<android.widget.TextView>().single { it.text == iconLabel }
         assertTrue(icon.performClick())
         assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideningAvatarPreferencePreservesOtherKeyboardFocus() {
+        val other = View(context()).apply { isFocusableInTouchMode = true }
+        val menu = openNarrowAvatarMenu {
+            val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
+            window.addView(other, FrameLayout.LayoutParams(1, 1))
+            assertTrue(other.requestFocusFromTouch())
+        }
+        resizePreferenceRow(menu.holder.itemView, 360)
+        awaitDropdown { !checkNotNull(dropdownOwner).isExpanded && !menu.iconOption.isAttachedToWindow }
+        assertTrue(other.isFocused)
+        assertTrue(menu.edits.isEmpty())
     }
 
     @Test
@@ -527,7 +543,7 @@ class NativeSettingsPreferencesTest {
         val edits: List<AvatarEditorTarget>,
     )
 
-    private fun openNarrowAvatarMenu(): OpenAvatarMenu {
+    private fun openNarrowAvatarMenu(beforeOpen: (View) -> Unit = {}): OpenAvatarMenu {
         val edits = mutableListOf<AvatarEditorTarget>()
         val pref = AccountAvatarPreference(context()).apply {
             bindAvatar(Avatar.Monogram(AccountIdFactory.create(), "AM"), Color.BLUE)
@@ -537,6 +553,7 @@ class NativeSettingsPreferencesTest {
         val row = holder.itemView
         resizePreferenceRow(row, 224)
         val trigger = descendants(row).filterIsInstance<NativeDropdown<*>>().single { it.isShown }
+        beforeOpen(trigger)
         assertTrue(trigger.isEnabled && trigger.performClick())
         val overlayHost = controller.get().findViewById<FrameLayout>(android.R.id.content)
         val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
