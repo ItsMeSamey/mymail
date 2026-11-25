@@ -28,7 +28,7 @@ internal object AutocryptGossipHeaderParser {
 
         return when {
             type != null && type != AutocryptHeader.AUTOCRYPT_TYPE_1 -> {
-                Log.e(TAG, "autocrypt: unsupported type parameter %s", type)
+                Log.e(TAG, "autocrypt: unsupported type parameter")
                 null
             }
 
