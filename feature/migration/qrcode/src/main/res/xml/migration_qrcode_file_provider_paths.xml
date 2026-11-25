@@ -1,4 +1,6 @@
 <paths>
+    <cache-path name="qrcode-handoff" path="qrcode-handoff/" />
+    <!-- Previously returned URIs may still belong to an importer restored after update. -->
     <files-path
         name="qrcode"
         path="qrcode"

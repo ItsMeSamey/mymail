@@ -2,6 +2,7 @@ package app.smallthings.email.compat.feature.settings.import.ui
 
 import android.app.Application
 import android.content.ContentResolver
+import android.net.Uri
 import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.lifecycle.Observer
@@ -47,6 +48,7 @@ class SettingsImportViewModelTest {
     private val contentResolver = mock<ContentResolver>()
     private val settingsImporter = mock<SettingsImporter>()
     private val accountActivator = mock<AccountActivator>()
+    private val releasedHandoffs = mutableListOf<Uri>()
     private val viewModel = SettingsImportViewModel(
         contentResolver = contentResolver,
         settingsImporter = settingsImporter,
@@ -54,6 +56,7 @@ class SettingsImportViewModelTest {
         backgroundDispatcher = Dispatchers.Unconfined,
         viewModelScope = testScope,
         logger = TestLogger(),
+        qrCodeSettingsReleaser = { uri -> releasedHandoffs.add(uri) },
     )
 
     @Test
@@ -239,6 +242,29 @@ class SettingsImportViewModelTest {
         assertThat(uiModelLiveData.value!!.closeButton).isEqualTo(ButtonState.ENABLED)
         assertThat(uiModelLiveData.value!!.closeButtonLabel).isEqualTo(CloseButtonLabel.OK)
         assertThat(uiModelLiveData.value!!.statusText).isEqualTo(StatusText.IMPORT_SUCCESS)
+    }
+
+    @Test
+    fun `QR source remains during selection and is released after committed import`() = testScope.runTest {
+        val uri = "content://fixture/scanner".toUri()
+        val inputStream = "".byteInputStream()
+        contentResolver.stub { on { openInputStream(uri) } doReturn inputStream }
+        settingsImporter.stub {
+            on { getImportStreamContents(inputStream) } doReturn ImportContents(true, emptyList())
+            on { importSettings(inputStream, true, emptyList()) } doAnswer {
+                assertThat(releasedHandoffs).isEqualTo(emptyList())
+                ImportResults(true, emptyList(), emptyList())
+            }
+        }
+
+        viewModel.initialize()
+        viewModel.onDocumentPicked(uri)
+        testScope.testScheduler.advanceUntilIdle()
+        assertThat(releasedHandoffs).isEqualTo(emptyList())
+
+        viewModel.onImportButtonClicked()
+        testScope.testScheduler.advanceUntilIdle()
+        assertThat(releasedHandoffs).isEqualTo(listOf(uri))
     }
 
     @Test

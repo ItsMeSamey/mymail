@@ -12,6 +12,7 @@ val featureSettingsImportModule = module {
             settingsImporter = get(),
             accountActivator = get(),
             logger = get(),
+            qrCodeSettingsReleaser = getOrNull(),
         )
     }
 
