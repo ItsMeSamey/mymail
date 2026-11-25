@@ -6,8 +6,11 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import androidx.core.content.FileProvider
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -15,11 +18,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.EditText
+import android.widget.ImageView
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import smallthingz.ui.components.NativeActionSheet
@@ -95,10 +101,37 @@ class AvatarSaveBehaviorTest {
             }
             fun viewportClip(): Rect = Rect().also { check(viewport.getGlobalVisibleRect(it)) }
             fun fullyVisibleIn(view: View, clip: Rect): Boolean {
-                val bounds = Rect()
-                return visible(view) && view.getGlobalVisibleRect(bounds) && bounds.width() == view.width &&
-                    bounds.height() == view.height && clip.contains(bounds)
+                if (!visible(view) || view.width <= 0 || view.height <= 0) return false
+                // The viewport clips with an outline. Check its local bounds before integer rounding.
+                val viewportBounds = placeBounds(view, viewport, roundAtEachParent = false) ?: return false
+                if (viewportBounds.isEmpty || !RectF(0f, 0f, viewport.width.toFloat(), viewport.height.toFloat())
+                        .contains(viewportBounds)
+                ) return false
+                val unclipped = placeBounds(view, sheet, roundAtEachParent = true) ?: return false
+                val expected = Rect().also(unclipped::roundOut)
+                val visible = Rect()
+                return !expected.isEmpty && view.getGlobalVisibleRect(visible) &&
+                    visible == expected && clip.contains(expected)
             }
+            fun reportFooterRefusal(swipes: Int): JSONObject = JSONObject()
+                .put("requestedAction", actionName)
+                .put("completedSwipes", swipes)
+                .put("acceptsContentActions", dialog.acceptsContentActions)
+                .put("scrollPosition", viewport.saveScrollPosition())
+                .put("canScrollForward", viewport.canScrollVertically(1))
+                .put("isScrollInProgress", viewport.state.isScrollInProgress)
+                .put("panel", viewGeometry(dialog.contentView, sheet))
+                .put("viewport", viewGeometry(viewport, sheet))
+                .put("viewportContent", viewport.getChildAt(0)?.let { viewGeometry(it, sheet) })
+                .put("buttons", JSONArray().apply {
+                    viewport.descendants.filterIsInstance<NativeMaterialButtonView>().forEach { button ->
+                        put(JSONObject().put("text", text(button.label))
+                            .put("button", viewGeometry(button, sheet))
+                            .put("label", viewGeometry(button.label, sheet))
+                            .put("buttonInViewport", placeBounds(button, viewport, roundAtEachParent = false)?.toShortString())
+                            .put("labelInViewport", placeBounds(button.label, viewport, roundAtEachParent = false)?.toShortString()))
+                    }
+                })
             fun actionTarget(): View? {
                 if (!dialog.acceptsContentActions) return null
                 if (captureId == null) return label(sheet, actionName)
@@ -115,13 +148,30 @@ class AvatarSaveBehaviorTest {
             }
             var swipes = 0
             while (capture.onMain { requireOriginalSheet(); actionTarget() == null } && swipes < 8) {
-                val (bounds, before) = capture.onMain {
+                var refusal: JSONObject? = null
+                val start = capture.onMain {
                     requireOriginalSheet()
-                    check(viewport.isLaidOut && viewport.canScrollVertically(1)) {
-                        "Avatar footer is hidden without a scrollable viewport"
+                    if (viewport.isLaidOut && viewport.canScrollVertically(1)) {
+                        viewportInWindow() to viewport.saveScrollPosition()
+                    } else {
+                        refusal = reportFooterRefusal(swipes)
+                        null
                     }
-                    viewportInWindow() to viewport.saveScrollPosition()
                 }
+                if (start == null) {
+                    val failure = IllegalStateException("Avatar footer is hidden without a scrollable viewport")
+                    try {
+                        instrumentation.sendStatus(0, Bundle().apply {
+                            putString("emailAvatarFooterRefusal", checkNotNull(refusal).toString())
+                        })
+                        capture.onMain { requireOriginalSheet() }
+                        capture.captureViewWindow(host, sheet, "avatar-footer-refusal-diagnostic")
+                    } catch (captureFailure: Exception) {
+                        failure.addSuppressed(captureFailure)
+                    }
+                    throw failure
+                }
+                val (bounds, before) = start
                 val down = SystemClock.uptimeMillis()
                 for (step in 0..12) {
                     val action = when (step) {
@@ -155,7 +205,25 @@ class AvatarSaveBehaviorTest {
             check(capture.onMain { requireOriginalSheet(); actionTarget() != null }) {
                 "Avatar action unreachable after sheet scrolling"
             }
-            if (captureId != null) capture.captureViewWindow(host, sheet, captureId)
+            if (captureId != null) {
+                val geometry = capture.onMain {
+                    requireOriginalSheet()
+                    val button = checkNotNull(actionTarget()) as NativeMaterialButtonView
+                    val legacyDimensionsMatch = listOf(button, button.label).all { view ->
+                        val bounds = Rect()
+                        view.getGlobalVisibleRect(bounds) && bounds.width() == view.width && bounds.height() == view.height
+                    }
+                    JSONObject().put("captureId", captureId)
+                        .put("legacyDimensionsMatch", legacyDimensionsMatch)
+                        .put("viewport", viewGeometry(viewport, sheet))
+                        .put("button", viewGeometry(button, sheet))
+                        .put("label", viewGeometry(button.label, sheet))
+                }
+                instrumentation.sendStatus(0, Bundle().apply {
+                    putString("emailAvatarFooterGeometry", geometry.toString())
+                })
+                capture.captureViewWindow(host, sheet, captureId)
+            }
             tap(host, sheet) { requireOriginalSheet(); actionTarget() }
             until("closed profile editor") { capture.onMain { !sheet.isAttachedToWindow && host.window.decorView.hasWindowFocus() } }
         }
@@ -209,6 +277,7 @@ class AvatarSaveBehaviorTest {
                 true
             }
         }
+        capture.captureViewWindow(host, monogram, "avatar-monogram-editor-visible")
         close(monogram, save)
         until("saved monogram") { profile().avatar.let { it.avatarType == AvatarTypeDto.MONOGRAM && it.avatarMonogram == "QA" } }
         reopen()
@@ -258,6 +327,17 @@ class AvatarSaveBehaviorTest {
             try { click(host, image, string("account_settings_general_avatar_image_select")) }
             finally { instrumentation.removeMonitor(monitor) }
             check(intercepted)
+            until("visible chosen avatar image") {
+                capture.onMain {
+                    check(image.isAttachedToWindow && sheetDialog(image).hasCurrentWindowFocus)
+                    val preview = label(image, string("account_settings_avatar_preview")) as? ViewGroup
+                    preview?.descendants?.filterIsInstance<ImageView>()?.any {
+                        val drawable = it.drawable
+                        visible(it) && drawable != null && drawable !is InsetDrawable
+                    } == true
+                }
+            }
+            capture.captureViewWindow(host, image, "avatar-image-editor-visible")
             close(image, save)
             until("saved account image") { profile().avatar.let { it.avatarType == AvatarTypeDto.IMAGE && it.avatarImageUri != null } }
             val stored = Uri.parse(checkNotNull(profile().avatar.avatarImageUri))
@@ -270,4 +350,37 @@ class AvatarSaveBehaviorTest {
             close(checkedImage, cancel)
         } finally { check(input.delete()) }
     }
+    // Match ViewGroup.getChildVisibleRect placement, omitting clipping for the expected rectangle.
+    private fun placeBounds(view: View, root: View, roundAtEachParent: Boolean): RectF? {
+        val bounds = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+        val rounded = Rect()
+        var child = view
+        while (child !== root) {
+            val parent = child.parent as? ViewGroup ?: return null
+            if (!child.matrix.mapRect(bounds)) return null
+            bounds.offset((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
+            if (roundAtEachParent) {
+                bounds.roundOut(rounded)
+                bounds.set(rounded)
+            }
+            child = parent
+        }
+        return bounds
+    }
+
+    private fun viewGeometry(view: View, root: View): JSONObject {
+        val global = Rect()
+        val local = Rect()
+        return JSONObject()
+            .put("layout", Rect(view.left, view.top, view.right, view.bottom).toShortString())
+            .put("expectedRootBounds", placeBounds(view, root, roundAtEachParent = true)?.toShortString())
+            .put("globalVisible", if (view.getGlobalVisibleRect(global)) global.toShortString() else null)
+            .put("localVisible", if (view.getLocalVisibleRect(local)) local.toShortString() else null)
+            .put("attached", view.isAttachedToWindow)
+            .put("enabled", view.isEnabled)
+            .put("shown", view.isShown)
+            .put("laidOut", view.isLaidOut)
+            .put("layoutRequested", view.isLayoutRequested)
+    }
+
 }

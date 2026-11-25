@@ -1,11 +1,13 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general.components
 
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Looper
 import android.view.Gravity
@@ -28,6 +30,7 @@ import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -39,11 +42,69 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class NativeAvatarPhotoRequestTest {
+    @Test
+    fun touchRippleIsCreatedOnFirstClickableBindAndReusedWithTheCurrentTint() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            val avatar = NativeAvatarView(controller.get())
+            val circle = avatar.getChildAt(0)
+            val monogram = Avatar.Monogram(AccountIdFactory.create(), "QA")
+            val colors = AvatarColors(Color.WHITE, Color.BLACK)
+            fun bind(color: Int, onClick: (() -> Unit)? = null) {
+                avatar.bind(monogram, color, AvatarSize.LARGE, onClick = onClick, colors = colors)
+            }
+            fun assertTint(ripple: RippleDrawable, color: Int) {
+                // SDK 28 exposes no public getter for the installed ripple tint.
+                val state = ReflectionHelpers.getField<Any>(ripple, "mState")
+                val tint = ReflectionHelpers.getField<ColorStateList>(state, "mColor")
+                assertEquals(ColorUtils.setAlphaComponent(color, 40), tint.defaultColor)
+            }
+
+            bind(Color.RED)
+            // A null foreground alone would also pass when an unused ripple was constructed.
+            assertNull(ReflectionHelpers.getField<RippleDrawable?>(circle, "ripple"))
+            assertNull(circle.foreground)
+            assertFalse(circle.isClickable)
+            assertFalse(circle.isFocusable)
+
+            val clicks = mutableListOf<Int>()
+            bind(Color.BLUE) { clicks.add(1) }
+            val ripple = circle.foreground as RippleDrawable
+            val mask = ripple.findDrawableByLayerId(android.R.id.mask) as GradientDrawable
+            assertEquals(GradientDrawable.OVAL, mask.shape)
+            assertEquals(Color.WHITE, mask.color?.defaultColor)
+            assertTint(ripple, Color.BLUE)
+            assertTrue(circle.isClickable)
+            assertTrue(circle.isFocusable)
+            circle.performClick()
+            assertEquals(listOf(1), clicks)
+
+            bind(Color.GREEN)
+            assertNull(circle.foreground)
+            assertFalse(circle.isClickable)
+            assertFalse(circle.isFocusable)
+            circle.performClick()
+            assertEquals(listOf(1), clicks)
+
+            bind(Color.YELLOW) { clicks.add(2) }
+            assertSame(ripple, circle.foreground)
+            assertSame(mask, ripple.findDrawableByLayerId(android.R.id.mask))
+            assertTint(ripple, Color.YELLOW)
+            assertTrue(circle.isClickable)
+            assertTrue(circle.isFocusable)
+            circle.performClick()
+            assertEquals(listOf(1, 2), clicks)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun selectionBadgeIsCreatedOnFirstSelectionAndRetainsItsGlyphAcrossRebinding() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
