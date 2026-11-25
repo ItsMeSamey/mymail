@@ -375,6 +375,7 @@ class Pop3Connection {
                 sb.append((char)d);
             }
         } while ((d = in.read()) != -1);
+        if (d == -1) throw new IOException("Incomplete POP3 reply line");
         return sb.toString();
     }
 
