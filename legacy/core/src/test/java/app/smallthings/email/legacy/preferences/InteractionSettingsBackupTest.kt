@@ -131,6 +131,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     @Test
     fun `version one backup preserves choices introduced by later schemas`() = runTest {
         seedNondefaults()
+        assertNondefaults()
         val input = backup(
             version = 1,
             extra = """<value key="fontSizeMessageViewContent">normal</value>""",
@@ -165,6 +166,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     @Test
     fun `current partial backup without interaction fields preserves current choices`() = runTest {
         seedNondefaults()
+        assertNondefaults()
 
         val result = importer().importSettings(backup(Settings.VERSION), globalSettings = true, accountUuids = emptyList())
 
@@ -214,6 +216,8 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         get<PreferenceChangePublisher>().publish(PreferenceScope.INTERACTION)
         get<PreferenceChangePublisher>().publish(PreferenceScope.DISPLAY_INBOX)
         get<PreferenceChangePublisher>().publish(PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST)
+        get<PreferenceChangePublisher>().publish(PreferenceScope.PRIVACY)
+        get<PreferenceChangePublisher>().publish(PreferenceScope.NOTIFICATION)
     }
 
     private fun assertNondefaults() {
