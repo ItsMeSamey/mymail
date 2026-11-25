@@ -9,6 +9,7 @@ import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.testing.RobolectricTest
 import org.junit.Test
+import org.mockito.Mockito.inOrder
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stubbing
@@ -60,7 +61,7 @@ class ReplyToPresenterTest : RobolectricTest() {
     }
 
     @Test
-    fun testHasUncompletedRecipients_notCompleteAddresses_expectFalse() {
+    fun incompleteReplyToBecomesVisibleBeforeShowingItsError() {
         stubbing(view) {
             on { hasUncompletedText() } doReturn true
         }
@@ -68,8 +69,9 @@ class ReplyToPresenterTest : RobolectricTest() {
         val result = replyToPresenter.isNotReadyForSending()
 
         assertThat(result).isTrue()
-        verify(view).showError()
-        verify(view).isVisible = true
+        val order = inOrder(view)
+        order.verify(view).isVisible = true
+        order.verify(view).showError()
     }
 
     @Test

@@ -40,6 +40,7 @@ class ReplyToView(activity: MessageCompose) {
             replyToDivider.isVisible = visible
             replyToView.isVisible = visible
             replyToWrapper.isVisible = visible
+            if (!visible) replyToView.error = null
 
             if (visible && replyToExpanderContainer.displayedChild == VIEW_INDEX_REPLY_TO_EXPANDER_VISIBLE) {
                 replyToExpanderContainer.displayedChild = VIEW_INDEX_REPLY_TO_EXPANDER_HIDDEN
@@ -60,7 +61,7 @@ class ReplyToView(activity: MessageCompose) {
     }
 
     fun showError() {
-        replyToView.error = replyToView.context.getString(R.string.compose_error_incomplete_recipient)
+        replyToView.showValidationError(replyToView.context.getString(R.string.compose_error_incomplete_recipient))
     }
 
     fun getAddresses(): Array<Address> {

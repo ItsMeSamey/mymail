@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.compose
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.text.InputType
 import android.util.AttributeSet
 import android.view.View
@@ -10,13 +11,19 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.children
+import androidx.core.view.doOnPreDraw
+import androidx.core.view.isVisible
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.view.RecipientSelectView
 import smallthingz.ui.common.ControlTheme
 import smallthingz.ui.email.EmailComposerFields
+import smallthingz.ui.text.NativeTypographyRole
+import smallthingz.ui.text.view.ParagraphView
 
 /**
  * Reverb chrome around existing composer controls.
@@ -30,6 +37,7 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
 ) : LinearLayout(context, attrs) {
     private var recipientRows = emptyList<View>()
     private var fields: EmailComposerFields? = null
+    private val validationLabels = mutableListOf<ParagraphView>()
 
     override fun onFinishInflate() {
         super.onFinishInflate()
@@ -43,7 +51,21 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         val content = EmailComposerFields(
             context, ControlTheme.resolve(context, ui.darkTheme), label, LegacyMail.fontSizes.messageComposeInput.toFloat(),
         )
-        originalChildren.forEachIndexed { index, child -> content.addRecipientRow(child, originalLayout[index]) }
+        originalChildren.forEachIndexed { index, child ->
+            val params = originalLayout[index]
+            content.addRecipientRow(child, params)
+            val editor = (child as? ViewGroup)?.children?.filterIsInstance<RecipientSelectView>()?.singleOrNull()
+            if (editor != null) {
+                val label = createValidationLabel(editor, ui)
+                content.addRecipientRow(
+                    label,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = (params as? MarginLayoutParams)?.marginStart ?: 0
+                        marginEnd = (params as? MarginLayoutParams)?.marginEnd ?: 0
+                    },
+                )
+            }
+        }
         content.subjectEditor.apply {
             id = R.id.subject
             hint = label
@@ -70,12 +92,53 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         bindPalette()
     }
 
+    private fun createValidationLabel(editor: RecipientSelectView, ui: ReverbUiEnvironment): ParagraphView {
+        val label = ParagraphView(
+            context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
+            ui.textDensity, ui.fontResolver, ui.colors.error,
+        ).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            isVisible = false
+        }
+        editor.setRecipientErrorListener { message, reveal ->
+            label.setText(message?.toString().orEmpty())
+            label.isVisible = message != null && editor.isShown
+            if (message != null && reveal) {
+                val focusPending = !editor.hasFocus()
+                // Visibility changes can leave both rows unmeasured until the next traversal.
+                doOnPreDraw {
+                    if (editor.isShown && label.isShown && editor.error == message) {
+                        if (focusPending && !editor.hasFocus()) editor.requestFocus()
+                        if (editor.hasFocus()) revealValidation(editor, label)
+                    }
+                }
+                postInvalidateOnAnimation()
+            }
+        }
+        validationLabels += label
+        return label
+    }
+
+    private fun revealValidation(editor: View, label: View) {
+        val editorBounds = Rect().also(editor::getDrawingRect)
+        val labelBounds = Rect().also(label::getDrawingRect)
+        offsetDescendantRectToMyCoords(editor, editorBounds)
+        offsetDescendantRectToMyCoords(label, labelBounds)
+        editorBounds.union(labelBounds)
+        requestRectangleOnScreen(editorBounds, true)
+    }
+
     private fun bindPalette() {
         val content = fields ?: return
         val ui = context.reverbUiEnvironment()
         // Plain retained TextViews change ink immediately, so their underlay must change atomically too.
         content.bindTheme(ControlTheme.resolve(context, ui.darkTheme))
         recipientRows.forEach { bindTextAndDividers(it, ui) }
+        validationLabels.forEach { label ->
+            label.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
+            label.animateTextColor(ui.colors.error)
+        }
     }
 
     private fun bindTextAndDividers(view: View, ui: ReverbUiEnvironment) {

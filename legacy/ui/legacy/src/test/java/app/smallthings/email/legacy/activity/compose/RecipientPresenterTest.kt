@@ -45,6 +45,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.refEq
 import org.mockito.kotlin.stubbing
 import org.openintents.openpgp.OpenPgpApiManager
@@ -167,6 +168,21 @@ class RecipientPresenterTest : LegacyMailRobolectricTest() {
         verify(recipientMvpView).showToUncompletedError()
         to.single().address = Address("author@[192.0.2.1]")
         assertThat(recipientPresenter.checkRecipientsOkForSending()).isFalse()
+    }
+
+    @Test
+    fun reportsInvalidToTokenBeforeIncompleteCcText() {
+        val to = mutableListOf<Recipient>()
+        trackReplyTokens(to, mutableListOf())
+        to += Recipient(Address("é@example.invalid"))
+        stubbing(recipientMvpView) {
+            on { recipientCcHasUncompletedText() } doReturn true
+        }
+
+        assertThat(recipientPresenter.checkRecipientsOkForSending()).isTrue()
+
+        verify(recipientMvpView).showToUncompletedError()
+        verify(recipientMvpView, never()).showCcUncompletedError()
     }
 
     private fun trackReplyTokens(to: MutableList<Recipient>, cc: MutableList<Recipient>) {
