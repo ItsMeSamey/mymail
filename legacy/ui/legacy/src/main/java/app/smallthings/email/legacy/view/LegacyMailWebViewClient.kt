@@ -86,8 +86,8 @@ class LegacyMailWebViewClient(
 
         try {
             context.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            Log.d(TAG, e, "Couldn't open URL: %s", uri)
+        } catch (_: ActivityNotFoundException) {
+            Log.d(TAG, "No handler for message link")
             Toast.makeText(context, R.string.error_activity_not_found, Toast.LENGTH_LONG).show()
         }
     }
@@ -117,8 +117,8 @@ class LegacyMailWebViewClient(
             WebResourceResponse(mimeType, null, inputStream).apply {
                 addCacheControlHeader()
             }
-        } catch (e: Exception) {
-            Log.e(TAG, e, "Error while intercepting URI: %s", uri)
+        } catch (_: Exception) {
+            Log.e(TAG, "Could not load inline message attachment")
             RESULT_DUMMY_RESPONSE
         }
     }
@@ -141,7 +141,7 @@ class LegacyMailWebViewClient(
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
         super.onReceivedError(view, request, error)
         if (request.isForMainFrame) {
-            Log.d(TAG, "Message WebView load error: %d %s for %s", error.errorCode, error.description, request.url)
+            Log.d(TAG, "Message WebView load error: %d", error.errorCode)
         }
     }
 

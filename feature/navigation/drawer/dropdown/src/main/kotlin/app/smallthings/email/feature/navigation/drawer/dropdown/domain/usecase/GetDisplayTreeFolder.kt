@@ -30,10 +30,10 @@ internal class GetDisplayTreeFolder(
             )
         }
 
+        logger.debug(TAG) { "Building drawer folder tree" }
         val pathDelimiter = folders.firstOrNull()?.pathDelimiter ?: FOLDER_DEFAULT_PATH_DELIMITER
         val accountFolders = folders.filterIsInstance<MailDisplayFolder>().map {
             val path = flattenPath(it.folder.name, pathDelimiter, maxDepth)
-            logger.debug(TAG) { "Flattened path for ${it.folder.name} → $path" }
             path to it
         }
         val accountFolderTreeList = accountFolders.firstOrNull()?.let { (_, folder) ->

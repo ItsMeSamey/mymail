@@ -18,8 +18,8 @@ internal class ContactPhotoLoader(
             contentResolver.openInputStream(photoUri).use { inputStream ->
                 BitmapFactory.decodeStream(inputStream)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, e, "Couldn't load contact photo: $photoUri")
+        } catch (_: Exception) {
+            Log.e(TAG, "Could not load contact photo")
             null
         }
     }

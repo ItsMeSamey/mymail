@@ -23,14 +23,15 @@ class GetDisplayTreeFolderTest {
         // arrange
         val regularFolder = createDisplayAccountFolder(
             folderId = 1L,
-            folderName = "folder",
+            folderName = "private fixture folder",
             unreadMessageCount = 5,
             starredMessageCount = 2,
         )
         val folders = listOf(
             regularFolder,
         )
-        val testSubject = GetDisplayTreeFolder(logger = TestLogger())
+        val logger = TestLogger()
+        val testSubject = GetDisplayTreeFolder(logger = logger)
 
         // act
         val result = testSubject(folders, 1)
@@ -49,6 +50,7 @@ class GetDisplayTreeFolderTest {
             ),
         )
         assertThat(result).isEqualTo(expected)
+        assertThat(logger.events.any { regularFolder.folder.name in it.message }).isEqualTo(false)
     }
 
     @Test
