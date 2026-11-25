@@ -3,6 +3,7 @@ package app.smallthings.email.visual
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -19,6 +20,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.legacy.ui.R
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -105,6 +108,15 @@ class NativeThemeSelectorCaptureTest {
             capture.onMain {
                 val expected = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
                 check(host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == expected)
+                val row = root.findViewById<ViewGroup>(R.id.application_theme_selector)
+                val selector = views(row).filterIsInstance<NativeThemeSelector>().single()
+                val ui = row.context.reverbUiEnvironment()
+                val inset = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
+                val bounds = Rect(0, 0, selector.width, selector.height)
+                row.offsetDescendantRectToMyCoords(selector, bounds)
+                check(inset > 0 && bounds.left == inset && row.width - bounds.right == inset) {
+                    "Theme selector must align with both settings panel edges: $bounds in ${row.width}, inset=$inset"
+                }
             }
             val palette = capture.onMain { host.nativePalette() }
             val captured = capture.captureActivity(host, id)
