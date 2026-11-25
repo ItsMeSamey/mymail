@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.provider;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.util.List;
 
 import android.content.ContentProvider;
@@ -13,6 +14,7 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.helper.MimeTypeUtil;
@@ -23,7 +25,6 @@ import app.smallthings.email.legacy.logging.Log;
 import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.mailstore.LocalStore;
 import app.smallthings.email.legacy.mailstore.LocalStore.AttachmentInfo;
-import org.openintents.openpgp.util.OpenPgpApi.OpenPgpDataSource;
 
 
 /**
@@ -188,24 +189,45 @@ public class AttachmentProvider extends ContentProvider {
     @Nullable
     private ParcelFileDescriptor openAttachment(AccountId accountId, String attachmentId) {
         try {
-            OpenPgpDataSource openPgpDataSource = getAttachmentDataSource(accountId, attachmentId);
-            if (openPgpDataSource == null) {
-                Log.e(TAG, "Error getting data source for attachment (part doesn't exist?)");
-                return null;
-            }
-            return openPgpDataSource.startPumpThread();
-        } catch (MessagingException e) {
-            Log.e(TAG, e, "Error getting InputStream for attachment");
-            return null;
-        } catch (IOException e) {
-            Log.e(TAG, e, "Error creating ParcelFileDescriptor");
+            LocalStore localStore = DI.get(LocalStoreProvider.class).getInstance(accountId);
+            return openAttachmentPipe(localStore, attachmentId);
+        } catch (MessagingException | IOException e) {
+            Log.e(TAG, "Unable to open attachment data");
             return null;
         }
     }
 
-    @Nullable
-    private OpenPgpDataSource getAttachmentDataSource(AccountId accountId, String attachmentId) throws MessagingException {
-        LocalStore localStore = DI.get(LocalStoreProvider.class).getInstance(accountId);
-        return localStore.getAttachmentDataSource(attachmentId);
+    @VisibleForTesting
+    static ParcelFileDescriptor openAttachmentPipe(LocalStore localStore, String attachmentId) throws IOException {
+        ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
+        boolean started = false;
+        try {
+            Thread worker = new Thread(() -> streamAttachment(localStore, attachmentId, pipe[1]), "Attachment stream");
+            worker.setDaemon(true);
+            worker.start();
+            started = true;
+            return pipe[0];
+        } finally {
+            if (!started) {
+                try {
+                    pipe[0].close();
+                } finally {
+                    pipe[1].close();
+                }
+            }
+        }
+    }
+
+    private static void streamAttachment(LocalStore localStore, String attachmentId, ParcelFileDescriptor writer) {
+        try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(writer)) {
+            try {
+                localStore.writeAttachmentDataToOutputStream(attachmentId, output);
+            } catch (IOException | RuntimeException e) {
+                // A normal EOF would let a partial copy be published to a viewer.
+                writer.closeWithError("Attachment data unavailable");
+            }
+        } catch (IOException ignored) {
+            // The reader can close early when it is no longer interested in the attachment.
+        }
     }
 }
