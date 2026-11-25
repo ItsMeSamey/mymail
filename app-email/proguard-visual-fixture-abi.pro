@@ -101,6 +101,9 @@
 -keep,allowoptimization,includedescriptorclasses class app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract$Factory {
     app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract newInstance$default(app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract$Factory,app.smallthings.email.feature.search.legacy.LocalMessageSearch,boolean,boolean,boolean,int,java.lang.Object);
 }
+-keepclassmembers,allowoptimization class smallthingz.ui.components.NativeActionSheet {
+    public android.view.View getContentView();
+}
 -keep,allowoptimization,includedescriptorclasses class smallthingz.ui.text.Paragraph {
     boolean isLineEllipsized(int);
 }
