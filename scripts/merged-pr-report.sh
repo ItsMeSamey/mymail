@@ -42,7 +42,7 @@
 #   - git: Installed and run from within the repository
 #   - gh: GitHub CLI authenticated with access to the repository
 #   - jq: JSON processor installed
-#   - macOS/BSD date command (uses `date -j` for date arithmetic)
+#   - GNU or BSD date command for date arithmetic
 #
 set -Eeuo pipefail
 
@@ -91,8 +91,9 @@ if [[ ! "$MONTH" =~ ^(0[1-9]|1[0-2])$ ]]; then
 fi
 
 START="${YEAR}-${MONTH}-01"
-if ! END="$(date -j -v+1m -v-1d -f "%Y-%m-%d" "$START" +%Y-%m-%d 2>/dev/null)"; then
-  echo "Error: Failed to calculate date range. Ensure you are on macOS or have BSD date installed."
+if ! END="$(date -u -d "$START 1 month -1 day" +%Y-%m-%d 2>/dev/null)" &&
+  ! END="$(date -ju -v+1m -v-1d -f "%Y-%m-%d" "$START" +%Y-%m-%d 2>/dev/null)"; then
+  echo "Error: Failed to calculate date range."
   exit 1
 fi
 
@@ -161,10 +162,10 @@ map_version() {
   local first_tag
   if [[ "$mode" == "release" ]]; then
     # Exclude tags containing 'b' (betas)
-    first_tag="$(git -C "$TMP_REPO" tag --list "EMAIL_*" --contains "$sha" --sort=version:refname | grep -v "b" | head -n 1)"
+    first_tag="$(git -C "$TMP_REPO" tag --list "EMAIL_*" --contains "$sha" --sort=version:refname | awk '!found && !/b/ { print; found=1 }')"
   else
     # Only tags containing 'b' (betas)
-    first_tag="$(git -C "$TMP_REPO" tag --list "EMAIL_*b*" --contains "$sha" --sort=version:refname | head -n 1)"
+    first_tag="$(git -C "$TMP_REPO" tag --list "EMAIL_*b*" --contains "$sha" --sort=version:refname | awk 'NR == 1')"
   fi
 
   if [[ -n "$first_tag" ]]; then
@@ -215,7 +216,7 @@ escape_csv() {
   echo
 } > "$MD_OUT"
 
-echo "Branch,Number,Merged,Author,Title,Report,Beta,Release,SHA,URL,Comment" > "$CSV_OUT"
+echo "Branch,Number,Merged,Author,Title,Report,Feature Flag,Beta,Release,SHA,URL,Comment" > "$CSV_OUT"
 
 for BRANCH in "${BRANCHES[@]}"; do
   echo "Processing $BRANCH..."
