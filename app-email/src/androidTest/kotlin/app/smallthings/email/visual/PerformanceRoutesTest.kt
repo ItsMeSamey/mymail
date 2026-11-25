@@ -9,7 +9,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.GravityCompat
 import androidx.core.view.descendants
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.DialogFragment
 import androidx.preference.Preference
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
@@ -42,7 +44,8 @@ class PerformanceRoutesTest {
         check(args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
         val id = checkNotNull(args.getString("visualFixture"))
         val mail = PerfMail.values().singleOrNull { "perf-reader-" + it.name.lowercase() == id }
-        check(mail != null || id == "perf-settings")
+        val settingsFromInbox = id == "perf-settings-from-inbox"
+        check(mail != null || id == "perf-settings" || settingsFromInbox)
         val settingsSampling = args.getString("visualSettingsSampling")
         check(settingsSampling == null || (id == "perf-settings" && settingsSampling in setOf("main-stack", "art-method")))
         val readerTiming = args.getString("visualReaderTiming")
@@ -67,6 +70,8 @@ class PerformanceRoutesTest {
                                 val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
                                 PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing)
                             }
+                        } else if (settingsFromInbox) {
+                            measureSettingsFromInbox(capture, frames, session)
                         } else {
                             val samples = if (settingsSampling == "main-stack") SettingsMainThreadSamples(instrumentation) else null
                             samples.use {
@@ -148,6 +153,75 @@ class PerformanceRoutesTest {
         val remaining = 360L - (System.nanoTime() - start) / 1_000_000L
         if (remaining > 0) SystemClock.sleep(remaining)
         frames.report(route, pass, start, ready, System.nanoTime(), stages)
+    }
+
+    private fun measureSettingsFromInbox(
+        capture: WindowCapture,
+        frames: PerfWindowFrames,
+        session: HomeOverviewVisualFixtures.Session,
+    ) {
+        val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
+        val (decor, drawer, panel) = capture.onMain {
+            Triple(
+                home.window.decorView,
+                checkNotNull(home.findViewById<DrawerLayout>(R.id.navigation_drawer_layout)),
+                checkNotNull(home.findViewById<ViewGroup>(R.id.navigation_drawer_content)),
+            )
+        }
+        fun inboxReady(): Boolean {
+            val list = home.findViewById<RecyclerView>(R.id.message_list) ?: return false
+            return decor.hasWindowFocus() && !drawer.isDrawerVisible(GravityCompat.START) &&
+                visible(list) && list.childCount > 0 && list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
+                !list.isComputingLayout && !list.hasPendingAdapterUpdates() && !list.isAnimating &&
+                HomeOverviewVisualFixtures.expectedTextFragments.all { label(list, it) != null }
+        }
+        await("rendered and idle fixture inbox", capture) { Unit.takeIf { inboxReady() } }
+        instrumentation.waitForIdleSync()
+        session.assertOwnedAccountsOnly()
+        capture.onMain {
+            IsolatedVisualDisplay.beforeLocalInput(home, decor)
+            check(inboxReady())
+            drawer.openDrawer(GravityCompat.START)
+        }
+
+        val settingsLabel = home.getString(
+            context.resources.getIdentifier("navigation_drawer_dropdown_action_settings", "string", context.packageName),
+        )
+        fun settingsAction(): View? {
+            if (!decor.hasWindowFocus() || !drawer.isDrawerOpen(GravityCompat.START)) return null
+            return panel.descendants.singleOrNull { view ->
+                view.contentDescription?.toString() == settingsLabel && view.isEnabled && view.isClickable &&
+                    visible(view) && Rect().let { bounds ->
+                        view.getLocalVisibleRect(bounds) && bounds == Rect(0, 0, view.width, view.height)
+                    }
+            }
+        }
+        await("fully visible drawer Settings action", capture, ::settingsAction)
+        session.assertOwnedAccountsOnly()
+        frames.beginSettingsOpening()
+        val start = capture.onMain { tap(home, decor, checkNotNull(settingsAction())) }
+        val (settings, focused) = await("focused Settings launched by drawer", capture) {
+            val child = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<SettingsActivity>().singleOrNull { it.window.decorView.hasWindowFocus() }
+                ?: return@await null
+            IsolatedVisualDisplay.checkChild(home, child, SettingsActivity::class.java.name)
+            child to System.nanoTime()
+        }
+        val ready = await("rendered Settings account row", capture) {
+            settings.findViewById<RecyclerView>(R.id.settings_list)?.let { label(it, "Visual Mail") }
+                ?.takeIf { settings.window.decorView.hasWindowFocus() }?.let { System.nanoTime() }
+        }
+        finish(frames, "settings-open-from-inbox", 1, start, ready, mapOf("focusedActivityMs" to focused))
+
+        capture.onMain {
+            IsolatedVisualDisplay.beforeLocalInput(settings, settings.window.decorView)
+            settings.onBackPressedDispatcher.onBackPressed()
+        }
+        await("Back to the original inbox Activity", capture) {
+            IsolatedVisualDisplay.checkActivity(home)
+            Unit.takeIf { settings.isDestroyed && home.window.decorView === decor && decor.hasWindowFocus() }
+        }
+        session.assertOwnedAccountsOnly()
     }
 
     private fun measureSettings(
