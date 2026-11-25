@@ -43,9 +43,7 @@ class SettingsImportFragment : Fragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        viewModel.initialize()
-
-
+        viewModel.initialize(savedInstanceState)
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
@@ -60,10 +58,6 @@ class SettingsImportFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        if (savedInstanceState != null) {
-            viewModel.initializeFromSavedState(savedInstanceState)
-        }
-
         val viewHolder = ViewHolder(view)
 
         viewModel.getUiModel().observeNotNull(viewLifecycleOwner) { viewHolder.updateUi(it) }
@@ -165,6 +159,8 @@ class SettingsImportFragment : Fragment() {
     private fun handleAuthorizationResult(resultCode: Int) {
         if (resultCode == Activity.RESULT_OK) {
             viewModel.onReturnAfterAuthorization()
+        } else {
+            viewModel.onReturnAfterAuthorizationCanceled()
         }
     }
 
