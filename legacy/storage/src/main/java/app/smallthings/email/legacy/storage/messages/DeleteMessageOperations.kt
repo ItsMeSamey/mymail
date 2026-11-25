@@ -15,15 +15,15 @@ internal class DeleteMessageOperations(
     }
 
     private fun destroyMessage(folderId: Long, messageServerId: String) {
-        val (messageId, rootMessagePartId, hasThreadChildren) = getMessageData(folderId, messageServerId) ?: return
-
         lockableDatabase.execute(true) { database ->
-            database.deleteMessagePartFiles(rootMessagePartId)
+            val (messageId, rootMessagePartId, hasThreadChildren) =
+                database.getMessageData(folderId, messageServerId) ?: return@execute
+            rootMessagePartId?.let { database.deleteMessagePartFiles(it) }
 
             if (hasThreadChildren) {
                 // We're not deleting the 'messages' row so we'll have to manually delete the associated
                 // 'message_parts' and 'messages_fulltext' rows.
-                database.deleteMessagePartRows(rootMessagePartId)
+                rootMessagePartId?.let { database.deleteMessagePartRows(it) }
                 database.deleteFulltextIndexEntry(messageId)
 
                 // This message has children in the thread structure so we need to make it an empty message.
@@ -34,28 +34,24 @@ internal class DeleteMessageOperations(
         }
     }
 
-    private fun getMessageData(folderId: Long, messageServerId: String): MessageData? {
-        return lockableDatabase.execute(false) { database ->
-            database.rawQuery(
-                """
-SELECT messages.id, messages.message_part_id, COUNT(threads2.id) 
-FROM messages 
-LEFT JOIN threads threads1 ON (threads1.message_id = messages.id)  
-LEFT JOIN threads threads2 ON (threads2.parent = threads1.id) 
+    private fun SQLiteDatabase.getMessageData(folderId: Long, messageServerId: String): MessageData? {
+        return rawQuery(
+            """
+SELECT messages.id, messages.message_part_id, COUNT(threads2.id)
+FROM messages
+LEFT JOIN threads threads1 ON (threads1.message_id = messages.id)
+LEFT JOIN threads threads2 ON (threads2.parent = threads1.id)
 WHERE folder_id = ? AND uid = ?
-                """,
-                arrayOf(folderId.toString(), messageServerId),
-            ).use { cursor ->
-                if (cursor.moveToFirst()) {
-                    MessageData(
-                        messageId = cursor.getLong(0),
-                        messagePartId = cursor.getLong(1),
-                        hasThreadChildren = !cursor.isNull(2) && cursor.getInt(2) > 0,
-                    )
-                } else {
-                    null
-                }
-            }
+GROUP BY messages.id
+            """,
+            arrayOf(folderId.toString(), messageServerId),
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            MessageData(
+                messageId = cursor.getLong(0),
+                messagePartId = if (cursor.isNull(1)) null else cursor.getLong(1),
+                hasThreadChildren = cursor.getInt(2) > 0,
+            )
         }
     }
 
@@ -71,7 +67,9 @@ WHERE folder_id = ? AND uid = ?
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val messagePartId = cursor.getLong(0)
-                attachmentFileManager.deleteFile(messagePartId)
+                lockableDatabase.retireMessagePartFile(messagePartId) {
+                    attachmentFileManager.deleteFile(messagePartId)
+                }
             }
         }
     }
@@ -165,6 +163,6 @@ WHERE threads1.message_id = ?
 
 private data class MessageData(
     val messageId: Long,
-    val messagePartId: Long,
+    val messagePartId: Long?,
     val hasThreadChildren: Boolean,
 )

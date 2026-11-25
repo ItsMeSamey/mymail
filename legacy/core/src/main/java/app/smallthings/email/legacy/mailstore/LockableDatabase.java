@@ -2,12 +2,16 @@ package app.smallthings.email.legacy.mailstore;
 
 
 import java.io.File;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteStatement;
 
 import app.smallthings.email.legacy.LegacyMail;
 import app.smallthings.email.legacy.helper.FileHelper;
@@ -77,7 +81,13 @@ public class LockableDatabase {
      *
      * @see #execute(boolean, DbCallback)
      */
-    private ThreadLocal<Boolean> inTransaction = new ThreadLocal<>();
+    private final ThreadLocal<Boolean> inTransaction = new ThreadLocal<>();
+    private final ThreadLocal<RetiredMessageParts> retiredMessageParts = new ThreadLocal<>();
+
+    private static final class RetiredMessageParts {
+        final Map<Long, Runnable> removals = new LinkedHashMap<>();
+        long highestId;
+    }
 
     private SchemaDefinition mSchemaDefinition;
     private GeneralSettingsManager generalSettingsManager;
@@ -150,10 +160,12 @@ public class LockableDatabase {
                 inTransaction.set(Boolean.TRUE);
                 mDb.beginTransaction();
             }
+            boolean successful = false;
             try {
                 final T result = callback.doDbWork(mDb);
                 if (doTransaction) {
                     mDb.setTransactionSuccessful();
+                    successful = true;
                 }
                 return result;
             } finally {
@@ -166,6 +178,7 @@ public class LockableDatabase {
                     }
                     // not doing endTransaction in the same 'finally' block of unlockRead() because endTransaction() may throw an exception
                     mDb.endTransaction();
+                    if (successful) cleanupRetiredMessageParts(retiredMessageParts.get());
                     if (debug) {
                         Log.v(TAG, "LockableDatabase: Transaction ended, took %d ms / %s",
                                 currentTimeMillis() - begin,
@@ -175,9 +188,57 @@ public class LockableDatabase {
             }
         } finally {
             if (doTransaction) {
-                inTransaction.set(null);
+                retiredMessageParts.remove();
+                inTransaction.remove();
             }
             unlockRead();
+        }
+    }
+
+    /** Retire only a file whose row is being removed in this account's transaction. */
+    public void retireMessagePartFile(long partId, Runnable deleteFile) {
+        if (inTransaction.get() == null) {
+            throw new IllegalStateException("Attachment retirement requires a transaction");
+        }
+        RetiredMessageParts state = retiredMessageParts.get();
+        if (state == null) {
+            state = new RetiredMessageParts();
+            retiredMessageParts.set(state);
+        }
+        state.removals.putIfAbsent(partId, deleteFile);
+        state.highestId = Math.max(state.highestId, partId);
+    }
+
+    /** A nested save must not overwrite bytes still owned by the rollback image. */
+    public long insertMessagePart(SQLiteDatabase db, ContentValues values) {
+        RetiredMessageParts state = retiredMessageParts.get();
+        if (state == null) return db.insertOrThrow("message_parts", null, values);
+
+        try (SQLiteStatement statement = db.compileStatement("SELECT IFNULL(MAX(id), 0) FROM message_parts")) {
+            long upperId = Math.max(statement.simpleQueryForLong(), state.highestId);
+            values.put("id", Math.incrementExact(upperId));
+        }
+        return db.insertOrThrow("message_parts", null, values);
+    }
+
+    private void cleanupRetiredMessageParts(RetiredMessageParts state) {
+        if (state == null) return;
+        // Keep the lifecycle lock and serialize with writers. A save may have won the race since
+        // the earlier commit, in which case its row owns this numeric filename now.
+        try {
+            mDb.beginTransaction();
+            try (SQLiteStatement inUse = mDb.compileStatement("SELECT COUNT(*) FROM message_parts WHERE id = ?")) {
+                for (Map.Entry<Long, Runnable> removal : state.removals.entrySet()) {
+                    inUse.bindLong(1, removal.getKey());
+                    if (inUse.simpleQueryForLong() == 0) removal.getValue().run();
+                }
+                mDb.setTransactionSuccessful();
+            } finally {
+                mDb.endTransaction();
+            }
+        } catch (RuntimeException ignored) {
+            // The SQL deletion is already durable. Leave any remaining unreferenced files alone.
+            Log.w(TAG, "Could not clean up retired attachments");
         }
     }
 

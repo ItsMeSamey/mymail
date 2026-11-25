@@ -2,6 +2,9 @@ package app.smallthings.email.legacy.storage.messages
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import app.smallthings.email.core.preference.GeneralSettings
+import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.legacy.mailstore.StorageFilesProvider
 import app.smallthings.email.compat.core.android.common.database.getIntOrNull
 import app.smallthings.email.compat.core.android.common.database.getLongOrNull
 import app.smallthings.email.compat.core.android.common.database.getStringOrNull
@@ -10,9 +13,12 @@ import app.smallthings.email.legacy.mailstore.DatabasePreviewType
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.storage.LegacyMailSchemaDefinitionFactory
 import java.io.File
+import java.util.UUID
+import org.robolectric.RuntimeEnvironment
 import org.mockito.ArgumentMatchers
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 
 fun createLockableDatabaseMock(sqliteDatabase: SQLiteDatabase): LockableDatabase {
@@ -22,6 +28,22 @@ fun createLockableDatabaseMock(sqliteDatabase: SQLiteDatabase): LockableDatabase
             callback.doDbWork(sqliteDatabase)
         }
     }
+}
+
+internal class AttachmentDatabaseFixture(attachmentDirectory: File) {
+    private val context = RuntimeEnvironment.getApplication()
+    private val databaseFile = context.getDatabasePath("storage-fixture-${UUID.randomUUID()}.db")
+    val files = object : StorageFilesProvider {
+        override fun getDatabaseFile() = databaseFile
+        override fun getAttachmentDirectory() = attachmentDirectory
+    }
+    private val config = GeneralSettings(platformConfigProvider = mock())
+    private val settings = mock<GeneralSettingsManager> { on { getConfig() } doReturn config }
+    val database = LockableDatabase(context, files, LegacyMailSchemaDefinitionFactory().createSchemaDefinition(), settings)
+        .apply { open() }
+    val sqlite: SQLiteDatabase = database.execute(false) { it }
+
+    fun close() = database.delete()
 }
 
 fun createDatabase(): SQLiteDatabase {

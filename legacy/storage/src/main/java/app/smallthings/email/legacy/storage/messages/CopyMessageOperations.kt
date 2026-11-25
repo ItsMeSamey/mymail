@@ -154,7 +154,7 @@ ORDER BY message_parts.seq
             put("server_extra", databaseMessagePart.serverExtra)
         }
 
-        val messagePartId = database.insert("message_parts", null, values)
+        val messagePartId = lockableDatabase.insertMessagePart(database, values)
 
         if (databaseMessagePart.dataLocation == DataLocation.ON_DISK) {
             attachmentFileManager.copyFile(databaseMessagePart.id, messagePartId)
