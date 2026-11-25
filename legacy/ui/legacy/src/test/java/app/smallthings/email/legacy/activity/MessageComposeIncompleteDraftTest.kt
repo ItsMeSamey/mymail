@@ -1061,8 +1061,13 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             assertNoWrites()
             assertFalse(activity.isFinishing)
             val result = if (copyFails) metadata.deriveWithLoadCancelled() else metadata.deriveWithLoadComplete(copy.absolutePath)
-            callback.onLoadFinished(mock(), result)
-            drainTasks()
+            // Android queues the deferred save until the loader callback returns. Keep the
+            // legacy test looper paused while draining so nested view inflation cannot dispatch
+            // another FragmentManager action inside the active progress-sheet transaction.
+            shadowOf(Looper.getMainLooper()).runPaused {
+                callback.onLoadFinished(mock(), result)
+                drainTasks()
+            }
             if (copyFails) {
                 controller.pause()
                 paused = true
