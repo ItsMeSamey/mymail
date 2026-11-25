@@ -152,7 +152,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertNondefaults()
         val input = backup(
             version = 1,
-            extra = """<value key="fontSizeMessageViewContent">5</value>""",
+            extra = """<value key="fontSizeMessageViewContent">largest</value>""",
         )
 
         val result = importer().importSettings(input, globalSettings = true, accountUuids = emptyList())
