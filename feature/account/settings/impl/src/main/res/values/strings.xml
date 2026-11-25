@@ -12,6 +12,7 @@
     <string name="account_settings_general_avatar_image_title">Avatar Image</string>
     <string name="account_settings_general_avatar_image_description">Choose an image to represent your account.</string>
     <string name="account_settings_general_avatar_image_select">Select Image</string>
+    <string name="account_settings_general_avatar_image_picker_unavailable">No app is available to choose an image.</string>
     <string name="account_settings_general_avatar_image_error">Could not save the avatar image.</string>
 
     <string name="account_settings_general_name_title">Account name</string>

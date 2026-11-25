@@ -33,6 +33,26 @@ internal class AvatarEditorSessionTest {
     }
 
     @Test
+    fun `unavailable picker preserves selection and retry clears the error even if canceled`() {
+        val editor = AvatarEditorSession()
+        val draft = AvatarEditorDraft.Image(saved, 0).also { editor.draft = it }
+        editor.beginImageSelection(draft)
+        editor.finishImageSelection(picked)
+
+        assertThat(editor.beginImageSelection(draft)).isEqualTo(true)
+        editor.finishImageSelection(null, pickerUnavailable = true)
+        assertThat(draft.error).isEqualTo(AvatarImageError.PICKER_UNAVAILABLE)
+        assertThat(draft.awaitingImage).isEqualTo(false)
+        assertThat(draft.selectedImage).isEqualTo(picked)
+
+        assertThat(editor.beginImageSelection(draft)).isEqualTo(true)
+        assertThat(draft.error).isNull()
+        editor.finishImageSelection(null)
+        assertThat(draft.error).isNull()
+        assertThat(draft.toEvent()).isEqualTo(Event.OnAvatarImagePicked(picked.toKmpUri()))
+    }
+
+    @Test
     fun `replacement result builds a save event without replacing the saved image in the draft`() {
         val editor = AvatarEditorSession()
         val draft = AvatarEditorDraft.Image(saved, 0).also { editor.draft = it }
@@ -58,7 +78,7 @@ internal class AvatarEditorSessionTest {
 
         assertThat(editor.draft).isEqualTo(draft)
         assertThat(draft.saving).isEqualTo(false)
-        assertThat(draft.saveFailed).isEqualTo(true)
+        assertThat(draft.error).isEqualTo(AvatarImageError.SAVE_FAILED)
         assertThat(draft.selectedImage).isEqualTo(picked)
 
         editor.commitImage(draft) { complete -> complete(true) }
