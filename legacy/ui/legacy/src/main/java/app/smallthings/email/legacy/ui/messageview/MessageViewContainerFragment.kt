@@ -9,10 +9,18 @@ import androidx.core.view.MenuHost
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Observer
 import androidx.lifecycle.lifecycleScope
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
+import app.smallthings.email.legacy.activity.SelectedReaderPreparation
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import org.koin.core.context.GlobalContext
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -37,7 +45,7 @@ class MessageViewContainerFragment : Fragment() {
         set(value) {
             field = value
             setMenuVisibility(value)
-            if (value) messageViewFragment?.onReaderSelected()
+            if (value) messageViewFragment?.onReaderSelected() else retireSelectedPreparation()
             (requireActivity() as MenuHost).invalidateMenu()
         }
 
@@ -47,14 +55,58 @@ class MessageViewContainerFragment : Fragment() {
         private set
 
     private var initialRead: Pair<MessageReference, InitialRead>? = null
+    private val loaderFactory by lazy { GlobalContext.get().get<MessageLoaderHelperFactory>() }
+    private var selectedPreparation: Pair<MessageReference, SelectedReaderPreparation>? = null
+    private var selectedPreparationJob: Job? = null
 
     /** Start the selected disk read in parallel with mounting the pager. Flag changes stay in the active page. */
     fun startSelectedMessageLoad(reference: MessageReference) {
-        val read = InitialRead {
-            MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
+        retireSelectedPreparation()
+        val preparation = SelectedReaderPreparation()
+        selectedPreparation = reference to preparation
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val read = InitialRead(generation) {
+            val message = MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
+            if (preparation.isCurrent) {
+                try {
+                    loaderFactory.openSelectedReaderHtml(message, generation)?.let(preparation::offer)
+                } catch (_: Exception) {
+                    // Optional source acquisition must preserve the successful local read.
+                }
+            }
+            message
         }
         initialRead = reference to read
-        lifecycleScope.launch(Dispatchers.IO) { read.run() }
+        selectedPreparationJob = lifecycleScope.launch(Dispatchers.IO) {
+            read.run()
+            // If the authoritative loader already owns the unfinished read, let it proceed alone.
+            if (!read.isDone) return@launch
+            try {
+                read.get()
+            } catch (_: ExecutionException) {
+                return@launch
+            } catch (_: CancellationException) {
+                return@launch
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return@launch
+            }
+            ensureActive()
+            try {
+                loaderFactory.prepareSelectedReaderHtml(reference, generation, preparation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Optional preparation is independent of the authoritative read.
+            }
+        }.also { it.invokeOnCompletion { preparation.close() } }
+    }
+
+    private fun retireSelectedPreparation() {
+        selectedPreparation?.second?.close()
+        selectedPreparation = null
+        selectedPreparationJob?.cancel()
+        selectedPreparationJob = null
     }
 
     internal fun takeInitialRead(reference: MessageReference): InitialRead? {
@@ -72,6 +124,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     override fun onDestroy() {
+        retireSelectedPreparation()
         initialRead?.second?.cancel(false)
         initialRead = null
         super.onDestroy()
@@ -176,7 +229,13 @@ class MessageViewContainerFragment : Fragment() {
         observeMessageList()
     }
 
+    override fun onStop() {
+        retireSelectedPreparation()
+        super.onStop()
+    }
+
     override fun onDestroyView() {
+        retireSelectedPreparation()
         viewStateRestored = false
         restoredPage = adapter.getPage(messageReference)
         viewPager.unregisterOnPageChangeCallback(pageChangeCallback)
@@ -240,6 +299,7 @@ class MessageViewContainerFragment : Fragment() {
             return
         }
 
+        if (selectedPreparation?.first != newMessageReference) retireSelectedPreparation()
         messageReference = newMessageReference
         activeMessageReference = newMessageReference
         fragmentListener.setActiveMessage(newMessageReference)

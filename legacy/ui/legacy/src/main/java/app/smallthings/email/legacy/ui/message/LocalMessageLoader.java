@@ -33,8 +33,12 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
         private final long generation;
 
         public InitialRead(Callable<LocalMessage> operation) {
+            this(ReaderHtmlCache.shared.currentGeneration(), operation);
+        }
+
+        public InitialRead(long sourceGeneration, Callable<LocalMessage> operation) {
             super(operation);
-            generation = ReaderHtmlCache.shared.currentGeneration();
+            generation = sourceGeneration;
         }
     }
 
