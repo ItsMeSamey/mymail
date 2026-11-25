@@ -44,7 +44,7 @@ class NotificationActionServiceTest : RobolectricTest() {
                     single { accountManager }
                     single { messagingController }
                     single { interactionPreferences }
-                    single { logger }
+                    single<Logger> { this@NotificationActionServiceTest.logger }
                     single<CoroutineScope>(named("AppCoroutineScope")) { CoroutineScope(UnconfinedTestDispatcher()) }
                 },
             )
