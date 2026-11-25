@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit
 internal class PerfWindowFrames(
     private val capture: WindowCapture,
     private val settingsTimingCohort: String? = null,
+    private val accountLayoutCalls: AccountLayoutCallTrace? = null,
 ) : Application.ActivityLifecycleCallbacks, AutoCloseable {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as Application
@@ -104,6 +105,7 @@ internal class PerfWindowFrames(
 
     override fun onActivityCreated(activity: Activity, state: Bundle?) {
         check(activity.applicationInfo.uid == Process.myUid() && activity.display?.displayId?.let { it > 0 } == true)
+        accountLayoutCalls?.onActivityCreated(activity)
         attach(activity.window, activity.javaClass.simpleName)
     }
     // API 29+ platform callbacks bracket the Activity lifecycle dispatch, including other observers.
