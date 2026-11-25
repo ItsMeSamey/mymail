@@ -460,6 +460,36 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
         assertThat(subject.state.value.error is Error.UnknownError).isTrue()
     }
 
+
+    @Test
+    fun `queued OAuth validation navigation rejects replacement before UI collection`() = runTest {
+        val settings = SERVER_SETTINGS.copy(authenticationType = AuthType.XOAUTH2)
+        val original = oauthAccount(settings, "initial")
+        val repository = InMemoryAccountStateRepository(original)
+        val subject = createTestSubject(
+            accountStateRepository = repository,
+            validateServerSettings = { ServerSettingsValidationResult.Success },
+            authorizationStateRepository = { true },
+            certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
+            oAuthViewModel = FakeAccountOAuthViewModel(),
+            initialState = State(serverSettings = settings),
+        )
+        subject.event(Event.ValidateServerSettings)
+        advanceUntilIdle()
+        assertThat(subject.state.value.isSuccess).isTrue()
+
+        val replacement = original.copy(authorizationState = AuthorizationState("replacement"))
+        repository.setState(replacement)
+        val received = mutableListOf<Effect>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            subject.collectEffects { received += it }
+        }
+
+        assertThat(received).isEqualTo(emptyList<Effect>())
+        assertThat(subject.state.value.error is Error.UnknownError).isTrue()
+        assertThat(repository.getState()).isEqualTo(replacement)
+    }
+
     private fun oauthAccount(settings: ServerSettings, authorization: String?): AccountState =
         AccountState(
             emailAddress = "staging@example.invalid",

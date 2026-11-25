@@ -34,6 +34,19 @@ class SpecialFoldersViewModel(
 ) : BaseViewModel<State, Event, Effect>(initialState, durableEffects = true),
     ViewModel {
     private var loadedOperation: ServerOperation? = null
+    private var pendingNavigation: Pair<Effect.NavigateNext, ServerOperation>? = null
+
+    override suspend fun collectEffects(onEffect: (Effect) -> Unit) {
+        super<BaseViewModel>.collectEffects consume@{ effect ->
+            if (effect is Effect.NavigateNext) {
+                val pending = pendingNavigation?.takeIf { it.first === effect } ?: return@consume
+                pendingNavigation = null
+                if (pending.second.isCurrent()) onEffect(effect) else showSupersededLoad()
+            } else {
+                onEffect(effect)
+            }
+        }
+    }
 
     override fun event(event: Event) {
         when (event) {
@@ -106,7 +119,8 @@ class SpecialFoldersViewModel(
         return try {
             getSpecialFolderOptions.loadFor(accountState, operation)
         } catch (exception: FolderFetcherException) {
-            Log.e(TAG, exception, "Error while loading special folders")
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Could not load special folders")
             updateState { state ->
                 state.copy(
                     isLoading = false,
@@ -145,18 +159,23 @@ class SpecialFoldersViewModel(
     }
 
     private fun navigateNext() {
-        if (loadedOperation?.isCurrent() != true) return showSupersededLoad()
+        val operation = loadedOperation?.takeIf { it.isCurrent() } ?: return showSupersededLoad()
+        if (pendingNavigation != null) return
+        val effect = Effect.NavigateNext(isManualSetup = state.value.isManualSetup)
+        pendingNavigation = effect to operation
         viewModelScope.coroutineContext.cancelChildren()
-        emitEffect(Effect.NavigateNext(isManualSetup = state.value.isManualSetup))
+        emitEffect(effect)
     }
 
     private fun onBackClicked() {
+        pendingNavigation = null
         loadedOperation = null
         viewModelScope.coroutineContext.cancelChildren()
         emitEffect(Effect.NavigateBack)
     }
 
     private fun onRetryClicked() {
+        pendingNavigation = null
         loadedOperation = null
         viewModelScope.coroutineContext.cancelChildren()
         updateState {
