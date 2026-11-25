@@ -670,24 +670,9 @@ internal class Pop3Sync(
         val maxDownloadSize = syncConfig.maximumAutoDownloadMessageSize
         remoteFolder.fetch(mutableListOf<Pop3Message?>(message), fp, null, maxDownloadSize)
 
-        var completeMessage = false
-        // Certain (POP3) servers give you the whole message even when you ask for only the first x Kb
-        if (!message.isSet(Flag.X_DOWNLOADED_FULL)) {
-            /*
-             * Mark the message as fully downloaded if the message size is smaller than
-             * the account's autodownload size limit, otherwise mark as only a partial
-             * download.  This will prevent the system from downloading the same message
-             * twice.
-             *
-             * If there is no limit on autodownload size, that's the same as the message
-             * being smaller than the max size
-             */
-            if (syncConfig.maximumAutoDownloadMessageSize == 0 ||
-                message.size < syncConfig.maximumAutoDownloadMessageSize
-            ) {
-                completeMessage = true
-            }
-        }
+        // RETR retrieves the complete message even when it exceeds the configured TOP limit.
+        val completeMessage = message.isSet(Flag.X_DOWNLOADED_FULL) ||
+            maxDownloadSize == 0 || message.size < maxDownloadSize
 
         // Store the updated message locally
         runBlocking {
