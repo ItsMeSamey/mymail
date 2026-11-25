@@ -153,28 +153,42 @@ class NativeSettingsPreferencesTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
     fun `scroll detach retains the native action while a recycled owner cannot receive stale clicks`() {
         var firstClicks = 0
         var nextClicks = 0
-        val first = ReverbActionPreference(context()).apply {
+        val base = context().createConfigurationContext(Configuration().apply { fontScale = 1f })
+        val themed = ContextThemeWrapper(base, TestR.style.Theme_ComposerDraftTest_Light)
+        val first = ReverbActionPreference(themed).apply {
             title = "First"
+            summary = "Detail"
             onPreferenceClickListener = Preference.OnPreferenceClickListener { firstClicks++; true }
         }
         val holder = bind(first)
         fun currentRow() = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
         val original = currentRow()
+        val titleSize = original.titleView.textSize
+        val detailSize = original.detailView.textSize
+        val titleInk = original.titleView.currentTextColor
+        val detailInk = original.detailView.currentTextColor
         val parent = holder.itemView.parent as ViewGroup
         parent.removeView(holder.itemView)
+        val resources = themed.resources
+        resources.updateConfiguration(Configuration(resources.configuration).apply { fontScale = 1.6f }, resources.displayMetrics)
         first.title = "Updated while detached"
         original.performClick()
         assertEquals(0, firstClicks)
         parent.addView(holder.itemView)
         assertSame(original, currentRow())
         assertEquals(first.title, original.titleView.text.toString())
+        assertTrue(original.titleView.textSize > titleSize)
+        assertTrue(original.detailView.textSize > detailSize)
+        assertEquals(titleInk, original.titleView.currentTextColor)
+        assertEquals(detailInk, original.detailView.currentTextColor)
         original.performClick()
         assertEquals(1, firstClicks)
 
-        val next = ReverbActionPreference(context()).apply {
+        val next = ReverbActionPreference(themed).apply {
             title = "Next"
             onPreferenceClickListener = Preference.OnPreferenceClickListener { nextClicks++; true }
         }
