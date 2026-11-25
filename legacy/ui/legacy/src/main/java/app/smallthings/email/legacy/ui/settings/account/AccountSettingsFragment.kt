@@ -227,12 +227,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         super.onDestroyView()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
-        requireActivity().title = title
-    }
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val owner = viewLifecycleOwner
         dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
@@ -256,7 +250,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 accountId = accountId,
             )
             viewModel.getAccount(accountId).observe(viewLifecycleOwner) { account ->
-                if (account != null) bindAccountAvatar(account)
+                if (account != null) bindOverview(dataStore.bindOverview(account))
             }
         }
         if (preferenceScreen.key == PREFERENCE_FOLDERS) observeFolders()
@@ -276,8 +270,22 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         }, viewLifecycleOwner, Lifecycle.State.RESUMED)
     }
 
+    override fun onStart() {
+        super.onStart()
+        // FragmentManager can draw an arriving section before its enter animation allows RESUMED.
+        publishVisibleTitle()
+    }
+
+    private fun publishVisibleTitle() {
+        if (!isHidden && parentFragmentManager.findFragmentById(R.id.accountSettingsContainer) === this) {
+            requireActivity().title = title
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        // The retained overview is already STARTED when Back reveals it.
+        publishVisibleTitle()
         // we might be returning from OpenPgpAppSelectDialog, make sure settings are up to date
         if (preferenceScreen.key == PREFERENCE_OPENPGP) {
             configureCryptoPreferences(getAccount())
@@ -322,7 +330,39 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     }
 
     private fun showSettingsScreen(key: String) {
-        (requireActivity() as AccountSettingsActivity).showSettingsScreen(key)
+        (requireActivity() as AccountSettingsActivity).showSettingsScreen(this, key)
+    }
+
+    private fun bindOverview(account: LegacyAccount) {
+        bindAccountAvatar(account)
+        findPreference<AccountNamePreference>("account_description")?.let {
+            if (it.text != account.profile.name) it.displayValue { text = account.profile.name }
+        }
+        fun bindChoice(key: String, value: String) {
+            findPreference<ListPreference>(key)?.let {
+                if (it.value != value) it.displayValue { this.value = value }
+            }
+        }
+        fun bindSwitch(key: String, checked: Boolean) {
+            findPreference<TwoStatePreference>(key)?.let {
+                if (it.isChecked != checked) it.displayValue { isChecked = checked }
+            }
+        }
+        bindChoice("show_pictures_enum", account.showPictures.name)
+        bindChoice("account_remote_search_num_results", account.remoteSearchNumResults.toString())
+        bindSwitch("account_hide_mail_client", account.isHideUserAgent)
+        bindSwitch("account_hide_timezone", account.isHideTimeZone)
+    }
+
+    // AndroidX preference setters also persist. An observed account is a display update.
+    private inline fun <T : Preference> T.displayValue(bind: T.() -> Unit) {
+        val persistent = isPersistent
+        isPersistent = false
+        try {
+            bind()
+        } finally {
+            isPersistent = persistent
+        }
     }
 
     private fun bindAccountAvatar(account: LegacyAccount) {
@@ -637,7 +677,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     companion object {
         internal const val PREFERENCE_OPENPGP = "openpgp"
         private const val ARG_ACCOUNT_UUID = "accountUuid"
-        private const val PREFERENCE_MAIN = "main"
+        internal const val PREFERENCE_MAIN = "main"
         private const val PREFERENCE_GENERAL = "general"
 
         private const val PREFERENCE_FETCHING_MAIL = "fetching_mail"

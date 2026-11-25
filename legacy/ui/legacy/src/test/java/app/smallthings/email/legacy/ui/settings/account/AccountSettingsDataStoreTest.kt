@@ -80,6 +80,22 @@ class AccountSettingsDataStoreTest {
     }
 
     @Test
+    fun `observing another account edit keeps an overview change waiting to be saved`() {
+        accountManager.failingSaveCount = 1
+        testSubject.putString("account_description", "Pending name")
+        val changed = requireNotNull(accountManager.updateSync(account.id) { it.copy(showPictures = ShowPictures.ALWAYS) })
+
+        val displayed = testSubject.bindOverview(changed)
+
+        assertThat(displayed.profile.name).isEqualTo("Pending name")
+        assertThat(testSubject.getString("show_pictures_enum", null)).isEqualTo(ShowPictures.ALWAYS.name)
+        assertThat(accountManager.findById(account.id)?.name).isEqualTo(account.name)
+        testSubject.putBoolean("account_hide_timezone", true)
+        assertThat(accountManager.findById(account.id)?.name).isEqualTo("Pending name")
+        assertThat(accountManager.findById(account.id)?.showPictures).isEqualTo(ShowPictures.ALWAYS)
+    }
+
+    @Test
     fun `saving a setting should keep account changes made elsewhere after the screen was opened`() {
         // Arrange
         accountManager.updateSync(account.id) {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.MenuItem
+import androidx.lifecycle.Lifecycle
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartScreenCallback
 import androidx.preference.PreferenceScreen
@@ -25,6 +26,7 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
     private lateinit var accountId: AccountId
     private var startScreenKey: String? = null
     private var fragmentAdded = false
+    private var sectionPushPending = false
 
     private lateinit var accountSpinner: AccountSelectionSpinner
 
@@ -40,6 +42,7 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             return
         }
 
+        supportFragmentManager.addOnBackStackChangedListener { sectionPushPending = false }
         initializeActionBar()
         accountSpinner.setTitle(title)
         loadAccount()
@@ -133,16 +136,28 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         caller: PreferenceFragmentCompat,
         preferenceScreen: PreferenceScreen,
     ): Boolean {
-        showSettingsScreen(preferenceScreen.key)
+        showSettingsScreen(caller, preferenceScreen.key)
         return true
     }
 
-    internal fun showSettingsScreen(key: String) {
+    internal fun showSettingsScreen(caller: PreferenceFragmentCompat, key: String) {
+        val manager = supportFragmentManager
+        if (sectionPushPending || manager.isStateSaved || !caller.isResumed || caller.isHidden ||
+            manager.findFragmentById(R.id.accountSettingsContainer) !== caller
+        ) return
+
+        sectionPushPending = true
         fragmentTransactionWithBackStack {
-            replace(
-                R.id.accountSettingsContainer,
-                AccountSettingsFragment.create(accountId.toString(), key),
-            )
+            setReorderingAllowed(true)
+            if (caller.preferenceScreen.key == AccountSettingsFragment.PREFERENCE_MAIN) {
+                // Keep the actual overview holders and scroll position for Back. Only the foreground
+                // section may own its menu, open an editor or handle input.
+                hide(caller)
+                setMaxLifecycle(caller, Lifecycle.State.STARTED)
+            } else {
+                remove(caller)
+            }
+            add(R.id.accountSettingsContainer, AccountSettingsFragment.create(accountId.toString(), key))
         }
     }
 

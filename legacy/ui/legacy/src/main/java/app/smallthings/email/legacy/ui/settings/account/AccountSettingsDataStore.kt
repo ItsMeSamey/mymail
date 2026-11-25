@@ -48,6 +48,13 @@ class AccountSettingsDataStore(
     private var channelSnapshot: ChannelSnapshot? = null
     @Volatile private var isApplyingChannelChanges = false
 
+    /** Retained overview preferences reflect other account edits and keep their own unsaved edits. */
+    internal fun bindOverview(latest: LegacyAccount): LegacyAccount {
+        require(latest.id == accountId)
+        account = pendingUpdates.fold(latest) { current, edit -> edit.transform(current) }
+        return account
+    }
+
     /** Android owns the current channel. Rebind without turning an OS read into an app edit. */
     fun bindNotificationChannel(account: LegacyAccount, settings: NotificationSettings?): NotificationSettings {
         if (account.id != accountId || isApplyingChannelChanges ||
