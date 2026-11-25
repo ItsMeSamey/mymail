@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.controller.MessagingController
@@ -19,18 +20,22 @@ import app.smallthings.email.legacy.ui.R
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.koin.core.context.GlobalContext
+import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+
+private const val MANY_MAILBOX_NEIGHBORS = 512
 
 /** The workload is saved as a complete MIME message in the owned account's real local store. */
 internal enum class PerfMail(val subject: String, val text: String, val uid: String) {
     PLAIN("Localpart of email address exceeds 64 characters", "You should still be able to read this message.", "07-localpart-exceeds-length-limit"),
     HTML("Small offline HTML", "V6 small HTML marker", "08-small-html"),
     CID("Inline image attachment", "Inline image using a cid: URI to reference an attached image:", "06-inline-image-attachment"),
-    LARGE("Long offline HTML", "V6 long HTML marker", "09-large-html");
+    LARGE("Long offline HTML", "V6 long HTML marker", "09-large-html"),
+    MANY("Many-row reader target", "Many-row small body marker", "qa-pager-target");
 
     fun seed(session: HomeOverviewVisualFixtures.Session) {
-        if (this != HTML && this != LARGE) return
+        if (this != HTML && this != LARGE && this != MANY) return
         session.assertOwnedAccountsOnly()
         val html = buildString {
             append("<html><body><p>").append(text).append("</p>")
@@ -44,14 +49,34 @@ internal enum class PerfMail(val subject: String, val text: String, val uid: Str
             "Date: Tue, 1 Jan 2030 12:00:00 +0000", "Message-ID: <" + uid + "@example.invalid>",
             "MIME-Version: 1.0", "Content-Type: text/html; charset=utf-8", "", html).joinToString("\r\n")
         val folder = GlobalContext.get().get<BackendStorageFactory>().createBackendStorage(session.accountId).getFolder("inbox")
+        if (this == MANY) seedMailboxNeighbors(folder)
         check(uid !in folder.getMessageServerIds())
         val message = mime.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { this.uid = this@PerfMail.uid }
         runBlocking { folder.saveMessage(message, MessageDownloadState.FULL) }
         check(uid in folder.getMessageServerIds())
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
             putString("emailPerfSeed", JSONObject().put("case", name).put("mimeBytes", mime.encodeToByteArray().size)
-                .put("paragraphs", if (this@PerfMail == LARGE) 1201 else 3).toString())
+                .put("paragraphs", if (this@PerfMail == LARGE) 1201 else 3)
+                .put("storedInboxMessages", folder.getMessageServerIds().size).toString())
         })
+    }
+
+    private fun seedMailboxNeighbors(folder: BackendFolder) {
+        val prefix = "qa-pager-sibling-"
+        check(folder.getMessageServerIds().none { it.startsWith(prefix) })
+        runBlocking {
+            repeat(MANY_MAILBOX_NEIGHBORS) { index ->
+                val uid = prefix + index
+                val raw = listOf(
+                    "From: fixture@example.invalid", "To: preview@example.invalid", "Subject: Pager sibling " + index,
+                    "Date: Mon, 1 Jan 2024 09:00:00 +0000", "Message-ID: <" + uid + "@example.invalid>",
+                    "MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "", "Synthetic mailbox row.",
+                ).joinToString("\r\n")
+                val message = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { this.uid = uid }
+                folder.saveMessage(message, MessageDownloadState.FULL)
+            }
+        }
+        check(folder.getMessageServerIds().count { it.startsWith(prefix) } == MANY_MAILBOX_NEIGHBORS)
     }
 }
 
@@ -74,6 +99,7 @@ internal object PerformanceReaderFixture {
     fun measure(home: MessageHomeActivity, session: HomeOverviewVisualFixtures.Session, mail: PerfMail,
         capture: WindowCapture, frames: PerfWindowFrames) {
         val decor = home.window.decorView
+        var previousWeb: WeakReference<WebView>? = null
         repeat(3) { pass ->
             session.assertOwnedAccountsOnly()
             val rowDeadline = SystemClock.uptimeMillis() + 12_000
@@ -83,10 +109,14 @@ internal object PerformanceReaderFixture {
             }
             val done = CountDownLatch(1)
             var start = 0L
+            var clickReturned = 0L
+            var pagerCount = 0
             var firstHeader = 0L
             var attachedWeb = 0L
             var found = 0L
             var verified = 0L
+            var verifiedWeb: WeakReference<WebView>? = null
+            lateinit var instanceComparison: String
             var end = 0L
             capture.onMain {
                 val target = checkNotNull(row(home, mail))
@@ -100,14 +130,28 @@ internal object PerformanceReaderFixture {
                             visible(title) && title.text.toString() == mail.subject
                         } == true
                     }
-                    if (page != null && firstHeader == 0L) firstHeader = System.nanoTime()
+                    if (page != null && firstHeader == 0L) {
+                        firstHeader = System.nanoTime()
+                        val pager = home.findViewById<ViewGroup>(R.id.message_viewpager)
+                        pagerCount = (pager?.getChildAt(0) as? RecyclerView)?.adapter?.itemCount ?: 0
+                    }
                     val web = page?.findViewById<WebView>(R.id.message_content)
                     if (web != null && web.isAttachedToWindow && attachedWeb == 0L) attachedWeb = System.nanoTime()
                     if (web == null || !visible(web) || web.contentHeight <= 0) {
                         decor.postOnAnimation { observe() }
-                    } else if (verified > 0L) {
-                        if (settled(web)) { end = System.nanoTime(); done.countDown() }
-                        else decor.postOnAnimation { observe() }
+                    } else if (verifiedWeb?.get() === web) {
+                        if (settled(web)) {
+                            end = System.nanoTime()
+                            val previous = previousWeb?.get()
+                            instanceComparison = when {
+                                previousWeb == null -> "no-prior-observation"
+                                previous === web -> "same-instance"
+                                previous == null -> "previous-reference-cleared"
+                                else -> "different-instance"
+                            }
+                            previousWeb = verifiedWeb
+                            done.countDown()
+                        } else decor.postOnAnimation { observe() }
                     } else {
                         web.setFindListener { _, count, complete ->
                             if (complete) {
@@ -119,7 +163,10 @@ internal object PerformanceReaderFixture {
                                     web.postVisualStateCallback(pass.toLong(), object : WebView.VisualStateCallback() {
                                         override fun onComplete(id: Long) {
                                             web.postOnAnimation {
-                                                if (visible(web)) verified = System.nanoTime()
+                                                if (visible(web)) {
+                                                    verified = System.nanoTime()
+                                                    verifiedWeb = WeakReference(web)
+                                                }
                                                 observe()
                                             }
                                         }
@@ -131,11 +178,19 @@ internal object PerformanceReaderFixture {
                     }
                 }
                 check(target.performClick())
+                clickReturned = System.nanoTime()
                 decor.postOnAnimation { observe() }
             }
             check(done.await(16, TimeUnit.SECONDS)) { "Synthetic body did not match and reach a drawable frame: " + mail.name }
+            if (mail == PerfMail.MANY) {
+                check(pagerCount > MANY_MAILBOX_NEIGHBORS) { "Large-mailbox reader mounted only " + pagerCount + " pages" }
+            }
+            InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+                putString("emailPerfMailbox", JSONObject().put("case", mail.name).put("pass", pass + 1)
+                    .put("readerPages", pagerCount).put("webViewInstanceVsPreviousPass", instanceComparison).toString())
+            })
             frames.report("reader-" + mail.name.lowercase(), pass + 1, start, verified, end,
-                mapOf("headerMs" to firstHeader, "webAttachedUnderMatchingHeaderMs" to attachedWeb,
+                mapOf("clickHandlerReturnMs" to clickReturned, "headerMs" to firstHeader, "webAttachedUnderMatchingHeaderMs" to attachedWeb,
                     "exactBodyFoundMs" to found, "verifiedDrawableBodyMs" to verified, "settledBodyMs" to end))
             val back = capture.onMain {
                 IsolatedVisualDisplay.beforeLocalInput(home, decor)

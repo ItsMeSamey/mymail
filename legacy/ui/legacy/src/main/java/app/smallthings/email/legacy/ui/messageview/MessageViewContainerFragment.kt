@@ -32,7 +32,6 @@ import app.smallthings.email.core.android.common.view.prepareWebViewProvider
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
-import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messagelist.MessageListViewModel
 
 /**
@@ -136,7 +135,8 @@ class MessageViewContainerFragment : Fragment() {
     private var replacingPages = false
     private var viewStateRestored = false
     private var listViewModel: MessageListViewModel? = null
-    private val messageListObserver = Observer<MessageListInfo> { updateMessageList(it.messageListItems) }
+    private lateinit var pager: MessageReaderPager
+    private val messageListObserver = Observer<MessageListInfo> { pager.submit(it.readerMailbox) }
 
     private lateinit var fragmentListener: MessageViewContainerListener
     private lateinit var viewPager: ViewPager2
@@ -204,13 +204,13 @@ class MessageViewContainerFragment : Fragment() {
 
     private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
         override fun onPageScrollStateChanged(state: Int) {
-            if (!replacingPages && state == ViewPager2.SCROLL_STATE_IDLE) {
-                setActiveMessage(viewPager.currentItem)
-            }
+            if (replacingPages || !viewStateRestored) return
+            if (state == ViewPager2.SCROLL_STATE_IDLE) setActiveMessage(viewPager.currentItem)
+            pager.setScrolling(state != ViewPager2.SCROLL_STATE_IDLE)
         }
 
         override fun onPageSelected(position: Int) {
-            if (!replacingPages && position == viewPager.currentItem &&
+            if (viewStateRestored && !replacingPages && position == viewPager.currentItem &&
                 viewPager.scrollState == ViewPager2.SCROLL_STATE_IDLE
             ) {
                 setActiveMessage(position)
@@ -225,6 +225,10 @@ class MessageViewContainerFragment : Fragment() {
             val itemId = child.tag?.removePrefix("f")?.toLongOrNull() ?: return@forEach
             fragmentIds.remember(MessageReaderPage(child.messageReference, itemId))
         }
+        pager = MessageReaderPager(
+            viewLifecycleOwner.lifecycleScope, fragmentIds, messageReference, restoredPage,
+            commit = ::installPages,
+        )
         viewStateRestored = true
         observeMessageList()
     }
@@ -236,8 +240,9 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onDestroyView() {
         retireSelectedPreparation()
+        if (viewStateRestored) pager.close()
         viewStateRestored = false
-        restoredPage = adapter.getPage(messageReference)
+        restoredPage = adapter.getPage(messageReference) ?: restoredPage
         viewPager.unregisterOnPageChangeCallback(pageChangeCallback)
         viewPager.adapter = null
         super.onDestroyView()
@@ -246,7 +251,7 @@ class MessageViewContainerFragment : Fragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_MESSAGE_REFERENCE, messageReference.toIdentityString())
-        val page = if (::adapter.isInitialized) adapter.getPage(messageReference) else restoredPage
+        val page = (if (::adapter.isInitialized) adapter.getPage(messageReference) else null) ?: restoredPage
         page?.let { outState.putLong(STATE_PAGE_ID, it.itemId) }
     }
 
@@ -258,36 +263,26 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private fun observeMessageList() {
-        val liveData = listViewModel?.getMessageListLiveData() ?: return
-        updateMessageList(liveData.value?.messageListItems.orEmpty())
-        liveData.observe(viewLifecycleOwner, messageListObserver)
+        val liveData = listViewModel?.getMessageListLiveData()
+        pager.submit(liveData?.value?.readerMailbox ?: MessageReaderMailbox.EMPTY)
+        liveData?.observe(viewLifecycleOwner, messageListObserver)
     }
 
-    private fun updateMessageList(messageListItems: List<MessageListItem>) {
-        if (viewPager.adapter != null && adapter.hasSameMailboxPages(messageListItems)) return
-        val reference = messageReference
-        val previousIndex = adapter.pages.indexOfFirst { it.reference == reference }
-        val previousPage = adapter.pages.getOrNull(previousIndex) ?: restoredPage
-        restoredPage = null
-        val selectedPages = readerPagesFor(
-            reference = reference,
-            previousPage = previousPage,
-            mailboxPages = messageListItems.map { MessageReaderPage(it.messageReference, it.uniqueId) },
-            previousPosition = previousIndex.takeIf { it >= 0 && adapter.pages.size > 1 },
-        )
-        val pages = fragmentIds.resolve(selectedPages)
-        if (viewPager.adapter != null && adapter.pages == pages) return
-        val position = pages.indexOfFirst { it.reference == reference }
-
-        // Ignore intermediate pager callbacks while it installs a new list or restores an old position.
+    private fun installPages(pages: MessageReaderMailbox, position: Int, diff: DiffUtil.DiffResult?) {
+        // Intermediate ViewPager2 callbacks refer to the old positions until the selected identity is placed.
         replacingPages = true
         try {
-            adapter.pages = pages
-            if (viewPager.adapter == null) viewPager.adapter = adapter
+            adapter.mailbox = pages
+            if (viewPager.adapter == null) {
+                viewPager.adapter = adapter
+            } else {
+                checkNotNull(diff).dispatchUpdatesTo(adapter)
+            }
             if (position != viewPager.currentItem) viewPager.setCurrentItem(position, false)
         } finally {
             replacingPages = false
         }
+        restoredPage = null
         setActiveMessage(position)
     }
 
@@ -302,6 +297,7 @@ class MessageViewContainerFragment : Fragment() {
         if (selectedPreparation?.first != newMessageReference) retireSelectedPreparation()
         messageReference = newMessageReference
         activeMessageReference = newMessageReference
+        pager.select(newMessageReference)
         fragmentListener.setActiveMessage(newMessageReference)
         if (isActive) messageViewFragment?.onReaderSelected()
     }
@@ -370,72 +366,21 @@ class MessageViewContainerFragment : Fragment() {
         private val fragmentIds: MessageReaderFragmentIds,
     ) : FragmentStateAdapter(fragment) {
 
-        var pages: List<MessageReaderPage> = emptyList()
-            set(value) {
-                if (field == value) return
-                val diffResult = DiffUtil.calculateDiff(
-                    MessagePageDiffCallback(oldPages = field, newPages = value),
-                )
+        var mailbox = MessageReaderMailbox.EMPTY
 
-                field = value
-                pageIds = value.mapTo(mutableSetOf()) { it.itemId }
-
-                diffResult.dispatchUpdatesTo(this)
-            }
-
-        private var pageIds: Set<Long> = emptySet()
-
-        override fun getItemCount(): Int {
-            return pages.size
-        }
-
-        override fun getItemId(position: Int): Long {
-            return pages[position].itemId
-        }
-
-        override fun containsItem(itemId: Long): Boolean {
-            return itemId in pageIds
-        }
+        override fun getItemCount(): Int = mailbox.pages.size
+        override fun getItemId(position: Int): Long = mailbox.pages[position].itemId
+        override fun containsItem(itemId: Long): Boolean = mailbox.containsItem(itemId)
 
         override fun createFragment(position: Int): Fragment {
-            val page = pages[position]
+            val page = mailbox.pages[position]
             fragmentIds.remember(page)
             return MessageViewFragment.newInstance(page.reference, showAccountIndicator)
         }
 
-        fun getMessageReference(position: Int): MessageReference? {
-            return pages.getOrNull(position)?.reference
-        }
+        fun getMessageReference(position: Int): MessageReference? = mailbox.pages.getOrNull(position)?.reference
 
-        fun getPage(reference: MessageReference): MessageReaderPage? {
-            return pages.firstOrNull { it.reference == reference }
-        }
-
-        fun hasSameMailboxPages(items: List<MessageListItem>): Boolean {
-            return pages.size == items.size && pages.indices.all { index ->
-                val page = pages[index]
-                val item = items[index]
-                page.reference.equals(item.account.id, item.folderId, item.messageUid) &&
-                    (page.itemId == item.uniqueId || page.itemId == fragmentIds.idFor(page.reference))
-            }
-        }
-    }
-
-    private class MessagePageDiffCallback(
-        private val oldPages: List<MessageReaderPage>,
-        private val newPages: List<MessageReaderPage>,
-    ) : DiffUtil.Callback() {
-        override fun getOldListSize(): Int = oldPages.size
-
-        override fun getNewListSize(): Int = newPages.size
-
-        override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
-            return oldPages[oldItemPosition].itemId == newPages[newItemPosition].itemId
-        }
-
-        override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
-            return oldPages[oldItemPosition] == newPages[newItemPosition]
-        }
+        fun getPage(reference: MessageReference): MessageReaderPage? = mailbox.page(reference)
     }
 
     interface MessageViewContainerListener {

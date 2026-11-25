@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messagelist
 
 import androidx.lifecycle.Observer
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.mailstore.MessageListChangedListener
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -110,7 +111,10 @@ class MessageListLiveDataTest : RobolectricTest() {
             activeMessage = null,
             sortOverrides = emptyMap(),
         )
+        val reference = MessageReference(accountId, 42, "selected")
         val row = mock<MessageListItem>()
+        whenever(row.messageReference).thenReturn(reference)
+        whenever(row.uniqueId).thenReturn(7L)
         val repository = mock<MessageListRepository>()
         whenever(repository.getMessages<MessageListItem>(eq(accountId), any(), any(), any(), any()))
             .thenThrow(IllegalStateException("Initial query failed"))
@@ -142,6 +146,9 @@ class MessageListLiveDataTest : RobolectricTest() {
             assertThat(model.loadFailed.value).isEqualTo(false)
             assertThat(snapshots).isEqualTo(listOf(listOf(row)))
 
+            val mailbox = checkNotNull(lists.value).readerMailbox
+            assertThat(mailbox.page(reference)?.itemId).isEqualTo(7L)
+
             val listener = argumentCaptor<MessageListChangedListener>().run {
                 verify(repository, times(2)).addListener(eq(accountId), capture())
                 lastValue
@@ -156,12 +163,14 @@ class MessageListLiveDataTest : RobolectricTest() {
             runCurrent()
             assertThat(model.loadFailed.value).isEqualTo(true)
             assertThat(lists.value?.showingThreadedList).isEqualTo(false)
+            assertThat(lists.value?.readerMailbox === mailbox).isEqualTo(true)
             assertThat(snapshots.size).isEqualTo(1)
 
             model.retryMessageList()
             runCurrent()
             assertThat(model.loadFailed.value).isEqualTo(false)
             assertThat(lists.value?.showingThreadedList).isEqualTo(true)
+            assertThat(lists.value?.readerMailbox?.page(reference)).isEqualTo(null)
             assertThat(snapshots).isEqualTo(listOf(listOf(row), emptyList()))
         } finally {
             lists.removeObserver(observer)
