@@ -1,6 +1,187 @@
-# Shared Email dropdowns and composer fields
+# Current verification increment
 
-The optimized FOSS debug app from `5475cae35052` is installed on CM as
+## Current checkpoints
+
+| Checkpoint | App source | SmallThingz Kotlin UI pin |
+| --- | --- | --- |
+| Candidate 35 | `3462f30a15930111d1cd3ad796728dd8559811e2`, tree `43563518f0df4fd7f091f896b5395a8f2f451e31` | `0f563378e3c6967936ace0f0b1aedb0675e4b83c` |
+| Candidate 34 | `e2fa5f4d6bf0469d8696adc1ba3efdd97037c1bf` | `5368011a93160da66565149ed618ceb9b2995403` |
+| Candidate 32 | `0e206e589b431f09ff0d47ee139cb00be5f6917c`, tree `0f682feee94ff53b3d48e53e7cebe8c0aefced31` | `5368011a93160da66565149ed618ceb9b2995403` |
+| Candidate 31 | `aa6cfab84e552c1ae0a6c12aff2f785cd74221c9`, tree `af531628dd9daaa96201d0c129e9d4fc2dc6f528` | `5368011a93160da66565149ed618ceb9b2995403` |
+| Candidate 29 | `12cbc6655f9e41c90ff707cbcfc70df079c76051`, tree `dfad56f1b1b24c3b1486b05141ddfa7f1bdb59d7` | `51172034e1d8a3b9004b1be3576d2df706a4ef8e` |
+| Candidate 28 | `1ca8baa663fb1c8052895fd9d20252a2c494f493` | `51172034e1d8a3b9004b1be3576d2df706a4ef8e` |
+| Candidate 26 | `7d5fbf830647e02adedf1a4f444c0414f4f5a0fc`, tree `e0735269127b718478ea2985fbff0442bca49d43` | `51172034e1d8a3b9004b1be3576d2df706a4ef8e` |
+| Candidate 25 | `3941730ce428b93c586038b79448180e32047c0d`, tree `767f722929ed52db34e79a8a3efb458ff8f93517` | `fc4c94c15fb74835c3f8632a99ca45f5e68b43f0` |
+
+The Candidate 35 library pin merges the previous `5368011a` revision with
+upstream `dd0f2130bfa918589d7242c7abf5904dd9271a3a`. The manifest records
+1,011 files, whose digests were checked against the pinned source.
+Manifest SHA-256
+`5709e19b67dcbd5c41d6f981730f574bc04b0fce0478101f8235b31dd23056a0`.
+[Source manifest](../../third_party/native-ui/source.json)
+
+| Evidence | Scope and outcome |
+| --- | --- |
+| Source review | The settings inventory records 199 definitions, including routes, gated options and presentation rows. The current reconciliation traced 34 previously flagged definitions. The reviewed paths include live preference application, serialized preference writes, account and folder scope, and retired or gated options. |
+| Candidate 23 physical QA | Seven of nine attempts passed with app `e5a8a38aceaf938666647c4b2e8544c6152fbbc3` and the same library pin. Passed checks included avatar persistence, narrow Manage Folders, sort order, folder position, hiding the compose timezone, and recipient-field visibility. Special Folders timed out before selection. The reader reached the subsequent synthetic image cache control, which failed. |
+| Candidate 23 host | 593 cases in the retained JUnit XML passed. The host command exited with an error, and the legacy core and legacy UI test tasks did not run. |
+| SmallThingz library host | 78 cases across 11 classes passed for the library artifact built from `fc4c94c15fb74835c3f8632a99ca45f5e68b43f0`. Its Android instrumentation companion came from `6a8943df3c10314abbbb9812a1c0bb8e305826a1`. |
+| Home reference captures | The reference app from `1584e32ddc3e17f9f0ad5c435e11f3f1aa6a1a42` and test producer `860a7724636e8029dc7663eca0ca25868acb9f65` captured the Home overview, drawer, account switcher, selected account, selected folder and sort options at 224 and 360 dp. Sort was paired with Candidate 5 screenshots from `275821ea9e282b0018affaa71c125339143220f9`. |
+| Client Identity host Save and reopen | The three app-common suites passed all 49 cases on the isolated Candidate 26 follow-up `29e34db90de9e2372799906a533ba8f14be48fe6`. The new case saves a synthetic custom profile through the account store and reloads it from a fresh storage provider, preserving the incoming endpoint, namespace and outgoing settings. The validation use case uses a fake IMAP transport. |
+| Earlier Candidate 19 physical QA | Three of eight initial attempts passed with app `2dee180fcee8e557fe168b067b5e3b5e9c3783a2`. The other attempts stopped on two Outbox capture guards, two manual-unread checks, and one reader inline-image check. These outcomes apply to the earlier build. |
+| Candidate 26 host | 906 passed and two skipped across 61 JUnit reports. Of the passes, 528 came from executed tasks and 378 from tasks Gradle reported up to date. The priority invocation exited with a missing test classpath dependency in app-common. Its three omitted suites passed on the one-line test-only follow-up `29e34db90de9e2372799906a533ba8f14be48fe6`, which also produced the nonpriority report. |
+| Candidate 28 priority host | 150 passed and three failed. The composer fixture failures cover failed-forward recovery, delayed Reply All across rotation, and saving an ordinary draft with a correctable address. These failures remain in the Candidate 28 record. |
+| Candidate 26 theme observation | The account-name sheet rendered light under the explicit Light choice. The reader and sort menu raster appeared dark while the app reported a light palette. Later source opts the app's Light theme out of Android Force Dark. Enhanced accessibility inversion remained enabled. |
+| Candidate 25 host | The priority host run recorded 265 passes, 33 failures and two skips. App language publication, pending preference import, privacy initialization, drawer preference updates and push controller account removal checks passed. The failure set includes importer fixture initialization, POP import retry, IMAP push lifecycle, composer and toolbar checks. The Candidate 26 records above used the repaired fixtures. |
+| Candidate 29 physical QA | Two of four runs passed. The 360 dp composer showed the recovery sheet with readable labels and actions. The 224 dp run failed its paragraph geometry check. The long-dropdown run flung past its expected next item. The theme run supplied Light and Dark captures; under the device's existing enhanced inversion, the Light reader and sort raster remained dark. |
+| Candidate 33 priority host | The HTML suite executed 51 passes. The nullable account ID compiler error stopped the legacy tests that exercise reader preparation and the avatar editor. |
+| Candidate 34 priority host | 75 passes across eight JUnit classes. Gradle executed 24 cases and reported 51 unchanged C33 HTML cases up to date. The rerun includes the missing-owner lease regression, reader loader and lifecycle checks, and avatar picker session behavior. Summary SHA-256 `8e6cdbfef539eb7314fe81aec3667dbe1c8525b0c93daa3b570348ddf50c8a40`. |
+| Candidate 35 app host | All 27 targeted cases across two classes passed. Summary SHA-256 `c8f44826766842bf10c35ff3900191b3b79e736ebd8e38c0b11456b53f5e74ab`. |
+| Candidate 35 physical QA | All six ordinary private-device flows passed. Opening an Inbox message marked the selected message read while its unread neighbor stayed unread. Manual unread, star counts and account switching passed. The reader reused its renderer over six bindings across two accounts and checked local inline attachment bytes and pixels. The theme flow applied Light and Dark and restored System. At 224 dp the avatar editor reopened saved icon, color and synthetic photo choices. The fixture supplies a private PNG through an intercepted picker result and checks the stored bytes. Cancel preserved the saved color and icon. |
+| Candidate 35 ordinary timing | Subject appeared after 288, 148 and 139 ms. Body appeared after 654, 222 and 240 ms. These samples come from the ordinary visual fixture. |
+| Candidate 35 library host | All 118 cases across 18 classes passed. Summary SHA-256 `7a67c052f657a0b570c680cb7679b902202a7a9db435a098200480a143caaf49`. Shared library policy tests cover raised modal colors in AMOLED mode. Email uses the default surface preset and exposes System, Light and Dark. |
+| Candidate 32 priority host | 72 cases passed across five classes, with no failures or skips. The rerun covers HTML head prefix, sanitization and reader cache checks, along with native settings selector tests. The retained summary SHA-256 is `a200a8b347adf8ba67b9f43df17be66a1ce2e393d44c184344b84bb71f8ed0d7`. |
+| Candidate 32 physical QA | Three 360 dp flows passed on visual APK `49f619b274b8e31809c8af779a64c749f09004083093578cfbca459f6660f5a6` with the Candidate 31 companion. Home and reader timing, theme changes, and reader cache isolation ran on the private display. The cache test checked six bindings, same-UID separation across two synthetic accounts, changed content, fresh document tokens and local inline attachment bytes and pixels. All runs retained primary focus and device settings. |
+| Candidate 31 priority host | 105 cases passed across 12 executed UI test classes, with no failures or skips. The rerun covers compose state and recovery, recipient ownership, draft loading, attachment refresh, reader gestures and Spam confirmation, threading, toolbar commands, app language and settings search. |
+| Candidate 31 physical QA | Four runs passed on the private visual APK `16aeb7dce514f9c5c2de15fabe85d4eddcbeffcfec2ef324604d5c085e35a837` and companion `79c747cc7bbceb0d1a5433fd5402e27e3efc427c1d1f1d23c12587b72ff1e561`. The 224 dp composer recovery check and the 360 dp controlled dropdown drag, Home and reader timing, and Light/Dark theme checks passed. Primary focus and phone settings were preserved. The theme run confirmed matching Light metadata in the menu and account-name dialog. The Light surfaces rendered dark under the phone's existing enhanced inversion setting. |
+| Previous SmallThingz library | 98 host cases passed across 15 classes at `5368011a93160da66565149ed618ceb9b2995403`. The private device companion `67e19aca74db1779eb0f1f7b8f0805364ec10b2b` passed one 360 dp run. It confirmed the focused native dialog follows the explicit Light or Dark anchor metadata even when the UI-mode configuration disagrees. Window sizing, transparency, dismissal and host focus were checked. |
+
+The isolated device checks used synthetic data. The source inventory and
+device outcomes cover different scopes. Live mail provider and OAuth flows
+were outside this verification. The private visual app has no Internet
+permission, leaving the warm HTTP image-cache probe unverified there.
+Static captures and settled-state assertions leave normal-speed visual
+transitions unverified. The theme checks retain the phone's enhanced
+inversion, so the app's normal Light raster remains unverified. [UI coverage](ui-audit-coverage.md)
+
+## Optimized reader measurements
+
+Four matched pairs alternated baseline-first and candidate-first on the
+same phone. Each invocation used a fresh process, the same driver and
+the same synthetic long local HTML message at 360 dp, 60 Hz and WebView
+153.0.8010.36. The APKs are separate optimized visual producers.
+
+| Producer | Source | APK SHA-256 |
+| --- | --- | --- |
+| Baseline | `944980bf561930bf34c8e5bf8340b120bd4f48cd` | `7c7a20093e6082f306273e3df6962d3d6ae70504be8c953600d36d3df351b929` |
+| Candidate | `bdefc00b8fd8ed50af2e64e0d4fa4ed432e5efd4` | `cc04d181105ef39c4a02bf42048529449b5d77ec54ede1ac26f000a27260489c` |
+| Common driver | Shared by both apps | `6c6da58dc2bbf128874e36588f745d655ef8410372ccc693c6a83ad2e7c19eed` |
+
+| Measurement | Baseline | Candidate |
+| --- | ---: | ---: |
+| Reader scroll frame median | 12.087 ms | 12.308 ms |
+| Reader scroll frame 95th percentile | 16.119 ms | 16.180 ms |
+| Frames over Android's deadline | 162/1,064 (15.2%) | 170/1,065 (16.0%) |
+| Frames over a common 14 ms threshold | 309/1,064 (29.0%) | 342/1,065 (32.1%) |
+| Median reported Android deadline | 14.146 ms | 30.003 ms |
+| Median time to visible document | 1.182 s | 1.183 s |
+| Median time to verified body text | 1.261 s | 1.235 s |
+| Median time to verified scrollable parent | 1.262 s | 1.235 s |
+
+Each approximately 751 ms stationary sample had zero reported reader
+frames and zero pre-draw callbacks. No callbacks were dropped or delivered
+late. The matched runs preserved primary focus and device settings. The
+opening results vary by milestone, and the scroll results show no speedup
+for this workload.
+
+The retained `optimized-reader-paired-results.json` summary has SHA-256
+`43b8cdefc6a2693138cd60b54332adf8c307164a19401a53e0b71ad7bf748f36`.
+The current ordinary-device matrix, `candidate31-physical-matrix.json`,
+has SHA-256 `6d1b864b94ec436f0eca90dcba17c146e90b62f5142ea03289a2c6bd9ab41544`.
+
+The ordinary Candidate 35 app APK is 59,639,479 bytes, SHA-256
+`77adc87553f2a3e9ffe77e16fd655c06938a62a3baea67166d4197c72850f07b`.
+Its 10,427,162-byte companion has SHA-256
+`91a750b85579ab52ec831399e4476b47a717d0ccba30311c4d245711eec61410`.
+The retained `candidate35-physical-matrix.json` has SHA-256
+`97886eacc1841383d5c653e5b2e2cdc3d41008cc53f67b775e3e2ed678ba6754`.
+
+### Candidate 35 optimized rerun
+
+Four additional matched pairs used the same baseline APK and common driver.
+The optimized Candidate 35 visual producer is
+`b0744cc245ecbd0c48c29582277091de7de7ff0c`. Its 13,313,378-byte APK has
+SHA-256 `f668cbf711136d0ac006a1f10e276bf4e53b59ede70cced2ca26dcdf713edc0c`.
+
+| Measurement | Baseline rerun | Candidate 35 |
+| --- | ---: | ---: |
+| Reader scroll frame median | 12.534 ms | 12.724 ms |
+| Reader scroll frame 95th percentile | 16.187 ms | 16.436 ms |
+| Frames over Android's deadline | 168/1,066 | 146/1,056 |
+| Frames over a common 14 ms threshold | 365/1,066 | 357/1,056 |
+| Median reported Android deadline | 30.423 ms | 29.831 ms |
+| Median time to visible document | 1.181 s | 1.061 s |
+| Median time to verified body text | 1.249 s | 1.134 s |
+| Median time to verified scrollable parent | 1.250 s | 1.134 s |
+
+In all four pairs the candidate reached the visible document, verified text
+and scrollable parent sooner. This is one synthetic local HTML workload on
+one phone. The message is a locally stored, 150,142-character HTML fixture.
+The paired visible-document savings were 116.9–125.6 ms. Scroll medians and
+95th percentiles were slightly higher, and
+frames still exceeded both thresholds. All eight stationary intervals
+reported zero reader frames and zero pre-draw callbacks. The instrument
+reported zero dropped or late callbacks. Primary focus and device settings
+were preserved. The retained `optimized35-reader-paired-results.json`
+summary has SHA-256
+`a66293fb6d31be983604c25a762a6f0c16c8202f5b16800c555e8750b62695aa`.
+
+A separate diagnostic trace showed early reader preparation on a worker from
+about 102 to 902 ms after the click, overlapping main-thread view creation
+at 108 to 226 ms. The normal extractor ran from 312 to 905 ms and used
+about 84 ms of CPU. WebView loading began at about 990 ms. This single trace
+confirms the overlap. It does not isolate how much time each component
+saved or measure first paint. Trace SHA-256
+`2431faea9b76fa9142321c5f873d5d752b448bc2551bdd6f60898085b9363c98`.
+
+### Candidate 32 optimized rerun
+
+Four additional matched pairs used the same baseline APK and common driver
+above. The optimized Candidate 32 visual producer is
+`e960dc8a34b5044a937d593d6127a2ab188bdd7c`, APK SHA-256
+`0a8c23e6fd3f1f99156a2558a04037c18995caa5c35629ec68c919b0697f8009`.
+
+| Measurement | Baseline rerun | Candidate 32 |
+| --- | ---: | ---: |
+| Reader scroll frame median | 12.294 ms | 12.379 ms |
+| Reader scroll frame 95th percentile | 16.100 ms | 16.055 ms |
+| Frames over Android's deadline | 237/1,075 | 154/1,076 |
+| Frames over a common 14 ms threshold | 326/1,075 | 310/1,076 |
+| Median reported Android deadline | 14.000 ms | 29.773 ms |
+| Median time to visible document | 1.154 s | 1.160 s |
+| Median time to verified body text | 1.234 s | 1.232 s |
+| Median time to verified scrollable parent | 1.235 s | 1.233 s |
+
+The Android deadline budgets varied across the two APKs. The common threshold
+and elapsed times show no material gain for this workload. Each stationary
+interval reported zero reader frames and pre-draw callbacks. The run reported
+zero dropped or late callbacks. These counts describe the fixture's
+instrumentation. Frames exceeded both timing thresholds during scrolling.
+
+The retained `optimized32-reader-paired-results.json` summary has SHA-256
+`516eb8aa8b6b7d3033749a161f77cef377b009e0e355642237a6c1c8305e6a3f`.
+The ordinary `candidate32-physical-matrix.json` has SHA-256
+`e26d510108473127e917bd26ebd54916340674b1994994b4f39e611b469aa91d`.
+
+A candidate digest bulk-copy change was evaluated separately and left out.
+Its Android warm measurement saved about 0.04 ms and used an extra 8 KiB.
+The digest implementation in Candidate 32 is unchanged.
+
+The C34 reader prepares selected content early only for fully downloaded,
+single-part UTF-8 HTML with identity transfer encoding, without attachments
+or PGP. Both entry points handle a missing account ID. If the external avatar
+picker is unavailable, the editor provides an inline error and retains Cancel.
+The adapted library icon comparison passed six positive cases and rejected
+all four negative controls. Only the baseline revision and checkout path
+were adapted. The 536 baseline icon blob matches the upstream change's parent,
+and the candidate source is `0f563378e3c6967936ace0f0b1aedb0675e4b83c`.
+The historical e17 baseline was unavailable, so the original replay remains
+unverified. The current source has not been signed for personal delivery,
+installed on the personal app, or published.
+
+## Previous shared dropdowns and composer fields
+
+The optimized FOSS debug app from `5475cae35052` was installed on CM as
 **0.1.0/code 4**. The in-place update preserved the signer, UID, original
 first-install record, data directory identities and foreground focus.
 

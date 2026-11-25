@@ -43,4 +43,4 @@ matching debug callback handler: the expected AppAuth receiver. That verifies
 registration only; it does not establish successful browser return or resolve
 the user's reported Google page staying open. Live Google completion and
 native Play Services authorization remain unverified.
-See [the recorded increment](latest-increment.md).
+See [the recorded Google increment](latest-increment.md#historical-google-and-settings-increment).
