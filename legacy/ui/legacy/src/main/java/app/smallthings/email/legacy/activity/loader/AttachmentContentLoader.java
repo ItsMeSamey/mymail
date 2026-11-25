@@ -42,7 +42,7 @@ public class AttachmentContentLoader extends AsyncTaskLoader<Attachment> {
     @Override
     protected void onStartLoading() {
         if (cachedResultAttachment != null) {
-            deliverResult(sourceAttachment);
+            deliverResult(cachedResultAttachment);
         }
 
         if (takeContentChanged() || cachedResultAttachment == null) {
