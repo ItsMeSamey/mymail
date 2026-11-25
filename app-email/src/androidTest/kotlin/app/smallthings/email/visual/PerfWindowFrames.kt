@@ -22,7 +22,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Passive, window-local HWUI metrics. Samples are assigned by intended vsync, not binder delivery time. */
-internal class PerfWindowFrames(private val capture: WindowCapture) : Application.ActivityLifecycleCallbacks, AutoCloseable {
+internal class PerfWindowFrames(
+    private val capture: WindowCapture,
+    private val sampledSettingsCohort: Boolean = false,
+) : Application.ActivityLifecycleCallbacks, AutoCloseable {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as Application
     private val worker = HandlerThread("email-test-frame-metrics").apply { start() }
@@ -159,6 +162,7 @@ internal class PerfWindowFrames(private val capture: WindowCapture) : Applicatio
         }
         stages.forEach { (name, time) -> if (time >= start) json.put(name, ms(time - start)) }
         if (opening) json.put("settingsOpening", settingsOpening(selected, marks, start))
+        if (sampledSettingsCohort) json.put("timingCohort", "main-stack-diagnostic").put("baselineComparable", false)
         instrumentation.sendStatus(0, Bundle().apply { putString("emailRoutePerf", json.toString()) })
     }
 
