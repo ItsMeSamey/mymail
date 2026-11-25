@@ -81,6 +81,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var contextRequest = 0L
     private var documentGeneration = 0L
     private var currentHtmlText: String? = null
+    private var displayedMessage: MessageViewInfo? = null
     private var attachmentReaderViewModel: MessageReaderViewContract.ViewModel<Part>? = null
     private var attachmentOwnerLifecycle: Lifecycle? = null
     private val attachments = mutableMapOf<Uri, AttachmentViewInfo>()
@@ -472,6 +473,10 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         }
     }
 
+    internal fun allowsRemoteImagesForPrint(message: MessageViewInfo): Boolean =
+        !released && displayedMessage === message && messageContentView.committedReaderDocumentUrl != null &&
+            !messageContentView.settings.blockNetworkLoads && !messageContentView.settings.blockNetworkImage
+
     private fun setLoadPictures(enable: Boolean) {
         messageContentView.setReaderNetworkAllowed(enable)
     }
@@ -492,6 +497,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     ) {
         // Only this container may use its renderer until release completes.
         check(!released && currentHtmlText == null)
+        displayedMessage = messageViewInfo
         this.attachmentCallback = attachmentCallback
 
         val messageText = if (!renderPlainFormat) {
@@ -703,6 +709,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         attachmentsContainer.removeAllViews()
 
         currentHtmlText = null
+        displayedMessage = null
         currentAttachmentResolver = null
     }
 

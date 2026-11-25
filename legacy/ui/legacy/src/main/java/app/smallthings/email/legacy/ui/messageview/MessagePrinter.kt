@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.ui.messageview
 import android.content.Context
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.text.TextUtils
 import android.text.format.DateFormat
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Message
@@ -14,17 +15,18 @@ class MessagePrinter(
     private val appName: String,
     private val noSubjectText: String,
 ) {
-    fun print(messageViewInfo: MessageViewInfo) {
+    fun print(messageViewInfo: MessageViewInfo, allowRemoteImages: Boolean) {
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
 
         val subject = messageViewInfo.message.subject ?: noSubjectText
-        val headerHtml = buildHeaderHtml(messageViewInfo)
+        val headerHtml = buildHeaderHtml(messageViewInfo.message)
         val cleanBodyHtml = (messageViewInfo.text ?: "")
             .replace(Regex("(?i)<a\\b[^>]*>"), "")
             .replace(Regex("(?i)</a>"), "")
-        val fullHtml = buildFullHtml(headerHtml, cleanBodyHtml)
+        val fullHtml = buildFullHtml(headerHtml, cleanBodyHtml, allowRemoteImages)
 
         val printWebView = MessageWebView(context)
+        printWebView.blockNetworkData(!allowRemoteImages)
         printWebView.displayHtmlContentWithInlineAttachments(
             htmlText = fullHtml,
             attachmentResolver = null,
@@ -36,38 +38,41 @@ class MessagePrinter(
         )
     }
 
-    private fun buildFullHtml(headerHtml: String, bodyHtml: String): String = """
-        <html>
-        <head>
-            <style>
-                @page {
-                    margin: 24px;
-                }
-                .page-wrapper {
-                    padding: 24px;
-                    font-family: Arial, sans-serif;
-                    color: #000;
-                }
-                .page-wrapper > div p {
-                    margin: 4px 0;
-                }
-            </style>
-        </head>
-        <body>
-            <div class="page-wrapper">
-                $headerHtml
-                $bodyHtml
-            </div>
-        </body>
-        </html>
-    """.trimIndent()
+    internal fun buildFullHtml(headerHtml: String, bodyHtml: String, allowRemoteImages: Boolean): String {
+        // Enforce local-only image display even when a remote resource is in the WebView cache.
+        val imagePolicy = if (allowRemoteImages) "" else
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"img-src cid: data:\">"
+        return """
+            <html>
+            <head>
+                $imagePolicy
+                <style>
+                    @page {
+                        margin: 24px;
+                    }
+                    .page-wrapper {
+                        padding: 24px;
+                        font-family: Arial, sans-serif;
+                        color: #000;
+                    }
+                    .page-wrapper > div p {
+                        margin: 4px 0;
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="page-wrapper">
+                    $headerHtml
+                    $bodyHtml
+                </div>
+            </body>
+            </html>
+        """.trimIndent()
+    }
 
-    private fun buildHeaderHtml(messageViewInfo: MessageViewInfo): String {
-        val message = messageViewInfo.message
+    internal fun buildHeaderHtml(message: Message): String {
 
-        val subject = (message.subject ?: noSubjectText)
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
+        val subject = TextUtils.htmlEncode(message.subject ?: noSubjectText)
 
         val from = message.from
             ?.joinToString(", ") { it.toDisplayString() }
@@ -98,9 +103,9 @@ class MessagePrinter(
     private fun Address.toDisplayString(): String {
         val name = personal ?: ""
         return if (name.isNotBlank() && address.isNotBlank()) {
-            "$name &lt;$address&gt;"
+            TextUtils.htmlEncode("$name <$address>")
         } else {
-            address ?: ""
+            TextUtils.htmlEncode(address.orEmpty())
         }
     }
 }

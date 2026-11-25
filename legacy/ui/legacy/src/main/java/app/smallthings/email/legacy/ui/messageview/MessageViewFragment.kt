@@ -570,7 +570,7 @@ class MessageViewFragment :
             context = requireContext(),
             appName = appNameProvider.appName,
             noSubjectText = getString(R.string.general_no_subject),
-        ).print(messageViewInfo)
+        ).print(messageViewInfo, messageTopView.allowsRemoteImagesForPrint(messageViewInfo))
     }
 
     private fun onShowHeaders() {
