@@ -43,7 +43,7 @@ internal class DraftOperations(
 
             val messageId = if (messagingController.supportsUpload(accountId)) {
                 messagingController.runLocalMessageTransaction(accountId) {
-                    saveAndUploadDraft(accountId, message, draftsFolderId, existingDraftId, plaintextSubject)
+                    saveDraftInTransaction(accountId, message, draftsFolderId, existingDraftId, plaintextSubject)
                 }
             } else {
                 saveDraftLocally(accountId, message, draftsFolderId, existingDraftId, plaintextSubject)
@@ -56,24 +56,22 @@ internal class DraftOperations(
         }
     }
 
-    private fun saveAndUploadDraft(
+    private fun saveDraftInTransaction(
         accountId: AccountId,
         message: Message,
         folderId: Long,
         existingDraftId: Long?,
         subject: String?,
     ): Long {
-        val messageStore = messageStoreManager.getMessageStore(accountId)
-
-        val messageId = messageStore.saveLocalMessage(folderId, message.toSaveMessageData(subject))
-
-        val previousDraftMessage = existingDraftId?.let {
-            val localStore = messagingController.getLocalStoreOrThrow(accountId)
-            val localFolder = localStore.getFolder(folderId)
-            localFolder.open()
-
-            localFolder.getMessage(existingDraftId)
+        val localFolder = messagingController.getLocalStoreOrThrow(accountId).getFolder(folderId)
+        localFolder.open()
+        if (localFolder.isLocalOnly) {
+            return saveDraftLocally(accountId, message, folderId, existingDraftId, subject)
         }
+
+        val messageStore = messageStoreManager.getMessageStore(accountId)
+        val messageId = messageStore.saveLocalMessage(folderId, message.toSaveMessageData(subject))
+        val previousDraftMessage = existingDraftId?.let(localFolder::getMessage)
 
         previousDraftMessage?.markDraftSuperseded()
         val deleteMessageId = previousDraftMessage?.databaseId ?: NO_PREDECESSOR_ID
@@ -108,6 +106,9 @@ internal class DraftOperations(
         val localStore = messagingController.getLocalStoreOrThrow(accountId)
         val localFolder = localStore.getFolder(command.folderId)
         localFolder.open()
+        // Older versions could queue a replacement for a local-only Drafts folder.
+        if (localFolder.isLocalOnly) return false
+
         val current = localFolder.getMessage(command.uploadMessageId)
         if (current == null || (current.isSet(Flag.DELETED) && current.messagePartId <= 0)) {
             val hasSuccessor = localStore.pendingCommands.any {

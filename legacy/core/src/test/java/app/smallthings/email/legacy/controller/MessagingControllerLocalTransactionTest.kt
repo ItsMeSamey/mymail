@@ -1165,6 +1165,47 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun uploadCapableAccountSavesLocalOnlyDraftsInPlace() {
+        controller.stop()
+        whenever(backend.supportsUpload).thenReturn(true)
+
+        val draft = kotlin.requireNotNull(controller.saveComposerDraft(accountId, draftMessage("first"), null, null, "one"))
+        val uid = kotlin.requireNotNull(store.getMessageServerId(draft))
+        assertEquals(draft, controller.saveComposerDraft(accountId, draftMessage("updated"), draft, null, "two"))
+
+        assertEquals(uid, store.getMessageServerId(draft))
+        val reopened = loadDraft(draft)
+        assertEquals("updated", reopened.subject)
+        assertEquals("Synthetic body: updated", reopened.body.inputStream.bufferedReader().use { it.readText().trimEnd() })
+        assertEquals(listOf(draft), localStore.getFolder(draftsFolderId).messages.map { it.databaseId })
+        assertTrue(localStore.pendingCommands.isEmpty())
+        assertNoTransport()
+    }
+
+    @Test
+    fun pendingUploadsFromOlderVersionsLeaveLocalOnlyDraftsIntact() {
+        controller.stop()
+        whenever(backend.supportsUpload).thenReturn(true)
+        val previous = localDraft(draftsFolderId, "previous")
+        val previousUid = kotlin.requireNotNull(store.getMessageServerId(previous))
+        localStore.addPendingCommand(PendingAppend.create(draftsFolderId, previousUid))
+        val current = draftReplacement(draftsFolderId, "current", previous, legacyPayload = true)
+        val currentUid = kotlin.requireNotNull(store.getMessageServerId(current))
+
+        controller.processPendingCommandsSynchronous(accountId)
+
+        assertTrue(localStore.pendingCommands.isEmpty())
+        assertEquals(currentUid, store.getMessageServerId(current))
+        val reopened = loadDraft(current)
+        assertEquals("current", reopened.subject)
+        assertEquals("Synthetic body: current", reopened.body.inputStream.bufferedReader().use { it.readText().trimEnd() })
+        assertFalse(reopened.isSet(Flag.DELETED))
+        verify(backend, never()).findDraftByMessageId(any(), any())
+        verify(backend, never()).deleteDraftIfIdentityMatches(any(), any(), any())
+        assertNoTransport()
+    }
+
+    @Test
     fun draftReplacementRecoversAcceptedAppendBeforeLocalUidWrite() {
         val folder = remoteDrafts()
         val old = remoteDraft(folder, "old", "41")
