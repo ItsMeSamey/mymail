@@ -28,6 +28,9 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     private final boolean loadDraftForEditing;
     private LocalMessage message;
     private InitialRead initialRead;
+    @Nullable private final ReaderOpenQaTrace.Trace initialTrace;
+    private boolean tracedEnqueue;
+    private boolean lastReadWasTraced;
     private LocalMessage lastRead;
     private long lastGeneration = -1L;
 
@@ -54,9 +57,14 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
         return result != null && result == lastRead ? lastGeneration : -1L;
     }
 
-    private synchronized LocalMessage recordRead(LocalMessage result, long generation) {
+    public synchronized boolean isTracedInitialResult(LocalMessage result, ReaderOpenQaTrace.Trace trace) {
+        return trace == initialTrace && lastReadWasTraced && result == lastRead;
+    }
+
+    private synchronized LocalMessage recordRead(LocalMessage result, long generation, boolean traced) {
         lastRead = result;
         lastGeneration = generation;
+        if (initialTrace != null) lastReadWasTraced = traced;
         return result;
     }
 
@@ -74,6 +82,7 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
         this.messageReference = messageReference;
         this.onlyLoadMetadata = onlyLoadMetaData;
         this.initialRead = loadDraftForEditing ? null : initialRead;
+        initialTrace = this.initialRead != null ? this.initialRead.trace : null;
     }
 
     @Override
@@ -83,6 +92,10 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
         }
 
         if (takeContentChanged() || message == null) {
+            if (initialTrace != null && !tracedEnqueue) {
+                tracedEnqueue = true;
+                initialTrace.mark("local-loader-force-load");
+            }
             forceLoad();
         }
     }
@@ -102,13 +115,13 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
                 // If IO did not pick it up yet, run here. FutureTask executes its callable only once.
                 if (selectedRead.trace != null) selectedRead.trace.mark("local-loader-claim");
                 selectedRead.run();
-                LocalMessage result = recordRead(selectedRead.get(), selectedRead.generation);
+                LocalMessage result = recordRead(selectedRead.get(), selectedRead.generation, selectedRead.trace != null);
                 if (selectedRead.trace != null) selectedRead.trace.mark("local-loader-result");
                 return result;
             }
             long generation = ReaderHtmlCache.shared.currentGeneration();
             LocalMessage result = onlyLoadMetadata ? loadMessageMetadataFromDatabase() : loadMessageFromDatabase();
-            return recordRead(result, generation);
+            return recordRead(result, generation, false);
         } catch (Exception e) {
             Log.e(TAG, e, "Error while loading message from database");
             return null;
