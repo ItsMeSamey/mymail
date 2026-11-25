@@ -18,15 +18,33 @@ class HtmlProcessor(
     fun processGeneratedContentForDisplay(html: String): String = processForDisplay(html, true, null)
 
     fun processForDisplay(html: String, generatedContent: Boolean, owner: ReaderHtmlCache.Message?): String {
-        val policy = HtmlDisplayPolicy(htmlHeadProvider.headHtml,
-            (htmlHeadProvider as? HtmlHeadPrefixProvider)?.headPrefixHtml, customClasses.toList())
-        fun render(): String = htmlSanitizer.sanitize(html).apply {
+        val policy = displayPolicy()
+        fun render(): String = sanitizeForDisplay(html, generatedContent, policy)
+        return if (owner == null) render() else owner.cache.render(owner, html, policy, generatedContent, ::render)
+    }
+
+    /**
+     * Best-effort preparation of authored HTML. The admission callback must be a lock-free lease check.
+     * The selected reader still supplies the authoritative source and identity to [processForDisplay].
+     */
+    fun prepareReaderHtml(html: String, owner: ReaderHtmlCache.Message, isStillEligible: () -> Boolean) {
+        if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return
+        val policy = displayPolicy()
+        owner.cache.prepare(owner, html, policy, isStillEligible) { sanitizeForDisplay(html, false, policy) }
+    }
+
+    private fun displayPolicy(): HtmlDisplayPolicy = HtmlDisplayPolicy(
+        htmlHeadProvider.headHtml,
+        (htmlHeadProvider as? HtmlHeadPrefixProvider)?.headPrefixHtml,
+        customClasses.toList(),
+    )
+
+    private fun sanitizeForDisplay(html: String, generatedContent: Boolean, policy: HtmlDisplayPolicy): String =
+        htmlSanitizer.sanitize(html).apply {
             if (generatedContent) policy.generatedPrefix?.let { head().prepend(it) }
             head().append(policy.head)
             policy.classes.forEach(body()::addClass)
         }.toCompactString()
-        return if (owner == null) render() else owner.cache.render(owner, html, policy, generatedContent, ::render)
-    }
 
     private fun Document.toCompactString(): String {
         outputSettings().prettyPrint(false).indentAmount(0)
