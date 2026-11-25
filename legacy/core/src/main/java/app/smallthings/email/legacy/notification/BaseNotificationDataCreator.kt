@@ -22,7 +22,7 @@ internal class BaseNotificationDataCreator {
         return with(account.notificationSettings) {
             val vibrationPattern = vibration.systemPattern.takeIf { vibration.isEnabled }
             NotificationAppearance(
-                ringtone = ringtone,
+                ringtone = ringtone.takeIf { isRingEnabled },
                 vibrationPattern = vibrationPattern,
                 ledColor = account.notificationSettings.light.toColor(account.profile.color),
             )
