@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
 import android.view.ContextThemeWrapper
@@ -26,6 +27,7 @@ import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSet
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.settings.api.AvatarEditorTarget
@@ -35,6 +37,7 @@ import app.smallthings.email.legacy.ui.settings.account.AccountAvatarPreference
 import app.smallthings.email.legacy.ui.settings.account.FolderListPreference
 import java.time.Duration
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -55,8 +58,10 @@ import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeSegmentedChoice
+import smallthingz.ui.components.NativeSegmentedControl
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTextField
+import smallthingz.ui.components.NativeThemeSelector
 import smallthingz.ui.components.NativeToggleRow
 import smallthingz.ui.text.view.ParagraphView
 
@@ -425,6 +430,11 @@ class NativeSettingsPreferencesTest {
                 await("row resized to ${dp}dp") { row.width == row.layoutParams.width && !row.isLayoutRequested }
             }
             fun trigger() = descendants(row).filterIsInstance<NativeDropdown<*>>().single { it.isShown }
+            fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
+                row.offsetDescendantRectToMyCoords(view, it)
+            }
+            val ui = row.context.reverbUiEnvironment()
+            val inset = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).roundToInt()
             fun options(): List<NativeDropdown<*>> {
                 check(trigger().performClick())
                 fun visible() = descendants(window).filterIsInstance<NativeDropdown<*>>().filter {
@@ -437,6 +447,9 @@ class NativeSettingsPreferencesTest {
             fun light(rows: List<NativeDropdown<*>>) = rows.single { it.createAccessibilityNodeInfo().contentDescription == "Light" }
 
             resize(224)
+            val compactBounds = bounds(trigger())
+            assertEquals(inset, compactBounds.left)
+            assertEquals(row.width - inset, compactBounds.right)
             val hiddenChoices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
             assertFalse(hiddenChoices.isShown)
             assertTrue(light(options()).performClick())
@@ -460,6 +473,13 @@ class NativeSettingsPreferencesTest {
             assertTrue(hiddenChoices.hasFocus())
             assertEquals("LIGHT", hiddenChoices.selectedId)
             assertTrue((0 until hiddenChoices.childCount).map { hiddenChoices.getChildAt(it).top }.distinct().size == 1)
+            val selector = descendants(row).filterIsInstance<NativeThemeSelector>().single()
+            val titleBounds = bounds(descendants(selector).filterIsInstance<ParagraphView>().single())
+            val capsuleBounds = bounds(descendants(selector).filterIsInstance<NativeSegmentedControl>().single())
+            val rtl = selector.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            assertEquals(inset, if (rtl) row.width - titleBounds.right else titleBounds.left)
+            assertEquals(inset, if (rtl) capsuleBounds.left else row.width - capsuleBounds.right)
+            assertTrue(titleBounds.top < capsuleBounds.bottom && capsuleBounds.top < titleBounds.bottom)
             val dormantChip = hiddenChoices.getChildAt(0)
             dormantChip.isPressed = true
             resize(224)
