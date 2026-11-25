@@ -115,7 +115,7 @@ class SettingsExporter(
 
     private fun writeSettings(serializer: XmlSerializer, prefs: Map<String, Any>) {
         for ((key, versions) in GeneralSettingsDescriptions.SETTINGS) {
-            val valueString = prefs[key] as String?
+            val valueString = prefs[globalSettingStorageKey(key)] as String?
             val highestVersion = versions.lastKey()
             val setting = versions[highestVersion] ?: continue // Setting was removed
 

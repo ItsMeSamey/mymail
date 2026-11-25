@@ -4,7 +4,10 @@ import app.smallthings.email.core.preference.FixedSettingsPolicy
 import app.smallthings.email.core.preference.PendingPreferenceWrites
 import app.smallthings.email.core.preference.PreferenceChangePublisher
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
+import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingKey
+import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
 import app.smallthings.email.core.preference.getPreferenceScope
+import app.smallthings.email.core.preference.interaction.InteractionSettingKey
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.storage.legacy.LegacyAccountStorageHandler
@@ -26,7 +29,7 @@ internal class GeneralSettingsWriter(
 
         // StorageEditor merges individual keys. Omitted backup properties must retain current edits.
         val policy = FixedSettingsPolicy.storageValues(generalSettingsManager.getConfig().platformConfigProvider.isDebug)
-        val changes = stringSettings + policy
+        val changes = stringSettings.mapKeys { (key, _) -> globalSettingStorageKey(key) } + policy
         val importedDisplay = DisplayCoreSettingKey.entries.filterTo(mutableSetOf()) { it.value in stringSettings }
         for ((key, value) in changes) {
             editor.putStringWithLogging(
@@ -57,6 +60,16 @@ internal class GeneralSettingsWriter(
             false
         }
     }
+}
+
+/**
+ * Keep established backup XML names and the keys existing installs use to read these preferences.
+ */
+internal fun globalSettingStorageKey(backupKey: String): String = when (backupKey) {
+    "messageViewPostMarkAsUnreadAction" -> InteractionSettingKey.MessageViewPostMarkAsRead.value
+    "threadedView" -> DisplayInboxSettingKey.ThreadViewEnabled.value
+    "useBackgroundAsUnreadIndicator" -> DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value
+    else -> backupKey
 }
 
 /**

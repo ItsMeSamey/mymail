@@ -7,8 +7,8 @@ internal class GeneralSettingsUpgrader {
         }
 
         val upgradedSettings = GeneralSettingsDescriptions.upgrade(contentVersion, internalSettings).toMutableMap()
-        // Older backups never included these choices. Do not replace the destination's values
-        // with defaults synthesized by the generic schema upgrader.
+        // An older backup can predate these choices. Preserve the destination's values when
+        // the generic schema upgrader would otherwise synthesize defaults.
         for (key in OPTIONAL_INTERACTION_SETTINGS) {
             if (key !in internalSettings) upgradedSettings.remove(key)
         }
@@ -16,4 +16,11 @@ internal class GeneralSettingsUpgrader {
     }
 }
 
-private val OPTIONAL_INTERACTION_SETTINGS = setOf("incognitoKeyboard", "messageActionsOrder", "messageActionsCutoff")
+private val OPTIONAL_INTERACTION_SETTINGS = setOf(
+    "incognitoKeyboard",
+    "messageActionsOrder",
+    "messageActionsCutoff",
+    "messageViewPostMarkAsUnreadAction",
+    "threadedView",
+    "useBackgroundAsUnreadIndicator",
+)

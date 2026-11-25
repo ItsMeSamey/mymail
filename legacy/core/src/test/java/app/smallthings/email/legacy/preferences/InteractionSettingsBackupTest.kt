@@ -1,6 +1,12 @@
 package app.smallthings.email.legacy.preferences
 
 import app.smallthings.email.compat.legacy.di.DI.get
+import app.smallthings.email.core.preference.PreferenceChangePublisher
+import app.smallthings.email.core.preference.PreferenceScope
+import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
+import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
+import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
+import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
 import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.core.preference.privacy.PrivacySettingsPreferenceManager
 import app.smallthings.email.core.preference.storage.InMemoryStorage
@@ -10,6 +16,7 @@ import app.smallthings.email.legacy.account.storageBackedImportAccountModule
 import assertk.assertThat
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import java.io.ByteArrayOutputStream
@@ -32,7 +39,15 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     fun `nondefault interaction choices round trip through XML into an empty destination`() = runTest {
         val source = mock<StorageProvider>()
         whenever(source.storage).thenReturn(
-            InMemoryStorage(nondefaults + ("unlisted.synthetic.secret" to "not-exportable"), mock()),
+            InMemoryStorage(
+                nondefaults + mapOf(
+                    "messageViewPostMarkAsUnreadAction" to PostMarkAsUnreadNavigation.ReturnToMessageList.name,
+                    "threadedView" to "true",
+                    "useBackgroundAsUnreadIndicator" to "false",
+                    "unlisted.synthetic.secret" to "not-exportable",
+                ),
+                mock(),
+            ),
         )
         val exporter = SettingsExporter(
             contentResolver = RuntimeEnvironment.getApplication().contentResolver,
@@ -53,7 +68,15 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertThat(document.rootElement.name).isEqualTo("k9settings")
         assertThat(document.rootElement.getAttributeValue("format")).isEqualTo("1")
         assertThat(document.rootElement.getAttributeValue("version")).isEqualTo(Settings.VERSION.toString())
-        nondefaults.forEach { (key, value) -> assertThat(exported[key]).isEqualTo(value) }
+        val aliasedKeys = mapOf(
+            "messageViewPostMarkAsReadAction" to "messageViewPostMarkAsUnreadAction",
+            "isThreadedViewEnabled" to "threadedView",
+            "isUseBackgroundAsUnreadIndicator" to "useBackgroundAsUnreadIndicator",
+        )
+        nondefaults.forEach { (key, value) ->
+            assertThat(exported[aliasedKeys[key] ?: key]).isEqualTo(value)
+        }
+        aliasedKeys.keys.forEach { assertThat(exported[it]).isNull() }
         assertThat(exported["unlisted.synthetic.secret"]).isNull()
 
         // The source is a separate snapshot; erase only this isolated Robolectric destination.
@@ -64,6 +87,56 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertThat(destination.storage.getAll()).isEmpty()
 
         val result = importer().importSettings(bytes.inputStream(), globalSettings = true, accountUuids = emptyList())
+
+        assertThat(result.globalSettings).isTrue()
+        assertNondefaults()
+    }
+
+    @Test
+    fun `explicit backup choices update existing reader and message-list preferences`() = runTest {
+        seedNondefaults()
+        val interaction = get<InteractionSettingsPreferenceManager>()
+        val inbox = get<DisplayInboxSettingsPreferenceManager>()
+        val messageList = get<MessageListPreferencesManager>()
+        assertThat(messageList.getConfig().isUseBackgroundAsUnreadIndicator).isTrue()
+        assertThat(inbox.getConfig().isThreadedViewEnabled).isFalse()
+        assertThat(interaction.getConfig().messageViewPostMarkAsUnreadNavigation)
+            .isEqualTo(PostMarkAsUnreadNavigation.StayOnCurrentMessage)
+        val input = backup(
+            Settings.VERSION,
+            """
+            <value key="messageViewPostMarkAsUnreadAction">ReturnToMessageList</value>
+            <value key="threadedView">true</value>
+            <value key="useBackgroundAsUnreadIndicator">false</value>
+            """.trimIndent(),
+        )
+
+        val result = importer().importSettings(input, globalSettings = true, accountUuids = emptyList())
+
+        assertThat(result.globalSettings).isTrue()
+        val stored = get<StorageProvider>().storage
+        assertThat(stored.getString("messageViewPostMarkAsReadAction"))
+            .isEqualTo(PostMarkAsUnreadNavigation.ReturnToMessageList.name)
+        assertThat(stored.getStringOrNull("messageViewPostMarkAsUnreadAction")).isNull()
+        assertThat(stored.getBoolean("isThreadedViewEnabled", false)).isTrue()
+        assertThat(stored.getStringOrNull("threadedView")).isNull()
+        assertThat(stored.getString("isUseBackgroundAsUnreadIndicator")).isEqualTo("false")
+        assertThat(stored.getStringOrNull("useBackgroundAsUnreadIndicator")).isNull()
+        assertThat(messageList.getConfig().isUseBackgroundAsUnreadIndicator).isFalse()
+        assertThat(inbox.getConfig().isThreadedViewEnabled).isTrue()
+        assertThat(interaction.getConfig().messageViewPostMarkAsUnreadNavigation)
+            .isEqualTo(PostMarkAsUnreadNavigation.ReturnToMessageList)
+    }
+
+    @Test
+    fun `version one backup preserves choices introduced by later schemas`() = runTest {
+        seedNondefaults()
+        val input = backup(
+            version = 1,
+            extra = """<value key="fontSizeMessageViewContent">normal</value>""",
+        )
+
+        val result = importer().importSettings(input, globalSettings = true, accountUuids = emptyList())
 
         assertThat(result.globalSettings).isTrue()
         assertNondefaults()
@@ -108,6 +181,9 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
               <value key="incognitoKeyboard">yes</value>
               <value key="messageActionsOrder">delete,delete</value>
               <value key="messageActionsCutoff">-1</value>
+              <value key="messageViewPostMarkAsUnreadAction">invalid</value>
+              <value key="threadedView">invalid</value>
+              <value key="useBackgroundAsUnreadIndicator">invalid</value>
             """.trimIndent(),
         )
 
@@ -135,11 +211,21 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         val editor = get<StorageProvider>().createStorageEditor()
         nondefaults.forEach { (key, value) -> editor.putString(key, value) }
         assertThat(editor.commit()).isTrue()
+        get<PreferenceChangePublisher>().publish(PreferenceScope.INTERACTION)
+        get<PreferenceChangePublisher>().publish(PreferenceScope.DISPLAY_INBOX)
+        get<PreferenceChangePublisher>().publish(PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST)
     }
 
     private fun assertNondefaults() {
         val stored = get<StorageProvider>().storage.getAll()
         nondefaults.forEach { (key, value) -> assertThat(stored[key]).isEqualTo(value) }
+        val messageList = get<MessageListPreferencesManager>().getConfig()
+        assertThat(messageList.isUseBackgroundAsUnreadIndicator).isTrue()
+        val inbox = get<DisplayInboxSettingsPreferenceManager>().getConfig()
+        assertThat(inbox.isThreadedViewEnabled).isFalse()
+        val interaction = get<InteractionSettingsPreferenceManager>().getConfig()
+        assertThat(interaction.messageViewPostMarkAsUnreadNavigation)
+            .isEqualTo(PostMarkAsUnreadNavigation.StayOnCurrentMessage)
         val privacy = get<PrivacySettingsPreferenceManager>().getConfig()
         val notifications = get<NotificationPreferenceManager>().getConfig()
         assertThat(privacy.isIncognitoKeyboardEnabled).isTrue()
@@ -171,5 +257,8 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         "incognitoKeyboard" to "true",
         "messageActionsOrder" to "spam,archive,star,delete,mark_as_read,reply",
         "messageActionsCutoff" to "1",
+        "messageViewPostMarkAsReadAction" to PostMarkAsUnreadNavigation.StayOnCurrentMessage.name,
+        "isThreadedViewEnabled" to "false",
+        "isUseBackgroundAsUnreadIndicator" to "true",
     )
 }
