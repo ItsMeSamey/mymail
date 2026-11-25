@@ -64,10 +64,10 @@ class SpecialLocalFoldersCreator(
     }
 
     /**
-     * Prepares the real store before an imported account is visible. A failed preference commit can leave a
+     * Prepares the real store before a new account is visible. A failed preference commit can leave a
      * prepared store behind, so a retry reuses the existing local roles without deleting or duplicating data.
      */
-    internal fun prepareImportedAccount(account: LegacyAccount): LegacyAccount =
+    fun prepareNewAccount(account: LegacyAccount): LegacyAccount =
         localStoreProvider.withUnpublishedStore(account.id) { store ->
             store.database.execute(true) { database ->
                 OutboxFolderStorage.getOrCreate(store, createIfMissing = true)
@@ -97,7 +97,7 @@ class SpecialLocalFoldersCreator(
             arrayOf(type.toDatabaseFolderType()),
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
         return existing ?: store.createLocalFolder(name, type).also { id ->
-            check(id > 0) { "Could not prepare imported account folder" }
+            check(id > 0) { "Could not prepare new account folder" }
         }
     }
 

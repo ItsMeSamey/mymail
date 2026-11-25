@@ -88,7 +88,7 @@ internal class AccountSettingsWriter(
         try {
             val importedAccount = createAccount(account, accountId, accountName, avatarImageUri)
             val preparedAccount = withContext(Dispatchers.IO) {
-                localFoldersCreator.prepareImportedAccount(importedAccount)
+                localFoldersCreator.prepareNewAccount(importedAccount)
             }
             val pendingFolderSettings = FolderSettingsWriter.pendingSettings(accountId, account.folders)
             // Once publication starts, let the preferences commit and cache update finish together.
