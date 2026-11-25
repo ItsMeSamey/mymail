@@ -18,7 +18,12 @@ import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
+import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mail.internet.MimeUtility
+import app.smallthings.email.legacy.message.IdentityField
+import app.smallthings.email.legacy.message.IdentityHeaderParser
+import app.smallthings.email.legacy.message.html.HtmlConverter
 import app.smallthings.email.legacy.message.mcpBuilderFixture
 import java.security.MessageDigest
 import java.util.Date
@@ -120,6 +125,56 @@ class MailMimeCodecTest : RobolectricTest() {
         val preview = codec.inspect(build { codec.buildSendDraft(account, draft) }).preview
         assertTrue(preview.body.contains("A & B"))
         assertEquals(1, Regex("Signature marker").findAll(preview.body).count())
+    }
+
+    @Test fun `old bottom posted HTML and current top posted HTML retain both alternatives through two saves`() {
+        val owner = account.copy(isReplyAfterQuote = true)
+        val authored = "Draft & reply"
+        val fragment = HtmlConverter.textToHtmlFragment(authored)
+        val plainQuote = "> Original 📎"
+        val head = "<!doctype html><html><head><title>📎</title></head><body>"
+        val wrapper = "<div class=\"gmail_quote\">Writer:<blockquote class=\"gmail_quote\" style=\"padding-left:1ex\">" +
+            "<div class=\"gmail_quote\">Nested original</div><img src=\"cid:opaque@example.org\"></blockquote></div>"
+        val tail = "</body></html>"
+        val quoted = head + wrapper + tail
+        fun text(message: MimeMessage, type: String): String =
+            requireNotNull(MessageExtractor.getTextFromPart(MimeUtility.findFirstPartByMimeType(message, type)))
+
+        for (below in listOf(true, false)) {
+            val footer = head.length + wrapper.length
+            val offset = if (below) footer else head.length
+            val html = quoted.substring(0, offset) + fragment + quoted.substring(offset)
+            val plain = if (below) "$plainQuote\r\n$authored" else "$authored\r\n\r\n$plainQuote"
+            val plainOffset = if (below) plainQuote.length + 2 else 0
+            val alt = listOf(
+                "Content-Type: multipart/alternative; boundary=alt", "", "--alt",
+                "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", plain, "--alt",
+                "Content-Type: text/html; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", html, "--alt--",
+            ).joinToString("\r\n")
+            val wire = fixture().toString(Charsets.UTF_8).replace(
+                "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\nBody text", alt)
+            var draft = full(wire.toByteArray()).apply {
+                setHeader(LegacyMail.IDENTITY_HEADER, "!f=HTML&q=SHOW&qs=PREFIX&o=$offset&l=${fragment.length}" +
+                    "&fo=$footer&po=$plainOffset&pl=${authored.length}")
+            }
+            repeat(2) {
+                assertEquals(authored, codec.readDraft(owner, draft).body)
+                draft = full(build { codec.buildDraft(owner, command("", MailBodyFormat.HTML, MailBodyMode.APPEND, owner), draft) })
+                assertEquals(head + fragment + wrapper + tail, text(draft, "text/html"))
+                assertEquals("$authored\r\n\r\n$plainQuote", text(draft, "text/plain"))
+                val metadata = IdentityHeaderParser.parse(draft.getHeader(LegacyMail.IDENTITY_HEADER).single())
+                assertEquals(head.length.toString(), metadata[IdentityField.OFFSET])
+                assertEquals(footer.toString(), metadata[IdentityField.FOOTER_OFFSET])
+                val attachment = codec.inspect(codec.snapshot(draft)).preview.attachments.single()
+                assertEquals("data.bin", attachment.name)
+                assertEquals(sha256("abc"), attachment.sha256)
+            }
+            val final = codec.parse(build { codec.buildSendDraft(owner, draft) })
+            val finalHtml = text(final, "text/html")
+            assertTrue(finalHtml.contains(head + fragment + "<br><br>" + wrapper))
+            assertTrue(text(final, "text/plain").startsWith("$authored\r\n\r\n$plainQuote"))
+            assertEquals(1, Regex("Signature marker").findAll(finalHtml).count())
+        }
     }
 
     @Test fun `frozen account privacy survives setting change inside asynchronous builder`() {
