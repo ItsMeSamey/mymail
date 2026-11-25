@@ -65,14 +65,7 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         context, ui.appearance.typography[role], ui.textDensity, ui.fontResolver, color,
     ).apply { setTextLayout(softWrap = true, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 
-    private val title = label(NativeTypographyRole.BODY_SMALL, ui.colors.muted)
-    private val value = label(NativeTypographyRole.BODY_LARGE, ui.colors.ink)
-    private val arrow = ImageView(context).apply { setImageResource(Icons.Outlined.ExpandMore) }
-    private val dropdown = NativeDropdown<AccountId>(
-        context, title, value, NativeDropdownIcon(arrow) { arrow.setColorFilter(it) },
-        dropdownColors(), inputRoot = { rootView }, onBinding = { _, _ -> },
-        open = { anchor, _ -> showChoices(anchor) },
-    ).apply { filterTouchesWhenObscured = true }
+    private var dropdown: NativeDropdown<AccountId>? = null
     private val singleTitle = label(NativeTypographyRole.BODY_SMALL, ui.colors.muted)
     private val singleValue = label(NativeTypographyRole.BODY_LARGE, ui.colors.ink)
     private val singleAccount = LinearLayout(context).apply {
@@ -85,9 +78,26 @@ class AccountSelectionSpinner @JvmOverloads constructor(
     init {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         filterTouchesWhenObscured = true
-        addView(dropdown, LayoutParams(-1, -2))
         addView(singleAccount, LayoutParams(-1, -2))
         bindPresentation()
+    }
+
+    private fun createDropdown(): NativeDropdown<AccountId> {
+        val title = label(NativeTypographyRole.BODY_SMALL, ui.colors.muted)
+        val value = label(NativeTypographyRole.BODY_LARGE, ui.colors.ink)
+        val arrow = ImageView(context).apply { setImageResource(Icons.Outlined.ExpandMore) }
+        val selector = NativeDropdown<AccountId>(
+            context, title, value, NativeDropdownIcon(arrow) { arrow.setColorFilter(it) },
+            dropdownColors(), inputRoot = { rootView }, onBinding = { _, _ -> },
+            open = { anchor, _ -> showChoices(anchor) },
+        ).apply {
+            filterTouchesWhenObscured = true
+            visibility = View.GONE
+            isEnabled = false
+        }
+        dropdown = selector
+        addView(selector, 0, LayoutParams(-1, -2))
+        return selector
     }
 
     fun setTitle(title: CharSequence) {
@@ -119,7 +129,9 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         if (metricsChanged) dismissPopup()
         ui = next
         bindPresentation()
-        if (reopen) post { if (hostStarted && !closed && isAttachedToWindow) showChoices(dropdown) }
+        if (reopen) post {
+            if (hostStarted && !closed && isAttachedToWindow) dropdown?.let(::showChoices)
+        }
     }
 
     private fun bindPresentation() {
@@ -129,18 +141,23 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         val canSwitch = selectedId != null && accounts.size > 1
         val small = ui.appearance.typography[NativeTypographyRole.BODY_SMALL]
         val large = ui.appearance.typography[NativeTypographyRole.BODY_LARGE]
-        dropdown.bindTypography(small, large, ui.textDensity, ui.fontResolver)
-        dropdown.bindDescription(sectionTitle)
         if (canSwitch) {
-            dropdown.bind(
+            val selector = dropdown ?: createDropdown()
+            selector.bindTypography(small, large, ui.textDensity, ui.fontResolver)
+            selector.bindDescription(sectionTitle)
+            selector.bind(
                 NativeDropdownContent(sectionTitle, requireNotNull(selectedId), accounts.keys.toList()) { id ->
                     accounts[id]?.profile?.name.orEmpty()
                 },
                 expanded, dropdownColors(),
             )
+            selector.isEnabled = hostStarted
+        } else {
+            dropdown?.apply {
+                visibility = View.GONE
+                isEnabled = false
+            }
         }
-        dropdown.visibility = if (canSwitch) View.VISIBLE else View.GONE
-        dropdown.isEnabled = canSwitch && hostStarted
         singleAccount.visibility = if (canSwitch) View.GONE else View.VISIBLE
         singleTitle.setTypography(small, ui.textDensity, ui.fontResolver)
         singleValue.setTypography(large, ui.textDensity, ui.fontResolver)
@@ -254,7 +271,7 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         hostStarted = false
         dismissPopup()
         onAccountSelected = null
-        dropdown.close()
+        dropdown?.close()
         scope.cancel()
     }
 }
