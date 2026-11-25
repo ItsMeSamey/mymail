@@ -73,6 +73,7 @@ dependencies {
     testImplementation(projects.core.android.testing)
     testImplementation(projects.core.configstore.testing)
     testImplementation(projects.core.ui.contract)
+    testImplementation(projects.core.validation)
     testImplementation(projects.feature.account.common)
     testImplementation(projects.feature.account.edit)
     testImplementation(projects.feature.account.server.settings)
