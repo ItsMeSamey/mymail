@@ -1,5 +1,7 @@
 #!/bin/bash
 
+set -euo pipefail
+
 function fail() {
   echo "Error: $*"
   exit 1
@@ -19,7 +21,6 @@ for arg in "$@"; do
   case $arg in
     --debug)
       debug=true
-      shift
       ;;
     *)
       fail "Unknown argument: $arg"
