@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="email_startup_background">@color/native_default_amoled_background</color>
 
     <style name="Theme.Email.DayNight" parent="Theme.Email.Dark" />
     <style name="Theme.Email.DayNight.Dialog" parent="Theme.Email.Dark.Dialog" />
