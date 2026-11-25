@@ -2,6 +2,7 @@ package app.smallthings.email.compat.feature.account.server.certificate
 
 import app.smallthings.email.compat.feature.account.server.certificate.data.InMemoryServerCertificateErrorRepository
 import app.smallthings.email.compat.feature.account.server.certificate.domain.ServerCertificateDomainContract
+import app.smallthings.email.compat.feature.account.server.certificate.domain.entity.ServerCertificateError
 import app.smallthings.email.compat.feature.account.server.certificate.domain.usecase.AddServerCertificateException
 import app.smallthings.email.compat.feature.account.server.certificate.domain.usecase.FormatServerCertificateError
 import app.smallthings.email.compat.feature.account.server.certificate.ui.DefaultFingerprintFormatter
@@ -33,11 +34,12 @@ val featureAccountServerCertificateModule: Module = module {
 
     factory<FingerprintFormatter> { DefaultFingerprintFormatter() }
 
-    viewModel {
+    viewModel { parameters ->
         ServerCertificateErrorViewModel(
             certificateErrorRepository = get(),
             addServerCertificateException = get(),
             formatServerCertificateError = get(),
+            promptError = parameters.getOrNull<ServerCertificateError>(),
         )
     }
 }

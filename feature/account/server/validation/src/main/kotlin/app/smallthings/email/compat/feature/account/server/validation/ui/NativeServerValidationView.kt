@@ -16,10 +16,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthView
+import app.smallthings.email.compat.feature.account.server.certificate.domain.entity.ServerCertificateError
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorScreen
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorViewModel
 import app.smallthings.email.compat.feature.account.server.validation.R
@@ -31,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import org.koin.core.context.GlobalContext.get
+import org.koin.core.parameter.parametersOf
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
@@ -60,6 +63,7 @@ internal class NativeServerValidationView(
     private var loaded = false
     private var displayed: Any? = null
     private var itemHost: ValidationItemTransition? = null
+    private var certificateStore: ViewModelStore? = null
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = viewModel.event(Event.OnBackClicked)
     }
@@ -90,6 +94,10 @@ internal class NativeServerValidationView(
         backCallback.isEnabled = false
         job?.cancel()
         job = null
+        if (certificateStore != null) {
+            retireCertificatePrompt()
+            displayed = null
+        }
         super.onDetachedFromWindow()
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
@@ -97,28 +105,47 @@ internal class NativeServerValidationView(
         error: Boolean = false) = ValidationLabel(context, value, role, error)
     private fun button(label: String, emphasized: Boolean = false, action: () -> Unit) =
         ValidationAction(context, label, emphasized, action)
+    private fun retireCertificatePrompt() {
+        val store = certificateStore ?: return
+        certificateStore = null
+        removeAllViews()
+        store.clear()
+    }
+
     private fun render(state: ServerValidationContract.State) {
-        val screenKey: Any = state.error ?: when {
+        val error = state.error
+        val screenKey: Any = when {
+            error is ServerValidationContract.Error.CertificateError -> error to state.serverSettings
+            error != null -> error
             state.isSuccess -> "success"
             state.needsAuthorization -> "oauth"
             else -> "loading"
         }
         if (displayed == screenKey) return
         displayed = screenKey
-        if (state.error is ServerValidationContract.Error.CertificateError) {
+        retireCertificatePrompt()
+        if (error is ServerValidationContract.Error.CertificateError) {
             itemHost?.close()
             itemHost = null
             removeAllViews()
-            val storeOwner = owner as? ViewModelStoreOwner ?: context.viewModelStoreOwner()
-                ?: error("Server validation requires a ViewModelStoreOwner")
-            val certificateViewModel = ViewModelProvider(storeOwner, object : ViewModelProvider.Factory {
+            val settings = checkNotNull(state.serverSettings)
+            val snapshot = ServerCertificateError(settings.host, settings.port, error.certificateChain.toList())
+            val store = ViewModelStore()
+            certificateStore = store
+            val factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    get().get<ServerCertificateErrorViewModel>() as T
-            })[ServerCertificateErrorViewModel::class.java]
+                    get().get<ServerCertificateErrorViewModel> { parametersOf(snapshot) } as T
+            }
+            val promptOwner = object : ViewModelStoreOwner {
+                override val viewModelStore = store
+            }
+            val certificateViewModel = ViewModelProvider(promptOwner, factory)[ServerCertificateErrorViewModel::class.java]
             addView(ServerCertificateErrorScreen(context, owner,
-                onServerCertificateAcceptClick = { viewModel.event(Event.OnCertificateAccepted) },
-                onBack = { viewModel.event(Event.OnBackClicked) },
+                onServerCertificateAcceptClick = {
+                    if (certificateStore === store) viewModel.event(Event.OnCertificateAccepted)
+                },
+                onBack = { if (certificateStore === store) viewModel.event(Event.OnBackClicked) },
                 viewModel = certificateViewModel), LayoutParams(-1, -1))
             return
         }
@@ -189,12 +216,6 @@ private fun Context.dispatcherOwner(): OnBackPressedDispatcherOwner? = when (thi
     is ContextWrapper -> baseContext.takeIf { it !== this }?.dispatcherOwner()
     else -> null
 }
-private fun Context.viewModelStoreOwner(): ViewModelStoreOwner? = when (this) {
-    is ViewModelStoreOwner -> this
-    is ContextWrapper -> baseContext.takeIf { it !== this }?.viewModelStoreOwner()
-    else -> null
-}
-
 /** Presentation owners keep the validation state/effect lifetime above unchanged. */
 private class ValidationPage(context: Context) : LinearLayout(context) {
     private var ui = context.reverbUiEnvironment()
