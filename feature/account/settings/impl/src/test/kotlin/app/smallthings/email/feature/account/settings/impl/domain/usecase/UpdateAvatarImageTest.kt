@@ -9,6 +9,7 @@ import com.eygraber.uri.Uri
 import com.eygraber.uri.toKmpUri
 import java.io.IOException
 import kotlin.test.Test
+import kotlin.test.assertNotSame
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -134,6 +135,25 @@ class UpdateAvatarImageTest {
         assertThat(result).isInstanceOf(Outcome.Failure::class)
         assertThat(events.isEmpty()).isTrue()
         assertThat((profiles.profile.avatar as Avatar.Image).uri).isEqualTo(old)
+    }
+
+    @Test
+    fun `checks picked image type off the caller thread before staging`() = runTest {
+        val caller = Thread.currentThread()
+        var lookup: Thread? = null
+        val types = object : MimeTypeResolver {
+            override fun getMimeType(uri: Uri): MimeType {
+                lookup = Thread.currentThread()
+                check(events.isEmpty())
+                return MimeType.JPEG
+            }
+        }
+
+        val result = UpdateAvatarImage(images, types, profiles)(id, "content://test-images/photo.jpg".toKmpUri())
+
+        assertThat(result).isInstanceOf(Outcome.Success::class)
+        assertNotSame(caller, requireNotNull(lookup))
+        assertThat(events).isEqualTo(listOf("stage", "persist", "cleanup"))
     }
 
     @Test

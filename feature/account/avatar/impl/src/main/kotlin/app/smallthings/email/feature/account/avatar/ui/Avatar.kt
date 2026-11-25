@@ -158,7 +158,7 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
                 val imageView = contentView as? AvatarImageView ?: AvatarImageView(context).also {
                     replaceContent(it, diameter)
                 }
-                imageView.bind(avatar.uri, iconTint, dp(if (large) 16f else 8f))
+                imageView.bind(avatar.uri, diameter, iconTint, dp(if (large) 16f else 8f))
                 imageView.resize(diameter, diameter)
             }
         }
@@ -246,8 +246,10 @@ private class AvatarGlyphView(context: Context) : ImageView(context) {
 @SuppressLint("AppCompatCustomView")
 private class AvatarImageView(context: Context) : ImageView(context) {
     private var uri: String? = null
-    private var tint: Int = Color.WHITE
-    private var inset: Int = 0
+    private var diameter = 0
+    private var tint = Color.WHITE
+    private var inset = 0
+    private var placeholder: InsetDrawable? = null
     private var requestManager: RequestManager? = null
 
     init {
@@ -255,12 +257,19 @@ private class AvatarImageView(context: Context) : ImageView(context) {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun bind(uri: String, tint: Int, inset: Int) {
-        val changed = this.uri != uri || this.tint != tint || this.inset != inset
+    fun bind(uri: String, diameter: Int, tint: Int, inset: Int) {
+        val photoOrSizeChanged = this.uri != uri || this.diameter != diameter || this.inset != inset
+        val tintChanged = this.tint != tint
         this.uri = uri
+        this.diameter = diameter
         this.tint = tint
         this.inset = inset
-        if (changed && isAttachedToWindow) loadImage()
+        if (photoOrSizeChanged && isAttachedToWindow) {
+            loadImage()
+        } else if (tintChanged) {
+            // The request's placeholder and error share this glyph. Repainting it leaves the photo in place.
+            placeholder?.drawable?.setTint(tint)
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -271,14 +280,19 @@ private class AvatarImageView(context: Context) : ImageView(context) {
 
     private fun loadImage() {
         val imageUri = uri ?: return
-        val placeholder = InsetDrawable(DefaultAvatarIcons.Image.icon.apply { setTint(tint) }, inset)
-        requestManager?.load(Uri.parse(imageUri))
-            ?.placeholder(placeholder)?.error(placeholder)?.centerCrop()?.into(this)
+        val manager = requestManager ?: return
+        val fallback = InsetDrawable(DefaultAvatarIcons.Image.icon.apply { setTint(tint) }, inset)
+        placeholder = fallback
+        // A rebind may arrive before the ImageView is laid out at its new diameter.
+        manager.load(Uri.parse(imageUri))
+            .override(diameter, diameter)
+            .placeholder(fallback).error(fallback).centerCrop().into(this)
     }
 
     override fun onDetachedFromWindow() {
         requestManager?.clear(this)
         requestManager = null
+        placeholder = null
         super.onDetachedFromWindow()
     }
 }

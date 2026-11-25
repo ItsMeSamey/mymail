@@ -29,7 +29,7 @@ internal class UpdateAvatarImage(
         AccountProfileMutationLock.mutex.withLock {
             var stagedUri: Uri? = null
             try {
-                val mimeType = mimeTypeResolver.getMimeType(imageUri)
+                val mimeType = withContext(Dispatchers.IO) { mimeTypeResolver.getMimeType(imageUri) }
                 if (mimeType != MimeType.JPEG && mimeType != MimeType.PNG) {
                     return@withLock Outcome.Failure(
                         AccountSettingError.UnsupportedFormat("Only JPEG and PNG images are supported."),
