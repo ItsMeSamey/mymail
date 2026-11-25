@@ -66,7 +66,7 @@ internal class AndroidSystemNotificationNotifier(
                 contentText?.let(::setContentText)
                 subText?.let(::setSubText)
                 setOngoing(severity.dismissable.not())
-                setWhen(createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds())
+                setWhen(createdAt.toInstant(TimeZone.UTC).toEpochMilliseconds())
                 createPublicVersion()?.let(::setPublicVersion)
 
                 val overrideTap = systemNotification

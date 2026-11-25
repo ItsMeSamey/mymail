@@ -13,6 +13,8 @@ import app.smallthings.email.feature.notification.impl.DefaultNotificationRegist
 import app.smallthings.email.feature.notification.impl.ui.action.AndroidNotificationAction
 import app.smallthings.email.feature.notification.impl.ui.action.NotificationActionCreator
 import app.smallthings.email.feature.notification.testing.fake.FakeSystemOnlyNotification
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import net.thunderbird.components.core.logging.testing.TestLogger
@@ -59,6 +61,21 @@ class AndroidSystemNotificationIsolationTest {
         assertEquals("Current error", remaining.single().extras.getString(Notification.EXTRA_TITLE))
         notifier.dismiss(id)
         assertEquals(0, shadowOf(platform).allNotifications.size)
+    }
+
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    @Test
+    fun postedNotificationKeepsItsUtcInstantAndAccessibleTitleInAnotherTimeZone() = runTest {
+        val previous = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+            createNotifier().show(notification)
+            val posted = shadowOf(platform).allNotifications.single()
+            assertEquals(notification.title, posted.tickerText)
+            assertEquals(notification.createdAt.toInstant(TimeZone.UTC).toEpochMilliseconds(), posted.`when`)
+        } finally {
+            java.util.TimeZone.setDefault(previous)
+        }
     }
 
     private fun createNotifier(): AndroidSystemNotificationNotifier {
