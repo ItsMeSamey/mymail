@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.activity
 
 import android.content.Context
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import androidx.fragment.app.FragmentManager
 import androidx.loader.app.LoaderManager
 import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCallbacks
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.mail.message.composer.html.MessageComposerHtmlSettingsProvider
 import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
@@ -25,6 +27,33 @@ class MessageLoaderHelperFactory(
     private val localStoreProvider: LocalStoreProvider,
 ) {
     private val readerPreparation = Dispatchers.IO.limitedParallelism(1)
+
+    internal fun openSelectedReaderHtml(message: LocalMessage, generation: Long): SelectedReaderHtmlSource? {
+        if (!canPrepareSelectedReaderHtml(message.accountId, generation)) return null
+        return SelectedReaderHtmlSource.open(message, generation)
+    }
+
+    internal suspend fun prepareSelectedReaderHtml(
+        reference: MessageReference,
+        generation: Long,
+        preparation: SelectedReaderPreparation,
+    ) = withContext(readerPreparation) {
+        val source = preparation.take() ?: return@withContext
+        fun isEligible() = preparation.isCurrent && canPrepareSelectedReaderHtml(reference.accountId, generation)
+        val html = source.use {
+            if (!isEligible()) return@withContext
+            it.readHtml()
+        } ?: return@withContext
+        if (!isEligible()) return@withContext
+        val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+        if (isEligible()) extractor.prepareSelectedReaderHtml(html, source.owner) { preparation.isCurrent }
+    }
+
+    private fun canPrepareSelectedReaderHtml(accountId: AccountId, generation: Long): Boolean {
+        if (ReaderHtmlCache.shared.currentGeneration() != generation) return false
+        val account = accountManager.findById(accountId) ?: return false
+        return account.isFinishedSetup && !account.isOpenPgpProviderConfigured()
+    }
 
     /** Called only after the active page has drawn, for one adjacent reference in its own folder. */
     suspend fun prepareLocalReaderDocument(reference: MessageReference) {

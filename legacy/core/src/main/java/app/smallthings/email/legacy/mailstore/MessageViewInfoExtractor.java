@@ -86,6 +86,12 @@ public class MessageViewInfoExtractor {
                 message.getDatabaseId(), message.getUid());
     }
 
+    @WorkerThread
+    public void prepareSelectedReaderHtml(String html, ReaderHtmlCache.Message owner,
+            kotlin.jvm.functions.Function0<Boolean> isStillEligible) {
+        htmlProcessor.prepareReaderHtml(html, owner, isStillEligible);
+    }
+
     /** Prepare only the stored single HTML part; never decrypt, resolve attachments or start a download. */
     @WorkerThread
     public void prepareReaderDocument(LocalMessage message, ReaderHtmlCache.Message owner) throws MessagingException {
