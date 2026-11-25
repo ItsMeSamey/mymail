@@ -101,7 +101,7 @@ class ChangelogTest(unittest.TestCase):
             previous_release.write_text(json.dumps(previous_data) + '\n')
             with patch.object(generator, '__file__', str(root / 'scripts/changelog/generate_changelog_json.py')), \
                     patch.object(generator, 'load_release_notes', return_value=notes), \
-                    patch('sys.argv', ['generate_changelog_json.py', 'app.smallthings.email.android.beta',
+                    patch('sys.argv', ['generate_changelog_json.py', 'app.smallthings.email.beta',
                                        '25.0b2', '61']):
                 generator.main()
 

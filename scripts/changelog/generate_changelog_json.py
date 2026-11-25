@@ -8,16 +8,8 @@
 # - Updates the changelog index.
 # - Validates all generated files against the project's JSON schemas.
 #
-# Supported application IDs:
-#   - app.smallthings.email.legacy
-#   - app.smallthings.email.android
-#   - app.smallthings.email.android.beta
-#
-# Usage:
-#   python scripts/changelog/generate_changelog_json.py <applicationid> <version> <versioncode>
-#
-# Example:
-#   python scripts/changelog/generate_changelog_json.py app.smallthings.email.android 11.0 3320
+# Supported application IDs: app.smallthings.email and app.smallthings.email.beta.
+# Run with the corresponding release version and version code.
 
 import argparse
 import json
@@ -29,10 +21,18 @@ import yaml
 from jsonschema import Draft202012Validator
 
 APP_CONFIG = {
-    "com.fsck.k9": {"app_dir": "app-compat", "build_type": "release"},
-    "net.thunderbird.android": {"app_dir": "app-email", "build_type": "release"},
-    "net.thunderbird.android.beta": {"app_dir": "app-email", "build_type": "beta"},
+    "app.smallthings.email": {"app_dir": "app-email", "build_type": "release"},
+    "app.smallthings.email.beta": {"app_dir": "app-email", "build_type": "beta"},
 }
+
+def release_note_group(version: str) -> int | None:
+    match = re.search(r"b(\d+)$", version)
+    return int(match.group(1)) if match else None
+
+def note_applies(note: dict, application: str) -> bool:
+    email_only = note.get("email_only", False) or note.get("thunderbird_only", False)
+    compat_only = note.get("compat_only", False) or note.get("k9mail_only", False)
+    return not ((email_only and application != "email") or (compat_only and application == "email"))
 
 def to_resource_name(version: str) -> str:
     normalized = re.sub(r"[^a-z0-9]+", "_", version.lower()).strip("_")
@@ -86,7 +86,7 @@ def validate_json(
 def load_release_notes(version: str, notesrepo: str, notesbranch: str) -> dict:
     filename = f"{version}.yml"
     directory = "android_release"
-    if re.search(r"0b\d+$", version):
+    if release_note_group(version) is not None:
         filename = f"{re.sub(r'b\d+$', 'beta', version)}.yml"
         directory = "android_beta"
 
@@ -116,18 +116,12 @@ def extract_release(version: str, versioncode: int, application: str, yaml_conte
     if release_info is None:
         raise ValueError(f"Version '{version}' not found")
 
-    beta_group = None
-    match = re.search(r"0b(\d+)$", version)
-    if match:
-        beta_group = int(match.group(1))
-
+    beta_group = release_note_group(version)
     notes = []
     for note in yaml_content["notes"]:
         if beta_group is not None and note.get("group") != beta_group:
             continue
-        if note.get("email_only", False) and application == "k9mail":
-            continue
-        if note.get("compat_only", False) and application == "thunderbird":
+        if not note_applies(note, application):
             continue
 
         text = note.get("note", "").strip()
@@ -138,7 +132,7 @@ def extract_release(version: str, versioncode: int, application: str, yaml_conte
         entry = {
             "type": change_type,
             "text": text,
-            "source": "email-notes",
+            "source": "thunderbird-notes",
         }
         if "issues" in note:
             entry["issues"] = note["issues"]
@@ -148,7 +142,7 @@ def extract_release(version: str, versioncode: int, application: str, yaml_conte
         "schemaVersion": 1,
         "version": version,
         "versioncode": versioncode,
-        "date": release_info["release_date"],
+        "date": str(release_info["release_date"]),
         "notes": notes,
     }
 
@@ -229,11 +223,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "applicationid",
-        choices=[
-            "app.smallthings.email.android",
-            "app.smallthings.email.android.beta",
-            "app.smallthings.email.legacy",
-        ],
+        choices=APP_CONFIG,
     )
     parser.add_argument("version")
     parser.add_argument("versioncode", type=int)
@@ -245,7 +235,6 @@ def main():
     args = parser.parse_args()
 
     config = APP_CONFIG[args.applicationid]
-    application = "compat" if args.applicationid == "app.smallthings.email.legacy" else "email"
 
     repo_root = Path(__file__).resolve().parents[2]
 
@@ -266,7 +255,7 @@ def main():
         args.branch,
     )
 
-    release_data = extract_release(args.version, args.versioncode, application, yaml_content)
+    release_data = extract_release(args.version, args.versioncode, "email", yaml_content)
     validate_json(release_data, release_schema, f"Release {args.version}")
     resource_name = to_resource_name(args.version)
     index = update_index(load_existing_index(output_dir), release_data, resource_name)
