@@ -42,22 +42,26 @@ require_label() { # $1 label name
   fi
 }
 
+read_status_comment_field() {
+  local pr="$1" field="$2"
+  local author="${PR_SENTINEL_COMMENT_AUTHOR:?Set the trusted Sentinel comment author}"
+  gh api --paginate "repos/{owner}/{repo}/issues/${pr}/comments" |
+    jq -rs --arg marker "$PR_SENTINEL_MARKER" --arg field "$field" --arg author "$author" '
+      map(.[]) | map(select(.user.login == $author and ((.body // "") | contains($marker)))) |
+      first | .[$field] // empty
+    '
+}
+
 find_status_comment_id() {
-  local pr="$1"
-  gh api --paginate "repos/{owner}/{repo}/issues/${pr}/comments" \
-    --jq ".[] | select(.body | contains(\"${PR_SENTINEL_MARKER}\")) | .id" | head -n1
+  read_status_comment_field "$1" id
 }
 
 get_status_comment_created_at() {
-  local pr="$1"
-  gh api --paginate "repos/{owner}/{repo}/issues/${pr}/comments" \
-    --jq ".[] | select(.body | contains(\"${PR_SENTINEL_MARKER}\")) | .created_at" | head -n1
+  read_status_comment_field "$1" created_at
 }
 
 get_status_comment_body() {
-  local pr="$1"
-  gh api --paginate "repos/{owner}/{repo}/issues/${pr}/comments" \
-    --jq ".[] | select(.body | contains(\"${PR_SENTINEL_MARKER}\")) | .body" | head -n1
+  read_status_comment_field "$1" body
 }
 
 render_status_body() {

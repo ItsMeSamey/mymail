@@ -61,6 +61,7 @@ jobs:
         id: prs
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_SENTINEL_COMMENT_AUTHOR: ${{ steps.app-token.outputs.app-slug }}[bot]
           EVENT_NAME: ${{ github.event_name }}
           EVENT_PR: ${{ github.event.pull_request.number }}
           INPUT_PR: ${{ github.event.inputs.pr_number }}
@@ -78,6 +79,7 @@ jobs:
       - name: Evaluate and report
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_SENTINEL_COMMENT_AUTHOR: ${{ steps.app-token.outputs.app-slug }}[bot]
           NUMBERS: ${{ steps.prs.outputs.numbers }}
           DRY_RUN_INPUT: ${{ github.event.inputs.dry_run }}
         run: |
