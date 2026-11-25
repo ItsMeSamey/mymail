@@ -44,7 +44,7 @@ class PerformanceRoutesTest {
         val mail = PerfMail.values().singleOrNull { "perf-reader-" + it.name.lowercase() == id }
         check(mail != null || id == "perf-settings")
         val settingsSampling = args.getString("visualSettingsSampling")
-        check(settingsSampling == null || (id == "perf-settings" && settingsSampling == "main-stack"))
+        check(settingsSampling == null || (id == "perf-settings" && settingsSampling in setOf("main-stack", "art-method")))
         val readerTiming = args.getString("visualReaderTiming")
         check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle")))
         VisualFixtureAdapter.assertIsolatedPackage(context)
@@ -54,26 +54,32 @@ class PerformanceRoutesTest {
                 monitor.getActivitiesInStage(stage).none { it.packageName == context.packageName }
             })
         }
-        val session = HomeOverviewVisualFixtures.seed(context)
-        try {
-            mail?.seed(session)
-            IsolatedVisualDisplay.runIfRequested {
-                val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
-                PerfWindowFrames(capture, sampledSettingsCohort = settingsSampling != null).use { frames ->
-                    if (mail != null) {
-                        readerTiming?.let { ReaderOpenTiming(it, capture) }.use { timing ->
-                            val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
-                            PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing)
-                        }
-                    } else {
-                        settingsSampling?.let { SettingsMainThreadSamples(instrumentation) }.use { samples ->
-                            measureSettings(capture, frames, samples)
+        val artSamples = if (settingsSampling == "art-method") SettingsArtMethodSamples(instrumentation, args) else null
+        artSamples.use {
+            val session = HomeOverviewVisualFixtures.seed(context)
+            try {
+                mail?.seed(session)
+                IsolatedVisualDisplay.runIfRequested {
+                    val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
+                    PerfWindowFrames(capture, settingsTimingCohort = settingsSampling?.let { "$it-diagnostic" }).use { frames ->
+                        if (mail != null) {
+                            readerTiming?.let { ReaderOpenTiming(it, capture) }.use { timing ->
+                                val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
+                                PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing)
+                            }
+                        } else {
+                            val samples = if (settingsSampling == "main-stack") SettingsMainThreadSamples(instrumentation) else null
+                            samples.use {
+                                if (artSamples == null) measureSettings(capture, frames, session, samples, null)
+                                else artSamples.measure { measureSettings(capture, frames, session, null, artSamples) }
+                            }
                         }
                     }
                 }
+            } finally {
+                session.close()
             }
-        } finally {
-            session.close()
+            artSamples?.handToCollector()
         }
     }
 
@@ -144,8 +150,18 @@ class PerformanceRoutesTest {
         frames.report(route, pass, start, ready, System.nanoTime(), stages)
     }
 
-    private fun measureSettings(capture: WindowCapture, frames: PerfWindowFrames, samples: SettingsMainThreadSamples?) {
+    private fun measureSettings(
+        capture: WindowCapture,
+        frames: PerfWindowFrames,
+        session: HomeOverviewVisualFixtures.Session,
+        samples: SettingsMainThreadSamples?,
+        artSamples: SettingsArtMethodSamples?,
+    ) {
         samples?.begin()
+        if (artSamples != null) {
+            session.assertOwnedAccountsOnly()
+            artSamples.begin(SettingsArtMethodSamples.Opening.SETTINGS)
+        }
         frames.beginSettingsOpening()
         val start = System.nanoTime()
         val host = IsolatedVisualDisplay.startActivity(Intent(context, SettingsActivity::class.java)
@@ -155,11 +171,20 @@ class PerformanceRoutesTest {
         await("settings account row", capture) { accountRow()?.takeIf { host.window.decorView.hasWindowFocus() } }
         val settingsReady = System.nanoTime()
         samples?.stop()
+        artSamples?.finish(start, settingsReady, launchReturned)
         finish(frames, "settings-launch", 1, start, settingsReady, mapOf("isolatedLaunchReturnedMs" to launchReturned))
         samples?.report("settings-launch", 1, start, settingsReady)
         repeat(3) { index ->
             val pass = index + 1
             samples?.begin()
+            if (pass == 1 && artSamples != null) {
+                session.assertOwnedAccountsOnly()
+                capture.onMain {
+                    IsolatedVisualDisplay.checkActivity(host)
+                    check(host.window.decorView.hasWindowFocus())
+                }
+                artSamples.begin(SettingsArtMethodSamples.Opening.ACCOUNT)
+            }
             frames.beginSettingsOpening()
             val entry = capture.onMain { tap(host, host.window.decorView, checkNotNull(accountRow())) }
             val child = await("account overview Activity", capture) {
@@ -177,6 +202,7 @@ class PerformanceRoutesTest {
             }
             val accountReady = System.nanoTime()
             samples?.stop()
+            if (pass == 1) artSamples?.finish(entry, accountReady, activityReady)
             finish(frames, "account-open", pass, entry, accountReady, mapOf("focusedActivityMs" to activityReady))
             samples?.report("account-open", pass, entry, accountReady)
             val notifications = row(main, "notifications", capture)
