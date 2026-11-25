@@ -44,6 +44,10 @@ import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.usecase.GetDefaultAccountId
+import app.smallthings.email.legacy.activity.compose.AttachmentPresenter
+import app.smallthings.email.legacy.activity.misc.Attachment as ComposerAttachment
+import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
+import app.smallthings.email.legacy.mailstore.LocalBodyPart
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.legacy.controller.MessagingController
@@ -992,6 +996,92 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         } finally {
             scheduler.unPause()
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun accountSwitchWaitsForAttachmentBytesBeforeReplacingOldDraft() {
+        checkSaveWithPendingAttachment(explicit = false, copyFails = false)
+    }
+
+    @Test
+    fun failedAttachmentCopyPreventsImplicitReplacementEvenOnNextPause() {
+        checkSaveWithPendingAttachment(explicit = false, copyFails = true)
+    }
+
+    @Test
+    fun explicitSaveWhileCopyingFinishesAfterCompleteDraftCommits() {
+        checkSaveWithPendingAttachment(explicit = true, copyFails = false)
+    }
+
+    private fun checkSaveWithPendingAttachment(explicit: Boolean, copyFails: Boolean) {
+        scheduleRecoveryOnTestWorker()
+        val controller = start()
+        val activity = controller.get()
+        val copy = java.io.File.createTempFile("draft-attachment", null, activity.cacheDir)
+        val bytes = byteArrayOf(4, 2, 1, 3)
+        copy.writeBytes(bytes)
+        var paused = false
+        try {
+            sessions.single().local(complete())
+            sessions.single().decoded(viewInfo("existing draft"))
+            val loaders = mock<LoaderManager>()
+            lateinit var callback: LoaderCallbacks<ComposerAttachment>
+            doAnswer {
+                callback = it.getArgument(2)
+                null
+            }.whenever(loaders).initLoader(any(), any(), any<LoaderCallbacks<ComposerAttachment>>())
+            val presenter = AttachmentPresenter(activity, activity.attachmentMvpView, loaders, activity)
+            ReflectionHelpers.setField(activity, "attachmentPresenter", presenter)
+            val info = viewInfo("existing draft")
+            val uri = android.net.Uri.parse("content://fixture/part")
+            val size = bytes.size.toLong()
+            val part = LocalBodyPart(accountId, mock(), 9L, size)
+            val attachment = AttachmentViewInfo("application/octet-stream", "part.bin", size, uri, false, part, true)
+            presenter.loadAllAvailableAttachments(MessageViewInfo(
+                info.message, false, info.message, "Draft", false, "existing draft", null,
+                listOf(attachment), null, null, null, emptyList(), null,
+            ))
+            val metadata = presenter.attachments.single() as ComposerAttachment
+            assertEquals(app.smallthings.email.legacy.message.Attachment.LoadingState.METADATA, metadata.state)
+            val alternate = account.copy(id = AccountIdFactory.create())
+            val target = if (explicit) account else alternate
+            if (explicit) {
+                activity.onOptionsItemSelected(menuItem(R.id.save))
+            } else {
+                whenever(accounts.findById(alternate.id)).thenReturn(alternate)
+                whenever(mail.saveComposerDraft(eq(alternate.id), any(), isNull(), anyOrNull(), any())).thenReturn(37L)
+                ReflectionHelpers.callInstanceMethod<Unit>(
+                    activity, "onAccountChosen",
+                    ReflectionHelpers.ClassParameter.from(app.smallthings.email.core.android.account.LegacyAccount::class.java, alternate),
+                    ReflectionHelpers.ClassParameter.from(Identity::class.java, identity),
+                )
+            }
+            drainTasks()
+            assertNoWrites()
+            assertFalse(activity.isFinishing)
+            val result = if (copyFails) metadata.deriveWithLoadCancelled() else metadata.deriveWithLoadComplete(copy.absolutePath)
+            callback.onLoadFinished(mock(), result)
+            drainTasks()
+            if (copyFails) {
+                controller.pause()
+                paused = true
+                drainTasks()
+                assertNoWrites()
+            } else {
+                val message = argumentCaptor<Message>()
+                verify(mail).saveComposerDraft(eq(target.id), message.capture(), anyOrNull(), anyOrNull(), any())
+                val multipart = message.firstValue.body as app.smallthings.email.legacy.mail.Multipart
+                val savedBytes = multipart.getBodyPart(1).body.inputStream.use { it.readBytes() }
+                assertArrayEquals(bytes, savedBytes)
+                assertEquals(explicit, activity.isFinishing)
+                if (explicit) verify(mail, never()).deleteDraft(any(), any())
+                else verify(mail).deleteDraft(accountId, 42L)
+            }
+        } finally {
+            if (!paused) controller.pause()
+            controller.stop().destroy()
+            copy.delete()
         }
     }
 

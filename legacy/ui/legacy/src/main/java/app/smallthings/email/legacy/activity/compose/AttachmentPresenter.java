@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.activity.compose;
 
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +57,7 @@ public class AttachmentPresenter {
     private final LinkedHashMap<Uri, InlineAttachment> inlineAttachments;
     private int nextLoaderId = 0;
     private boolean stateSaved;
+    private final HashSet<Uri> failedAttachmentUris = new HashSet<>();
     private WaitingAction actionToPerformAfterWaiting = WaitingAction.NONE;
     private CompleteMessageDownload completeMessageDownload = CompleteMessageDownload.NONE;
 
@@ -73,6 +75,7 @@ public class AttachmentPresenter {
 
     public void onSaveInstanceState(Bundle outState) {
         stateSaved = true;
+        outState.putParcelableArrayList("failedAttachmentUris", new ArrayList<>(failedAttachmentUris));
         outState.putString(STATE_KEY_WAITING_FOR_ATTACHMENTS, actionToPerformAfterWaiting.name());
         outState.putParcelableArrayList(STATE_KEY_ATTACHMENTS, createAttachmentList());
         ArrayList<Bundle> inlineState = new ArrayList<>();
@@ -88,6 +91,8 @@ public class AttachmentPresenter {
     }
 
     public void onRestoreInstanceState(Bundle savedInstanceState) {
+        ArrayList<Uri> failed = savedInstanceState.getParcelableArrayList("failedAttachmentUris");
+        if (failed != null) failedAttachmentUris.addAll(failed);
         actionToPerformAfterWaiting = WaitingAction.valueOf(
                 savedInstanceState.getString(STATE_KEY_WAITING_FOR_ATTACHMENTS));
         nextLoaderId = savedInstanceState.getInt(STATE_KEY_NEXT_LOADER_ID);
@@ -144,6 +149,9 @@ public class AttachmentPresenter {
     }
 
     public boolean checkOkForSendingOrDraftSaving(WaitingAction waitingAction) {
+        if (actionToPerformAfterWaiting == WaitingAction.IMPLICIT_SAVE) {
+            actionToPerformAfterWaiting = WaitingAction.NONE;
+        }
         if (actionToPerformAfterWaiting != WaitingAction.NONE) {
             return true;
         }
@@ -160,6 +168,13 @@ public class AttachmentPresenter {
         }
 
         return false;
+    }
+
+    public boolean deferImplicitSaveIfNeeded() {
+        if (actionToPerformAfterWaiting != WaitingAction.NONE) return true;
+        if (!hasLoadingAttachments()) return !failedAttachmentUris.isEmpty();
+        actionToPerformAfterWaiting = WaitingAction.IMPLICIT_SAVE;
+        return true;
     }
 
     private boolean hasLoadingAttachments() {
@@ -442,7 +457,7 @@ public class AttachmentPresenter {
                     } else {
                         attachments.remove(attachment.uri);
                         attachmentMvpView.removeAttachmentView(attachment);
-                        onAttachmentLoadFailed();
+                        onAttachmentLoadFailed(attachment.uri);
                     }
                 }
 
@@ -470,12 +485,13 @@ public class AttachmentPresenter {
                     }
 
                     if (attachment.getState() == Attachment.LoadingState.COMPLETE) {
+                        failedAttachmentUris.remove(attachment.uri);
                         attachmentMvpView.updateAttachmentView(attachment);
                         attachments.put(attachment.uri, attachment);
                     } else {
                         attachments.remove(attachment.uri);
                         attachmentMvpView.removeAttachmentView(attachment);
-                        onAttachmentLoadFailed();
+                        onAttachmentLoadFailed(attachment.uri);
                     }
 
                     postPerformStalledAction();
@@ -506,11 +522,12 @@ public class AttachmentPresenter {
                     loaderManager.destroyLoader(loaderId);
 
                     if (attachment.getState() == Attachment.LoadingState.COMPLETE) {
+                        failedAttachmentUris.remove(attachment.uri);
                         inlineAttachments.put(attachment.uri, new InlineAttachment(
                                 current.getContentId(), attachment));
                     } else {
                         inlineAttachments.remove(attachment.uri);
-                        onAttachmentLoadFailed();
+                        onAttachmentLoadFailed(attachment.uri);
                     }
 
                     postPerformStalledAction();
@@ -522,10 +539,11 @@ public class AttachmentPresenter {
                 }
             };
 
-    private void onAttachmentLoadFailed() {
+    private void onAttachmentLoadFailed(Uri uri) {
+        failedAttachmentUris.add(uri);
         if (actionToPerformAfterWaiting != WaitingAction.NONE) {
+            if (actionToPerformAfterWaiting != WaitingAction.IMPLICIT_SAVE) attachmentMvpView.dismissWaitingForAttachmentDialog();
             actionToPerformAfterWaiting = WaitingAction.NONE;
-            attachmentMvpView.dismissWaitingForAttachmentDialog();
         }
         attachmentMvpView.showAttachmentLoadFailure();
     }
@@ -557,7 +575,7 @@ public class AttachmentPresenter {
             return;
         }
 
-        attachmentMvpView.dismissWaitingForAttachmentDialog();
+        if (actionToPerformAfterWaiting != WaitingAction.IMPLICIT_SAVE) attachmentMvpView.dismissWaitingForAttachmentDialog();
 
         WaitingAction waitingFor = actionToPerformAfterWaiting;
         actionToPerformAfterWaiting = WaitingAction.NONE;
@@ -568,7 +586,11 @@ public class AttachmentPresenter {
                 break;
             }
             case SAVE: {
-                attachmentMvpView.performSaveAfterChecks();
+                attachmentMvpView.performSaveAfterChecks(true);
+                break;
+            }
+            case IMPLICIT_SAVE: {
+                attachmentMvpView.performSaveAfterChecks(false);
                 break;
             }
         }
@@ -605,6 +627,7 @@ public class AttachmentPresenter {
         attachmentMvpView.removeAttachmentView(attachment);
         attachments.remove(uri);
         listener.onAttachmentRemoved();
+        if (actionToPerformAfterWaiting == WaitingAction.IMPLICIT_SAVE) postPerformStalledAction();
     }
 
     public void onActivityResult(int resultCode, int requestCode, Intent data) {
@@ -624,7 +647,8 @@ public class AttachmentPresenter {
     public enum WaitingAction {
         NONE,
         SEND,
-        SAVE
+        SAVE,
+        IMPLICIT_SAVE
     }
 
     private enum CompleteMessageDownload {
@@ -644,7 +668,7 @@ public class AttachmentPresenter {
 
         // TODO these should not really be here :\
         void performSendAfterChecks();
-        void performSaveAfterChecks();
+        void performSaveAfterChecks(boolean explicitSave);
 
         void showMissingAttachmentsPartialMessageWarning();
         void showAttachmentLoadFailure();
