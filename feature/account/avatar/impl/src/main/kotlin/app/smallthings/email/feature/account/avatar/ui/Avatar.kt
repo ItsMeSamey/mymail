@@ -202,14 +202,7 @@ private fun View.resize(width: Int, height: Int) {
 
 private class AvatarCircle(context: Context, borderWidth: Float) : FrameLayout(context) {
     private val fill = GradientDrawable().apply { shape = GradientDrawable.OVAL }
-    private val ripple = RippleDrawable(
-        ColorStateList.valueOf(Color.TRANSPARENT),
-        null,
-        GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.WHITE)
-        },
-    )
+    private var ripple: RippleDrawable? = null
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = borderWidth
@@ -224,10 +217,23 @@ private class AvatarCircle(context: Context, borderWidth: Float) : FrameLayout(c
     fun bind(color: Int, backgroundColor: Int, clickable: Boolean) {
         fill.setColor(backgroundColor)
         border.color = color
-        ripple.setColor(ColorStateList.valueOf(ColorUtils.setAlphaComponent(color, 40)))
-        val requiredForeground = if (clickable) ripple else null
+        val requiredForeground = if (clickable) touchRipple(color) else null
         if (foreground !== requiredForeground) foreground = requiredForeground
         invalidate()
+    }
+
+    private fun touchRipple(color: Int): RippleDrawable {
+        val tint = ColorStateList.valueOf(ColorUtils.setAlphaComponent(color, 40))
+        val existing = ripple
+        if (existing != null) {
+            existing.setColor(tint)
+            return existing
+        }
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+        }
+        return RippleDrawable(tint, null, mask).also { ripple = it }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
