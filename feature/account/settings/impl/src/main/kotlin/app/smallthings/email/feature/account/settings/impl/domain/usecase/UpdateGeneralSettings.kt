@@ -62,8 +62,8 @@ internal class UpdateGeneralSettings(
             Outcome.success(Unit)
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Exception) {
-            Outcome.failure(AccountSettingError.StorageError("Failed to save account profile"), cause = error)
+        } catch (_: Exception) {
+            Outcome.failure(AccountSettingError.StorageError("Failed to save account profile"))
         }
     }
 }
