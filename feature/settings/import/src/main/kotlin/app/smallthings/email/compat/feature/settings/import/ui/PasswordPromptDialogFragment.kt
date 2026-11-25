@@ -9,6 +9,7 @@ import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -89,14 +90,8 @@ class PasswordPromptDialogFragment : DialogFragment() {
         val outgoingField = fields.createField(context, ui.colors, getString(R.string.settings_import_outgoing_server_password_hint))
         incoming = incomingField
         outgoing = outgoingField
-        incomingField.editor.id = R.id.settings_import_incoming_server_password
-        outgoingField.editor.id = R.id.settings_import_outgoing_server_password
-        incomingField.editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        outgoingField.editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        incomingField.editor.setSingleLine(true)
-        outgoingField.editor.setSingleLine(true)
-        incomingField.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
-        outgoingField.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
+        incomingField.editor.configureImportPasswordInput(R.id.settings_import_incoming_server_password)
+        outgoingField.editor.configureImportPasswordInput(R.id.settings_import_outgoing_server_password)
         incomingField.editor.setText(state.incoming)
         outgoingField.editor.setText(state.outgoing)
         incomingField.editor.setSelection(state.incomingStart.coerceIn(0, state.incoming.length),
@@ -321,6 +316,15 @@ class PasswordPromptDialogFragment : DialogFragment() {
             setTargetFragment(targetFragment, requestCode)
         }
     }
+}
+
+internal fun EditText.configureImportPasswordInput(viewId: Int) {
+    id = viewId
+    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+    setSingleLine(true)
+    setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
+    // Dialog/Window hierarchy state otherwise serializes EditText's raw password.
+    isSaveEnabled = false
 }
 
 /** Transient, Fragment-scoped drafts survive configuration changes and are never written to account storage. */
