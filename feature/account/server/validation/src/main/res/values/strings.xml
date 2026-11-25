@@ -17,4 +17,5 @@
     <string name="account_server_validation_outgoing_success">Outgoing server settings verified</string>
     <string name="account_server_validation_sign_in">Please sign in</string>
     <string name="account_server_validation_retry">Retry</string>
+    <string name="account_server_validation_outgoing_pop3_oauth_unsupported">OAuth 2.0 for outgoing mail is unavailable with a POP3 account. Go back and choose a different authentication method supported by your outgoing server.</string>
 </resources>

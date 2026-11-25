@@ -42,6 +42,10 @@ internal fun Error.toResourceString(resources: Resources): String {
             )
         }
 
+        Error.Pop3OutgoingOAuthUnsupported -> {
+            resources.getString(R.string.account_server_validation_outgoing_pop3_oauth_unsupported)
+        }
+
         Error.ClientCertificateExpired -> {
             resources.getString(R.string.account_server_validation_error_client_certificate_expired)
         }
