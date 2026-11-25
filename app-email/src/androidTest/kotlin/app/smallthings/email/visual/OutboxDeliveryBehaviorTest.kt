@@ -1,6 +1,7 @@
 package app.smallthings.email.visual
 
 import android.graphics.Rect
+import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -17,6 +18,8 @@ import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
 import app.smallthings.email.legacy.mailstore.SendState
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
@@ -276,7 +279,7 @@ class OutboxDeliveryBehaviorTest {
                     root.height > 0 && panel.height > 0 && panel.top == (root.height - ime - panel.height).coerceAtLeast(0)
                 }
             }
-            fixture.capture.onMain {
+            fun assertContents() {
                 val messageView = window.descendants.single { fixture.text(it) == bodyText && fullyVisible(it) }
                 val rect = Rect().also { check(messageView.getGlobalVisibleRect(it)) }
                 val bounds = Rect().also { check(window.getGlobalVisibleRect(it)) }
@@ -287,8 +290,85 @@ class OutboxDeliveryBehaviorTest {
                     "Expanded $message sheet must show exactly these enabled footer actions: $expectedActions"
                 }
             }
-            if (caption != null) fixture.capture.captureDialog(host, dialog, caption)
+            if (caption == "outbox-ready") {
+                // Capture the first Ready sheet even if the original visibility check fails.
+                // PixelCopy waits for stable pixels, so retain the verdict from before capture.
+                fun observe() = fixture.capture.onMain {
+                    val verdict = runCatching(::assertContents)
+                    verdict to runCatching { readySheetGeometry(window, dialog, bodyText) }
+                }
+                val (verdict, before) = observe()
+                var failure = verdict.exceptionOrNull()
+                fun retainFailure(action: () -> Unit) {
+                    val problem = runCatching(action).exceptionOrNull() ?: return
+                    val first = failure
+                    if (first == null) failure = problem else first.addSuppressed(problem)
+                }
+                retainFailure { reportReadySheetGeometry("before-capture", before.getOrThrow()) }
+                retainFailure {
+                    val captureId = if (verdict.isSuccess) caption else "outbox-ready-failure"
+                    fixture.capture.captureDialog(host, dialog, captureId)
+                    val (capturedVerdict, after) = observe()
+                    retainFailure { capturedVerdict.getOrThrow() }
+                    retainFailure { reportReadySheetGeometry("after-capture", after.getOrThrow()) }
+                }
+                failure?.let { throw it }
+            } else {
+                fixture.capture.onMain { assertContents() }
+                if (caption != null) fixture.capture.captureDialog(host, dialog, caption)
+            }
             return window
+        }
+
+        private fun readySheetGeometry(window: ViewGroup, dialog: NativeActionSheet, bodyText: String): JSONObject {
+            fun bounds(view: View): JSONObject {
+                val local = Rect()
+                val global = Rect()
+                return JSONObject()
+                    .put("view", view.javaClass.simpleName)
+                    .put("frame", Rect(view.left, view.top, view.right, view.bottom).flattenToString())
+                    .put("local", if (view.getLocalVisibleRect(local)) local.flattenToString() else JSONObject.NULL)
+                    .put("global", if (view.getGlobalVisibleRect(global)) global.flattenToString() else JSONObject.NULL)
+                    .put("clip", view.clipBounds?.flattenToString() ?: JSONObject.NULL)
+                    .put("outline", view.clipToOutline)
+                    .put("childrenClipped", (view as? ViewGroup)?.clipChildren ?: JSONObject.NULL)
+                    .put("paddingClipped", (view as? ViewGroup)?.clipToPadding ?: JSONObject.NULL)
+                    .put("scroll", JSONArray().put(view.scrollX).put(view.scrollY))
+                    .put("scale", JSONArray().put(view.scaleX.toDouble()).put(view.scaleY.toDouble()))
+                    .put("translation", JSONArray().put(view.translationX.toDouble()).put(view.translationY.toDouble()))
+                    .put("attached", view.isAttachedToWindow).put("shown", view.isShown)
+                    .put("layoutRequested", view.isLayoutRequested)
+            }
+            val bodies = window.descendants.filter { fixture.text(it) == bodyText }.take(3).toList()
+            val bodyPath = JSONArray()
+            generateSequence(bodies.firstOrNull()) { it.parent as? View }.take(16).forEach { bodyPath.put(bounds(it)) }
+            val buttons = JSONArray()
+            window.descendants.filterIsInstance<NativeMaterialButtonView>().take(3).forEach { button ->
+                buttons.put(bounds(button).put("enabled", button.isEnabled))
+            }
+            val root = window.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)
+            val panel = root?.let {
+                generateSequence(bodies.firstOrNull()) { view -> view.parent as? View }
+                    .take(16).firstOrNull { view -> view.parent === root }
+            }
+            val ime = root?.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom
+            val expectedTop = if (root != null && panel != null && ime != null) {
+                (root.height - ime - panel.height).coerceAtLeast(0)
+            } else null
+            return JSONObject().put("directBodyMatchesUpToThree", bodies.size)
+                .put("fullBodyMatchesUpToThree", bodies.count(::fullyVisible))
+                .put("focused", dialog.hasCurrentWindowFocus).put("acceptsContentActions", dialog.acceptsContentActions)
+                .put("imeBottom", ime ?: JSONObject.NULL).put("decor", bounds(window))
+                .put("rootHeight", root?.height ?: JSONObject.NULL)
+                .put("panelHeight", panel?.height ?: JSONObject.NULL)
+                .put("panelTop", panel?.top ?: JSONObject.NULL).put("expectedPanelTop", expectedTop ?: JSONObject.NULL)
+                .put("bodyAncestors", bodyPath).put("footerButtonsUpToThree", buttons)
+        }
+
+        private fun reportReadySheetGeometry(stage: String, geometry: JSONObject) {
+            fixture.instrumentation.sendStatus(0, Bundle().apply {
+                putString("outboxReadySheetGeometry", geometry.put("stage", stage).toString())
+            })
         }
 
         private fun fullyVisible(view: View): Boolean {
