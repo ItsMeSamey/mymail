@@ -209,9 +209,19 @@ public class MessageLoaderHelper {
         }
     }
 
-    /**
-     * Cancels all loading processes, prevents future callbacks, and destroys all loading state.
-     */
+    private boolean retiredComposeSource;
+
+    /** Remove cached load results before the composer retries or explicitly drops this source. */
+    @UiThread
+    public void retireFailedComposeSource() {
+        retiredComposeSource = true;
+        cancelAndClearLocalMessageLoader();
+        cancelAndClearDecodeLoader();
+        cancelAndClearCryptoOperation();
+        onDestroy();
+    }
+
+    /** Cancels all loading processes and releases the owner. */
     @UiThread
     public void onDestroy() {
         if (messageCryptoHelper != null) {
@@ -338,6 +348,7 @@ public class MessageLoaderHelper {
 
         @Override
         public void onLoadFinished(Loader<LocalMessage> loader, LocalMessage message) {
+            if (retiredComposeSource) return;
             if (loader.getId() != LOCAL_MESSAGE_LOADER_ID) {
                 throw new IllegalStateException("loader id must be message loader id");
             }
@@ -406,6 +417,7 @@ public class MessageLoaderHelper {
     private MessageCryptoCallback messageCryptoCallback = new MessageCryptoCallback() {
         @Override
         public void onCryptoHelperProgress(int current, int max) {
+            if (retiredComposeSource) return;
             if (callback == null) {
                 throw new IllegalStateException("unexpected call when callback is already detached");
             }
@@ -415,6 +427,7 @@ public class MessageLoaderHelper {
 
         @Override
         public void onCryptoOperationsFinished(MessageCryptoAnnotations annotations) {
+            if (retiredComposeSource) return;
             if (callback == null) {
                 throw new IllegalStateException("unexpected call when callback is already detached");
             }
@@ -425,6 +438,7 @@ public class MessageLoaderHelper {
 
         @Override
         public boolean startPendingIntentForCryptoHelper(IntentSender intentSender, int requestCode) {
+            if (retiredComposeSource) return false;
             if (callback == null) {
                 throw new IllegalStateException("unexpected call when callback is already detached");
             }
@@ -503,6 +517,7 @@ public class MessageLoaderHelper {
 
         @Override
         public void onLoadFinished(Loader<MessageViewInfo> loader, MessageViewInfo messageViewInfo) {
+            if (retiredComposeSource) return;
             if (loader.getId() != DECODE_MESSAGE_LOADER_ID) {
                 throw new IllegalStateException("loader id must be message decoder id");
             }

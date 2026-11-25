@@ -71,7 +71,7 @@ class RecipientPresenter @JvmOverloads constructor(
     private val autocryptStatusInteractor: AutocryptStatusInteractor,
     private val replyToParser: ReplyToParser,
     private val draftStateHeaderParser: AutocryptDraftStateHeaderParser,
-    private val alwaysBccLoaderFactory: (String?, Array<Address>) -> RecipientLoader = { provider, addresses ->
+    private val recipientMetadataLoaderFactory: (String?, Array<Address>) -> RecipientLoader = { provider, addresses ->
         RecipientLoader(context, provider, *addresses)
     },
 ) {
@@ -80,8 +80,9 @@ class RecipientPresenter @JvmOverloads constructor(
     private val automaticBccAddresses = mutableSetOf<Address>()
     private val removedBccDefaults = mutableSetOf<String>()
     private var alwaysBccLookupStarted = false
-    private var bccMetadataLookup: RecipientLoader? = null
-    private var bccMetadataTargets: List<Recipient> = emptyList()
+    private var metadataLookup: RecipientLoader? = null
+    private var metadataTargets: List<Pair<Recipient, Address>> = emptyList()
+    private var replyNeedsDestination = false
     private var cryptoStatusGeneration = 0L
     private var deferringCryptoUpdate = false
     private var closed = false
@@ -173,6 +174,8 @@ class RecipientPresenter @JvmOverloads constructor(
             return true
         }
 
+        if (hasUnresolvedRecipients(showError = true)) return true
+
         if (toAddresses.isEmpty() && ccAddresses.isEmpty() && bccAddresses.isEmpty()) {
             recipientMvpView.showNoRecipientsError()
             return true
@@ -189,16 +192,16 @@ class RecipientPresenter @JvmOverloads constructor(
             replyToParser.getRecipientsToReplyTo(message, account)
         }
 
-        addToAddresses(*replyToAddresses.to)
-        addCcAddresses(*replyToAddresses.cc)
-
-        val shouldSendAsPgpInline = composePgpInlineDecider.shouldReplyInline(message)
-        if (shouldSendAsPgpInline) {
-            isForceTextMessageFormat = true
+        replyNeedsDestination = replyToAddresses.to.isEmpty() && replyToAddresses.cc.isEmpty()
+        changeCryptoInputs {
+            addToAddresses(*replyToAddresses.to)
+            addCcAddresses(*replyToAddresses.cc)
+            if (composePgpInlineDecider.shouldReplyInline(message)) {
+                isForceTextMessageFormat = true
+            }
+            isReplyToEncryptedMessage = composePgpEnableByDefaultDecider.shouldEncryptByDefault(message)
         }
-
-        isReplyToEncryptedMessage = composePgpEnableByDefaultDecider.shouldEncryptByDefault(message)
-        asyncUpdateCryptoStatus()
+        if (alwaysBccLookupStarted) refreshRecipientMetadata()
     }
 
     fun initFromTrustIdAction(trustId: String?) {
@@ -232,6 +235,7 @@ class RecipientPresenter @JvmOverloads constructor(
     }
 
     fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        replyNeedsDestination = savedInstanceState.getBoolean("replyNeedsDestination")
         recipientMvpView.setCcVisibility(savedInstanceState.getBoolean(STATE_KEY_CC_SHOWN))
         recipientMvpView.setBccVisibility(savedInstanceState.getBoolean(STATE_KEY_BCC_SHOWN))
         automaticBccAddresses.addAll(Address.unpack(savedInstanceState.getString(STATE_KEY_AUTOMATIC_BCC)))
@@ -245,6 +249,7 @@ class RecipientPresenter @JvmOverloads constructor(
     }
 
     fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("replyNeedsDestination", replyNeedsDestination)
         outState.putBoolean(STATE_KEY_CC_SHOWN, recipientMvpView.isCcVisible)
         outState.putBoolean(STATE_KEY_BCC_SHOWN, recipientMvpView.isBccVisible)
         outState.putString(STATE_KEY_AUTOMATIC_BCC, Address.pack(automaticBccAddresses.toTypedArray()))
@@ -321,7 +326,7 @@ class RecipientPresenter @JvmOverloads constructor(
         admitBccTokens(addresses, automatic = false)
         recipientMvpView.setBccVisibility(true)
         updateRecipientExpanderVisibility()
-        if (alwaysBccLookupStarted) refreshBccMetadata()
+        if (alwaysBccLookupStarted) refreshRecipientMetadata()
     }
 
     private fun admitBccTokens(addresses: Array<out Address>, automatic: Boolean) {
@@ -344,35 +349,35 @@ class RecipientPresenter @JvmOverloads constructor(
         if (alwaysBccLookupStarted || closed) return
         alwaysBccLookupStarted = true
         addAlwaysBcc()
-        refreshBccMetadata()
+        refreshRecipientMetadata()
     }
 
     private fun addAlwaysBcc() {
         admitBccTokens(Address.parse(account.alwaysBcc), automatic = true)
     }
 
-    private fun refreshBccMetadata() {
-        cancelBccMetadataLookup()
+    private fun refreshRecipientMetadata() {
+        cancelRecipientMetadataLookup()
         val provider = account.openPgpProvider ?: return
-        val targets = recipientMvpView.bccRecipients.toList()
+        val targets = allRecipients.filter { RecipientLoader.isSupportedEmailAddress(it.address.address) }
         if (targets.isEmpty()) return
 
-        val loader = alwaysBccLoaderFactory(provider, targets.map { it.address }.toTypedArray())
-        bccMetadataTargets = targets
-        bccMetadataLookup = loader
-        loader.registerListener(0, bccMetadataListener)
+        val loader = recipientMetadataLoaderFactory(provider, targets.map { it.address }.toTypedArray())
+        metadataTargets = targets.map { it to it.address }
+        metadataLookup = loader
+        loader.registerListener(0, metadataListener)
         loader.startLoading()
     }
 
-    private val bccMetadataListener = Loader.OnLoadCompleteListener<List<Recipient>> { loader, recipients ->
-        if (loader === bccMetadataLookup) {
-            val targets = bccMetadataTargets
-            cancelBccMetadataLookup()
+    private val metadataListener = Loader.OnLoadCompleteListener<List<Recipient>> { loader, recipients ->
+        if (loader === metadataLookup) {
+            val targets = metadataTargets
+            cancelRecipientMetadataLookup()
             val loaded = recipients.orEmpty().associateBy { it.address }
-            val currentTokens = recipientMvpView.bccRecipients
-            for (target in targets) {
-                if (currentTokens.any { it === target }) {
-                    loaded[target.address]?.let { target.cryptoStatus = it.cryptoStatus }
+            val currentTokens = allRecipients
+            for ((target, address) in targets) {
+                if (target.address == address && currentTokens.any { it === target }) {
+                    loaded[address]?.let { target.cryptoStatus = it.cryptoStatus }
                 }
             }
             currentCachedCryptoStatus?.let {
@@ -381,11 +386,11 @@ class RecipientPresenter @JvmOverloads constructor(
         }
     }
 
-    private fun cancelBccMetadataLookup() {
-        val lookup = bccMetadataLookup ?: return
-        bccMetadataLookup = null
-        bccMetadataTargets = emptyList()
-        lookup.unregisterListener(bccMetadataListener)
+    private fun cancelRecipientMetadataLookup() {
+        val lookup = metadataLookup ?: return
+        metadataLookup = null
+        metadataTargets = emptyList()
+        lookup.unregisterListener(metadataListener)
         lookup.cancelLoad()
         lookup.stopLoading()
         lookup.abandon()
@@ -394,7 +399,7 @@ class RecipientPresenter @JvmOverloads constructor(
     fun close() {
         closed = true
         invalidateCryptoStatus()
-        cancelBccMetadataLookup()
+        cancelRecipientMetadataLookup()
     }
 
     fun onPrepareOptionsMenu(menu: Menu) {
@@ -427,7 +432,11 @@ class RecipientPresenter @JvmOverloads constructor(
     }
 
     fun onSwitchAccount(account: LegacyAccount) = changeCryptoInputs {
-        cancelBccMetadataLookup()
+        cancelRecipientMetadataLookup()
+        if (this::account.isInitialized && (this.account.id != account.id ||
+                this.account.openPgpProvider != account.openPgpProvider)) {
+            allRecipients.forEach { it.cryptoStatus = app.smallthings.email.legacy.view.RecipientSelectView.RecipientCryptoStatus.UNDEFINED }
+        }
         val previousAutomaticRecipients = automaticBccAddresses.toTypedArray()
         automaticBccAddresses.clear()
         if (previousAutomaticRecipients.isNotEmpty()) {
@@ -447,7 +456,7 @@ class RecipientPresenter @JvmOverloads constructor(
         openPgpApiManager.setOpenPgpProvider(openPgpProvider, openPgpCallback)
         if (alwaysBccLookupStarted) {
             addAlwaysBcc()
-            refreshBccMetadata()
+            refreshRecipientMetadata()
         }
     }
 
@@ -614,7 +623,7 @@ class RecipientPresenter @JvmOverloads constructor(
 
     fun onBccTokenRemoved(recipient: Recipient) {
         automaticBccAddresses.remove(recipient.address)
-        bccMetadataTargets = bccMetadataTargets.filterNot { it === recipient }
+        metadataTargets = metadataTargets.filterNot { it.first === recipient }
         if (Address.parse(account.alwaysBcc).any { it.address == recipient.address.address }) {
             removedBccDefaults.add(recipient.address.address)
         }
@@ -636,16 +645,36 @@ class RecipientPresenter @JvmOverloads constructor(
     }
 
     private fun addRecipientsFromAddresses(recipientType: RecipientType, vararg addresses: Address) {
-        object : RecipientLoader(context, account.openPgpProvider, *addresses) {
-            override fun deliverResult(result: List<Recipient>?) {
-                val recipientArray = result!!.toTypedArray()
-                recipientMvpView.silentlyAddRecipients(recipientType, *recipientArray)
-
-                stopLoading()
-                abandon()
-            }
-        }.startLoading()
+        if (addresses.isEmpty()) return
+        changeCryptoInputs {
+            recipientMvpView.silentlyAddRecipients(recipientType, *addresses.map { Recipient(it) }.toTypedArray())
+        }
+        if (alwaysBccLookupStarted && !deferringCryptoUpdate) refreshRecipientMetadata()
     }
+
+    fun requireExplicitDestination() {
+        replyNeedsDestination = true
+    }
+
+    fun hasUnresolvedDraftRecipients(isReply: Boolean, showError: Boolean): Boolean =
+        (isReply || replyNeedsDestination) && hasUnresolvedRecipients(showError)
+
+    fun hasUnresolvedRecipients(showError: Boolean): Boolean {
+        fun unresolved(address: Address): Boolean {
+            return address.hostname.isNullOrBlank() || address.address.substringBeforeLast('@').isBlank() ||
+                !RecipientLoader.isSupportedEmailAddress(address.address)
+        }
+        if (toAddresses.any(::unresolved) || (replyNeedsDestination && toAddresses.isEmpty() && ccAddresses.isEmpty())) {
+            if (showError) recipientMvpView.showToUncompletedError()
+            return true
+        }
+        if (ccAddresses.any(::unresolved)) {
+            if (showError) recipientMvpView.showCcUncompletedError()
+            return true
+        }
+        return false
+    }
+
 
     private fun addRecipientFromContactUri(recipientType: RecipientType, uri: Uri?) {
         object : RecipientLoader(context, account.openPgpProvider, uri, false) {
