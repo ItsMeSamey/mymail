@@ -1206,7 +1206,7 @@ public class MessageCompose extends BaseActivity implements
             return;
         }
 
-        if (attachmentPresenter.hasMissingDraftParts()) {
+        if (attachmentPresenter.hasMissingDraftParts() || attachmentPresenter.deferImplicitSaveIfNeeded()) {
             // Saving now would remove the parts that were not downloaded from the server.
             return;
         }
@@ -2769,8 +2769,13 @@ public class MessageCompose extends BaseActivity implements
         }
 
         @Override
-        public void performSaveAfterChecks() {
-            MessageCompose.this.performSaveAfterChecks();
+        public void performSaveAfterChecks(boolean explicitSave) {
+            if (explicitSave) {
+                finishAfterDraftSaved = true;
+                MessageCompose.this.performSaveAfterChecks();
+            } else {
+                checkToSaveDraftImplicitly();
+            }
         }
 
         @Override

@@ -647,6 +647,7 @@ class AttachmentPresenterTest : LegacyMailRobolectricTest() {
         shadowOf(Looper.getMainLooper()).idle()
         assertThat(oldView.performSaveCount).isEqualTo(0)
         assertThat(currentView.performSaveCount).isEqualTo(1)
+        assertThat(currentView.lastSaveWasExplicit).isEqualTo(true)
     }
 
     @Test
@@ -792,6 +793,7 @@ private class FakeAttachmentMvpView : AttachmentMvpView {
     var waitingDialogAction: WaitingAction? = null
     var dismissWaitingDialogCount = 0
     var performSendCount = 0
+    var lastSaveWasExplicit: Boolean? = null
     var performSaveCount = 0
     var loadFailures = 0
 
@@ -812,7 +814,10 @@ private class FakeAttachmentMvpView : AttachmentMvpView {
         performSendCount++
     }
 
-    override fun performSaveAfterChecks() { performSaveCount++ }
+    override fun performSaveAfterChecks(explicitSave: Boolean) {
+        performSaveCount++
+        lastSaveWasExplicit = explicitSave
+    }
 
     override fun showAttachmentLoadFailure() { loadFailures++ }
 
