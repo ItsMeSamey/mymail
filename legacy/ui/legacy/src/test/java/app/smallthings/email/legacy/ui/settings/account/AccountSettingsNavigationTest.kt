@@ -94,7 +94,11 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
                 }
             }
             viewModel { AccountSettingsViewModel(accounts, folderQuery, mock(), Dispatchers.Main.immediate) }
-            single { AccountSettingsDataStoreFactory(accounts, mock(), DirectExecutorService(), mock(), mock(), mock(), TestApp.logger) }
+            single {
+                AccountSettingsDataStoreFactory(
+                    accounts, lazyOf(mock()), DirectExecutorService(), mock(), mock(), mock(), TestApp.logger,
+                )
+            }
             single<Vibrator> { mock() }
             single<NotificationSettingsUpdater> { mock() }
             single<AvatarDataMapper> { mock { on { toDomain(any()) } doReturn Avatar.Monogram(account.id, "VM") } }

@@ -5,6 +5,7 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.job.LegacyMailJobManager
 import app.smallthings.email.legacy.notification.NotificationChannelManager
 import app.smallthings.email.legacy.notification.NotificationController
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 import net.thunderbird.components.core.logging.Logger
@@ -19,6 +20,7 @@ import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.notification.NotificationLight
 import app.smallthings.email.feature.notification.NotificationSettings
 import app.smallthings.email.feature.notification.NotificationVibration
+import org.koin.core.error.InstanceCreationException
 
 private const val TAG = "AccountSettingsDataStore"
 
@@ -26,7 +28,7 @@ class AccountSettingsDataStore(
     private val accountManager: LegacyAccountManager,
     private val executorService: ExecutorService,
     private var account: LegacyAccount,
-    private val jobManager: LegacyMailJobManager,
+    private val jobManager: Lazy<LegacyMailJobManager>,
     private val notificationChannelManager: NotificationChannelManager,
     private val notificationController: NotificationController,
     private val messagingController: MessagingController,
@@ -297,7 +299,7 @@ class AccountSettingsDataStore(
                 val followUpActions = saveSettings()
                 runFollowUpActions(followUpActions)
             } catch (e: Exception) {
-                // Pending changes and follow-up actions are kept and retried with the next save
+                // A failed write keeps its pending changes and actions for the next save.
                 logger.error(tag = TAG, throwable = e) { "Failed to save account settings for accountId" }
             } finally {
                 isApplyingChannelChanges = false
@@ -332,8 +334,21 @@ class AccountSettingsDataStore(
             messagingController.refreshFolderList(accountId)
         }
 
-        if (FollowUpAction.RESCHEDULE_MAIL_SYNC in actions) {
-            accountManager.findById(accountId)?.let { jobManager.scheduleMailSync(it) }
+        if (FollowUpAction.RESCHEDULE_MAIL_SYNC in actions && accountManager.findById(accountId) != null) {
+            @Suppress("TooGenericExceptionCaught")
+            val scheduler = try {
+                jobManager.value
+            } catch (error: Exception) {
+                // Persistence succeeded. Retry only this action if resolving its scheduler failed.
+                // Koin can wrap cancellation in one or more instance creation exceptions.
+                val cause = generateSequence<Throwable>(error) { (it as? InstanceCreationException)?.cause }.last()
+                if (cause !is CancellationException) {
+                    requestFollowUpAction(FollowUpAction.RESCHEDULE_MAIL_SYNC)
+                }
+                throw error
+            }
+            // Resolving the scheduler can take time. Use the latest account after it returns.
+            accountManager.findById(accountId)?.let { scheduler.scheduleMailSync(it) }
         }
     }
 

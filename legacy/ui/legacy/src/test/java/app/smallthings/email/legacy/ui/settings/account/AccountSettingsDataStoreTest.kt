@@ -58,7 +58,7 @@ class AccountSettingsDataStoreTest {
         accountManager = accountManager,
         executorService = DirectExecutorService(),
         account = account,
-        jobManager = jobManager,
+        jobManager = lazyOf(jobManager),
         notificationChannelManager = notificationChannels,
         notificationController = mock(),
         messagingController = messagingController,
