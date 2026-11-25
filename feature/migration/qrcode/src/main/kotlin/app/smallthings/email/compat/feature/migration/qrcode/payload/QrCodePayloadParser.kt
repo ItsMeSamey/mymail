@@ -17,11 +17,11 @@ internal class QrCodePayloadParser(
     fun parse(payload: String): QrCodeData? {
         return try {
             qrCodePayloadAdapter.fromJson(payload)
-        } catch (e: JsonDataException) {
-            Log.d(TAG, e, "Failed to parse JSON")
+        } catch (_: JsonDataException) {
+            Log.d(TAG, "Failed to parse QR settings JSON")
             null
-        } catch (e: IOException) {
-            Log.d(TAG, e, "Unexpected IOException")
+        } catch (_: IOException) {
+            Log.d(TAG, "Failed to read QR settings JSON")
             null
         }
     }
