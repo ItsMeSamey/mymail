@@ -37,7 +37,12 @@ class FolderRetryRecoveryTest {
                 return when (calls.incrementAndGet()) {
                     1 -> {
                         firstResult.await()
-                        Outcome.failure(FolderError.Unavailable)
+                        Outcome.failure(
+                            FolderError.FailedToQueryDatabase(
+                                message = "Synthetic folder query failure.",
+                                throwable = IllegalStateException("Synthetic database failure."),
+                            ),
+                        )
                     }
                     2 -> {
                         retryResult.await()

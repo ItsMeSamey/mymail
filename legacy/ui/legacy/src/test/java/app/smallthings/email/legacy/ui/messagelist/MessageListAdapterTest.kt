@@ -194,6 +194,7 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun deferredSwipeCannotActOnARegroupedRowOrRestoreItsOldSelection() = runTest {
         val adapter = createAdapter(showingThreadedList = false)
         val item = createMessageListItem(uniqueId = 8, messageUid = "first")
