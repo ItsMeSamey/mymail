@@ -29,7 +29,7 @@ internal class DisplayInAppNotificationCommand(
     notifier: NotificationNotifier<InAppNotification>,
 ) : NotificationCommand<InAppNotification>(notification, notifier) {
     override suspend fun execute(): NotificationCommandOutcome<InAppNotification> {
-        logger.debug(TAG) { "execute() called with: notification = $notification" }
+        logger.debug(TAG) { "Executing notification command" }
         return when {
             featureFlagProvider
                 .provide(GeneratedFeatureFlagKey.DISPLAY_IN_APP_NOTIFICATIONS)

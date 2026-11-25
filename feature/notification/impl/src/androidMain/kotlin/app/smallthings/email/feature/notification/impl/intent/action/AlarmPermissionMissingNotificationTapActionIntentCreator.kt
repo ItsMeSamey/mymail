@@ -28,7 +28,7 @@ class AlarmPermissionMissingNotificationTapActionIntentCreator(
         notification: PushServiceNotification.AlarmPermissionMissing,
         action: NotificationAction.Tap,
     ): PendingIntent {
-        logger.debug(TAG) { "create() called with: notification = $notification" }
+        logger.debug(TAG) { "Creating alarm permission intent" }
         val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
             data = "package:${context.packageName}".toUri()
         }

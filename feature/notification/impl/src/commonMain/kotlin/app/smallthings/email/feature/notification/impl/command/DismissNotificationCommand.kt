@@ -13,7 +13,6 @@ import app.smallthings.email.feature.notification.api.command.outcome.Success
 import app.smallthings.email.feature.notification.api.command.outcome.UnsupportedCommand
 import app.smallthings.email.feature.notification.api.content.Notification
 import app.smallthings.email.feature.notification.api.receiver.NotificationNotifier
-import app.smallthings.email.feature.notification.impl.DefaultNotificationRegistry
 
 /**
  * A command that dismisses a notification.
@@ -42,7 +41,7 @@ sealed class DismissNotificationCommand<TNotification : Notification>(
     abstract val featureFlagKey: FeatureFlagKey
 
     override suspend fun execute(): NotificationCommandOutcome<TNotification> {
-        logger.verbose(logTag) { "execute() called with: notification = $notification" }
+        logger.verbose(logTag) { "Executing notification command" }
         return when {
             featureFlagProvider.provide(featureFlagKey).isDisabledOrUnavailable() ->
                 Outcome.failure(
@@ -52,25 +51,16 @@ sealed class DismissNotificationCommand<TNotification : Notification>(
                     ),
                 )
 
-            notification in notificationRegistry -> {
-                val id = checkNotNull(notificationRegistry[notification]) {
-                    "Unexpected state when trying to dismiss a notification. " +
-                        "The required notification was not found in registry." +
-                        "This might have been caused by a concurrent modification of the registry." +
-                        "Please report this issue." +
-                        "Notification = $notification" +
-                        (notificationRegistry as? DefaultNotificationRegistry)?.registrar?.let { ", Registrar = $it" }
-                }
+            else -> {
+                val id = notificationRegistry[notification] ?: return Outcome.failure(
+                    error = CommandExecutionFailed(
+                        command = this,
+                        message = "Notification is not registered in the NotificationRegistry.",
+                    ),
+                )
                 notifier.dismiss(id)
                 Outcome.success(Success(notificationId = id, command = this))
             }
-
-            else -> Outcome.failure(
-                error = CommandExecutionFailed(
-                    command = this,
-                    message = "Notification is not registered in the NotificationRegistry.",
-                ),
-            )
         }
     }
 }

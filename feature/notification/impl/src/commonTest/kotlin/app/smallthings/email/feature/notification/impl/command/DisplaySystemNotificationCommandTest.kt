@@ -248,8 +248,26 @@ class DisplaySystemNotificationCommandTest {
             assertThat(notifier.shownNotifications).containsExactly(notification)
         }
 
+    @Test
+    fun `display diagnostics omit notification title and content`() = runTest {
+        val logger = TestLogger()
+        val notification = FakeSystemOnlyNotification(
+            title = "private fixture subject",
+            contentText = "private fixture preview",
+        )
+        val notifier = FakeSystemNotificationNotifier()
+
+        createTestSubject(notification = notification, notifier = notifier, logger = logger).execute()
+
+        assertThat(notifier.shownNotifications).containsExactly(notification)
+        assertThat(logger.events.any { "Executing system notification command" in it.message }).isEqualTo(true)
+        assertThat(logger.events.any { notification.title in it.message || "private fixture preview" in it.message })
+            .isEqualTo(false)
+    }
+
     private fun createTestSubject(
         notification: SystemNotification = FakeNotification(),
+        logger: TestLogger = TestLogger(),
         featureFlagProvider: FeatureFlagProvider = FeatureFlagProvider { FeatureFlagResult.Enabled },
         notifier: NotificationNotifier<SystemNotification> = FakeSystemNotificationNotifier(),
         isAppInBackground: () -> Boolean = {
@@ -257,7 +275,6 @@ class DisplaySystemNotificationCommandTest {
             false
         },
     ): DisplaySystemNotificationCommand {
-        val logger = TestLogger()
         return DisplaySystemNotificationCommand(
             logger = logger,
             featureFlagProvider = featureFlagProvider,
