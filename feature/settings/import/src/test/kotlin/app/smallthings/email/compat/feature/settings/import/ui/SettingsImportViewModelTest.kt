@@ -19,6 +19,7 @@ import app.smallthings.email.legacy.preferences.ImportContents
 import app.smallthings.email.legacy.preferences.ImportResults
 import app.smallthings.email.legacy.preferences.SettingsImportExportException
 import app.smallthings.email.legacy.preferences.SettingsImporter
+import app.smallthings.email.feature.account.AccountIdFactory
 import kotlin.test.Test
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
@@ -26,10 +27,13 @@ import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.logging.testing.TestLogger
 import org.mockito.Mockito.mockingDetails
 import org.junit.runner.RunWith
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -233,4 +237,61 @@ class SettingsImportViewModelTest {
         assertThat(uiModelLiveData.value!!.closeButtonLabel).isEqualTo(CloseButtonLabel.OK)
         assertThat(uiModelLiveData.value!!.statusText).isEqualTo(StatusText.IMPORT_SUCCESS)
     }
+
+    @Test
+    fun `password save failure stays retryable and postcommit refresh failure does not undo success`() {
+        val uri = "content://fixture/import".toUri()
+        val uuid = "12345678-1234-1234-1234-123456789abc"
+        val accountId = AccountIdFactory.of(uuid)
+        val account = AccountDescription(name = "Synthetic account", uuid = uuid)
+        val inputStream = "".byteInputStream()
+        contentResolver.stub { on { openInputStream(uri) } doReturn inputStream }
+        settingsImporter.stub {
+            on { getImportStreamContents(inputStream) } doReturn ImportContents(false, listOf(account))
+            on { importSettings(inputStream, false, listOf(uuid)) } doReturn ImportResults(
+                globalSettings = false,
+                importedAccounts = listOf(AccountDescriptionPair(
+                    original = account, imported = account, authorizationNeeded = false,
+                    incomingPasswordNeeded = true, outgoingPasswordNeeded = false,
+                    incomingServerName = "fixture", outgoingServerName = "fixture",
+                )),
+                erroneousAccounts = emptyList(),
+            )
+        }
+        var failSave = true
+        accountActivator.stub {
+            on { saveAccountPasswords(accountId, "synthetic", null) } doAnswer {
+                assertThat(viewModel.getUiModel().value!!.settingsList.single().importStatus)
+                    .isEqualTo(ImportStatus.IMPORT_SUCCESS_PASSWORD_REQUIRED)
+                if (failSave) error("Synthetic durable save failure")
+                Unit
+            }
+            on { enableAccount(accountId) } doThrow IllegalStateException("Synthetic refresh failure")
+        }
+
+        viewModel.initialize()
+        viewModel.onDocumentPicked(uri)
+        testScope.testScheduler.advanceUntilIdle()
+        viewModel.onImportButtonClicked()
+        testScope.testScheduler.advanceUntilIdle()
+        val model = viewModel.getUiModel().value!!
+        val item = model.settingsList.single()
+        val result = PasswordPromptResult(uuid, "synthetic", null)
+        viewModel.onPasswordPromptResult(result)
+        assertThat(item.importStatus).isEqualTo(ImportStatus.IMPORT_SUCCESS_PASSWORD_REQUIRED)
+        assertThat(item.enabled).isFalse()
+        testScope.testScheduler.advanceUntilIdle()
+
+        assertThat(item.enabled).isTrue()
+        assertThat(model.statusText).isEqualTo(StatusText.PASSWORD_SAVE_FAILURE)
+        verify(accountActivator, never()).enableAccount(accountId)
+
+        failSave = false
+        viewModel.onPasswordPromptResult(result)
+        testScope.testScheduler.advanceUntilIdle()
+        verify(accountActivator).enableAccount(accountId)
+        assertThat(item.importStatus).isEqualTo(ImportStatus.IMPORT_SUCCESS)
+        assertThat(model.statusText).isEqualTo(StatusText.IMPORT_SUCCESS)
+    }
+
 }
