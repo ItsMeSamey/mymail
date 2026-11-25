@@ -47,7 +47,7 @@ class AccountSettingsDataStoreNotificationChannelTest : LegacyMailRobolectricTes
         accountManager = accountManager,
         executorService = DirectExecutorService(),
         account = account,
-        jobManager = mock(),
+        jobManager = lazyOf(mock()),
         notificationChannelManager = notificationChannelManager,
         notificationController = mock(),
         messagingController = mock(),

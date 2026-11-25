@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.settings
 
 import app.smallthings.email.legacy.helper.NamedThreadFactory
+import app.smallthings.email.legacy.job.LegacyMailJobManager
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsDataStoreFactory
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsViewModel
 import app.smallthings.email.legacy.ui.settings.account.getSystemVibrator
@@ -37,7 +38,7 @@ val settingsUiModule = module {
     single {
         AccountSettingsDataStoreFactory(
             accountManager = get(),
-            jobManager = get(),
+            jobManager = lazy { get<LegacyMailJobManager>() },
             executorService = get(named("SaveSettingsExecutorService")),
             notificationChannelManager = get(),
             notificationController = get(),

@@ -11,7 +11,7 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 
 class AccountSettingsDataStoreFactory(
     private val accountManager: LegacyAccountManager,
-    private val jobManager: LegacyMailJobManager,
+    private val jobManager: Lazy<LegacyMailJobManager>,
     private val executorService: ExecutorService,
     private val notificationChannelManager: NotificationChannelManager,
     private val notificationController: NotificationController,
