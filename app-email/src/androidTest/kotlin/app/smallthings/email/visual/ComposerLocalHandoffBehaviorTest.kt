@@ -24,6 +24,7 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message.RecipientType
+import app.smallthings.email.legacy.mail.Multipart
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeMessage
@@ -265,7 +266,13 @@ class ComposerLocalHandoffBehaviorTest {
             val stored = controller.loadMessage(f.first.accountId, drafts.databaseId, uid)
             fun part(parent: Part, type: String) = checkNotNull(MimeUtility.findFirstPartByMimeType(parent, type))
             fun text(part: Part) = checkNotNull(MessageExtractor.getTextFromPart(part))
-            val alternative = part(stored, "multipart/alternative")
+            // The shared leaf lookup deliberately skips multipart containers.
+            fun findAlternative(parent: Part): Part? {
+                val multipart = parent.body as? Multipart ?: return null
+                if (parent.isMimeType("multipart/alternative")) return parent
+                return multipart.bodyParts.firstNotNullOfOrNull(::findAlternative)
+            }
+            val alternative = checkNotNull(findAlternative(stored)) { "Legacy draft is missing its multipart/alternative" }
             val fragment = HtmlConverter.textToHtmlFragment(reply)
             val expectedHtml = if (replyAfterQuote) LEGACY_HEAD + LEGACY_WRAPPER + fragment + LEGACY_TAIL
                 else LEGACY_HEAD + fragment + LEGACY_WRAPPER + LEGACY_TAIL
