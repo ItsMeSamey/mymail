@@ -74,10 +74,13 @@ internal class BodyCleaner {
         val cleanedDocument = cleaner.clean(dirtyDocument)
         copyDocumentType(dirtyDocument, cleanedDocument)
         copyBodyAttributes(dirtyDocument, cleanedDocument)
-        moveStyleTagsOutOfAnchors(cleanedDocument)
-        // Sender stylesheets can supply inherited ink or change the effective background via the cascade.
-        // Only annotate unambiguous inline/HTML paint. The reader alone styles these private attributes.
-        if (dirtyDocument.selectFirst("style") == null) markSolidBackgrounds(cleanedDocument.body())
+        if (dirtyDocument.selectFirst("style") != null) {
+            moveStyleTagsOutOfAnchors(cleanedDocument)
+        } else {
+            // Sender stylesheets can supply inherited ink or change backgrounds via the cascade.
+            // Only annotate unambiguous inline/HTML paint. The reader alone styles these private attributes.
+            markSolidBackgrounds(cleanedDocument.body())
+        }
         return cleanedDocument
     }
 
@@ -89,7 +92,7 @@ internal class BodyCleaner {
                 val style = node.attr("style")
                 // Complex CSS, explicit text color, and native link ink belong to the sender.
                 if (node.hasAttr("text") || node.hasAttr("color") || node.tagName() == "a" ||
-                    style.any { it in COMPLEX_CSS } || FOREGROUND.containsMatchIn(style)
+                    style.any { it in COMPLEX_CSS } || (style.isNotEmpty() && FOREGROUND.containsMatchIn(style))
                 ) {
                     protectedDepth = depth
                     return
