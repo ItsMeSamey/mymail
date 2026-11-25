@@ -73,7 +73,7 @@ class SmtpTransport(
     private var is8bitEncodingAllowed = false
     private var areUnicodeAddressesAllowed = false
     private var isEnhancedStatusCodesProvided = false
-    private var largestAcceptableMessage = 0
+    private var largestAcceptableMessage = 0L
     private var retryOAuthWithNewToken = false
     private var isPipeliningSupported = false
 
@@ -106,14 +106,10 @@ class SmtpTransport(
             responseParser = SmtpResponseParser(logger, inputStream!!)
             outputStream = BufferedOutputStream(socket.getOutputStream(), 1024)
 
+            isEnhancedStatusCodesProvided = false
             readGreeting()
 
             var extensions = sendHello(SMTP_HELLO_NAME)
-
-            is8bitEncodingAllowed = extensions.containsKey("8BITMIME")
-            areUnicodeAddressesAllowed = extensions.containsKey("SMTPUTF8")
-            isEnhancedStatusCodesProvided = extensions.containsKey("ENHANCEDSTATUSCODES")
-            isPipeliningSupported = extensions.containsKey("PIPELINING")
 
             if (connectionSecurity == ConnectionSecurity.STARTTLS_REQUIRED) {
                 if (extensions.containsKey("STARTTLS")) {
@@ -137,6 +133,11 @@ class SmtpTransport(
                     throw MissingCapabilityException("STARTTLS")
                 }
             }
+
+            is8bitEncodingAllowed = extensions.containsKey("8BITMIME")
+            areUnicodeAddressesAllowed = extensions.containsKey("SMTPUTF8")
+            isEnhancedStatusCodesProvided = extensions.containsKey("ENHANCEDSTATUSCODES")
+            isPipeliningSupported = extensions.containsKey("PIPELINING")
 
             var authLoginSupported = false
             var authPlainSupported = false
@@ -268,9 +269,10 @@ class SmtpTransport(
     }
 
     private fun parseOptionalSizeValue(sizeParameters: List<String>?) {
+        largestAcceptableMessage = 0L
         if (sizeParameters != null && sizeParameters.isNotEmpty()) {
             val sizeParameter = sizeParameters.first()
-            val size = sizeParameter.toIntOrNull()
+            val size = sizeParameter.toLongOrNull()
             if (size != null) {
                 largestAcceptableMessage = size
             } else {
@@ -317,6 +319,7 @@ class SmtpTransport(
     }
 
     @Throws(MessagingException::class)
+    @Synchronized
     fun sendMessage(message: Message) {
         val addresses = buildSet<String> {
             for (address in message.getRecipients(RecipientType.TO)) {
@@ -703,6 +706,7 @@ class SmtpTransport(
 
     @Suppress("TooGenericExceptionCaught")
     @Throws(MessagingException::class)
+    @Synchronized
     fun checkSettings() {
         ensureClosed()
 
