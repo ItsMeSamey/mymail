@@ -7,13 +7,14 @@ import app.smallthings.email.legacy.ui.settings.account.getSystemVibrator
 import app.smallthings.email.legacy.ui.settings.export.SettingsExportViewModel
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsViewModel
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val settingsUiModule = module {
-    viewModel { SettingsViewModel(accountManager = get()) }
+    viewModel { SettingsViewModel(accountManager = get(), saveExecutor = get<ExecutorService>(named("SaveSettingsExecutorService"))) }
 
     viewModel {
         GeneralSettingsViewModel(

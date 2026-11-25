@@ -5,18 +5,14 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
+import java.util.concurrent.Executor
 
 internal class SettingsViewModel(
     private val accountManager: LegacyAccountManager,
-    private val coroutineDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val saveExecutor: Executor,
 ) : ViewModel() {
     private val accountList = MutableLiveData<List<SettingsAccount>>()
     val accounts: LiveData<List<SettingsAccount>> = accountList
@@ -31,14 +27,7 @@ internal class SettingsViewModel(
     }
 
     fun moveAccount(accountId: AccountId, newPosition: Int) {
-        viewModelScope.launch(coroutineDispatcher) {
-            // Delay saving the account so the animation is not disturbed
-            delay(500)
-
-            withContext(NonCancellable) {
-                accountManager.moveAccount(accountId, newPosition)
-            }
-        }
+        saveExecutor.execute { accountManager.moveAccount(accountId, newPosition) }
     }
 }
 
