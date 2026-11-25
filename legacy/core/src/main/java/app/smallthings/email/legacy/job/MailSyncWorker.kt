@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.job
 
 import android.content.ContentResolver
 import android.content.Context
+import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import app.smallthings.email.legacy.controller.MessagingController
@@ -30,15 +31,18 @@ class MailSyncWorker(
 
         Log.d(TAG, "Executing periodic mail sync for account %s", accountId)
 
-        if (isBackgroundSyncDisabled()) {
-            Log.d(TAG, "Background sync is disabled. Skipping mail sync.")
+        val account = accountManager.findById(accountId)
+        if (account == null) {
+            Log.d(TAG, "Retiring periodic mail sync for a missing account.")
+            // Periodic work repeats even after Result.failure(). Cancel only this WorkSpec:
+            // a replacement under the same unique name may already belong to a restored account.
+            WorkManager.getInstance(applicationContext).cancelWorkById(id)
             return Result.success()
         }
 
-        val account = accountManager.findById(accountId)
-        if (account == null) {
-            Log.e(TAG, "Account %s not found. Can't perform mail sync.", accountId)
-            return Result.failure()
+        if (isBackgroundSyncDisabled()) {
+            Log.d(TAG, "Background sync is disabled. Skipping mail sync.")
+            return Result.success()
         }
 
         if (!account.isFinishedSetup) {
