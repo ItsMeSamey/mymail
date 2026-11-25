@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -223,6 +224,59 @@ internal class FetchingMailSettingsViewModelTest {
             assertThat(writes).isEqualTo(1)
         } finally {
             model.viewModelScope.cancel()
+            app.close()
+        }
+    }
+
+    @Test
+    fun `live scheduler uses the sync timestamp updated during its first initialization`() = runTest {
+        val reconciled = reconcileAfterSchedulerInitialization { account -> account.updateLastSyncTime(123_456L) }
+
+        assertThat(reconciled.map { it.lastSyncTime }).isEqualTo(listOf(123_456L))
+        assertThat(reconciled.single().automaticCheckIntervalMinutes).isEqualTo(30)
+    }
+
+    @Test
+    fun `live scheduler skips an account deleted during its first initialization`() = runTest {
+        val reconciled = reconcileAfterSchedulerInitialization { null }
+
+        assertThat(reconciled).isEmpty()
+    }
+
+    private suspend fun reconcileAfterSchedulerInitialization(
+        duringInitialization: (LegacyAccount) -> LegacyAccount?,
+    ): List<LegacyAccount> {
+        val accountId = AccountIdFactory.create()
+        val stored = MutableStateFlow<LegacyAccount?>(dummyLegacyAccount(accountId))
+        val reconciled = mutableListOf<LegacyAccount>()
+        var intervalAtResolution: Int? = null
+        val repository = object : LegacyAccountRepository {
+            override fun observeById(accountId: AccountId): Flow<LegacyAccount?> = stored
+            override suspend fun update(
+                accountId: AccountId,
+                transform: (LegacyAccount) -> LegacyAccount,
+            ): LegacyAccount? = stored.value?.let(transform)?.also { stored.value = it }
+        }
+        val dependencies = module {
+            single<LegacyAccountRepository> { repository }
+            factory<AccountMailSyncScheduler> {
+                val current = requireNotNull(stored.value)
+                intervalAtResolution = current.automaticCheckIntervalMinutes
+                stored.value = duringInitialization(current)
+                AccountMailSyncScheduler { account -> reconciled += account }
+            }
+        }
+        val app = koinApplication { modules(featureAccountSettingsModule, dependencies) }
+        try {
+            val update = app.koin.get<AccountSettingsDomainContract.UseCase.UpdateFetchingMailSettings>()
+            val result = update(
+                accountId,
+                AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(30),
+            )
+            assertThat(result).isEqualTo(Outcome.success(Unit))
+            assertThat(intervalAtResolution).isEqualTo(30)
+            return reconciled
+        } finally {
             app.close()
         }
     }
