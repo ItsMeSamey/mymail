@@ -122,6 +122,8 @@ class AttachmentController internal constructor(
                 } ?: return@withContext false
                 writeAttachment(documentUri)
                 true
+            } catch (_: SecurityException) {
+                false
             } catch (e: IOException) {
                 logger.error(tag = TAG, throwable = e) { "Error saving attachment to directory" }
                 false

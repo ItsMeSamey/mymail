@@ -63,15 +63,31 @@ class ReaderDocumentRequestTest : RobolectricTest() {
             request.resolve(message.copy(uid = "different"), null, loadFailed = false))
     }
 
+    @Test
+    fun restoredBulkSaveWaitsForOriginalMessageAndExcludesInlineAttachments() {
+        val directory = Uri.parse("content://fixture-documents/tree/destination")
+        val request = restore(restore(ReaderDocumentRequest.saveAttachmentsToDirectory(message)).withDestination(directory))
+        val visible = attachment(attachmentUri)
+        val inline = attachment(Uri.parse("content://fixture-attachments/inline"), inline = true)
+
+        assertEquals(ReaderDocumentRequest.Resolution.Waiting, request.resolve(message, null, loadFailed = false))
+        assertEquals(ReaderDocumentRequest.Resolution.Unavailable,
+            request.resolve(message.copy(uid = "other"), info(visible), loadFailed = false))
+        assertEquals(ReaderDocumentRequest.Resolution.Unavailable, request.resolve(message, null, loadFailed = true))
+        assertEquals(ReaderDocumentRequest.Resolution.Unavailable, request.resolve(message, info(inline), loadFailed = false))
+        assertEquals(ReaderDocumentRequest.Resolution.SaveAttachments(listOf(visible), directory),
+            request.resolve(message, info(inline, visible), loadFailed = false))
+    }
+
     private fun restore(request: ReaderDocumentRequest): ReaderDocumentRequest =
         checkNotNull(ReaderDocumentRequest.fromBundle(request.toBundle()))
 
-    private fun attachment(uri: Uri) = AttachmentViewInfo(
+    private fun attachment(uri: Uri, inline: Boolean = false) = AttachmentViewInfo(
         mimeType = "application/pdf",
         displayName = "fixture.pdf",
         size = 1,
         internalUri = uri,
-        inlineAttachment = false,
+        inlineAttachment = inline,
         part = null,
         isContentAvailable = true,
     )
