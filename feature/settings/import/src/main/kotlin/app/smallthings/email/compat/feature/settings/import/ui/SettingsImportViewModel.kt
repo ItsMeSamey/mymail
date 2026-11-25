@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.feature.settings.import.ui
 
 import android.content.ContentResolver
+import app.smallthings.email.compat.feature.settings.import.SettingsImportExternalContract.QrCodeSettingsReleaser
 import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
@@ -43,6 +44,7 @@ internal class SettingsImportViewModel(
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val logger: Logger,
     viewModelScope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()),
+    private val qrCodeSettingsReleaser: QrCodeSettingsReleaser? = null,
 ) : ViewModel(viewModelScope) {
     private val uiModelLiveData = MutableLiveData<SettingsImportUiModel>()
     private val actionLiveData = SingleLiveEvent<Action>()
@@ -427,7 +429,14 @@ internal class SettingsImportViewModel(
 
                 val (elapsed, importResults) = measureRealtimeMillisWithResult {
                     withContext(backgroundDispatcher) {
-                        importSettings(contentUri, importGeneralSettings, importAccounts)
+                        importSettings(contentUri, importGeneralSettings, importAccounts).also { results ->
+                            if ((!importGeneralSettings || results.globalSettings) &&
+                                results.importedAccounts.size == importAccounts.size &&
+                                results.erroneousAccounts.isEmpty()
+                            ) {
+                                releaseQrCodeHandoff(contentUri)
+                            }
+                        }
                     }
                 }
 
@@ -452,6 +461,16 @@ internal class SettingsImportViewModel(
                     showImportErrorText()
                 }
             }
+        }
+    }
+
+    private fun releaseQrCodeHandoff(contentUri: Uri) {
+        try {
+            qrCodeSettingsReleaser?.release(contentUri)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            logger.warn(TAG) { "Unable to release QR settings handoff" }
         }
     }
 

@@ -9,6 +9,10 @@ interface SettingsImportExternalContract {
         fun createContract(): ActivityResultContract<Unit, Uri?>
     }
 
+    fun interface QrCodeSettingsReleaser {
+        fun release(contentUri: Uri)
+    }
+
     /**
      * Activate account after server password(s) have been provided on settings import.
      */

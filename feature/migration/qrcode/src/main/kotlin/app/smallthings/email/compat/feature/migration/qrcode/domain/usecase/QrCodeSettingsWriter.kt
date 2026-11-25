@@ -7,17 +7,27 @@ import app.smallthings.email.compat.feature.migration.qrcode.domain.QrCodeDomain
 import app.smallthings.email.compat.feature.migration.qrcode.domain.entity.AccountData.Account
 import app.smallthings.email.compat.feature.migration.qrcode.settings.XmlSettingWriter
 import java.io.File
+import java.io.IOException
 
 internal class QrCodeSettingsWriter(
     private val context: Context,
     private val xmlSettingWriter: XmlSettingWriter,
 ) : UseCase.QrCodeSettingsWriter {
     override fun write(accounts: List<Account>): Uri {
-        val file = getSettingsFile()
-        writeSettingsToFile(file, accounts)
-
-        val authority = "${context.packageName}.qrcode.settings"
-        return FileProvider.getUriForFile(context, authority, file)
+        val directory = File(context.cacheDir, DIRECTORY_NAME)
+        if (!directory.mkdirs() && !directory.isDirectory) {
+            throw IOException("Unable to create the QR settings handoff directory")
+        }
+        val file = File.createTempFile("settings-", ".k9s", directory)
+        var handedOff = false
+        try {
+            writeSettingsToFile(file, accounts)
+            val uri = FileProvider.getUriForFile(context, authority(context), file)
+            handedOff = true
+            return uri
+        } finally {
+            if (!handedOff) file.delete()
+        }
     }
 
     private fun writeSettingsToFile(file: File, accounts: List<Account>) {
@@ -26,19 +36,9 @@ internal class QrCodeSettingsWriter(
         }
     }
 
-    private fun getSettingsFile(): File {
-        return File(getDirectory(), FILENAME)
-    }
-
-    private fun getDirectory(): File {
-        val directory = File(context.filesDir, DIRECTORY_NAME)
-        directory.mkdirs()
-
-        return directory
-    }
-
     companion object {
-        private const val DIRECTORY_NAME = "qrcode"
-        private const val FILENAME = "settings.k9s"
+        private const val DIRECTORY_NAME = "qrcode-handoff"
     }
 }
+
+internal fun authority(context: Context): String = "${context.packageName}.qrcode.settings"

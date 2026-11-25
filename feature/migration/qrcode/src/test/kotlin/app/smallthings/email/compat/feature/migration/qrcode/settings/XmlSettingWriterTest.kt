@@ -1,9 +1,14 @@
 package app.smallthings.email.compat.feature.migration.qrcode.settings
 
+import androidx.core.net.toUri
+import app.smallthings.email.compat.feature.migration.qrcode.domain.usecase.QrCodeSettingsWriter
+
 import app.smallthings.email.compat.feature.migration.qrcode.domain.entity.AccountData
 import app.smallthings.email.compat.feature.migration.qrcode.domain.entity.AccountData.ConnectionSecurity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEqualTo
+import assertk.assertions.isTrue
 import kotlin.test.Test
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.common.mail.toUserEmailAddress
@@ -15,6 +20,7 @@ import app.smallthings.email.core.featureflag.FeatureFlagResult
 import okio.Buffer
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class XmlSettingWriterTest {
@@ -47,6 +53,28 @@ class XmlSettingWriterTest {
 
         val xmlString = buffer.readUtf8().normalizeLineBreaks()
         assertThat(xmlString).isEqualTo(EXPECTED_POP3_OUTPUT)
+    }
+
+    @Test
+    fun `writing new handoff leaves prior URI readable and release deletes only that URI`() {
+        val context = RuntimeEnvironment.getApplication()
+        val writer = QrCodeSettingsWriter(context, xmlSettingsWriter)
+        val first = writer.write(listOf(ACCOUNT))
+        val second = writer.write(listOf(POP3ACCOUNT))
+        assertThat(first).isNotEqualTo(second)
+
+        val resolver = context.contentResolver
+        releaseQrCodeSettingsFile(context, "content://external.example${first.encodedPath}".toUri())
+        assertThat(resolver.openInputStream(first)?.bufferedReader()?.use { it.readText().normalizeLineBreaks() })
+            .isEqualTo(EXPECTED_OUTPUT)
+        assertThat(resolver.openInputStream(second)?.bufferedReader()?.use { it.readText().normalizeLineBreaks() })
+            .isEqualTo(EXPECTED_POP3_OUTPUT)
+
+        releaseQrCodeSettingsFile(context, first)
+        assertThat(runCatching { resolver.openInputStream(first)?.close() }.isFailure).isTrue()
+        assertThat(resolver.openInputStream(second)?.bufferedReader()?.use { it.readText().normalizeLineBreaks() })
+            .isEqualTo(EXPECTED_POP3_OUTPUT)
+        releaseQrCodeSettingsFile(context, second)
     }
 
     private fun String.normalizeLineBreaks() = replace("\r\n", "\n")
