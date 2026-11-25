@@ -5,6 +5,14 @@
 }
 
 # App and UI library calls made from the instrumentation APK.
+# Fixture-owned account cleanup and reader attachment recovery entry points.
+-keep,allowoptimization,includedescriptorclasses class app.smallthings.email.app.common.feature.account.AccountRemover {
+    public final void removeAccount(app.smallthings.email.feature.account.AccountId);
+}
+-keep,allowoptimization,includedescriptorclasses class app.smallthings.email.legacy.mailstore.AttachmentResolver {
+    public static app.smallthings.email.legacy.mailstore.AttachmentResolver createFromPart(app.smallthings.email.legacy.mail.Part);
+}
+
 -keep,allowoptimization,includedescriptorclasses class app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget$AccountReadingMailSettings {
     <init>(app.smallthings.email.feature.account.AccountId);
 }
