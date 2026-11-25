@@ -1640,6 +1640,40 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         }
     }
 
+    @Test
+    fun attachmentSourceRejectsMissingDataButAllowsAnEmptyStoredBody() {
+        val bytes = java.io.ByteArrayOutputStream()
+        assertThrows(java.io.IOException::class.java) {
+            localStore.writeAttachmentDataToOutputStream("9000000", bytes)
+        }
+
+        val folderId = remoteDrafts()
+        val messageId = remoteDraft(folderId, "Attachment availability fixture", "83")
+        val message = checkNotNull(localStore.getFolder(folderId).getMessage(messageId))
+        val partId = message.messagePartId
+        val missingBody = 0
+        val storedInDatabase = 1
+        for (location in listOf(missingBody, storedInDatabase)) {
+            localStore.database.execute(true) {
+                it.execSQL(
+                    "UPDATE message_parts SET data_location = ?, data = NULL WHERE id = ?",
+                    arrayOf<Any>(location, partId),
+                )
+            }
+            assertThrows(java.io.IOException::class.java) {
+                localStore.writeAttachmentDataToOutputStream(partId.toString(), bytes)
+            }
+            assertEquals(0, bytes.size())
+        }
+
+        localStore.database.execute(true) {
+            it.execSQL("UPDATE message_parts SET data = ? WHERE id = ?", arrayOf<Any>(byteArrayOf(), partId))
+        }
+        localStore.writeAttachmentDataToOutputStream(partId.toString(), bytes)
+        assertEquals(0, bytes.size())
+        assertNoTransport()
+    }
+
     private fun remoteDrafts(): Long {
         val folder = store.createFolders(listOf(CreateFolderInfo(
             serverId = DRAFT_SERVER_FOLDER,
