@@ -22,7 +22,9 @@ import app.smallthings.email.legacy.preferences.SettingsImporter
 import kotlin.test.Test
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
+import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.logging.testing.TestLogger
+import org.mockito.Mockito.mockingDetails
 import org.junit.runner.RunWith
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -134,6 +136,36 @@ class SettingsImportViewModelTest {
         assertThat(uiModelLiveData.value!!.isScanQrCodeButtonVisible).isTrue()
         assertThat(uiModelLiveData.value!!.isSettingsListVisible).isFalse()
         assertThat(uiModelLiveData.value!!.statusText).isEqualTo(StatusText.IMPORT_READ_FAILURE)
+    }
+
+    @Test
+    fun `document provider failure reports a private diagnostic`() {
+        val logger = mock<Logger>()
+        val model = SettingsImportViewModel(
+            contentResolver = contentResolver,
+            settingsImporter = settingsImporter,
+            accountActivator = accountActivator,
+            backgroundDispatcher = Dispatchers.Unconfined,
+            viewModelScope = testScope,
+            logger = logger,
+        )
+        val uri = "content://fixture/synthetic-private-name".toUri()
+        contentResolver.stub {
+            on { openInputStream(uri) } doThrow SecurityException("synthetic-provider-detail")
+        }
+
+        model.initialize()
+        model.onDocumentPicked(uri)
+        testScope.testScheduler.advanceUntilIdle()
+
+        assertThat(model.getUiModel().value!!.statusText).isEqualTo(StatusText.IMPORT_READ_FAILURE)
+        val logged = mockingDetails(logger).invocations.flatMap { invocation ->
+            invocation.arguments.filterIsInstance<Function0<*>>().map { it.invoke().toString() }
+        }
+        assertThat(logged).isEqualTo(listOf("Error reading settings file"))
+        assertThat(mockingDetails(logger).invocations.any { invocation ->
+            invocation.arguments.any { it is Throwable }
+        }).isFalse()
     }
 
     @Test
