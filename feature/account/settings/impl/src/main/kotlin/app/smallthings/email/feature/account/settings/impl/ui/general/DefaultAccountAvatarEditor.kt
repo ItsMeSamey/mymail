@@ -70,7 +70,7 @@ internal class DefaultAccountAvatarEditor(
             try {
                 picker.launch(arrayOf("image/jpeg", "image/png"))
             } catch (_: ActivityNotFoundException) {
-                session.finishImageSelection(null)
+                session.finishImageSelection(null, pickerUnavailable = true)
             }
             sheet?.bindDraft()
         }
@@ -204,23 +204,27 @@ internal class AvatarEditorSession : ViewModel() {
         if (requester !== draft || requester.saving || imageRequester != null) return false
         imageRequester = requester
         requester.awaitingImage = true
+        if (requester.error == AvatarImageError.PICKER_UNAVAILABLE) requester.error = null
         return true
     }
 
-    fun finishImageSelection(uri: Uri?) {
+    fun finishImageSelection(uri: Uri?, pickerUnavailable: Boolean = false) {
         val requester = imageRequester ?: return
         imageRequester = null
         requester.awaitingImage = false
-        if (requester === draft && uri != null) {
+        if (requester !== draft) return
+        if (pickerUnavailable) {
+            requester.error = AvatarImageError.PICKER_UNAVAILABLE
+        } else if (uri != null) {
             requester.selectedImage = uri
-            requester.saveFailed = false
+            requester.error = null
         }
     }
 
     fun commitImage(requester: AvatarEditorDraft.Image, save: ((Boolean) -> Unit) -> Unit) {
         if (requester !== draft || requester.saving) return
         requester.saving = true
-        requester.saveFailed = false
+        requester.error = null
         save { saved ->
             requester.saving = false
             if (requester === draft) {
@@ -228,13 +232,15 @@ internal class AvatarEditorSession : ViewModel() {
                     requested = null
                     draft = null
                 } else {
-                    requester.saveFailed = true
+                    requester.error = AvatarImageError.SAVE_FAILED
                 }
                 commitRevision.value++
             }
         }
     }
 }
+
+internal enum class AvatarImageError { PICKER_UNAVAILABLE, SAVE_FAILED }
 
 internal sealed class AvatarEditorDraft(val avatar: Avatar, val color: Int) {
     class Color(avatar: Avatar, color: Int) : AvatarEditorDraft(avatar, color) {
@@ -252,7 +258,7 @@ internal sealed class AvatarEditorDraft(val avatar: Avatar, val color: Int) {
         var selectedImage: Uri? = null
         var awaitingImage = false
         var saving = false
-        var saveFailed = false
+        var error: AvatarImageError? = null
     }
 
     fun toEvent(): Event? = when (this) {

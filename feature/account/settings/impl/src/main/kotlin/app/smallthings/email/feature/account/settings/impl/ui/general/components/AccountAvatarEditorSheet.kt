@@ -25,6 +25,7 @@ import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.account.avatar.ui.accountAvatarIconTint
 import app.smallthings.email.feature.account.settings.R
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.ValidateMonogramError
+import app.smallthings.email.feature.account.settings.impl.ui.general.AvatarImageError
 import app.smallthings.email.feature.account.settings.impl.ui.general.AvatarEditorDraft
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
@@ -263,7 +264,6 @@ internal class AccountAvatarEditorSheet(
             context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
             ui.textDensity, ui.fontResolver, ui.colors.error,
         ).apply {
-            setText(context.getString(R.string.account_settings_general_avatar_image_error))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         addEditor(error, LinearLayout.LayoutParams.MATCH_PARENT)
@@ -276,7 +276,13 @@ internal class AccountAvatarEditorSheet(
             )
             error.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
             error.animateTextColor(ui.colors.error)
-            error.visibility = if (draft.saveFailed) View.VISIBLE else View.GONE
+            val errorMessage = when (draft.error) {
+                AvatarImageError.PICKER_UNAVAILABLE -> R.string.account_settings_general_avatar_image_picker_unavailable
+                AvatarImageError.SAVE_FAILED -> R.string.account_settings_general_avatar_image_error
+                null -> null
+            }
+            if (errorMessage != null) error.setText(context.getString(errorMessage))
+            error.visibility = if (errorMessage != null) View.VISIBLE else View.GONE
         }
         disposeEditor = button::close
     }
