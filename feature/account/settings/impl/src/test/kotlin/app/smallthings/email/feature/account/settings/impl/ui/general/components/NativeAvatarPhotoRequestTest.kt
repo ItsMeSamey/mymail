@@ -1,0 +1,115 @@
+package app.smallthings.email.feature.account.settings.impl.ui.general.components
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.activity.ComponentActivity
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.avatar.Avatar
+import app.smallthings.email.feature.account.avatar.ui.AvatarColors
+import app.smallthings.email.feature.account.avatar.ui.AvatarSize
+import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
+import com.bumptech.glide.request.Request
+import com.bumptech.glide.request.target.DrawableImageViewTarget
+import java.io.File
+import kotlin.math.roundToInt
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class NativeAvatarPhotoRequestTest {
+    @Test
+    fun photoRequestStaysBoundAcrossTintAndRefreshesForSizeUriOrReattachment() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            // An absent local fixture keeps Glide's fallback visible before and after failure.
+            fun missingPhoto(name: String) = Uri.fromFile(File(activity.cacheDir, name)).toString()
+            val photo = Avatar.Image(AccountIdFactory.create(), missingPhoto("missing-avatar.png"))
+            val avatar = NativeAvatarView(activity)
+            fun bind(model: Avatar.Image, size: AvatarSize, tint: Int) {
+                avatar.bind(model, Color.BLACK, size, colors = AvatarColors(Color.WHITE, tint))
+            }
+
+            bind(photo, AvatarSize.MEDIUM, Color.RED)
+            val root = FrameLayout(activity).apply { addView(avatar) }
+            activity.setContentView(root)
+            controller.visible()
+
+            val circle = avatar.getChildAt(0) as ViewGroup
+            val image = circle.getChildAt(0) as ImageView
+            val target = DrawableImageViewTarget(image)
+            val density = activity.resources.displayMetrics.density
+            val medium = (48f * density).roundToInt()
+            val large = (64f * density).roundToInt()
+            val initial = requireNotNull(target.request)
+            assertEquals(medium to medium, requestSize(initial))
+            val fallback = requireNotNull(image.drawable)
+            assertTrue(Color.RED in palettePixels(fallback, medium))
+
+            bind(photo, AvatarSize.MEDIUM, Color.GREEN)
+            assertSame(initial, target.request)
+            assertSame(fallback, image.drawable)
+            assertTrue(Color.GREEN in palettePixels(fallback, medium))
+
+            bind(photo, AvatarSize.LARGE, Color.GREEN)
+            val resized = requireNotNull(target.request)
+            assertNotSame(initial, resized)
+            assertEquals(large to large, requestSize(resized))
+
+            val other = photo.copy(uri = missingPhoto("other-missing-avatar.png"))
+            bind(other, AvatarSize.LARGE, Color.GREEN)
+            val replaced = requireNotNull(target.request)
+            assertNotSame(resized, replaced)
+            assertEquals(large to large, requestSize(replaced))
+
+            root.removeView(avatar)
+            assertNull(target.request)
+            root.addView(avatar)
+            val reattached = requireNotNull(target.request)
+            assertNotSame(replaced, reattached)
+            assertEquals(large to large, requestSize(reattached))
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    // Inspect the actual Glide 4.16 SingleRequest held by the ViewTarget, before layout can supply a size.
+    private fun requestSize(request: Request): Pair<Int, Int> {
+        fun dimension(field: String): Int =
+            request.javaClass.getDeclaredField(field).apply { isAccessible = true }.getInt(request)
+        return dimension("overrideWidth") to dimension("overrideHeight")
+    }
+
+    private fun palettePixels(drawable: Drawable, diameter: Int): IntArray {
+        val original = Rect(drawable.bounds)
+        val bitmap = Bitmap.createBitmap(diameter, diameter, Bitmap.Config.ARGB_8888)
+        try {
+            drawable.setBounds(0, 0, diameter, diameter)
+            drawable.draw(Canvas(bitmap))
+            val pixels = IntArray(diameter * diameter)
+            bitmap.getPixels(pixels, 0, diameter, 0, 0, diameter, diameter)
+            return pixels
+        } finally {
+            drawable.bounds = original
+            bitmap.recycle()
+        }
+    }
+}

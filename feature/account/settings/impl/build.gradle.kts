@@ -18,6 +18,7 @@ dependencies {
     testImplementation(projects.core.android.testing)
     implementation(projects.core.ui.theme.api)
     testImplementation(libs.robolectric)
+    testImplementation(libs.glide)
     implementation(project(":native-ui"))
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity)
