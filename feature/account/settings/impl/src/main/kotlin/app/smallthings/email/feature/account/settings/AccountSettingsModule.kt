@@ -3,9 +3,11 @@ package app.smallthings.email.feature.account.settings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.AccountMailSyncScheduler
+import app.smallthings.email.core.android.account.LegacyAccountRepository
 import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigation
 import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
@@ -73,9 +75,10 @@ val featureAccountSettingsModule = module {
     }
 
     single {
+        val repository = get<LegacyAccountRepository>()
         val scheduler = lazy { get<AccountMailSyncScheduler>() }
         UpdateFetchingMailSettings(
-            repository = get(),
+            repository = repository,
             mailSyncScheduler = AccountMailSyncScheduler { account ->
                 withContext(Dispatchers.IO) {
                     val resolved = try {
@@ -87,7 +90,9 @@ val featureAccountSettingsModule = module {
                         if (cause is CancellationException) throw cause
                         throw error
                     }
-                    resolved.reconcile(account)
+                    // Account removal or a completed sync can race the first scheduler lookup.
+                    val latest = repository.observeById(account.id).firstOrNull() ?: return@withContext
+                    resolved.reconcile(latest)
                 }
             },
         )
