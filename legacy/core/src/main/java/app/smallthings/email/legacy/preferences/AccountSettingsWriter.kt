@@ -289,7 +289,7 @@ internal class AccountSettingsWriter(
                 if (!isPublished) avatarImageRepository.discard(accountId, stagedUri)
             } catch (error: Exception) {
                 // An unreadable commit result must not cause deletion of a possibly published image.
-                logger.error(tag = TAG, throwable = error) { "Unable to discard unpublished imported avatar image." }
+                logger.error(TAG) { "Unable to discard unpublished imported avatar image." }
             }
         }
     }
@@ -310,7 +310,7 @@ internal class AccountSettingsWriter(
                 val newUri = avatarImageRepository.update(accountId, tempUri.toKmpUri())
                 newUri.toString()
             } catch (e: IOException) {
-                logger.error(tag = TAG, throwable = e) { "Failed to decode avatar image." }
+                logger.error(TAG) { "Failed to decode avatar image." }
                 null
             } finally {
                 tempFile.delete()

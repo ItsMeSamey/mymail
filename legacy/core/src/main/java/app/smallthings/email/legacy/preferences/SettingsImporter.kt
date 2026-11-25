@@ -102,11 +102,11 @@ class SettingsImporter internal constructor(
                     val importResult = importAccount(contents.contentVersion, account, privacyDefaults)
                     importedAccounts.add(importResult)
                 } catch (e: InvalidSettingValueException) {
-                    Log.e(TAG, e, "Encountered invalid setting while importing account \"%s\"", account.name)
+                    Log.e(TAG, "A backup account has invalid settings")
 
                     erroneousAccounts.add(AccountDescription(account.name!!, account.uuid))
                 } catch (e: Exception) {
-                    Log.e(TAG, e, "Exception while importing account \"%s\"", account.name)
+                    Log.e(TAG, "A backup account could not be imported")
 
                     erroneousAccounts.add(AccountDescription(account.name!!, account.uuid))
                 }
@@ -136,7 +136,7 @@ class SettingsImporter internal constructor(
         val accountUuids = contents.accounts.mapCollectionToSet { it.uuid }
         for (importAccountUuid in importAccountUuids) {
             if (importAccountUuid !in accountUuids) {
-                Log.w(TAG, "Was asked to import account %s. But this account wasn't found.", importAccountUuid)
+                Log.w(TAG, "A selected account was not found in the backup")
             }
         }
 
@@ -155,7 +155,7 @@ class SettingsImporter internal constructor(
 
             generalSettingsWriter.write(currentSettings)
         } catch (e: Exception) {
-            Log.e(TAG, e, "Exception while importing general settings")
+            Log.e(TAG, "General settings could not be imported")
             false
         }
     }

@@ -32,12 +32,7 @@ internal class GeneralSettingsWriter(
         val changes = stringSettings.mapKeys { (key, _) -> globalSettingStorageKey(key) } + policy
         val importedDisplay = DisplayCoreSettingKey.entries.filterTo(mutableSetOf()) { it.value in stringSettings }
         for ((key, value) in changes) {
-            editor.putStringWithLogging(
-                key,
-                value,
-                generalSettingsManager.getConfig().debugging.isDebugLoggingEnabled,
-                generalSettingsManager.getConfig().debugging.isSensitiveLoggingEnabled,
-            )
+            editor.putString(key, value)
         }
 
         // The legacy asynchronous writer snapshots and commits under this same manager monitor.

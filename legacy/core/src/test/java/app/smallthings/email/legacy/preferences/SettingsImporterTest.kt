@@ -18,6 +18,7 @@ import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
+import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.account.storageBackedImportAccountModule
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -35,7 +36,9 @@ import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.mail.folder.api.data.repository.FolderQueryRepository
 import org.junit.Before
 import org.junit.Test
+import net.thunderbird.components.core.logging.Logger
 import org.koin.core.context.loadKoinModules
+import org.mockito.Mockito.mockingDetails
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -60,6 +63,51 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
             generalSettingsWriter = get(),
             unifiedInboxConfigurator = unifiedInboxConfigurator,
         )
+    }
+
+    @Test
+    fun importDiagnosticsExcludePrivateXmlData() = runTest {
+        val accountUuid = UUID.randomUUID().toString()
+        val privateAccountName = "synthetic-private-account"
+        val privateDuplicateValue = "synthetic-private-duplicate"
+        val privateInvalidValue = "synthetic-private-invalid"
+        val invalidUuid = "synthetic-private-invalid-uuid"
+        val input = """
+            <k9settings format="1" version="${Settings.VERSION}">
+              <global>
+                <value key="confirmDelete">false</value>
+                <value key="confirmDelete">$privateDuplicateValue</value>
+                <value key="confirmSpam">$privateInvalidValue</value>
+              </global>
+              <accounts>
+                <account uuid="$accountUuid"><name>$privateAccountName</name></account>
+                <account uuid="$invalidUuid"><name>Ignored</name></account>
+              </accounts>
+            </k9settings>
+        """.trimIndent().byteInputStream()
+        val logger = mock<Logger>()
+        val previousLogger = Log.logger
+        val results = try {
+            Log.logger = logger
+            settingsImporter.importSettings(input, globalSettings = true, accountUuids = listOf(accountUuid))
+        } finally {
+            Log.logger = previousLogger
+        }
+
+        assertThat(results.globalSettings).isTrue()
+        assertThat(results.importedAccounts).isEmpty()
+        assertThat(results.erroneousAccounts.single().name).isEqualTo(privateAccountName)
+        val arguments = mockingDetails(logger).invocations
+            .filter { it.arguments.firstOrNull() in setOf("Settings", "SettingsFileParser", "SettingsImporter") }
+            .flatMap { it.arguments.toList() }
+        assertThat(arguments.any { it is Throwable }).isFalse()
+        val messages = arguments.filterIsInstance<Function0<*>>().map { it.invoke().toString() }
+        assertThat(messages.any { it.contains("Ignoring duplicate backup setting") }).isTrue()
+        assertThat(messages.any { it.contains("has an invalid value") }).isTrue()
+        assertThat(messages.any { it.contains("A backup account has invalid settings") }).isTrue()
+        for (marker in listOf(privateAccountName, privateDuplicateValue, privateInvalidValue, invalidUuid, accountUuid)) {
+            assertThat(messages.any { marker in it }).isFalse()
+        }
     }
 
     @Test

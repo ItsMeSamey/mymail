@@ -130,7 +130,7 @@ private class XmlSettingsParser(
                         val value = readText()
 
                         if (settings.containsKey(key)) {
-                            Log.w(TAG, "Already read key \"%s\". Ignoring value \"%s\"", key, value)
+                            Log.w(TAG, "Ignoring duplicate backup setting")
                         } else {
                             settings[key] = value
                         }
@@ -157,7 +157,7 @@ private class XmlSettingsParser(
                         if (account == null) {
                             // Do nothing - readAccount() already logged a message
                         } else if (accounts.any { it.uuid == account.uuid }) {
-                            Log.w(TAG, "Duplicate account entries with UUID %s. Ignoring!", account.uuid)
+                            Log.w(TAG, "Ignoring duplicate backup account")
                         } else {
                             accounts.add(account)
                         }
@@ -233,7 +233,7 @@ private class XmlSettingsParser(
         try {
             UUID.fromString(uuid)
         } catch (e: IllegalArgumentException) {
-            Log.w(TAG, e, "Invalid account UUID: %s", uuid)
+            Log.w(TAG, "Ignoring backup account with an invalid UUID")
             return null
         }
 
@@ -412,7 +412,7 @@ private class XmlSettingsParser(
     }
 
     private fun skipElement() {
-        Log.d(TAG, "Skipping element '%s'", pullParser.name)
+        Log.d(TAG, "Skipping an unsupported backup element")
         readElement { /* Do nothing */ }
     }
 
