@@ -68,7 +68,7 @@ public class AttachmentInfoLoader  extends AsyncTaskLoader<Attachment> {
                 try {
                     if (metadataCursor.moveToFirst()) {
                         name = metadataCursor.getString(0);
-                        size = metadataCursor.getInt(1);
+                        if (!metadataCursor.isNull(1)) size = metadataCursor.getLong(1);
                     }
                 } finally {
                     metadataCursor.close();
@@ -80,7 +80,7 @@ public class AttachmentInfoLoader  extends AsyncTaskLoader<Attachment> {
             }
 
             String usableContentType = contentResolver.getType(uri);
-            if (usableContentType == null && contentType != null && contentType.indexOf('*') != -1) {
+            if (usableContentType == null && contentType != null && !contentType.isEmpty() && contentType.indexOf('*') == -1) {
                 usableContentType = contentType;
             }
 
@@ -97,8 +97,6 @@ public class AttachmentInfoLoader  extends AsyncTaskLoader<Attachment> {
                 if (uriString.startsWith("file://")) {
                     File f = new File(uriString.substring("file://".length()));
                     size = f.length();
-                } else {
-                    Log.v(TAG, "Not a file: %s", uriString);
                 }
             } else {
                 Log.v(TAG, "old attachment.size: %d", size);
