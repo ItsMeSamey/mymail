@@ -2,7 +2,9 @@ package app.smallthings.email.compat.html.cleaner
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,6 +118,174 @@ class ReaderHtmlCacheTest {
         val failed = runCatching { cache.render(owner, "other", policy, false) { error("temporary") } }
         assertTrue(failed.exceptionOrNull() is IllegalStateException)
         assertEquals("retry", cache.render(owner, "other", policy, false) { "retry" })
+    }
+
+    @Test fun preparationUsesExactReaderSourceAndAuthoredPolicy() {
+        val html = "<p>Body<script>alert(1)</script></p>"
+        val head = object : HtmlHeadPrefixProvider {
+            override val headHtml = "<style>.message {}</style>"
+            override val headPrefixHtml = "<style>.generatedonly {}</style>"
+        }
+        val processor = HtmlProcessor(setOf("reader"), head)
+        val cache = ReaderHtmlCache()
+        val owner = checkNotNull(cache.message("A", 1, 1, "m"))
+        processor.prepareReaderHtml(html, owner) { true }
+
+        val expected = processor.processForDisplay(html)
+        val display = policy.copy(head = head.headHtml, generatedPrefix = head.headPrefixHtml)
+        val prepared = cache.render(owner, html, display, false) {
+            error("Expected the exact authored reader to be prepared")
+        }
+        assertEquals(expected, prepared)
+        assertFalse(prepared.contains("generatedonly"))
+        assertFalse(prepared.contains("<script"))
+        assertEquals("fresh source", cache.render(owner, "$html<p>New</p>", display, false) { "fresh source" })
+        assertTrue(processor.processForDisplay(html, true, owner).contains("generatedonly"))
+    }
+
+    @Test fun preparationDeclinesStaleForeignCanceledOversizedAndMismatchedRequests() {
+        val cache = ReaderHtmlCache(maxEntries = 1, maxBytes = 1400)
+        val previous = checkNotNull(cache.message("A", 1, 1, "m"))
+        cache.removeAccount("A")
+        val owner = checkNotNull(cache.message("A", 1, 1, "m"))
+        val foreign = checkNotNull(ReaderHtmlCache().message("A", 1, 1, "m"))
+        val authoritative = cache.render(owner, "body", policy, false) { "cached body" }
+        val mismatch = policy.copy(head = "<style>.different {}</style>")
+        val oversizedPolicy = policy.copy(head = "a".repeat(400))
+
+        cache.prepare(previous, "old owner", policy, { true }) { error("stale") }
+        cache.prepare(foreign, "foreign owner", policy, { true }) { error("foreign") }
+        cache.prepare(owner, "new", policy, { false }) { error("canceled") }
+        cache.prepare(owner, "a".repeat(ReaderHtmlCache.MAX_INPUT_CHARS + 1), policy, { true }) { error("large input") }
+        cache.prepare(owner, "new", oversizedPolicy, { true }) { error("large policy") }
+        cache.prepare(owner, "new", mismatch, { true }) { error("policy changed") }
+        cache.prepare(owner, "body", policy, { true }) { error("already prepared") }
+        cache.prepare(owner, "large result", policy, { true }) { "a".repeat(1000) }
+
+        assertSame(authoritative, cache.render(owner, "body", policy, false) { error("evicted authoritative document") })
+        assertEquals("ordinary result", cache.render(owner, "large result", policy, false) { "ordinary result" })
+    }
+
+    @Test fun canceledOrRetiredPreparationCannotPublish() {
+        val cache = ReaderHtmlCache()
+        val owner = checkNotNull(cache.message("A", 1, 1, "m"))
+        val eligible = AtomicBoolean(true)
+        cache.prepare(owner, "canceled", policy, eligible::get) {
+            eligible.set(false)
+            "obsolete canceled result"
+        }
+        assertEquals("fresh result", cache.render(owner, "canceled", policy, false) { "fresh result" })
+
+        cache.prepare(owner, "retired", policy, { true }) {
+            cache.removeAccount("A")
+            "obsolete retired result"
+        }
+        val replacement = checkNotNull(cache.message("A", 1, 1, "m"))
+        assertEquals("replacement", cache.render(replacement, "retired", policy, false) { "replacement" })
+
+        val newerPolicy = policy.copy(head = "<style>.newer {}</style>")
+        cache.prepare(replacement, "policy changed", policy, { true }) {
+            cache.render(replacement, "newer document", newerPolicy, false) { "newer cached result" }
+            "obsolete policy result"
+        }
+        assertEquals("newer cached result", cache.render(replacement, "newer document", newerPolicy, false) {
+            error("evicted newer policy")
+        })
+        assertEquals("newer render", cache.render(replacement, "policy changed", newerPolicy, false) { "newer render" })
+    }
+
+    @Test fun selectedReaderCanShareColdPreparationAfterItsSpeculativeLeaseIsCanceled() {
+        val cache = ReaderHtmlCache(maxEntries = 1)
+        val owner = checkNotNull(cache.message("A", 1, 1, "m"))
+        val worker = Executors.newSingleThreadExecutor()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val eligible = AtomicBoolean(true)
+        val speculative = worker.submit {
+            cache.prepare(owner, "body", policy, eligible::get) {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                "shared result"
+            }
+        }
+        val selected = FutureTask {
+            cache.render(owner, "body", policy, false) { error("Selected reader should share the exact preparation") }
+        }
+        val selectedThread = Thread(selected)
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            cache.prepare(owner, "body", policy, { true }) { error("duplicate preparation") }
+            cache.prepare(owner, "other", policy, { true }) { error("exceeded preparation capacity") }
+
+            selectedThread.start()
+            awaitSharedTask(selectedThread, selected)
+            eligible.set(false)
+            release.countDown()
+            speculative.get(5, TimeUnit.SECONDS)
+            assertEquals("shared result", selected.get(5, TimeUnit.SECONDS))
+            assertEquals("shared result", cache.render(owner, "body", policy, false) { error("lost selected result") })
+        } finally {
+            release.countDown()
+            worker.shutdownNow()
+            selectedThread.join(5000)
+        }
+    }
+
+    @Test fun canceledPreparationReleasesSlotAfterSelectedWaiterIsInterrupted() {
+        val cache = ReaderHtmlCache(maxEntries = 1)
+        val owner = checkNotNull(cache.message("A", 1, 1, "m"))
+        val worker = Executors.newSingleThreadExecutor()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val eligible = AtomicBoolean(true)
+        val speculative = worker.submit {
+            cache.prepare(owner, "body", policy, eligible::get) {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                "obsolete result"
+            }
+        }
+        val selected = FutureTask {
+            cache.render(owner, "body", policy, false) { error("Expected to join the shared task") }
+        }
+        val selectedThread = Thread(selected)
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            selectedThread.start()
+            awaitSharedTask(selectedThread, selected)
+            selectedThread.interrupt()
+            val interruption = runCatching { selected.get(5, TimeUnit.SECONDS) }.exceptionOrNull()
+            assertTrue(interruption?.cause is InterruptedException)
+            eligible.set(false)
+            release.countDown()
+            speculative.get(5, TimeUnit.SECONDS)
+            cache.prepare(owner, "another", policy, { true }) { "prepared again" }
+            assertEquals("prepared again", cache.render(owner, "another", policy, false) { error("preparation slot leaked") })
+            assertEquals("ordinary fresh result", cache.render(owner, "body", policy, false) { "ordinary fresh result" })
+        } finally {
+            release.countDown()
+            worker.shutdownNow()
+            selectedThread.join(5000)
+        }
+    }
+
+    @Test fun failedPreparationReleasesSlotForAnotherAttempt() {
+        val cache = ReaderHtmlCache(maxEntries = 1)
+        val owner = checkNotNull(cache.message("A", 1, 1, "m"))
+        val failure = runCatching {
+            cache.prepare(owner, "body", policy, { true }) { error("temporary") }
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        cache.prepare(owner, "body", policy, { true }) { "retried" }
+        assertEquals("retried", cache.render(owner, "body", policy, false) { error("failed preparation leaked") })
+    }
+
+    private fun awaitSharedTask(thread: Thread, selected: FutureTask<String>) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (thread.state != Thread.State.WAITING && !selected.isDone && System.nanoTime() < deadline) {
+            Thread.yield()
+        }
+        assertEquals(Thread.State.WAITING, thread.state)
     }
 
     @Test fun readerUsesSameSanitizerAndKeepsGeneratedPrefixSeparate() {

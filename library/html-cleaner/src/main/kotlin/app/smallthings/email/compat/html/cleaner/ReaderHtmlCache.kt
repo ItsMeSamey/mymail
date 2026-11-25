@@ -12,8 +12,21 @@ class ReaderHtmlCache internal constructor(
     private data class Identity(val account: String, val folder: Long, val id: Long, val uid: String)
     private data class Key(val identity: Identity, val digest: String, val generated: Boolean)
     private data class Entry(val html: String, val bytes: Long)
+    private class Preparation(val display: HtmlDisplayPolicy, render: () -> String) {
+        val task = FutureTask { render() }
+        // The cache monitor protects both participant counts.
+        var speculationActive = false
+        var authoritativeUsers = 0
+
+        fun awaitResult(): String = try {
+            task.get()
+        } catch (failure: ExecutionException) {
+            throw failure.cause ?: failure
+        }
+    }
+
     private val entries = LinkedHashMap<Key, Entry>(16, .75f, true)
-    private val preparing = mutableMapOf<Key, FutureTask<String>>()
+    private val preparing = mutableMapOf<Key, Preparation>()
     private var policy: HtmlDisplayPolicy? = null
     private var bytes = 0L
     private var generation = 0L
@@ -51,43 +64,107 @@ class ReaderHtmlCache internal constructor(
             }
             return render()
         }
-        val key = Key(Identity(owner.account, owner.folder, owner.id, owner.uid), contentDigest(input), generated)
-        val task = synchronized(this) {
+        val key = contentKey(owner, input, generated)
+        val preparation = synchronized(this) {
             if (generation != owner.generation) return@synchronized null
             if (policy != display) {
+                val coldPreparation = preparing[key]?.takeIf { policy == null && it.display == display }
                 discardDocuments()
                 policy = display
+                if (coldPreparation != null) preparing[key] = coldPreparation
             }
             entries[key]?.let { return it.html }
-            preparing[key] ?: if (preparing.size >= maxEntries) null else FutureTask { render() }.also { preparing[key] = it }
+            val selected = preparing[key] ?: startPreparation(key, display, render) ?: return@synchronized null
+            selected.authoritativeUsers++
+            selected
         } ?: return render()
         // Only the first worker runs the sanitizer. A selected message can take a task ahead of speculation.
-        task.run()
         try {
-            val html = task.get()
+            preparation.task.run()
+            val html = preparation.awaitResult()
             synchronized(this) {
-                if (preparing[key] === task) {
-                    preparing.remove(key)
-                    val weight = 256L + 2L * (html.length.toLong() + owner.account.length + owner.uid.length + key.digest.length)
-                    val documentBudget = maxBytes - 2L * display.characters
-                    if (weight <= documentBudget) {
-                        entries[key] = Entry(html, weight)
-                        bytes += weight
-                        while (entries.size > maxEntries || bytes > documentBudget) {
-                            val eldest = entries.entries.iterator()
-                            bytes -= eldest.next().value.bytes
-                            eldest.remove()
-                        }
-                    }
-                }
+                if (preparing[key] === preparation) storeDocument(key, display, html)
             }
             return html
-        } catch (failure: ExecutionException) {
-            throw failure.cause ?: failure
         } finally {
-            if (task.isDone) synchronized(this) {
-                if (preparing[key] === task) preparing.remove(key)
+            synchronized(this) {
+                preparation.authoritativeUsers--
+                releasePreparationIfUnused(key, preparation)
             }
+        }
+    }
+
+    internal fun prepare(
+        owner: Message,
+        input: String,
+        display: HtmlDisplayPolicy,
+        isStillEligible: () -> Boolean,
+        render: () -> String,
+    ) {
+        if (input.length > MAX_INPUT_CHARS || display.characters > maxBytes / 4) return
+        synchronized(this) {
+            if (!canPrepare(owner, display, isStillEligible) || preparing.size >= maxEntries) return
+        }
+        val key = contentKey(owner, input, generated = false)
+        val preparation = synchronized(this) {
+            if (!canPrepare(owner, display, isStillEligible) || entries.containsKey(key) || preparing.containsKey(key)) {
+                return
+            }
+            startPreparation(key, display, render)?.also { it.speculationActive = true }
+        } ?: return
+
+        try {
+            synchronized(this) {
+                if (preparing[key] !== preparation || !canPrepare(owner, display, isStillEligible)) return
+            }
+            preparation.task.run()
+            // A selected reader may already be running this task. Speculation does not wait for it.
+            if (!preparation.task.isDone) return
+            val html = preparation.awaitResult()
+            synchronized(this) {
+                if (preparing[key] === preparation && canPrepare(owner, display, isStillEligible)) {
+                    storeDocument(key, display, html)
+                }
+            }
+        } finally {
+            synchronized(this) {
+                preparation.speculationActive = false
+                releasePreparationIfUnused(key, preparation)
+            }
+        }
+    }
+
+    private fun canPrepare(owner: Message, display: HtmlDisplayPolicy, isStillEligible: () -> Boolean): Boolean =
+        owner.cache === this && owner.generation == generation && (policy == null || policy == display) && isStillEligible()
+
+    private fun contentKey(owner: Message, input: String, generated: Boolean): Key =
+        Key(Identity(owner.account, owner.folder, owner.id, owner.uid), contentDigest(input), generated)
+
+    private fun startPreparation(key: Key, display: HtmlDisplayPolicy, render: () -> String): Preparation? =
+        if (preparing.size >= maxEntries) null else Preparation(display, render).also { preparing[key] = it }
+
+    private fun releasePreparationIfUnused(key: Key, preparation: Preparation) {
+        if (!preparation.speculationActive && preparation.authoritativeUsers == 0 && preparing[key] === preparation) {
+            preparing.remove(key)
+        }
+    }
+
+    private fun storeDocument(key: Key, display: HtmlDisplayPolicy, html: String) {
+        preparing.remove(key)
+        val weight = 256L + 2L * (html.length.toLong() + key.identity.account.length + key.identity.uid.length + key.digest.length)
+        val documentBudget = maxBytes - 2L * display.characters
+        if (weight > documentBudget) return
+        if (policy == null) {
+            // A speculative render can establish the first policy only when storing a document.
+            policy = display
+            preparing.entries.removeAll { it.value.display != display }
+        }
+        entries[key] = Entry(html, weight)
+        bytes += weight
+        while (entries.size > maxEntries || bytes > documentBudget) {
+            val eldest = entries.entries.iterator()
+            bytes -= eldest.next().value.bytes
+            eldest.remove()
         }
     }
 
@@ -146,6 +223,6 @@ class ReaderHtmlCache internal constructor(
     companion object {
         @JvmField val shared = ReaderHtmlCache()
         private const val HEX = "0123456789abcdef"
-        private const val MAX_INPUT_CHARS = 256 * 1024
+        const val MAX_INPUT_CHARS = 256 * 1024
     }
 }
