@@ -182,24 +182,30 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
             check(row.contains(x.toInt(), y.toInt()) && view.contains(x.toInt(), y.toInt()))
             return (x - screen.left) to (y - screen.top)
         }
-        val point = await("settled lower overflow over the clipped option") { cue() }
-        val token = capture.onMain { checkNotNull(decor.windowToken) }
-        val down = SystemClock.uptimeMillis()
-        fun dispatch(action: Int) = capture.onMain {
-            guard()
-            check(decor.windowToken === token)
-            if (action == MotionEvent.ACTION_DOWN) check(cue() == point && readValue() == 25)
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, point.first, point.second, 0)
-            try {
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                check(decor.dispatchTouchEvent(event))
-            } finally {
-                event.recycle()
+        fun tap(point: Pair<Float, Float>, verifyTarget: (Int) -> Unit) {
+            val token = capture.onMain { guard(); checkNotNull(decor.windowToken) }
+            val down = SystemClock.uptimeMillis()
+            fun dispatch(action: Int) = capture.onMain {
+                guard()
+                check(decor.windowToken === token)
+                verifyTarget(action)
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, point.first, point.second, 0)
+                try {
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
+                    check(decor.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
             }
+            dispatch(MotionEvent.ACTION_DOWN)
+            SystemClock.sleep(32)
+            dispatch(MotionEvent.ACTION_UP)
         }
-        dispatch(MotionEvent.ACTION_DOWN)
-        SystemClock.sleep(32)
-        dispatch(MotionEvent.ACTION_UP)
+
+        val point = await("settled lower overflow over the clipped option") { cue() }
+        tap(point) { action ->
+            if (action == MotionEvent.ACTION_DOWN) check(cue() == point && readValue() == 25)
+        }
 
         val settled = await("overflow tap outcome") {
             val saved = readValue()
@@ -224,9 +230,46 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         check(saved == 25 && paneOpen && full) { "Overflow tap changed the choice or failed to reveal the clipped option: $settled (last saved=$saved)" }
         cancel(menu)
         check(capture.onMain(readValue) == 25)
-        val (reopened, _) = open(label)
+        val (reopened, reopenedSlot) = open(label)
         check(capture.onMain { name(checkNotNull(selected(reopened))) == original && readValue() == 25 })
-        cancel(reopened)
+        check(browse(reopened, reopenedSlot, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == next)
+
+        fun fullOption(): NativeDropdown<*>? {
+            if (pane(label) !== reopened || reopened.windowToken !== decor.windowToken) return null
+            val visible = Rect().also(decor::getWindowVisibleDisplayFrame)
+            if (!visible.intersect(bounds(decor)) || !visible.intersect(bounds(wheel(reopened)))) return null
+            return rowAt(reopened, reopenedSlot)?.takeIf { option ->
+                option.windowToken === decor.windowToken && !option.isSelected &&
+                    name(option) == next && visible.contains(bounds(option))
+            }
+        }
+
+        val option = await("fully visible uncommitted option " + next) { fullOption() }
+        val optionPoint = capture.onMain {
+            val screen = bounds(decor)
+            val row = bounds(option)
+            (row.exactCenterX() - screen.left) to (row.exactCenterY() - screen.top)
+        }
+        var readyAtRelease = false
+        tap(optionPoint) { action ->
+            val ready = fullOption() === option && readValue() == 25
+            if (action == MotionEvent.ACTION_DOWN) check(ready)
+            else readyAtRelease = ready
+        }
+        check(readyAtRelease) { "Choice changed before the touchscreen release" }
+        await("touch committed the revealed option and closed the wheel") {
+            true.takeIf { !reopened.isAttachedToWindow && decor.hasWindowFocus() && readValue() == 50 }
+        }
+
+        val (confirmed, confirmedSlot) = open(label)
+        check(capture.onMain { name(checkNotNull(selected(confirmed))) == next && readValue() == 50 })
+        restoreOriginal(confirmed, confirmedSlot, original)
+        await("restored the original saved option") {
+            true.takeIf { !confirmed.isAttachedToWindow && decor.hasWindowFocus() && readValue() == 25 }
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+            putString("dropdownOptionTap", "fullyVisible=true committed=50 reopened=50 restored=25")
+        })
     }
 
     /** The optional oracle reads the actual isolated durable setting (or renderer model). */
