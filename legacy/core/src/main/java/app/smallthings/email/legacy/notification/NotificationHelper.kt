@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.notification
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -85,13 +86,8 @@ internal class NotificationHelper(
             ChannelType.MESSAGES,
             account.messagesNotificationChannelVersion,
         )
-        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_CHANNEL_ID, messagesNotificationChannelId)
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        }
-
         val notificationSettingsPendingIntent =
-            PendingIntentCompat.getActivity(context, account.accountNumber, intent, 0, false)
+            channelSettingsPendingIntent(context, account.accountNumber, messagesNotificationChannelId)
 
         val notification =
             createNotificationBuilder(accountId, ChannelType.MISCELLANEOUS, account.messagesNotificationChannelVersion)
@@ -124,6 +120,15 @@ internal class NotificationHelper(
 
         internal const val NOTIFICATION_LED_FAILURE_COLOR = 0xFFFF0000L.toInt()
     }
+}
+
+@RequiresApi(Build.VERSION_CODES.O)
+internal fun channelSettingsPendingIntent(context: Context, accountNumber: Int, channelId: String): PendingIntent? {
+    val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    return PendingIntentCompat.getActivity(context, accountNumber, intent, PendingIntent.FLAG_UPDATE_CURRENT, false)
 }
 
 internal fun NotificationCompat.Builder.setErrorAppearance(): NotificationCompat.Builder =
