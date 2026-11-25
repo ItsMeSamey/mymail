@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:android="http://schemas.android.com/apk/res/android">
-    <style name="Theme.Email.Startup" parent="Theme2.Main.Startup" />
+<resources xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <color name="email_startup_background">@color/native_default_light_background</color>
+
+    <style name="Theme.Email.Startup" parent="Theme2.Main.Startup">
+        <item name="android:colorBackground">@color/email_startup_background</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/email_startup_background</item>
+    </style>
 
     <style name="Theme.Email.Light" parent="Theme2.Email.Light">
         <!-- Email supplies a light palette even when the system uses dark mode. -->
