@@ -2,6 +2,7 @@ package app.smallthings.email.visual
 
 import android.app.Activity
 import android.app.Application
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -14,7 +15,9 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.legacy.ui.R
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -24,7 +27,23 @@ internal class PerfWindowFrames(private val capture: WindowCapture) : Applicatio
     private val app = instrumentation.targetContext.applicationContext as Application
     private val worker = HandlerThread("email-test-frame-metrics").apply { start() }
     private val handler = Handler(worker.looper)
-    private data class Frame(val window: String, val vsync: Long, val total: Long, val deadline: Long, val dropped: Int)
+    private data class Frame(
+        val window: String, val windowNumber: Int, val vsync: Long, val total: Long, val deadline: Long,
+        val dropped: Int, val phases: LongArray?,
+    )
+    private data class ActivityMark(val windowNumber: Int, val activity: String, val phase: String, val at: Long)
+    private val windowNumbers = IdentityHashMap<Window, Int>()
+    private val activityMarks = mutableListOf<ActivityMark>()
+    @Volatile private var recordingSettingsOpening = false
+
+    // Called only before settings-launch and each account-open, outside the measured interval.
+    fun beginSettingsOpening() {
+        check(!recordingSettingsOpening)
+        recordingSettingsOpening = true
+    }
+
+    // Main thread. The number distinguishes separate Window instances with the same label.
+    private fun windowNumber(window: Window): Int = windowNumbers.getOrPut(window) { windowNumbers.size + 1 }
     private data class Binding(val window: Window, val listener: Window.OnFrameMetricsAvailableListener, val draw: ViewTreeObserver.OnPreDrawListener)
     private data class Pose(val at: Long, val translated: Boolean, val translucent: Boolean, val legacyAnimation: Boolean, val x: Float)
     private val frames = mutableListOf<Frame>()
@@ -52,9 +71,15 @@ internal class PerfWindowFrames(private val capture: WindowCapture) : Applicatio
             return
         }
         check(decor.display?.displayId?.let { it > 0 } == true)
+        val number = windowNumber(window)
         val listener = Window.OnFrameMetricsAvailableListener { _, metric, lost ->
-            val frame = Frame(label, metric.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),
-                metric.getMetric(FrameMetrics.TOTAL_DURATION), metric.getMetric(FrameMetrics.DEADLINE), lost)
+            // FrameMetrics is reused by the framework. Copy this frame's stages before returning.
+            val phases = if (recordingSettingsOpening) LongArray(framePhases.size) { index ->
+                val id = framePhases[index].second
+                if (id == FrameMetrics.GPU_DURATION && Build.VERSION.SDK_INT < 31) -1L else metric.getMetric(id)
+            } else null
+            val frame = Frame(label, number, metric.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),
+                metric.getMetric(FrameMetrics.TOTAL_DURATION), metric.getMetric(FrameMetrics.DEADLINE), lost, phases)
             synchronized(frames) { frames.add(frame) }
         }
         val draw = ViewTreeObserver.OnPreDrawListener {
@@ -78,6 +103,21 @@ internal class PerfWindowFrames(private val capture: WindowCapture) : Applicatio
         check(activity.applicationInfo.uid == Process.myUid() && activity.display?.displayId?.let { it > 0 } == true)
         attach(activity.window, activity.javaClass.simpleName)
     }
+    // API 29+ platform callbacks bracket the Activity lifecycle dispatch, including other observers.
+    private fun mark(activity: Activity, phase: String) {
+        if (recordingSettingsOpening) {
+            val at = System.nanoTime()
+            activityMarks += ActivityMark(windowNumber(activity.window), activity.javaClass.simpleName, phase, at)
+        }
+    }
+
+    override fun onActivityPreCreated(activity: Activity, state: Bundle?) = mark(activity, "preCreate")
+    override fun onActivityPostCreated(activity: Activity, state: Bundle?) = mark(activity, "postCreate")
+    override fun onActivityPreStarted(activity: Activity) = mark(activity, "preStart")
+    override fun onActivityPostStarted(activity: Activity) = mark(activity, "postStart")
+    override fun onActivityPreResumed(activity: Activity) = mark(activity, "preResume")
+    override fun onActivityPostResumed(activity: Activity) = mark(activity, "postResume")
+
     override fun onActivityStarted(activity: Activity) = Unit
     override fun onActivityResumed(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
@@ -93,7 +133,15 @@ internal class PerfWindowFrames(private val capture: WindowCapture) : Applicatio
         handler.post { fence.countDown() }
         check(fence.await(2, TimeUnit.SECONDS))
         val selected = synchronized(frames) { frames.filter { it.vsync in start..end && it.total > 0 }.sortedBy { it.vsync } }
-        val drawn = capture.onMain { poses.filter { it.at in start..end } }
+        val opening = recordingSettingsOpening
+        val (drawn, marks) = capture.onMain {
+            val marks = if (opening) activityMarks.filter { it.at in start..end } else emptyList()
+            if (opening) {
+                recordingSettingsOpening = false
+                activityMarks.clear()
+            }
+            poses.filter { it.at in start..end } to marks
+        }
         fun ms(nanos: Long) = nanos / 1_000_000.0
         val json = JSONObject().put("route", route).put("pass", pass).put("pid", Process.myPid())
             .put("readyMs", ms(ready - start)).put("endMs", ms(end - start))
@@ -110,7 +158,40 @@ internal class PerfWindowFrames(private val capture: WindowCapture) : Applicatio
             json.put("firstCompletedFrameMs", ms(selected.minOf { it.vsync + it.total } - start))
         }
         stages.forEach { (name, time) -> if (time >= start) json.put(name, ms(time - start)) }
+        if (opening) json.put("settingsOpening", settingsOpening(selected, marks, start))
         instrumentation.sendStatus(0, Bundle().apply { putString("emailRoutePerf", json.toString()) })
+    }
+
+    private fun settingsOpening(selected: List<Frame>, marks: List<ActivityMark>, start: Long): JSONObject {
+        fun ms(nanos: Long) = nanos / 1_000_000.0
+        fun frameDetails(frame: Frame): JSONObject {
+            val result = JSONObject().put("intendedVsyncMs", ms(frame.vsync - start))
+                .put("completedEstimateMs", ms(frame.vsync + frame.total - start))
+                .put("totalMs", ms(frame.total))
+                .put("deadlineMs", if (frame.deadline > 0) ms(frame.deadline) else JSONObject.NULL)
+            framePhases.forEachIndexed { index, (name, _) ->
+                val duration = frame.phases?.get(index) ?: -1L
+                result.put(name, if (duration >= 0) ms(duration) else JSONObject.NULL)
+            }
+            return result
+        }
+        val windows = JSONArray()
+        for ((number, frames) in selected.groupBy { it.windowNumber }) {
+            windows.put(JSONObject().put("windowNumber", number).put("window", frames.first().window)
+                .put("frames", frames.size).put("reportedDrops", frames.sumOf { it.dropped })
+                .put("framesOverDeadline", frames.count { it.deadline > 0 && it.total > it.deadline })
+                .put("framesWithDeadline", frames.count { it.deadline > 0 })
+                .put("firstIntendedVsyncMs", ms(frames.minOf { it.vsync } - start))
+                .put("firstCompleted", frameDetails(frames.minBy { it.vsync + it.total }))
+                .put("longest", frameDetails(frames.maxBy { it.total })))
+        }
+        val lifecycle = JSONArray()
+        for (mark in marks) {
+            lifecycle.put(JSONObject().put("windowNumber", mark.windowNumber).put("activity", mark.activity)
+                .put("phase", mark.phase).put("elapsedMs", ms(mark.at - start)))
+        }
+        return JSONObject().put("windows", windows).put("activityLifecycle", lifecycle)
+            .put("lifecycleCallbacksAvailable", Build.VERSION.SDK_INT >= 29)
     }
 
     override fun close() {
@@ -127,4 +208,19 @@ internal class PerfWindowFrames(private val capture: WindowCapture) : Applicatio
     }
 
     private fun HandlerThread.joinAndStopped(): Boolean { join(2_000); return !isAlive }
+
+    private companion object {
+        // Android's stage durations for each reported frame; GPU work can overlap other stages.
+        val framePhases = listOf(
+            "unknownDelayMs" to FrameMetrics.UNKNOWN_DELAY_DURATION,
+            "inputMs" to FrameMetrics.INPUT_HANDLING_DURATION,
+            "animationMs" to FrameMetrics.ANIMATION_DURATION,
+            "layoutMeasureMs" to FrameMetrics.LAYOUT_MEASURE_DURATION,
+            "drawMs" to FrameMetrics.DRAW_DURATION,
+            "syncMs" to FrameMetrics.SYNC_DURATION,
+            "commandIssueMs" to FrameMetrics.COMMAND_ISSUE_DURATION,
+            "swapBuffersMs" to FrameMetrics.SWAP_BUFFERS_DURATION,
+            "gpuMs" to FrameMetrics.GPU_DURATION,
+        )
+    }
 }

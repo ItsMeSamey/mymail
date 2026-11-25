@@ -135,14 +135,17 @@ class PerformanceRoutesTest {
     }
 
     private fun measureSettings(capture: WindowCapture, frames: PerfWindowFrames) {
+        frames.beginSettingsOpening()
         val start = System.nanoTime()
         val host = IsolatedVisualDisplay.startActivity(Intent(context, SettingsActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as SettingsActivity
+        val launchReturned = System.nanoTime()
         fun accountRow() = host.findViewById<RecyclerView>(R.id.settings_list)?.let { list -> label(list, "Visual Mail") }
         await("settings account row", capture) { accountRow()?.takeIf { host.window.decorView.hasWindowFocus() } }
-        finish(frames, "settings-launch", 1, start, System.nanoTime())
+        finish(frames, "settings-launch", 1, start, System.nanoTime(), mapOf("isolatedLaunchReturnedMs" to launchReturned))
         repeat(3) { index ->
             val pass = index + 1
+            frames.beginSettingsOpening()
             val entry = capture.onMain { tap(host, host.window.decorView, checkNotNull(accountRow())) }
             val child = await("account overview Activity", capture) {
                 ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
