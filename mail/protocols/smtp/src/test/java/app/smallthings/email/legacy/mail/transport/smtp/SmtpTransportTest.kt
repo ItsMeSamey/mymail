@@ -25,6 +25,16 @@ import app.smallthings.email.legacy.mail.transport.mockServer.MockSmtpServer
 import app.smallthings.email.core.common.exception.MessagingException
 import net.thunderbird.components.core.logging.testing.TestLogger
 import app.smallthings.email.legacy.logging.Log
+import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.legacy.mail.ssl.TrustedSocketFactory
+import java.io.ByteArrayOutputStream
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentMatchers.anyLong
@@ -593,6 +603,102 @@ class SmtpTransportTest {
 
         server.verifyConnectionStillOpen()
         server.verifyInteractionCompleted()
+    }
+
+    @Test
+    fun envelopeUsesOnlyTheCapabilitiesAdvertisedAfterStartTls() {
+        for (beforeTls in listOf(true, false)) {
+            val server = MockSmtpServer().apply {
+                output("220 localhost ready")
+                expect("EHLO $SMTP_HELLO_NAME")
+                output("250-localhost")
+                if (beforeTls) output("250-8BITMIME")
+                output("250 STARTTLS")
+                expect("STARTTLS")
+                output("220 Ready")
+                startTls()
+                expect("EHLO $SMTP_HELLO_NAME")
+                output("250-localhost")
+                output(if (beforeTls) "250 HELP" else "250 8BITMIME")
+                val parameter = if (beforeTls) "" else " BODY=8BITMIME"
+                expect("MAIL FROM:<user@localhost>$parameter")
+                output("550 Synthetic envelope rejection")
+                expect("QUIT")
+                closeConnection()
+            }
+            val transport = startServerAndCreateSmtpTransport(
+                server, AuthType.NONE, ConnectionSecurity.STARTTLS_REQUIRED, password = null,
+            )
+            assertThrows(DefiniteSubmissionFailureException::class.java) { transport.sendMessage(createDefaultMessage()) }
+            server.verifyInteractionCompleted()
+        }
+    }
+
+    @Test
+    fun laterConnectionWithoutSizeExtensionDoesNotInheritThePreviousLimit() {
+        fun socket(replies: String) = mock<Socket> {
+            on { getInputStream() } doReturn replies.byteInputStream()
+            on { getOutputStream() } doReturn ByteArrayOutputStream()
+        }
+        val first = socket("220 ready\r\n250-localhost\r\n250 SIZE 1\r\n")
+        val second = socket("220 ready\r\n250 localhost\r\n550 Synthetic envelope rejection\r\n")
+        val factory = mock<TrustedSocketFactory>()
+        stubbing(factory) {
+            on { createSocket(null, "127.0.0.1", 465, null) }.thenReturn(first, second)
+        }
+        val settings = ServerSettings("smtp", "127.0.0.1", 465, ConnectionSecurity.SSL_TLS_REQUIRED,
+            AuthType.NONE, USERNAME, null, null)
+        val transport = SmtpTransport(settings, factory, oAuth2TokenProvider)
+        val message = createDefaultMessageBuilder().setHasAttachments(true).messageSize(1234).build()
+        assertFailure { transport.sendMessage(message) }
+            .isInstanceOf<DefiniteSubmissionFailureException>().hasMessage("Message too large for server")
+        assertFailure { transport.sendMessage(message) }.isInstanceOf<NegativeSmtpReplyException>()
+    }
+
+    @Test
+    fun settingsCheckWaitsForTheSameTransportsActiveSubmission() {
+        val server = MockSmtpServer().apply {
+            output("220 localhost ready")
+            expect("EHLO $SMTP_HELLO_NAME")
+            output("250 localhost")
+            expect("QUIT")
+            closeConnection()
+        }
+        val transport = startServerAndCreateSmtpTransportWithoutAuthentication(server)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val checking = CountDownLatch(1)
+        val message = mock<Message>()
+        stubbing(message) {
+            on { getRecipients(Message.RecipientType.TO) }.thenAnswer {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                emptyArray<Address>()
+            }
+            on { getRecipients(Message.RecipientType.CC) } doReturn emptyArray<Address>()
+            on { getRecipients(Message.RecipientType.BCC) } doReturn emptyArray<Address>()
+        }
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            val submission = workers.submit {
+                assertThrows(DefiniteSubmissionFailureException::class.java) { transport.sendMessage(message) }
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val settings = workers.submit {
+                checking.countDown()
+                transport.checkSettings()
+            }
+            assertTrue(checking.await(5, TimeUnit.SECONDS))
+            assertThrows(TimeoutException::class.java) { settings.get(200, TimeUnit.MILLISECONDS) }
+            release.countDown()
+            submission.get(5, TimeUnit.SECONDS)
+            settings.get(5, TimeUnit.SECONDS)
+            server.verifyInteractionCompleted()
+        } finally {
+            release.countDown()
+            workers.shutdownNow()
+            server.shutdown()
+        }
     }
 
     @Test
