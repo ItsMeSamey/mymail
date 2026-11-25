@@ -11,6 +11,7 @@ import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.Spec
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.FormEvent
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.FormState
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.State
+import app.smallthings.email.legacy.logging.Log
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
@@ -27,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import net.thunderbird.components.core.logging.testing.TestLogger
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.testing.coroutines.MainDispatcherHelper
 import app.smallthings.email.core.android.testing.mvi.assertThatAndEffectTurbineConsumed
@@ -44,6 +46,11 @@ class SpecialFoldersViewModelTest {
 
     @BeforeTest
     fun setUp() {
+        try {
+            Log.logger
+        } catch (_: UninitializedPropertyAccessException) {
+            Log.logger = TestLogger()
+        }
         mainDispatcher.setUp()
     }
 
