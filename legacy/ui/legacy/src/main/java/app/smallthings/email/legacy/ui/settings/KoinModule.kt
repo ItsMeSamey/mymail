@@ -4,8 +4,6 @@ import app.smallthings.email.legacy.helper.NamedThreadFactory
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsDataStoreFactory
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsViewModel
 import app.smallthings.email.legacy.ui.settings.account.getSystemVibrator
-import app.smallthings.email.legacy.ui.settings.export.AndroidRealtimeMeasurer
-import app.smallthings.email.legacy.ui.settings.export.RealtimeMeasurer
 import app.smallthings.email.legacy.ui.settings.export.SettingsExportViewModel
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsViewModel
@@ -53,10 +51,6 @@ val settingsUiModule = module {
             accountManager = get(),
             settingsExporter = get(),
             logger = get(),
-            realtimeMeasurer = get(),
         )
     }
-
-    single<RealtimeMeasurer>{ AndroidRealtimeMeasurer() }
-
 }

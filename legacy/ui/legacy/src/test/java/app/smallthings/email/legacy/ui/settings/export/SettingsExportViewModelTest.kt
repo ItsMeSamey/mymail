@@ -46,11 +46,6 @@ class SettingsExportViewModelTest {
 
     private lateinit var viewModel: SettingsExportViewModel
 
-    private val fakeRealtimeMeasurer = RealtimeMeasurer { block ->
-        block()
-        0L
-    }
-
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
@@ -71,7 +66,6 @@ class SettingsExportViewModelTest {
         accountManager = accountManager,
         settingsExporter = settingsExporter,
         logger = logger,
-        realtimeMeasurer = fakeRealtimeMeasurer,
         ioDispatcher = testDispatcher,
     )
 
@@ -300,7 +294,8 @@ class SettingsExportViewModelTest {
 
             selectDestination()
 
-            advanceUntilIdle()
+            // An acknowledged write must publish success without advancing the clock.
+            runCurrent()
 
             val state = viewModel.state.value
 

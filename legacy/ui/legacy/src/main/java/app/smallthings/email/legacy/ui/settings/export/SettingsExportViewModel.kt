@@ -5,11 +5,9 @@ import android.os.Bundle
 import androidx.core.os.BundleCompat
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.legacy.preferences.SettingsExporter
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.logging.Logger
@@ -25,7 +23,6 @@ class SettingsExportViewModel(
     val accountManager: LegacyAccountManager,
     val settingsExporter: SettingsExporter,
     private val logger: Logger,
-    private val realtimeMeasurer: RealtimeMeasurer,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BaseViewModel<SettingsExportContract.State, SettingsExportContract.Event, SettingsExportContract.Effect>(
     initialState = SettingsExportContract.State(),
@@ -143,12 +140,9 @@ class SettingsExportViewModel(
         }
         viewModelScope.launch {
             try {
-                val elapsed = realtimeMeasurer.measure {
-                    withContext(ioDispatcher) {
-                        settingsExporter.exportToUri(selection.includeGlobals, selection.accountUuids, destination)
-                    }
+                withContext(ioDispatcher) {
+                    settingsExporter.exportToUri(selection.includeGlobals, selection.accountUuids, destination)
                 }
-                if (elapsed < MIN_PROGRESS_DURATION) delay((MIN_PROGRESS_DURATION - elapsed).milliseconds)
 
                 contentUri = destination
                 updateState {
@@ -278,7 +272,6 @@ class SettingsExportViewModel(
     }
 
     companion object {
-        private const val MIN_PROGRESS_DURATION = 1000L
         private const val SETTINGS_MIME_TYPE = "application/octet-stream"
 
         private const val STATE_SELECTED_GLOBALS = "selectedExportGlobals"
