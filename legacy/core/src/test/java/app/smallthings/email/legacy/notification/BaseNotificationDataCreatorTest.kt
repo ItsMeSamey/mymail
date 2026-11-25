@@ -167,9 +167,20 @@ class BaseNotificationDataCreatorTest {
     }
 
     @Test
+    fun `disabled ring omits a previously selected ringtone`() {
+        val silent = account.copy(notificationSettings = account.notificationSettings.copy(
+            isRingEnabled = false, ringtone = "content://ringtone/1",
+        ))
+        val data = createNotificationData(
+            account = silent, lockScreenNotificationVisibility = LockScreenNotificationVisibility.MESSAGE_COUNT,
+        )
+        assertThat(notificationDataCreator.createBaseNotificationData(data).appearance.ringtone).isEqualTo(null)
+    }
+
+    @Test
     fun ringtone() {
         val account = this.account.copy(
-            notificationSettings = this.account.notificationSettings.copy(ringtone = "content://ringtone/1"),
+            notificationSettings = this.account.notificationSettings.copy(isRingEnabled = true, ringtone = "content://ringtone/1"),
         )
         val notificationData = createNotificationData(
             account = account,

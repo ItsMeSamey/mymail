@@ -83,6 +83,24 @@ class NotificationChannelManagerTest {
     }
 
     @Test
+    fun `turning sound off clears the old channel ringtone and stays silent on repeat`() {
+        val type = NotificationChannelManager.ChannelType.MESSAGES
+        assertThat(notificationManager.getNotificationChannel(channelId).sound)
+            .isEqualTo(Uri.parse("content://notification-sounds/original"))
+        accountManager.updateSync(accountId) {
+            it.copy(notificationSettings = it.notificationSettings.copy(isRingEnabled = false))
+        }
+
+        testSubject.recreateMessagesNotificationChannel(accountId)
+
+        val silent = requireNotNull(testSubject.getCurrentChannelIdFor(accountId, type))
+        assertThat(notificationManager.getNotificationChannel(silent).sound).isNull()
+        assertThat(notificationManager.getNotificationChannel(channelId)).isNull()
+        testSubject.recreateMessagesNotificationChannel(accountId)
+        assertThat(testSubject.getCurrentChannelIdFor(accountId, type)).isEqualTo(silent)
+    }
+
+    @Test
     fun `current channel ID follows a recreated messages channel`() {
         val type = NotificationChannelManager.ChannelType.MESSAGES
         assertThat(testSubject.getCurrentChannelIdFor(accountId, type)).isEqualTo(channelId)
