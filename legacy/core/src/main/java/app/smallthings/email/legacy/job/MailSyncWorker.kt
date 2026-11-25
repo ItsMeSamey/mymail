@@ -41,6 +41,11 @@ class MailSyncWorker(
             return Result.failure()
         }
 
+        if (!account.isFinishedSetup) {
+            Log.d(TAG, "Account is not active. Skipping periodic mail sync.")
+            return Result.success()
+        }
+
         if (account.isPeriodicMailSyncDisabled) {
             Log.d(TAG, "Periodic mail sync has been disabled for this account. Skipping mail sync.")
             return Result.success()

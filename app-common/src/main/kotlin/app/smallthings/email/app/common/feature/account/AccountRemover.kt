@@ -5,8 +5,10 @@ import app.smallthings.email.legacy.Core
 import app.smallthings.email.legacy.LocalKeyStoreManager
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.job.MailSyncWorkerManager
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.preferences.UnifiedInboxConfigurator
+import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.runBlocking
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -30,6 +32,7 @@ class AccountRemover(
     private val unifiedInboxConfigurator: UnifiedInboxConfigurator,
     private val avatarImageRepository: AvatarImageRepository,
     private val messageStoreManager: MessageStoreManager,
+    private val mailSyncWorkerManager: MailSyncWorkerManager,
     private val logger: Logger,
     private val removalGate: AccountRemovalGate? = null,
 ) {
@@ -40,6 +43,13 @@ class AccountRemover(
             removeAccountData(accountId)
         } else {
             gate.remove(accountId.toString()) { removeAccountData(accountId) }
+        }
+        // A retry can arrive after the account was already deleted. Wait for the exact
+        // work cancellation outside both the retirement gate and the scheduler monitor.
+        try {
+            mailSyncWorkerManager.cancelMailSyncIfMissing(accountId)?.result?.get()
+        } catch (failure: ExecutionException) {
+            throw MailSyncCleanupException(failure)
         }
     }
 
@@ -108,3 +118,5 @@ class AccountRemover(
         }
     }
 }
+
+internal class MailSyncCleanupException(cause: ExecutionException) : Exception(cause)

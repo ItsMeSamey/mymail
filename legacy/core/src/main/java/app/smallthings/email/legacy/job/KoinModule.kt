@@ -23,10 +23,11 @@ val jobModule = module {
             syncDebugFileLogManager = get(),
         )
     }
-    factory {
+    single {
         @OptIn(ExperimentalTime::class)
         MailSyncWorkerManager(
             workManager = get(),
+            accountManager = get(),
             clock = get(),
             syncDebugLogger = get<Logger>(named("syncDebug")),
             generalSettingsManager = get(),
