@@ -22,11 +22,19 @@ class AndroidFileSystemManager(
             WriteMode.Truncate -> "wt"
             WriteMode.Append -> "wa"
         }
-        return contentResolver.openOutputStream(uri.toAndroidUri(), androidMode)?.asSink()
+        return try {
+            contentResolver.openOutputStream(uri.toAndroidUri(), androidMode)?.asSink()
+        } catch (error: SecurityException) {
+            throw IOException("Permission denied to open destination", error)
+        }
     }
 
     override fun openSource(uri: Uri): RawSource? {
-        return contentResolver.openInputStream(uri.toAndroidUri())?.asSource()
+        return try {
+            contentResolver.openInputStream(uri.toAndroidUri())?.asSource()
+        } catch (error: SecurityException) {
+            throw IOException("Permission denied to open source", error)
+        }
     }
 
     @Suppress("ThrowsCount")
@@ -63,11 +71,11 @@ class AndroidFileSystemManager(
         }
         val path = androidUri.path ?: throw IOException("Missing path for URI: $uri")
         val file = File(path)
-        if (file.exists()) return
-        if (!file.mkdirs()) {
-            if (!file.exists()) {
-                throw IOException("Failed to create directories for: $uri")
-            }
+        try {
+            if (file.isDirectory || file.mkdirs() || file.isDirectory) return
+        } catch (error: SecurityException) {
+            throw IOException("Permission denied to create directories", error)
         }
+        throw IOException("Failed to create directories for: $uri")
     }
 }

@@ -1,11 +1,14 @@
 package app.smallthings.email.core.file
 
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
 import assertk.fail
 import com.eygraber.uri.Uri
 import java.io.File
 import kotlinx.io.Buffer
+import kotlinx.io.IOException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -17,6 +20,15 @@ class JvmFileSystemManagerTest {
     @JvmField
     @Rule
     val folder = TemporaryFolder()
+
+    @Test
+    fun `createDirectories rejects an existing regular file`() {
+        val file = folder.newFile("regular-file")
+        val uri = Uri.parse(file.toURI().toString())
+
+        assertFailure { testSubject.createDirectories(uri) }.isInstanceOf<IOException>()
+        assertThat(file.isFile).isEqualTo(true)
+    }
 
     @Test
     fun `openSink and openSource should write and read file content roundtrip`() {

@@ -4,9 +4,11 @@ import com.eygraber.uri.Uri
 import com.eygraber.uri.toKmpUri
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
@@ -52,10 +54,40 @@ class CopyCommandOwnershipTest {
         val failure = IOException("Destination denied")
         val fs = TrackingFileSystem(source, null).apply { openingFailure = failure }
 
-        val thrown = assertFailsWith<IOException> { command(fs) }
+        val result = command(fs)
 
-        assertSame(failure, thrown)
+        assertTrue(result is Outcome.Failure)
+        assertEquals(destinationUri, assertIs<FileOperationError.Unavailable>(result.error).uri)
+        assertSame(failure, result.cause)
         assertEquals(1, source.closeCount)
+    }
+
+    @Test
+    fun `throwing source open reports the source and never opens destination`() = runTest {
+        val failure = IllegalArgumentException("Invalid source")
+        val fs = TrackingFileSystem(null, TrackingSink()).apply { sourceOpeningFailure = failure }
+
+        val result = command(fs)
+
+        assertTrue(result is Outcome.Failure)
+        assertEquals(sourceUri, assertIs<FileOperationError.Unavailable>(result.error).uri)
+        assertSame(failure, result.cause)
+        assertEquals(0, fs.sinkOpenCount)
+    }
+
+    @Test
+    fun `cancellation after a write closes both handles without a flush`() = runTest {
+        val source = TrackingSource()
+        val sink = TrackingSink().apply { closeFailure = IOException("Destination close failed") }
+        val copy = launch(start = CoroutineStart.LAZY) { command(TrackingFileSystem(source, sink)) }
+        sink.afterWrite = { copy.cancel() }
+        copy.start()
+        copy.join()
+
+        assertTrue(copy.isCancelled)
+        assertEquals(1, source.closeCount)
+        assertEquals(1, sink.closeCount)
+        assertEquals(0, sink.flushCount)
     }
 
     @Test
@@ -107,6 +139,36 @@ class CopyCommandOwnershipTest {
     }
 
     @Test
+    fun `sink close failure after copy reports a destination write failure`() = runTest {
+        val source = TrackingSource()
+        val failure = IOException("Destination close failed")
+        val sink = TrackingSink().apply { closeFailure = failure }
+
+        val result = command(TrackingFileSystem(source, sink))
+
+        assertTrue(result is Outcome.Failure)
+        assertEquals(destinationUri, assertIs<FileOperationError.WriteFailed>(result.error).uri)
+        assertSame(failure, result.cause)
+        assertEquals(1, sink.flushCount)
+        assertEquals(1, source.closeCount)
+        assertEquals(1, sink.closeCount)
+    }
+
+    @Test
+    fun `sink close failure does not replace a primary read failure`() = runTest {
+        val failure = IOException("Read failed")
+        val source = TrackingSource().apply { readFailure = failure }
+        val sink = TrackingSink().apply { closeFailure = IOException("Destination close failed") }
+
+        val result = command(TrackingFileSystem(source, sink))
+
+        assertTrue(result is Outcome.Failure && result.error is FileOperationError.ReadFailed)
+        assertSame(failure, result.cause)
+        assertEquals(1, source.closeCount)
+        assertEquals(1, sink.closeCount)
+    }
+
+    @Test
     fun `source close failure does not hide copy result or skip sink close`() = runTest {
         val source = TrackingSource().apply { closeFailure = IOException("Close failed") }
         val sink = TrackingSink()
@@ -124,8 +186,12 @@ class CopyCommandOwnershipTest {
     ) : FileSystemManager {
         var sinkOpenCount = 0
         var openingFailure: IOException? = null
+        var sourceOpeningFailure: IllegalArgumentException? = null
 
-        override fun openSource(uri: Uri): RawSource? = source
+        override fun openSource(uri: Uri): RawSource? {
+            sourceOpeningFailure?.let { throw it }
+            return source
+        }
 
         override fun openSink(uri: Uri, mode: WriteMode): RawSink? {
             sinkOpenCount++
@@ -160,18 +226,24 @@ class CopyCommandOwnershipTest {
         var closeCount = 0
         var writeFailure: IOException? = null
         var flushFailure: IOException? = null
+        var closeFailure: IOException? = null
+        var flushCount = 0
+        var afterWrite: (() -> Unit)? = null
 
         override fun write(source: Buffer, byteCount: Long) {
             writeFailure?.let { throw it }
             content.write(source, byteCount)
+            afterWrite?.invoke()
         }
 
         override fun flush() {
+            flushCount++
             flushFailure?.let { throw it }
         }
 
         override fun close() {
             closeCount++
+            closeFailure?.let { throw it }
         }
     }
 }
