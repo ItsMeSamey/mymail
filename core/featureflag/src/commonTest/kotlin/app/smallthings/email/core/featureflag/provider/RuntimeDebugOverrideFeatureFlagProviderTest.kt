@@ -2,9 +2,11 @@ package app.smallthings.email.core.featureflag.provider
 
 import app.cash.turbine.test
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.containsOnly
+import assertk.assertions.doesNotContain
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import kotlin.test.Test
@@ -37,6 +39,21 @@ import app.smallthings.email.core.featureflag.provider.evaluator.DefaultMultiFea
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalUuidApi::class)
 class RuntimeDebugOverrideFeatureFlagProviderTest {
+
+    @Test
+    fun `override reload diagnostics omit the persisted targeting key`() = runTest(UnconfinedTestDispatcher()) {
+        val logger = TestLogger()
+        val testSubject = RuntimeDebugOverrideFeatureFlagProvider(
+            configStore = FakeFeatureFlagConfigStore(targetingKey = TARGETING_UUID),
+            logger = logger,
+            scope = backgroundScope,
+        )
+        testSubject.initialize(initialContext = context())
+
+        val messages = logger.events.joinToString { it.message.orEmpty() }
+        assertThat(messages).contains("runtime overrides updated")
+        assertThat(messages).doesNotContain(TARGETING_UUID.toString())
+    }
 
     @Test
     fun `provide should return Enabled when the persisted override is enabled`() =
