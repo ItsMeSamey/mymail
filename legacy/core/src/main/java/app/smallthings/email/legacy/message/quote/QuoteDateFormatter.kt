@@ -9,7 +9,8 @@ import java.util.TimeZone
  */
 class QuoteDateFormatter {
 
-    fun format(date: Date, hideTimeZone: Boolean): String {
+    fun format(date: Date?, hideTimeZone: Boolean): String {
+        if (date == null) return ""
         return try {
             val dateFormat = createDateFormat(hideTimeZone)
             dateFormat.format(date)
