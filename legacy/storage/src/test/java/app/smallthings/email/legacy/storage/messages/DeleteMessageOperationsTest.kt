@@ -9,7 +9,6 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
-import app.smallthings.email.legacy.mailstore.StorageFilesProvider
 import app.smallthings.email.legacy.storage.RobolectricTest
 import org.junit.After
 import org.junit.Before
@@ -18,25 +17,22 @@ import org.mockito.kotlin.mock
 
 class DeleteMessageOperationsTest : RobolectricTest() {
     private val messagePartDirectory = createRandomTempDirectory()
+    private lateinit var fixture: AttachmentDatabaseFixture
     private lateinit var sqliteDatabase: SQLiteDatabase
     private lateinit var deleteMessageOperations: DeleteMessageOperations
 
     @Before
     fun setUp() {
-        sqliteDatabase = createDatabase()
-        val storageFilesProvider = object : StorageFilesProvider {
-            override fun getDatabaseFile() = error("Not implemented")
-            override fun getAttachmentDirectory() = messagePartDirectory
-        }
-        val lockableDatabase = createLockableDatabaseMock(sqliteDatabase)
-        val attachmentFileManager = AttachmentFileManager(storageFilesProvider, mock())
+        fixture = AttachmentDatabaseFixture(messagePartDirectory)
+        sqliteDatabase = fixture.sqlite
+        val lockableDatabase = fixture.database
+        val attachmentFileManager = AttachmentFileManager(fixture.files, mock())
         deleteMessageOperations = DeleteMessageOperations(lockableDatabase, attachmentFileManager)
     }
 
     @After
     fun tearDown() {
-        sqliteDatabase.close()
-        messagePartDirectory.deleteRecursively()
+        fixture.close()
     }
 
     @Test

@@ -664,7 +664,7 @@ public class LocalFolder {
             messagePartId = existingMessagePartId;
             db.update("message_parts", cv, "id = ?", new String[] { Long.toString(messagePartId) });
         } else {
-            messagePartId = db.insertOrThrow("message_parts", null, cv);
+            messagePartId = localStore.getDatabase().insertMessagePart(db, cv);
         }
 
         if (file != null) {

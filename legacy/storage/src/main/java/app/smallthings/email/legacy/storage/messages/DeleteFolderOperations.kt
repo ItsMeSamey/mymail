@@ -33,7 +33,9 @@ WHERE folders.server_id = ?
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val messagePartId = cursor.getLong(0)
-                attachmentFileManager.deleteFile(messagePartId)
+                lockableDatabase.retireMessagePartFile(messagePartId) {
+                    attachmentFileManager.deleteFile(messagePartId)
+                }
             }
         }
     }

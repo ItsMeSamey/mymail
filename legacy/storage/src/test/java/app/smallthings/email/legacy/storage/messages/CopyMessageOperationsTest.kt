@@ -7,7 +7,6 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNotIn
 import assertk.assertions.isNull
 import app.smallthings.email.legacy.mail.testing.crlf
-import app.smallthings.email.legacy.mailstore.StorageFilesProvider
 import app.smallthings.email.legacy.storage.RobolectricTest
 import app.smallthings.email.feature.account.AccountIdFactory
 import okio.buffer
@@ -22,19 +21,17 @@ class CopyMessageOperationsTest : RobolectricTest() {
 
     private val accountId = AccountIdFactory.create()
     private val messagePartDirectory = createRandomTempDirectory()
+    private lateinit var fixture: AttachmentDatabaseFixture
     private lateinit var sqliteDatabase: SQLiteDatabase
     private lateinit var attachmentFileManager: AttachmentFileManager
     private lateinit var copyMessageOperations: CopyMessageOperations
 
     @Before
     fun setUp() {
-        sqliteDatabase = createDatabase()
-        val storageFilesProvider = object : StorageFilesProvider {
-            override fun getDatabaseFile() = error("Not implemented")
-            override fun getAttachmentDirectory() = messagePartDirectory
-        }
-        val lockableDatabase = createLockableDatabaseMock(sqliteDatabase)
-        attachmentFileManager = AttachmentFileManager(storageFilesProvider, mock())
+        fixture = AttachmentDatabaseFixture(messagePartDirectory)
+        sqliteDatabase = fixture.sqlite
+        val lockableDatabase = fixture.database
+        attachmentFileManager = AttachmentFileManager(fixture.files, mock())
         val threadMessageOperations = ThreadMessageOperations()
         val localMessageUidPrefixProvider = FakeLocalMessageUidPrefixProvider()
         copyMessageOperations = CopyMessageOperations(
@@ -48,8 +45,7 @@ class CopyMessageOperationsTest : RobolectricTest() {
 
     @After
     fun tearDown() {
-        sqliteDatabase.close()
-        messagePartDirectory.deleteRecursively()
+        fixture.close()
     }
 
     @Test

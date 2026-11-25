@@ -15,10 +15,12 @@ import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.Multipart
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.testing.message.buildMessage
-import app.smallthings.email.legacy.mailstore.StorageFilesProvider
 import app.smallthings.email.legacy.message.extractors.BasicPartInfoExtractor
 import app.smallthings.email.legacy.storage.RobolectricTest
 import java.io.ByteArrayOutputStream
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import java.util.Stack
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.logging.Log
@@ -35,6 +37,7 @@ class SaveMessageOperationsTest : RobolectricTest() {
     private var localMessageUidProvider = FakeLocalMessageUidPrefixProvider()
 
     private val messagePartDirectory = createRandomTempDirectory()
+    private lateinit var fixture: AttachmentDatabaseFixture
     private lateinit var sqliteDatabase: SQLiteDatabase
     private lateinit var saveMessageOperations: SaveMessageOperations
 
@@ -42,13 +45,10 @@ class SaveMessageOperationsTest : RobolectricTest() {
     fun setUp() {
         Log.logger = TestLogger()
 
-        sqliteDatabase = createDatabase()
-        val storageFilesProvider = object : StorageFilesProvider {
-            override fun getDatabaseFile() = error("Not implemented")
-            override fun getAttachmentDirectory() = messagePartDirectory
-        }
-        val lockableDatabase = createLockableDatabaseMock(sqliteDatabase)
-        val attachmentFileManager = AttachmentFileManager(storageFilesProvider, mock())
+        fixture = AttachmentDatabaseFixture(messagePartDirectory)
+        sqliteDatabase = fixture.sqlite
+        val lockableDatabase = fixture.database
+        val attachmentFileManager = AttachmentFileManager(fixture.files, mock())
         val basicPartInfoExtractor = BasicPartInfoExtractor()
         val threadMessageOperations = ThreadMessageOperations()
         saveMessageOperations = SaveMessageOperations(
@@ -63,8 +63,7 @@ class SaveMessageOperationsTest : RobolectricTest() {
 
     @After
     fun tearDown() {
-        sqliteDatabase.close()
-        messagePartDirectory.deleteRecursively()
+        fixture.close()
     }
 
     @Test
@@ -555,6 +554,37 @@ class SaveMessageOperationsTest : RobolectricTest() {
         assertThat(thread.root).isEqualTo(thread.id)
         assertThat(thread.parent).isNull()
         assertThat(thread.messageId).isEqualTo(message.id)
+    }
+
+    @Test
+    fun `replacement cannot reuse retired disk part ID while outer transaction can roll back`() {
+        val existing = buildMessage { textBody("original ".repeat(2048)) }.toSaveMessageData()
+        val new = buildMessage { textBody("replacement ".repeat(2048)) }.toSaveMessageData()
+        val folder = sqliteDatabase.createFolder()
+        saveMessageOperations.saveRemoteMessage(folder, "fixture", existing)
+        val oldPart = sqliteDatabase.readMessageParts().single()
+        assertThat(oldPart.dataLocation).isEqualTo(DataLocation.ON_DISK)
+        val oldPartId = checkNotNull(oldPart.id)
+        val oldFile = File(messagePartDirectory, oldPartId.toString())
+        val oldBytes = oldFile.readBytes().toList()
+
+        assertThrows(IllegalStateException::class.java) {
+            fixture.database.execute<Unit>(true) {
+                saveMessageOperations.saveRemoteMessage(folder, "fixture", new)
+                val replacement = sqliteDatabase.readMessageParts().single()
+                assertThat(checkNotNull(replacement.id) > oldPartId).isEqualTo(true)
+                assertThat(oldFile.readBytes().toList()).isEqualTo(oldBytes)
+                error("Synthetic outer rollback")
+            }
+        }
+
+        assertThat(sqliteDatabase.readMessageParts().single().id).isEqualTo(oldPartId)
+        assertThat(oldFile.readBytes().toList()).isEqualTo(oldBytes)
+        saveMessageOperations.saveRemoteMessage(folder, "fixture", new)
+        val replacement = sqliteDatabase.readMessageParts().single()
+        val replacementFile = File(messagePartDirectory, replacement.id.toString())
+        assertThat(replacementFile.readText().startsWith("replacement")).isEqualTo(true)
+        assertFalse(oldFile.exists())
     }
 
     private fun Message.toSaveMessageData(

@@ -15,7 +15,7 @@ internal class AttachmentFileManager(
     fun deleteFile(messagePartId: Long) {
         val file = getAttachmentFile(messagePartId)
         if (file.exists() && !file.delete() && generalSettingsManager.getConfig().debugging.isDebugLoggingEnabled) {
-            Log.w(TAG, "Couldn't delete message part file: %s", file.absolutePath)
+            Log.w(TAG, "Couldn't delete retired attachment file")
         }
     }
 
@@ -27,7 +27,7 @@ internal class AttachmentFileManager(
     fun copyFile(sourceMessagePartId: Long, destinationMessagePartId: Long) {
         val sourceFile = getAttachmentFile(sourceMessagePartId)
         val destinationFile = getAttachmentFile(destinationMessagePartId)
-        sourceFile.copyTo(destinationFile)
+        sourceFile.copyTo(destinationFile, overwrite = true)
     }
 
     fun getAttachmentFile(messagePartId: Long): File {

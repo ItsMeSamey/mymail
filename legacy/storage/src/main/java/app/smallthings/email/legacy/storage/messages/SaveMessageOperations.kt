@@ -213,7 +213,7 @@ internal class SaveMessageOperations(
             database.update("message_parts", values, "id = ?", arrayOf(existingMessagePartId.toString()))
             existingMessagePartId
         } else {
-            database.insertOrThrow("message_parts", null, values)
+            lockableDatabase.insertMessagePart(database, values)
         }
 
         if (file != null) {
@@ -504,7 +504,9 @@ internal class SaveMessageOperations(
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val messagePartId = cursor.getLong(0)
-                attachmentFileManager.deleteFile(messagePartId)
+                lockableDatabase.retireMessagePartFile(messagePartId) {
+                    attachmentFileManager.deleteFile(messagePartId)
+                }
             }
         }
     }
