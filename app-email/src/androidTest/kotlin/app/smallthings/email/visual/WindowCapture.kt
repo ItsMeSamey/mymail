@@ -31,6 +31,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
+private const val STABLE_SEARCH_MS = 3_000L
+private const val STABLE_CONFIRMATION_MS = 150L
+
 /**
  * Captures only a retained app Window. Never falls back to a whole-display screenshot.
  * This helper is packaged exclusively in the instrumentation APK.
@@ -46,6 +49,16 @@ internal class WindowCapture(
 
     fun captureActivity(activity: Activity, fixtureId: String): File =
         capture(activity, activity.window, fixtureId, "activity")
+
+    fun captureCompactThemeActivity(activity: Activity, fixtureId: String): File {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        check(args.getString("visualFixtureScope") == "synthetic-native-theme")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        val selector = checkNotNull(args.getString("visualFixture"))
+        check(selector in setOf("native-theme-selector-light", "native-theme-selector-dark"))
+        check(fixtureId == selector || fixtureId == "$selector-menu")
+        return capture(activity, activity.window, fixtureId, "activity", confirmWithinBudget = true)
+    }
 
     fun captureDialog(owner: Activity, dialog: Dialog, fixtureId: String): File {
         check(onMain { dialog.isShowing }) { "Fixture dialog is not showing." }
@@ -75,6 +88,7 @@ internal class WindowCapture(
         kind: String,
         decor: View = checkNotNull(window).decorView,
         hasFixtureRows: ((View) -> Boolean)? = null,
+        confirmWithinBudget: Boolean = false,
     ): File {
         require(fixtureId.matches(Regex("[a-z0-9_-]+"))) { "Unsafe fixture identifier." }
         assertFixturePrivacy()
@@ -82,16 +96,11 @@ internal class WindowCapture(
         instrumentation.waitForIdleSync()
         val readState = { snapshot(owner, decor, window == null, hasFixtureRows) }
         val before = readState()
-        val first = awaitStableWindow(window, decor, before, readState)
+        val confirmed = if (confirmWithinBudget) awaitConfirmedStableWindow(window, decor, before, readState) else null
+        val first = confirmed?.first ?: awaitStableWindow(window, decor, before, readState)
         try {
-            SystemClock.sleep(150)
-            val middle = readState()
-            check(before == middle) { "Target window changed before stability sample." }
-            val second = copyWindow(window, decor, middle)
+            val second = confirmed?.second ?: captureConfirmation(window, decor, before, readState)
             try {
-                val after = readState()
-                check(before == after) { "Target window identity, focus, size or lifecycle changed." }
-                assertFixturePrivacy()
                 check(first.width == second.width && first.height == second.height && first.sameAs(second)) {
                     if (first.width == second.width && first.height == second.height) {
                         reportChangedPixels(first, second)
@@ -186,6 +195,70 @@ internal class WindowCapture(
         }
     }
 
+    private fun captureConfirmation(
+        window: Window?,
+        decor: View,
+        before: WindowState,
+        readState: () -> WindowState,
+        deadline: Long? = null,
+    ): Bitmap {
+        if (deadline != null) check(deadline - SystemClock.uptimeMillis() > STABLE_CONFIRMATION_MS) {
+            "Fixture pixels have not settled; no screenshot was saved."
+        }
+        SystemClock.sleep(STABLE_CONFIRMATION_MS)
+        val middle = readState()
+        check(before == middle) { "Target window changed before stability sample." }
+        if (deadline != null) {
+            assertFixturePrivacy()
+            check(SystemClock.uptimeMillis() < deadline) { "Fixture pixels have not settled; no screenshot was saved." }
+        }
+        val confirmation = copyWindow(window, decor, middle)
+        try {
+            check(before == readState()) { "Target window identity, focus, size or lifecycle changed." }
+            assertFixturePrivacy()
+            if (deadline != null) check(SystemClock.uptimeMillis() <= deadline) {
+                "Fixture pixels have not settled; no screenshot was saved."
+            }
+            return confirmation
+        } catch (failure: Throwable) {
+            confirmation.recycle()
+            throw failure
+        }
+    }
+
+    /** Compact Theme may receive a late paint. Require the same final confirmation within one search budget. */
+    private fun awaitConfirmedStableWindow(
+        window: Window?,
+        decor: View,
+        before: WindowState,
+        readState: () -> WindowState,
+    ): Pair<Bitmap, Bitmap> {
+        val deadline = SystemClock.uptimeMillis() + STABLE_SEARCH_MS
+        while (true) {
+            val first = awaitStableWindow(window, decor, before, readState, deadline)
+            var confirmation: Bitmap? = null
+            var retained = false
+            try {
+                val second = captureConfirmation(window, decor, before, readState, deadline).also { confirmation = it }
+                if (first.width == second.width && first.height == second.height) {
+                    if (first.sameAs(second)) {
+                        check(SystemClock.uptimeMillis() <= deadline) {
+                            "Fixture pixels have not settled; no screenshot was saved."
+                        }
+                        retained = true
+                        return first to second
+                    }
+                    reportChangedPixels(first, second)
+                }
+            } finally {
+                if (!retained) {
+                    confirmation?.recycle()
+                    first.recycle()
+                }
+            }
+        }
+    }
+
     /**
      * Wait for adjacent identical frames without suppressing native animations.
      * The three-second settle budget rejects late frames; each capture backend
@@ -196,8 +269,8 @@ internal class WindowCapture(
         decor: View,
         before: WindowState,
         readState: () -> WindowState,
+        deadline: Long = SystemClock.uptimeMillis() + STABLE_SEARCH_MS,
     ): Bitmap {
-        val deadline = SystemClock.uptimeMillis() + 3_000L
         var previous: Bitmap? = null
         try {
             repeat(20) {
