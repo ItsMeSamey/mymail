@@ -101,7 +101,7 @@ class ComposeRecipientRecoveryTest {
                     fun inlineErrorIsFullyVisible(): Boolean {
                         val label = errorRecoveryLabel(root, detail) ?: return false
                         val bounds = Rect()
-                        return label.getLocalVisibleRect(bounds) && bounds.height() == label.height
+                        return label.paddingBottom > 0 && label.getLocalVisibleRect(bounds) && bounds.height() == label.height
                     }
                     fun assertFocusedError(field: RecipientSelectView, description: String) {
                         val focused = field.hasFocus()

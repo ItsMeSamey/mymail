@@ -24,6 +24,7 @@ import smallthingz.ui.common.ControlTheme
 import smallthingz.ui.email.EmailComposerFields
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
+import kotlin.math.roundToInt
 
 /**
  * Reverb chrome around existing composer controls.
@@ -135,7 +136,9 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         // Plain retained TextViews change ink immediately, so their underlay must change atomically too.
         content.bindTheme(ControlTheme.resolve(context, ui.darkTheme))
         recipientRows.forEach { bindTextAndDividers(it, ui) }
+        val supportingPadding = (ui.appearance.outlinedField.supportingPaddingDp * ui.textDensity.density).roundToInt()
         validationLabels.forEach { label ->
+            label.setPaddingRelative(0, 0, 0, supportingPadding)
             label.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
             label.animateTextColor(ui.colors.error)
         }
