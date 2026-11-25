@@ -4,13 +4,18 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.AsyncTask
+import android.os.Bundle
 import android.os.Process
 import android.view.View
+import android.webkit.WebView
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.smallthings.email.compat.backend.demo.DemoBackend
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.account.MessageFormat
+import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.legacy.activity.MessageCompose
@@ -19,8 +24,13 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message.RecipientType
+import app.smallthings.email.legacy.mail.Part
+import app.smallthings.email.legacy.mail.internet.MessageExtractor
+import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mail.internet.MimeUtility
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.SendState
+import app.smallthings.email.legacy.message.html.HtmlConverter
 import app.smallthings.email.legacy.view.RecipientSelectView
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +63,37 @@ class ComposerLocalHandoffBehaviorTest {
         f.until("cancel retains reopened composer") { f.capture.onMain { reopened.window.decorView.hasWindowFocus() && body(reopened).text.toString() == BODY } }
         check(drafts.messages.single().uid == uid && outbox.messages.isEmpty())
         assertInboxes()
+    }
+
+    @Test
+    fun legacyBottomPostedReplyReopensAndSavesAboveItsQuote() = exercise("compose-legacy-reply-draft") {
+        val uid = seedLegacyReply()
+        val initial = launchComposer(MessageCompose.ACTION_EDIT_DRAFT, checkNotNull(drafts.getMessage(uid)).makeMessageReference())
+        assertLegacyReplyEditor(initial, LEGACY_REPLY, LEGACY_CURSOR)
+        val edited = LEGACY_REPLY.substring(0, LEGACY_CURSOR) + "!" + LEGACY_REPLY.substring(LEGACY_CURSOR)
+        f.capture.onMain {
+            val editor = body(initial)
+            withRecoveryEditor(initial, editor) { input, _ -> check(input.commitText("!", 1)) }
+            check(editor.text.toString() == edited && editor.selectionStart == LEGACY_CURSOR + 1)
+        }
+        overflow(initial, "save_draft_action")
+        f.until("legacy draft saved and original editor closed") { f.capture.onMain { initial.isDestroyed } }
+        awaitWrites()
+        val saved = drafts.messages.single()
+        check(saved.uid == uid && saved.subject == LEGACY_SUBJECT)
+        assertLegacyReplyParts(uid, edited, replyAfterQuote = false)
+        val reopened = launchComposer(MessageCompose.ACTION_EDIT_DRAFT, saved.makeMessageReference())
+        check(reopened !== initial)
+        assertLegacyReplyEditor(reopened, edited, LEGACY_CURSOR + 1)
+        f.capture.captureActivity(reopened, "compose-legacy-reply-draft")
+        f.finish(reopened)
+        awaitWrites()
+        assertLegacyReplyParts(uid, edited, replyAfterQuote = false)
+        check(drafts.messages.single().uid == uid && outbox.messages.isEmpty())
+        assertInboxes()
+        f.instrumentation.sendStatus(0, Bundle().apply {
+            putString("emailLegacyReplyDraft", "restored-caret,reply-above-quote,local-save,reopen,html,plain,attachment,outbox-empty")
+        })
     }
 
     @Test
@@ -188,6 +229,113 @@ class ComposerLocalHandoffBehaviorTest {
             f.until("owned focused compose form") { f.capture.onMain { host.window.decorView.hasWindowFocus() && subject(host).isLaidOut } }
             return host
         }
+        fun seedLegacyReply(): String {
+            f.guard()
+            check(drafts.isLocalOnly && drafts.messages.isEmpty() && outbox.messages.isEmpty())
+            checkNotNull(f.manager.updateSync(f.first.accountId) {
+                it.copy(messageFormat = MessageFormat.HTML)
+            })
+            // The bottom-posted C82 MIME fixture, including the UTF-16 offsets and attached bytes.
+            val replyHtml = HtmlConverter.textToHtmlFragment(LEGACY_REPLY)
+            val footer = LEGACY_HEAD.length + LEGACY_WRAPPER.length
+            val identity = "!f=HTML&q=SHOW&qs=PREFIX&o=$footer&l=${replyHtml.length}&fo=$footer" +
+                "&po=${LEGACY_PLAIN_QUOTE.length + 2}&pl=${LEGACY_REPLY.length}&p=$LEGACY_CURSOR"
+            val raw = listOf(
+                "From: Sender <sender@example.invalid>", "To: $RECIPIENT", "Subject: $LEGACY_SUBJECT",
+                "Date: Mon, 01 Jan 2024 12:00:00 +0000", "Message-ID: <qa-legacy-draft@example.invalid>",
+                "MIME-Version: 1.0", "$LEGACY_IDENTITY_HEADER: $identity", "Content-Type: multipart/mixed; boundary=mixed", "",
+                "--mixed", "Content-Type: multipart/alternative; boundary=alt", "",
+                "--alt", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "",
+                "$LEGACY_PLAIN_QUOTE\r\n$LEGACY_REPLY",
+                "--alt", "Content-Type: text/html; charset=utf-8", "Content-Transfer-Encoding: 8bit", "",
+                LEGACY_HEAD + LEGACY_WRAPPER + replyHtml + LEGACY_TAIL, "--alt--",
+                "--mixed", "Content-Type: application/octet-stream; name=\"data.bin\"",
+                "Content-Disposition: attachment; filename=\"data.bin\"; size=999", "Content-ID: <opaque@example.org>",
+                "Content-Transfer-Encoding: base64", "", "YWJj", "--mixed--", "",
+            ).joinToString("\r\n")
+            val mime = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { setFlag(Flag.DRAFT, true) }
+            val id = checkNotNull(controller.saveDraft(f.first.accountId, mime, null, LEGACY_SUBJECT))
+            val stored = drafts.messages.single()
+            check(stored.databaseId == id && stored.subject == LEGACY_SUBJECT)
+            return stored.uid.also { assertLegacyReplyParts(it, LEGACY_REPLY, replyAfterQuote = true) }
+        }
+
+        fun assertLegacyReplyParts(uid: String, reply: String, replyAfterQuote: Boolean) {
+            f.guard()
+            val stored = controller.loadMessage(f.first.accountId, drafts.databaseId, uid)
+            fun part(parent: Part, type: String) = checkNotNull(MimeUtility.findFirstPartByMimeType(parent, type))
+            fun text(part: Part) = checkNotNull(MessageExtractor.getTextFromPart(part))
+            val alternative = part(stored, "multipart/alternative")
+            val fragment = HtmlConverter.textToHtmlFragment(reply)
+            val expectedHtml = if (replyAfterQuote) LEGACY_HEAD + LEGACY_WRAPPER + fragment + LEGACY_TAIL
+                else LEGACY_HEAD + fragment + LEGACY_WRAPPER + LEGACY_TAIL
+            val expectedPlain = if (replyAfterQuote) "$LEGACY_PLAIN_QUOTE\n$reply" else "$reply\n\n$LEGACY_PLAIN_QUOTE"
+            check(text(part(alternative, "text/html")) == expectedHtml) { "Legacy draft HTML or quote order changed" }
+            check(text(part(alternative, "text/plain")).replace("\r\n", "\n") == expectedPlain) { "Legacy draft plain quote or reply order changed" }
+            val attachments = mutableListOf<Part>()
+            MessageExtractor.findViewablesAndAttachments(stored, null, attachments)
+            val attachment = attachments.single()
+            check(attachment.isMimeType("application/octet-stream"))
+            check(MimeUtility.getHeaderParameter(attachment.disposition, "filename") == "data.bin")
+            val bytes = MimeUtility.decodeBody(attachment.body)
+            try {
+                check(bytes.readNBytes(4).contentEquals("abc".toByteArray()))
+            } finally {
+                MimeUtility.closeInputStreamWithoutDeletingTemporaryFiles(bytes)
+            }
+            check(outbox.messages.isEmpty() && store.pendingCommands.isEmpty())
+        }
+
+        fun assertLegacyReplyEditor(host: MessageCompose, reply: String, caret: Int) {
+            val decor = host.window.decorView
+            val editor = f.capture.onMain { body(host) }
+            val quote = f.capture.onMain { checkNotNull(host.findViewById<WebView>(f.res("quoted_html"))) }
+            fun editorAboveQuote(): Boolean {
+                val bodyBounds = Rect()
+                val quoteBounds = Rect()
+                return decor.hasWindowFocus() && editor.hasFocus() && editor.isEnabled &&
+                    editor.text.toString() == reply && editor.selectionStart == caret && editor.selectionEnd == caret &&
+                    subject(host).text.toString() == LEGACY_SUBJECT &&
+                    recipient(host).objects.singleOrNull()?.address?.address == RECIPIENT &&
+                    editor.rootView === decor && editor.isShown && editor.getGlobalVisibleRect(bodyBounds) &&
+                    quote.rootView === decor && quote.isShown && quote.getGlobalVisibleRect(quoteBounds) &&
+                    bodyBounds.bottom <= quoteBounds.top && quote.progress == 100 && quote.contentHeight > 0
+            }
+            f.until("focused authored reply above the restored HTML quote") { f.capture.onMain { editorAboveQuote() } }
+            val drawn = CountDownLatch(1)
+            var verifying = true
+            var matches = 0
+            try {
+                f.capture.onMain {
+                    IsolatedVisualDisplay.checkActivity(host)
+                    quote.setFindListener { _, count, done ->
+                        if (done) {
+                            matches = count
+                            quote.setFindListener(null)
+                            quote.clearMatches()
+                            quote.postVisualStateCallback(2L, object : WebView.VisualStateCallback() {
+                                override fun onComplete(requestId: Long) { drawn.countDown() }
+                            })
+                        }
+                    }
+                    quote.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) {
+                            if (!verifying) return
+                            if (editorAboveQuote()) quote.findAllAsync(LEGACY_QUOTE_MARKER) else drawn.countDown()
+                        }
+                    })
+                }
+                check(drawn.await(5, TimeUnit.SECONDS) && matches == 1) { "Original quote did not render exactly once" }
+                check(f.capture.onMain { editorAboveQuote() })
+            } finally {
+                f.capture.onMain {
+                    verifying = false
+                    quote.setFindListener(null)
+                    quote.clearMatches()
+                }
+            }
+        }
+
         fun author(host: MessageCompose, withRecipient: Boolean) = f.capture.onMain {
             IsolatedVisualDisplay.beforeLocalInput(host, host.window.decorView)
             subject(host).setText(SUBJECT)
@@ -221,6 +369,16 @@ class ComposerLocalHandoffBehaviorTest {
     }
 
     companion object {
+        private const val LEGACY_SUBJECT = "Synthetic legacy reply draft"
+        private const val LEGACY_IDENTITY_HEADER = "X-K9mail-Identity"
+        private const val LEGACY_REPLY = "Draft & reply"
+        private const val LEGACY_CURSOR = 3
+        private const val LEGACY_PLAIN_QUOTE = "> Original 📎"
+        private const val LEGACY_HEAD = "<!doctype html><html><head><title>📎</title></head><body>"
+        private const val LEGACY_QUOTE_MARKER = "Nested original"
+        private const val LEGACY_WRAPPER = "<div class=\"gmail_quote\">Writer:<blockquote class=\"gmail_quote\" style=\"padding-left:1ex\">" +
+            "<div class=\"gmail_quote\">$LEGACY_QUOTE_MARKER</div><img src=\"cid:opaque@example.org\"></blockquote></div>"
+        private const val LEGACY_TAIL = "</body></html>"
         private const val SUBJECT = "Synthetic local handoff"
         private const val BODY = "Body kept by the local handoff fixture."
         private const val RECIPIENT = "owned-recipient@example.invalid"

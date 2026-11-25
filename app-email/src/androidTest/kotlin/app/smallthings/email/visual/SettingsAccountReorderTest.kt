@@ -50,24 +50,37 @@ class SettingsAccountReorderTest {
             val (from, to) = points
             check(to.second > from.second)
             val down = SystemClock.uptimeMillis()
-            fun send(action: Int, fraction: Float) {
+            fun send(action: Int, fraction: Float): Boolean {
                 IsolatedVisualDisplay.beforeLocalInput(original, decor)
                 val y = from.second + fraction * (to.second - from.second)
                 val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, from.first, y, 0)
                 try {
                     event.source = InputDevice.SOURCE_TOUCHSCREEN
-                    check(decor.dispatchTouchEvent(event))
+                    return decor.dispatchTouchEvent(event)
                 } finally { event.recycle() }
             }
-            capture.onMain { send(MotionEvent.ACTION_DOWN, 0f) }
+            val dragged = capture.onMain {
+                val row = checkNotNull(list.findViewHolderForItemId(before.first().stableId)).itemView
+                check(R.attr.state_dragged !in row.drawableState)
+                check(send(MotionEvent.ACTION_DOWN, 0f))
+                check(R.attr.state_dragged in row.drawableState) { "The real handle did not start dragging its account" }
+                row
+            }
+            var unhandledMoves = 0
             for (step in 1..12) {
                 SystemClock.sleep(16)
-                capture.onMain { send(MotionEvent.ACTION_MOVE, step / 12f) }
+                capture.onMain {
+                    // During interception, ViewGroup can return the old child’s CANCEL result.
+                    // Verify the gesture remains owned by the same account throughout the move stream.
+                    if (!send(MotionEvent.ACTION_MOVE, step / 12f)) unhandledMoves++
+                    check(list.findViewHolderForItemId(before.first().stableId)?.itemView === dragged &&
+                        R.attr.state_dragged in dragged.drawableState) { "Account drag selection lost during move $step" }
+                }
             }
             val (dropReturn, backCall) = capture.onMain {
                 // onMove must already have exchanged these exact IDs. The production drop enqueues the save.
                 check(accountPositions(list).map { list.adapter!!.getItemId(it) } == before.reversed().map { it.stableId })
-                send(MotionEvent.ACTION_UP, 1f)
+                check(send(MotionEvent.ACTION_UP, 1f)) { "The active account drag did not consume its release" }
                 val returned = System.nanoTime()
                 val back = System.nanoTime()
                 original.onBackPressedDispatcher.onBackPressed()
@@ -85,6 +98,7 @@ class SettingsAccountReorderTest {
             check(capture.onMain { rows(next, names) == before.reversed() })
             instrumentation.sendStatus(0, Bundle().apply {
                 putString("emailSettingsReorder", JSONObject().put("route", "settings-account-reorder")
+                    .put("movesDispatched", 12).put("movesReturningFalse", unhandledMoves)
                     .put("dropReturnToBackCallNanos", backCall - dropReturn)
                     .put("freshActivity", true).put("oldDestroyed", true)
                     .put("renderedAndRepositoryOrderReversed", true).toString())
