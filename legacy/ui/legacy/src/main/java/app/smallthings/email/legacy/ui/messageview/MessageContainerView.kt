@@ -86,6 +86,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var attachmentOwnerLifecycle: Lifecycle? = null
     private val attachments = mutableMapOf<Uri, AttachmentViewInfo>()
     private val readerAttachments = mutableListOf<AttachmentViewInfo>()
+    private var readerAttachmentsByKey = emptyMap<AttachmentMatchKey, AttachmentViewInfo>()
     private var attachmentCallback: AttachmentViewCallback? = null
     private var currentAttachmentResolver: AttachmentResolver? = null
     private var contextActions: NativeMailMenu? = null
@@ -587,6 +588,12 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             ),
         )
         if (readerAttachments.none { !it.inlineAttachment }) return
+        readerAttachmentsByKey = buildMap(readerAttachments.size) {
+            for (info in readerAttachments) {
+                // Keep the first original when the same URI and Part occur more than once.
+                putIfAbsent(AttachmentMatchKey(info.uri, info.part), info)
+            }
+        }
         attachmentsContainer.addView(object : LinearLayout(context) {
             private var collection: Job? = null
             private var renderedBindings = emptyList<Pair<AttachmentUiItem<Part>, AttachmentViewInfo>>()
@@ -605,11 +612,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 collection = owner.lifecycleScope.launch {
                     owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                         viewModel.state.map { it.attachments }.distinctUntilChanged().collect { items ->
-                            // Resolve originals before changing views; duplicate URIs may have distinct Parts.
                             val bindings = items.mapNotNull { attachment ->
-                                readerAttachments.firstOrNull {
-                                    it.uri == attachment.id.uri && it.part === attachment.part
-                                }?.let { attachment to it }
+                                readerAttachmentsByKey[AttachmentMatchKey(attachment.id.uri, attachment.part)]
+                                    ?.let { attachment to it }
                             }
                             bindings.forEachIndexed { index, (attachment, info) ->
                                 val previous = renderedBindings.getOrNull(index)
@@ -705,6 +710,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         attachmentOwnerLifecycle = null
         attachments.clear()
         readerAttachments.clear()
+        readerAttachmentsByKey = emptyMap()
         retireAttachmentChildren(attachmentsContainer)
         attachmentsContainer.removeAllViews()
 
@@ -719,6 +725,13 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         val lifecycle = attachmentOwnerLifecycle ?: findViewTreeLifecycleOwner()?.lifecycle
         if (lifecycle?.currentState == Lifecycle.State.DESTROYED) return
         attachmentReaderViewModel?.event(MessageReaderViewContract.Event.RefreshAttachment(attachment))
+    }
+
+    private class AttachmentMatchKey(private val uri: String, private val part: Part?) {
+        override fun equals(other: Any?): Boolean =
+            other is AttachmentMatchKey && uri == other.uri && part === other.part
+
+        override fun hashCode(): Int = 31 * uri.hashCode() + System.identityHashCode(part)
     }
 
     private class ContentActionMenu(context: Context) : MenuBuilder(context) {
