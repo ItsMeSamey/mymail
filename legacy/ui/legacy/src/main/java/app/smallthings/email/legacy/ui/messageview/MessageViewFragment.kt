@@ -235,7 +235,10 @@ class MessageViewFragment :
         val themedContext = ContextThemeWrapper(inflater.context, messageViewThemeResourceId)
         val layoutInflater = LayoutInflater.from(themedContext)
 
+        val trace = (parentFragment as? MessageViewContainerFragment)?.traceFor(messageReference)
+        trace?.mark("selected-view-inflate-start")
         val view = layoutInflater.inflate(R.layout.message, container, false)
+        trace?.mark("selected-view-inflate-complete")
         readToggleIcons = ReaderToggleIcons(requireContext())
         messageTopView = view.findViewById(R.id.message_view)
 
@@ -264,6 +267,8 @@ class MessageViewFragment :
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val parent = parentFragment as? MessageViewContainerFragment
+        parent?.traceFor(messageReference)?.mark("selected-view-created")
         observeReaderSheets()
         completePendingDocument()
 
@@ -290,7 +295,6 @@ class MessageViewFragment :
         )
 
         messageLoaderHelper.setIncludePlainText(messageTopView.renderPlainFormat)
-        val parent = parentFragment as? MessageViewContainerFragment
         if (parent?.messageReference == messageReference) startReaderLoad()
     }
 
@@ -385,6 +389,8 @@ class MessageViewFragment :
         if (view == null || readerLoadStarted) return
         readerLoadStarted = true
         val parent = parentFragment as? MessageViewContainerFragment
+        val trace = parent?.traceFor(messageReference)
+        trace?.mark("selected-loader-start")
         messageTopView.onBodyDrawn = {
             if (isResumed && isActive && nextPreparation == null) {
                 parent?.nextInFolder(messageReference)?.let { next ->
@@ -397,7 +403,7 @@ class MessageViewFragment :
         account = accountManager.findById(messageReference.accountId)
             ?: error("Account ${messageReference.accountId} not found")
 
-        readerQaTrace = parent?.traceFor(messageReference)
+        readerQaTrace = trace
         messageTopView.readerQaTrace = readerQaTrace
         messageLoaderHelper.startSelectedReader(messageReference, parent?.takeInitialRead(messageReference), readerQaTrace)
 
@@ -1239,6 +1245,7 @@ class MessageViewFragment :
 
     private val messageLoaderCallbacks: MessageLoaderCallbacks = object : MessageLoaderCallbacks {
         override fun onMessageDataLoadFinished(message: LocalMessage) {
+            readerQaTrace?.mark("header-bind-start")
             this@MessageViewFragment.message = message
 
             displayHeaderForLoadingMessage(message)

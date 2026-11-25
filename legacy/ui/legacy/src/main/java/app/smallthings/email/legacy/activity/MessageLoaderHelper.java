@@ -368,6 +368,10 @@ public class MessageLoaderHelper {
 
             sourceGeneration = loader instanceof LocalMessageLoader ?
                     ((LocalMessageLoader) loader).readerGenerationFor(message) : -1L;
+            if (readerQaTrace != null && loader instanceof LocalMessageLoader &&
+                    ((LocalMessageLoader) loader).isTracedInitialResult(message, readerQaTrace)) {
+                readerQaTrace.mark("local-loader-main-result");
+            }
             localMessage = message;
             onLoadMessageFromDatabaseFinished();
         }

@@ -284,6 +284,8 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private fun installPages(pages: MessageReaderMailbox, position: Int, diff: DiffUtil.DiffResult?) {
+        val initialTrace = traceFor(messageReference)?.takeIf { viewPager.adapter == null }
+        initialTrace?.mark("pager-initial-publication-start")
         // Intermediate ViewPager2 callbacks refer to the old positions until the selected identity is placed.
         replacingPages = true
         try {
@@ -299,6 +301,7 @@ class MessageViewContainerFragment : Fragment() {
         }
         restoredPage = null
         setActiveMessage(position)
+        initialTrace?.mark("pager-initial-publication-complete")
     }
 
     private fun setActiveMessage(position: Int) {
