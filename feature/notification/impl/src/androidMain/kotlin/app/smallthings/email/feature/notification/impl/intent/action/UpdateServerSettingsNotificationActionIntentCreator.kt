@@ -43,7 +43,7 @@ class UpdateServerSettingsNotificationActionIntentCreator(
                 )
             }
 
-            else -> error("Unsupported action: $action")
+            else -> error("Unsupported notification action")
         }
 
         return PendingIntentCompat.getActivity(

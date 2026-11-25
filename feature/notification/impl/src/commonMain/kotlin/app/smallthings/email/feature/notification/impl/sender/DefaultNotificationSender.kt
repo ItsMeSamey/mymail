@@ -41,7 +41,7 @@ class DefaultNotificationSender internal constructor(
         val commands = buildCommands(notification)
         commands
             .ifEmpty {
-                val message = "No commands to execute for notification $notification"
+                val message = "No display command supports this notification"
                 logger.warn(TAG) { message }
                 emit(Outcome.failure(CommandNotCreated(message)))
                 emptyList()

@@ -26,7 +26,7 @@ internal class DefaultNotificationActionIntentCreator(
     override fun accept(notification: Notification, action: NotificationAction): Boolean = true
 
     override fun create(notification: Notification, action: NotificationAction): PendingIntent? {
-        logger.debug(TAG) { "create() called with: notification = $notification, action = $action" }
+        logger.debug(TAG) { "Creating notification action intent" }
         val packageManager = applicationContext.packageManager
         val launchIntent = requireNotNull(
             packageManager.getLaunchIntentForPackage(applicationContext.packageName),

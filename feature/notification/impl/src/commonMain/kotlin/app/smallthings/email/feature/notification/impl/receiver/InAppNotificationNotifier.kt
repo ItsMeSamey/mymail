@@ -18,7 +18,7 @@ internal class InAppNotificationNotifier(
 ) : NotificationNotifier<InAppNotification> {
 
     override suspend fun show(notification: InAppNotification): NotificationId {
-        logger.verbose(TAG) { "show() called with: notification = $notification" }
+        logger.verbose(TAG) { "Showing in-app notification" }
         return notificationRegistry[notification] ?: notificationRegistry.register(notification)
     }
 

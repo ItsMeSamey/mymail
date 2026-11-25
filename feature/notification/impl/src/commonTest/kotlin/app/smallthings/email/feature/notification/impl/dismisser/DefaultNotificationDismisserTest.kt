@@ -159,8 +159,7 @@ class DefaultNotificationDismisserTest {
         }
         // register notification to be dismissible
         registry.register(notification)
-        val expectedMessage = "The notification is present in the registrar; " +
-            "however no commands where found to execute for notification $notification"
+        val expectedMessage = "Registered notification has no supported dismissal command."
 
         // Act
         val outcomes = testSubject.dismiss(notification).toList(mutableListOf())

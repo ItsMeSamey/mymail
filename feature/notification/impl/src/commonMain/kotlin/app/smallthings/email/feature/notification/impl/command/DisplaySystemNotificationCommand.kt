@@ -33,7 +33,7 @@ internal class DisplaySystemNotificationCommand(
     },
 ) : NotificationCommand<SystemNotification>(notification, notifier) {
     override suspend fun execute(): NotificationCommandOutcome<SystemNotification> {
-        logger.debug(TAG) { "execute() called with notification = $notification" }
+        logger.debug(TAG) { "Executing system notification command" }
         return when {
             featureFlagProvider
                 .provide(GeneratedFeatureFlagKey.USE_NOTIFICATION_SENDER_FOR_SYSTEM_NOTIFICATIONS)

@@ -54,14 +54,13 @@ class DefaultNotificationDismisser internal constructor(
     }
 
     override fun dismiss(notification: Notification): Flow<NotificationCommandOutcome<Notification>> = flow {
-        logger.verbose(TAG) { "dismiss() called with: notification = $notification" }
+        logger.verbose(TAG) { "Dismissing notification" }
 
         if (notification in notificationRegistry) {
             val commands = buildCommands(notification)
             commands
                 .ifEmpty {
-                    val message = "The notification is present in the registrar; " +
-                        "however no commands where found to execute for notification $notification"
+                    val message = "Registered notification has no supported dismissal command."
                     logger.warn(TAG) { message }
                     emit(Outcome.failure(CommandNotCreated(message)))
                     emptyList()

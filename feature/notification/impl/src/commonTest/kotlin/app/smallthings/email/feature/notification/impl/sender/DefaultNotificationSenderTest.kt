@@ -143,7 +143,7 @@ class DefaultNotificationSenderTest {
                 systemNotificationIcon = EMPTY_SYSTEM_NOTIFICATION_ICON,
             )
         }
-        val expectedMessage = "No commands to execute for notification $notification"
+        val expectedMessage = "No display command supports this notification"
 
         // Act
         val outcomes = testSubject.send(notification).toList(mutableListOf())
