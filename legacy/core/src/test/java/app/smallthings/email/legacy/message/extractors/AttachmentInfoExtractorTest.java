@@ -24,6 +24,7 @@ import org.robolectric.RuntimeEnvironment;
 import app.smallthings.email.feature.account.AccountId;
 import app.smallthings.email.feature.account.AccountIdFactory;
 
+import static org.apache.james.mime4j.util.MimeUtil.ENC_8BIT;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
@@ -238,6 +239,7 @@ public class AttachmentInfoExtractorTest extends RobolectricTest {
             }
         };
         DeferredFileBody body = mock(DeferredFileBody.class);
+        when(body.getEncoding()).thenReturn(ENC_8BIT);
         when(body.getSize()).thenReturn(TEST_SIZE);
         MimeBodyPart part = new MimeBodyPart(body, TEST_MIME_TYPE);
         List<Part> parts = Collections.singletonList(part);

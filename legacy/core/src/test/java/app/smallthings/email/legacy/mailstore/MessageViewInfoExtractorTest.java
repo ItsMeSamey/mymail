@@ -56,6 +56,7 @@ import static junit.framework.Assert.assertFalse;
 import static junit.framework.Assert.assertNull;
 import static junit.framework.Assert.assertSame;
 import static junit.framework.Assert.assertTrue;
+import static org.apache.james.mime4j.util.MimeUtil.ENC_8BIT;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -92,6 +93,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     @Test
     public void extractDecryptedMultipartKeepsReadableBodyAndOtherAttachmentWhenExportFails() throws Exception {
         DeferredFileBody unavailableBody = mock(DeferredFileBody.class);
+        when(unavailableBody.getEncoding()).thenReturn(ENC_8BIT);
         when(unavailableBody.getSize()).thenReturn(17L);
         when(unavailableBody.getFile()).thenThrow(new IOException("Attachment export unavailable"));
         MimeBodyPart unavailableAttachment = new MimeBodyPart(unavailableBody, "image/png");
@@ -132,6 +134,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     @Test
     public void extractDecryptedAttachmentOnlyKeepsSubjectAndCryptoStateWhenExportFails() throws Exception {
         DeferredFileBody unavailableBody = mock(DeferredFileBody.class);
+        when(unavailableBody.getEncoding()).thenReturn(ENC_8BIT);
         when(unavailableBody.getFile()).thenThrow(new IOException("Attachment export unavailable"));
         MimeBodyPart decryptedPayload = new MimeBodyPart(unavailableBody, "application/octet-stream");
         decryptedPayload.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, "attachment; filename=file.bin");
