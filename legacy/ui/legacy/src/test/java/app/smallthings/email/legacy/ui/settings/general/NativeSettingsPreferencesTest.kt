@@ -413,7 +413,7 @@ class NativeSettingsPreferencesTest {
             }
             PreferenceManager(context()).createPreferenceScreen(context()).addPreference(pref)
             val holder = bind(pref)
-            val row = holder.itemView
+            val row = holder.itemView as ViewGroup
             val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
             val owner = checkNotNull(dropdownOwner)
             ShadowChoreographer.setPaused(true)
