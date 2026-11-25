@@ -51,8 +51,12 @@ class OAuthFlowActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setTitle(R.string.settings_import_oauth_sign_in)
 
-        val accountUUid = intent.getStringExtra(EXTRA_ACCOUNT_UUID) ?: error("Missing account UUID")
-        val account = accountManager.findById(AccountIdFactory.of(accountUUid)) ?: error("Account not found")
+        val accountId = intent.getStringExtra(EXTRA_ACCOUNT_UUID)?.let(AccountIdFactory::of)
+        val account = accountId?.let(accountManager::findById)
+        if (account == null) {
+            finish()
+            return
+        }
 
         content = NativeOAuthContent(this, authViewModel.isUsingGoogle(account),
             onSignIn = ::startOAuthFlow,
@@ -66,11 +70,8 @@ class OAuthFlowActivity : BaseActivity() {
         }
         ViewCompat.requestApplyInsets(content)
 
-        savedInstanceState?.let {
-            content.setRunning(it.getBoolean(STATE_PROGRESS))
-        }
-
         authViewModel.init(activityResultRegistry, lifecycle, account)
+        content.setRunning(authViewModel.isSigningIn)
 
         authViewModel.uiState.observe(this) { state ->
             handleUiUpdates(state)
@@ -122,16 +123,16 @@ class OAuthFlowActivity : BaseActivity() {
 
     override fun onStart() {
         super.onStart()
-        content.setPresentationActive(true)
+        if (::content.isInitialized) content.setPresentationActive(true)
     }
 
     override fun onResume() {
         super.onResume()
-        content.rebindAppearance()
+        if (::content.isInitialized) content.rebindAppearance()
     }
 
     override fun onStop() {
-        content.setPresentationActive(false)
+        if (::content.isInitialized) content.setPresentationActive(false)
         super.onStop()
     }
 
@@ -140,15 +141,8 @@ class OAuthFlowActivity : BaseActivity() {
         super.onDestroy()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_PROGRESS, content.isRunning)
-    }
-
     companion object {
         private const val EXTRA_ACCOUNT_UUID = "accountUuid"
-
-        private const val STATE_PROGRESS = "signInProgress"
 
         fun buildLaunchIntent(context: Context, accountUuid: String): Intent {
             return Intent(context, OAuthFlowActivity::class.java).apply {
@@ -201,7 +195,6 @@ private class NativeOAuthContent(
     private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
         back, title, Space(context), appearance.toolbars)
     private var closed = false
-    val isRunning get() = progress.isVisible
 
     init {
         orientation = VERTICAL

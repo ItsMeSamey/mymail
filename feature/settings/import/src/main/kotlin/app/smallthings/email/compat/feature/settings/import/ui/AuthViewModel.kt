@@ -52,6 +52,7 @@ internal class AuthViewModel(
     private var authService: AuthorizationService? = null
     private var pendingAccount: LegacyAccount? = null
     @Volatile private var loginInProgress = false
+    val isSigningIn: Boolean get() = loginInProgress
 
     @Volatile private var account: LegacyAccount? = null
 

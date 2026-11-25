@@ -2,7 +2,9 @@ package app.smallthings.email.compat.feature.settings.import.ui
 
 import android.app.Application
 import android.content.ContentResolver
+import android.os.Bundle
 import androidx.core.net.toUri
+import androidx.lifecycle.Observer
 import app.smallthings.email.compat.feature.settings.import.SettingsImportExternalContract.AccountActivator
 import assertk.all
 import assertk.assertThat
@@ -292,6 +294,113 @@ class SettingsImportViewModelTest {
         verify(accountActivator).enableAccount(accountId)
         assertThat(item.importStatus).isEqualTo(ImportStatus.IMPORT_SUCCESS)
         assertThat(model.statusText).isEqualTo(StatusText.IMPORT_SUCCESS)
+    }
+
+
+    @Test
+    fun `fresh ViewModel does not repeat interrupted import but retained ViewModel keeps its job`() {
+        val uri = "content://fixture/interrupted".toUri()
+        val inputStream = "".byteInputStream()
+        contentResolver.stub { on { openInputStream(uri) } doReturn inputStream }
+        settingsImporter.stub {
+            on { getImportStreamContents(inputStream) } doReturn ImportContents(true, emptyList())
+            on { importSettings(inputStream, true, emptyList()) } doReturn ImportResults(
+                globalSettings = true, importedAccounts = emptyList(), erroneousAccounts = emptyList(),
+            )
+        }
+        viewModel.initialize()
+        viewModel.onDocumentPicked(uri)
+        testScope.testScheduler.advanceUntilIdle()
+        viewModel.onImportButtonClicked()
+        val state = Bundle().also(viewModel::saveInstanceState)
+
+        val fresh = SettingsImportViewModel(
+            contentResolver, settingsImporter, accountActivator,
+            backgroundDispatcher = Dispatchers.Unconfined, logger = TestLogger(), viewModelScope = testScope,
+        )
+        fresh.initialize(state)
+        val recovered = fresh.getUiModel().value!!
+        assertThat(recovered.isImportProgressVisible).isFalse()
+        assertThat(recovered.isPickDocumentButtonEnabled).isTrue()
+        assertThat(recovered.isPickDocumentButtonVisible).isTrue()
+        assertThat(recovered.statusText).isEqualTo(StatusText.IMPORT_INTERRUPTED)
+        verify(settingsImporter, never()).importSettings(inputStream, true, emptyList())
+
+        viewModel.initialize(state)
+        assertThat(viewModel.getUiModel().value!!.isImportProgressVisible).isTrue()
+        testScope.testScheduler.advanceUntilIdle()
+        verify(settingsImporter).importSettings(inputStream, true, emptyList())
+        assertThat(viewModel.getUiModel().value!!.statusText).isEqualTo(StatusText.IMPORT_SUCCESS)
+    }
+
+    @Test
+    fun `fresh ViewModel offers new selection when settings read was interrupted`() {
+        viewModel.initialize()
+        viewModel.onDocumentPicked("content://fixture/interrupted-read".toUri())
+        val state = Bundle().also(viewModel::saveInstanceState)
+        val fresh = SettingsImportViewModel(
+            contentResolver, settingsImporter, accountActivator,
+            backgroundDispatcher = Dispatchers.Unconfined, logger = TestLogger(), viewModelScope = testScope,
+        )
+
+        fresh.initialize(state)
+
+        val recovered = fresh.getUiModel().value!!
+        assertThat(recovered.isLoadingProgressVisible).isFalse()
+        assertThat(recovered.isPickDocumentButtonVisible).isTrue()
+        assertThat(recovered.isPickDocumentButtonEnabled).isTrue()
+        assertThat(recovered.statusText).isEqualTo(StatusText.IMPORT_READ_FAILURE)
+    }
+
+
+    @Test
+    fun `fresh ViewModel can retry authorization required by a completed import`() {
+        val uri = "content://fixture/authorization-required".toUri()
+        val uuid = "12345678-1234-1234-1234-123456789abc"
+        val account = AccountDescription(name = "Synthetic account", uuid = uuid)
+        val inputStream = "".byteInputStream()
+        contentResolver.stub { on { openInputStream(uri) } doReturn inputStream }
+        settingsImporter.stub {
+            on { getImportStreamContents(inputStream) } doReturn ImportContents(false, listOf(account))
+            on { importSettings(inputStream, false, listOf(uuid)) } doReturn ImportResults(
+                globalSettings = false,
+                importedAccounts = listOf(AccountDescriptionPair(
+                    original = account, imported = account, authorizationNeeded = true,
+                    incomingPasswordNeeded = false, outgoingPasswordNeeded = false,
+                    incomingServerName = "fixture", outgoingServerName = "fixture",
+                )),
+                erroneousAccounts = emptyList(),
+            )
+        }
+        viewModel.initialize()
+        viewModel.onDocumentPicked(uri)
+        testScope.testScheduler.advanceUntilIdle()
+        viewModel.onImportButtonClicked()
+        testScope.testScheduler.advanceUntilIdle()
+        val state = Bundle().also(viewModel::saveInstanceState)
+
+        val fresh = SettingsImportViewModel(
+            contentResolver, settingsImporter, accountActivator,
+            backgroundDispatcher = Dispatchers.Unconfined, logger = TestLogger(), viewModelScope = testScope,
+        )
+        fresh.initialize(state)
+        val item = fresh.getUiModel().value!!.settingsList.single()
+        assertThat(item.enabled).isTrue()
+        assertThat(item.importStatus).isEqualTo(ImportStatus.IMPORT_SUCCESS_AUTHORIZATION_REQUIRED)
+        val launched = mutableListOf<String>()
+        val observer = Observer<Action> { action ->
+            if (action is Action.StartAuthorization) launched += action.accountUuid
+        }
+        fresh.getActionEvents().observeForever(observer)
+        try {
+            fresh.onSettingsListItemClicked(0)
+            fresh.onReturnAfterAuthorizationCanceled()
+            fresh.onSettingsListItemClicked(0)
+            assertThat(launched).isEqualTo(listOf(uuid, uuid))
+            assertThat(item.importStatus).isEqualTo(ImportStatus.IMPORT_SUCCESS_AUTHORIZATION_REQUIRED)
+        } finally {
+            fresh.getActionEvents().removeObserver(observer)
+        }
     }
 
 }

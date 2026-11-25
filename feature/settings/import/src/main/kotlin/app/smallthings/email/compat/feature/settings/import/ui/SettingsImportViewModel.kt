@@ -77,7 +77,7 @@ internal class SettingsImportViewModel(
                 .toSet()
         }
 
-    fun initialize() {
+    fun initialize(savedInstanceState: Bundle? = null) {
         if (isInitialized) return
 
         updateUiModel {
@@ -85,6 +85,7 @@ internal class SettingsImportViewModel(
         }
 
         isInitialized = true
+        savedInstanceState?.let(::initializeFromSavedState)
     }
 
     fun getActionEvents(): LiveData<Action> = actionLiveData
@@ -98,8 +99,21 @@ internal class SettingsImportViewModel(
     }
 
     @Suppress("LongMethod")
-    fun initializeFromSavedState(savedInstanceState: Bundle) {
+    private fun initializeFromSavedState(savedInstanceState: Bundle) {
         wasActionHandled = true
+        // This fresh ViewModel cannot own the old process's asynchronous work. An interrupted
+        // import may have written some accounts already, so only recover a usable screen.
+        if (savedInstanceState.getBoolean(STATE_IMPORT_PROGRESS_VISIBLE)) {
+            updateUiModel {
+                showImportErrorText()
+                statusText = StatusText.IMPORT_INTERRUPTED
+            }
+            return
+        }
+        if (savedInstanceState.getBoolean(STATE_LOADING_PROGRESS_VISIBLE)) {
+            updateUiModel { showReadFailureText() }
+            return
+        }
         contentUri = BundleCompat.getParcelable(savedInstanceState, STATE_CONTENT_URI, Uri::class.java)
         currentlyAuthorizingAccountUuid = savedInstanceState.getString(STATE_CURRENTLY_AUTHORIZING_ACCOUNT_UUID)
 
@@ -157,7 +171,7 @@ internal class SettingsImportViewModel(
                     selected = saved.selected
                     importStatus = saved.importStatus
                     enabled = if (hasImportStarted) {
-                        saved.importStatus == ImportStatus.IMPORT_SUCCESS_PASSWORD_REQUIRED
+                        saved.importStatus.isActionRequired
                     } else {
                         true
                     }
@@ -318,6 +332,10 @@ internal class SettingsImportViewModel(
                 }
             }
         }
+    }
+
+    fun onReturnAfterAuthorizationCanceled() {
+        currentlyAuthorizingAccountUuid = null
     }
 
     fun onReturnAfterAuthorization() {
