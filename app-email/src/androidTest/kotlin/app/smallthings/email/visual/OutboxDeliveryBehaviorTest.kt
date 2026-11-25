@@ -3,6 +3,7 @@ package app.smallthings.email.visual
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.ListView
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.core.view.descendants
@@ -20,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
 import smallthingz.ui.components.NativeActionSheet
+import smallthingz.ui.components.NativeMaterialButtonView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -231,52 +233,82 @@ class OutboxDeliveryBehaviorTest {
                 }
             }
             clickFocused(host, overflow, title)
-            var modal: View? = null
-            fixture.until("delivery dialog visible") {
+            val bodyText = fixture.string(message)
+            val expectedActions = listOfNotNull(host.getString(android.R.string.cancel), confirm?.let(fixture::string))
+            lateinit var dialog: NativeActionSheet
+            lateinit var window: ViewGroup
+            fixture.until("focused delivery sheet for $message") {
                 val focused = fixture.popup(host)
-                val matches = fixture.capture.onMain { focused !== overflow && fixture.label(focused, fixture.string(message)) != null }
-                if (matches) modal = focused
-                matches
+                fixture.capture.onMain {
+                    val sheet = focused.findViewTreeOnBackPressedDispatcherOwner() as? NativeActionSheet
+                    if (focused === overflow || focused !is ViewGroup || sheet == null || !sheet.isShowing ||
+                        sheet.window?.decorView !== focused || !focused.hasWindowFocus() ||
+                        fixture.label(focused, bodyText) == null) return@onMain false
+                    IsolatedVisualDisplay.checkActivity(host)
+                    // Production anchors this dialog to the reader's decor.
+                    val field = NativeActionSheet::class.java.getDeclaredField("anchor").apply { isAccessible = true }
+                    check(field.get(sheet) === decor)
+                    check(focused.display?.displayId == host.display?.displayId && focused.context.packageName == host.packageName)
+                    dialog = sheet
+                    window = focused
+                    true
+                }
             }
-            val window = checkNotNull(modal)
+            // The title and part of the body can enter before the footer. Wait for the bottom
+            // sheet's expanded position independently of which decision buttons it contains.
+            fixture.until("expanded delivery sheet for $message") {
+                fixture.capture.onMain {
+                    if (!dialog.hasCurrentWindowFocus || !dialog.acceptsContentActions) return@onMain false
+                    val body = window.descendants.firstOrNull { fixture.text(it) == bodyText } ?: return@onMain false
+                    val content = window.findViewById<ViewGroup>(android.R.id.content)
+                    val root = content.getChildAt(0) as? ViewGroup ?: return@onMain false
+                    val panel = generateSequence(body) { it.parent as? View }.firstOrNull { it.parent === root }
+                        ?: return@onMain false
+                    val ime = root.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: return@onMain false
+                    root.height > 0 && panel.height > 0 && panel.top == (root.height - ime - panel.height).coerceAtLeast(0)
+                }
+            }
             fixture.capture.onMain {
-                val messageView = checkNotNull(fixture.label(window, fixture.string(message)))
-                val rect = Rect()
-                check(messageView.getGlobalVisibleRect(rect) && rect.width() > 0 && rect.height() > 0)
+                val messageView = window.descendants.single { fixture.text(it) == bodyText && fullyVisible(it) }
+                val rect = Rect().also { check(messageView.getGlobalVisibleRect(it)) }
                 val bounds = Rect().also { check(window.getGlobalVisibleRect(it)) }
                 check(rect.left > bounds.left && rect.right < bounds.right)
                 check(fixture.label(window, title) != null)
-                if (confirm != null) {
-                    check(fixture.label(window, fixture.string(confirm)) != null)
-                } else {
-                    check(fixture.label(window, fixture.string("move_to_drafts_action")) == null)
-                    check(fixture.label(window, fixture.string("outbox_delivery_create_draft")) == null)
+                val buttons = window.descendants.filterIsInstance<NativeMaterialButtonView>().toList()
+                check(buttons.size == expectedActions.size && expectedActions.all { footerButton(window, it) != null }) {
+                    "Expanded $message sheet must show exactly these enabled footer actions: $expectedActions"
                 }
-                check(fixture.label(window, host.getString(android.R.string.cancel)) != null)
             }
-            if (caption != null) {
-                val dialog = fixture.capture.onMain {
-                    IsolatedVisualDisplay.checkActivity(host)
-                    val sheet = window.findViewTreeOnBackPressedDispatcherOwner() as? NativeActionSheet
-                        ?: error("Expected the native delivery sheet on the focused window")
-                    check(sheet.isShowing && sheet.window?.decorView === window && window.hasWindowFocus())
-                    // Production creates this sheet with requireActivity().window.decorView as its anchor.
-                    val field = NativeActionSheet::class.java.getDeclaredField("anchor").apply { isAccessible = true }
-                    check(field.get(sheet) === host.window.decorView)
-                    check(window.display?.displayId == host.display?.displayId && window.context.packageName == host.packageName)
-                    sheet
-                }
-                fixture.capture.captureDialog(host, dialog, caption)
-            }
+            if (caption != null) fixture.capture.captureDialog(host, dialog, caption)
             return window
         }
 
+        private fun fullyVisible(view: View): Boolean {
+            val visible = Rect()
+            return view.isShown && view.isAttachedToWindow && view.width > 0 && view.height > 0 &&
+                view.getLocalVisibleRect(visible) && visible == Rect(0, 0, view.width, view.height)
+        }
+
+        private fun footerButton(window: View, label: String): NativeMaterialButtonView? =
+            (window as ViewGroup).descendants.filterIsInstance<NativeMaterialButtonView>().singleOrNull { button ->
+                button.isEnabled && fullyVisible(button) &&
+                    button.descendants.any { fixture.text(it) == label && fullyVisible(it) }
+            }
+
+        private fun clickFooter(host: MessageHomeActivity, window: View, label: String) {
+            fixture.tap(host, window) {
+                val sheet = window.findViewTreeOnBackPressedDispatcherOwner() as? NativeActionSheet
+                if (sheet != null && sheet.window?.decorView === window && sheet.hasCurrentWindowFocus && sheet.acceptsContentActions)
+                    footerButton(window, label) else null
+            }
+        }
+
         fun confirm(host: MessageHomeActivity, window: View, action: String) {
-            clickFocused(host, window, fixture.string(action))
+            clickFooter(host, window, fixture.string(action))
             awaitDecision(window)
         }
         fun cancel(host: MessageHomeActivity, window: View) {
-            clickFocused(host, window, host.getString(android.R.string.cancel))
+            clickFooter(host, window, host.getString(android.R.string.cancel))
             awaitDecision(window)
         }
 
@@ -289,7 +321,7 @@ class OutboxDeliveryBehaviorTest {
             }
             try {
                 check(entered.await(10, TimeUnit.SECONDS))
-                clickFocused(host, window, fixture.string(action))
+                clickFooter(host, window, fixture.string(action))
                 fixture.until("decision dismissed with command queued") { fixture.capture.onMain { !window.isAttachedToWindow } }
                 fixture.until("actual moveToDrafts command is queued before acknowledgment") {
                     val field = controller.javaClass.getDeclaredField("queuedCommands").apply { isAccessible = true }
