@@ -112,6 +112,8 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
     private var selectorWidth: Int? = null
     private var dropdownOwner: ReverbDropdownOwner? = null
     private var dropdown: DropdownField<AvatarEditorTarget>? = null
+    private var pendingResize: Runnable? = null
+    private var needsDropdown = false
     private var owner: LifecycleOwner? = null
     private var avatar: Avatar? = null
     private var color = 0
@@ -149,12 +151,15 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         dropdownOwner: ReverbDropdownOwner?,
         onEdit: (AvatarEditorTarget) -> Boolean,
     ) {
+        this.onEdit = onEdit
+        val appearanceChanged = hasBound && appearance.refresh(checkColors = true)
+        if (hasBound && !appearanceChanged && this.dropdownOwner === dropdownOwner &&
+            this.avatar == avatar && this.color == color
+        ) return
+
         selectorTarget.cancelInput()
         retireDropdown()
         this.dropdownOwner = dropdownOwner
-        this.onEdit = onEdit
-        val appearanceChanged = hasBound && appearance.refresh(checkColors = true)
-        if (hasBound && !appearanceChanged && this.avatar == avatar && this.color == color) return
         hasBound = true
         this.avatar = avatar
         this.color = color
@@ -206,29 +211,62 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val widthMode = MeasureSpec.getMode(widthMeasureSpec)
         val rowWidth = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
-        val dropdownOwner = dropdownOwner
-        val useDropdown = dropdownOwner != null && widthMode != MeasureSpec.UNSPECIFIED && rowWidth < preferredWidth()
-        if (useDropdown) {
+        val fieldOwner = dropdownOwner
+        needsDropdown = fieldOwner != null && widthMode != MeasureSpec.UNSPECIFIED && rowWidth < preferredWidth()
+        val field = dropdown
+        if (pendingResize == null) {
+            if (!needsDropdown && field != null && fieldOwner?.isExpanded == true) {
+                deferResize(fieldOwner, field)
+            } else {
+                updatePresentation(inLayout = true)
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun deferResize(fieldOwner: ReverbDropdownOwner, field: DropdownField<AvatarEditorTarget>) {
+        // Closing the field can remove a sibling from the ancestor currently measuring this row.
+        val transition = Runnable {
+            pendingResize = null
+            if (isAttachedToWindow && dropdownOwner === fieldOwner && dropdown === field) {
+                updatePresentation(inLayout = false, replaceField = true)
+                requestLayout()
+            }
+        }
+        pendingResize = transition
+        field.view.cancelPendingInputEvents()
+        field.view.setOnClickListener(null)
+        field.view.isClickable = false
+        post(transition)
+    }
+
+    private fun updatePresentation(inLayout: Boolean, replaceField: Boolean = false) {
+        val hadFocus = selectorTarget.hasFocus() || dropdown?.view?.hasFocus() == true
+        val focusReturnedToField = (replaceField || !needsDropdown) && retireDropdown(inLayout)
+        if (needsDropdown) {
             if (selectorTarget.visibility != GONE) {
                 selectorTarget.cancelInput()
                 selectorTarget.visibility = GONE
             }
             if (dropdown == null) {
-                val field = checkNotNull(dropdownOwner).field(context, dropdownContent()) { target ->
-                    if (isAttachedToWindow && isShown && avatar != null && target != selectedMode) onEdit(target)
+                val fieldOwner = checkNotNull(dropdownOwner)
+                val field = fieldOwner.field(context, dropdownContent()) { target ->
+                    if (pendingResize == null && dropdownOwner === fieldOwner && dropdown?.view?.isShown == true &&
+                        isAttachedToWindow && hasWindowFocus() && avatar != null && target != selectedMode
+                    ) onEdit(target)
                 }
                 dropdown = field
                 field.view.isEnabled = avatar != null
                 field.view.filterTouchesWhenObscured = true
-                addViewInLayout(field.view, -1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(12)
-                }, true)
+                val params = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+                if (inLayout) addViewInLayout(field.view, -1, params, true) else addView(field.view, params)
             }
         } else {
-            retireDropdown(inLayout = true)
             selectorTarget.visibility = VISIBLE
         }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if ((hadFocus || focusReturnedToField) && !hasFocus() && isShown && hasWindowFocus()) {
+            if (needsDropdown) dropdown?.view?.requestFocus() else selectorTarget.requestFocus(View.FOCUS_FORWARD)
+        }
     }
 
     private fun preferredWidth(): Int {
@@ -239,11 +277,26 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         return selector.measuredWidth.also { selectorWidth = it }
     }
 
-    private fun retireDropdown(inLayout: Boolean = false) {
-        val field = dropdown ?: return
+    private fun retireDropdown(inLayout: Boolean = false): Boolean {
+        pendingResize?.let { removeCallbacks(it) }
+        pendingResize = null
+        val field = dropdown ?: return false
         dropdown = null
-        field.close()
-        if (inLayout) removeViewInLayout(field.view) else removeView(field.view)
+        val trigger = field.view
+        var returnFocus = trigger.hasFocus()
+        // The modal restores the previous focus before closing its trigger. A sibling keeps its own focus.
+        val previousListener = trigger.onFocusChangeListener
+        trigger.onFocusChangeListener = OnFocusChangeListener { view, focused ->
+            if (view.isEnabled && view.isFocusable) returnFocus = focused
+            previousListener?.onFocusChange(view, focused)
+        }
+        try {
+            field.close()
+        } finally {
+            trigger.onFocusChangeListener = previousListener
+            if (inLayout) removeViewInLayout(trigger) else removeView(trigger)
+        }
+        return returnFocus
     }
 
     override fun onAttachedToWindow() {
