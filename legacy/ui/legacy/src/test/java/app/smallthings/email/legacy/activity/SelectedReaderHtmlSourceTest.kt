@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.activity
 
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
@@ -64,6 +65,13 @@ class SelectedReaderHtmlSourceTest {
     }
 
     @Test
+    fun rejectsBodyWithoutAnAccountOwner() {
+        val file = files.newFile().apply { writeText("<p>Local HTML</p>") }
+        val message = message(FileBackedBody(file, "7bit"), accountId = null)
+        assertNull(SelectedReaderHtmlSource.open(message, generation))
+    }
+
+    @Test
     fun localReadCompletesWithoutConsumingTheDetachedStream() {
         val data = RecordingInput("html")
         val preparation = SelectedReaderPreparation()
@@ -103,7 +111,7 @@ class SelectedReaderHtmlSourceTest {
         assertTrue(next.closed)
     }
 
-    private fun message(source: FileBackedBody): LocalMessage {
+    private fun message(source: FileBackedBody, accountId: AccountId? = AccountIdFactory.create()): LocalMessage {
         val localFolder = mock<LocalFolder> { on { databaseId } doReturn 1L }
         return mock {
             on { isSet(Flag.X_DOWNLOADED_FULL) } doReturn true
@@ -111,7 +119,7 @@ class SelectedReaderHtmlSourceTest {
             on { contentType } doReturn "text/html; charset=utf-8"
             on { folder } doReturn localFolder
             on { databaseId } doReturn 2L
-            on { accountId } doReturn AccountIdFactory.create()
+            on { this.accountId } doReturn accountId
             on { uid } doReturn "selected"
             on { body } doReturn source
         }
