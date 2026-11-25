@@ -1,6 +1,9 @@
 package app.smallthings.email.core.file.command
 
 import com.eygraber.uri.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.RawSink
@@ -18,13 +21,22 @@ internal class CopyCommand(
     private val destinationUri: Uri,
 ) : FileCommand<Unit> {
     override suspend fun invoke(fs: FileSystemManager): Outcome<Unit, FileOperationError> {
-        val source = fs.openSource(sourceUri)
-            ?: return Outcome.Failure(
+        val source = try {
+            fs.openSource(sourceUri)
+        } catch (error: Exception) {
+            return openFailure(sourceUri, error)
+        } ?: return Outcome.Failure(
                 FileOperationError.Unavailable(sourceUri, "Unable to open source: $sourceUri"),
             )
         var sink: RawSink? = null
-        return try {
-            val openedSink = fs.openSink(destinationUri, WriteMode.Truncate)
+        var sinkCloseFailure: Exception? = null
+        val outcome = try {
+            currentCoroutineContext().ensureActive()
+            val openedSink = try {
+                fs.openSink(destinationUri, WriteMode.Truncate)
+            } catch (error: Exception) {
+                return openFailure(destinationUri, error)
+            }
             sink = openedSink
             if (openedSink == null) {
                 Outcome.Failure(
@@ -34,11 +46,34 @@ internal class CopyCommand(
                 copy(source, openedSink)
             }
         } finally {
-            closeQuietly(source, sink)
+            try {
+                // Closing a fully read source cannot affect the bytes written to the destination.
+                source.close()
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    sink?.close()
+                } catch (error: Exception) {
+                    sinkCloseFailure = error
+                }
+            }
         }
+        if (outcome is Outcome.Failure) return outcome
+        currentCoroutineContext().ensureActive()
+        val closeError = sinkCloseFailure ?: return outcome
+        if (closeError is CancellationException) throw closeError
+        return Outcome.Failure(
+            FileOperationError.WriteFailed(destinationUri, "Unable to finish writing destination"),
+            cause = closeError,
+        )
     }
 
-    private fun copy(source: RawSource, sink: RawSink): Outcome<Unit, FileOperationError> {
+    private fun openFailure(uri: Uri, error: Exception): Outcome<Unit, FileOperationError> {
+        if (error !is IOException && error !is IllegalArgumentException) throw error
+        return Outcome.Failure(FileOperationError.Unavailable(uri, error.message), cause = error)
+    }
+
+    private suspend fun copy(source: RawSource, sink: RawSink): Outcome<Unit, FileOperationError> {
         val buffer = Buffer()
 
         return try {
@@ -52,14 +87,17 @@ internal class CopyCommand(
         }
     }
 
-    private fun copyToSink(source: RawSource, sink: RawSink, buffer: Buffer) {
+    private suspend fun copyToSink(source: RawSource, sink: RawSink, buffer: Buffer) {
+        val context = currentCoroutineContext()
         while (true) {
+            context.ensureActive()
             val read = try {
                 source.readAtMostTo(buffer, BUFFER_SIZE)
             } catch (e: IOException) {
                 throw FileOperationException(FileOperationError.ReadFailed(sourceUri, e.message), e)
             }
 
+            context.ensureActive()
             if (read <= 0L) break
 
             try {
@@ -82,17 +120,6 @@ internal class CopyCommand(
         val error: FileOperationError,
         override val cause: Throwable?,
     ) : Exception(error.toString(), cause)
-
-    private fun closeQuietly(source: AutoCloseable?, sink: AutoCloseable?) {
-        try {
-            source?.close()
-        } catch (_: Exception) {
-        }
-        try {
-            sink?.close()
-        } catch (_: Exception) {
-        }
-    }
 
     private companion object {
         const val BUFFER_SIZE = 8_192L

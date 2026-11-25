@@ -55,11 +55,8 @@ class JvmFileSystemManager : FileSystemManager {
     override fun createDirectories(uri: Uri) {
         try {
             val file = File(uri.toURI())
-            if (file.exists()) return
-            if (!file.mkdirs()) {
-                if (!file.exists()) {
-                    throw IOException("Unable to create directories at: $uri")
-                }
+            if (!file.isDirectory && !file.mkdirs() && !file.isDirectory) {
+                throw IOException("Unable to create directories at: $uri")
             }
         } catch (error: Exception) {
             throw IOException("Unable to create directories at: $uri", error)

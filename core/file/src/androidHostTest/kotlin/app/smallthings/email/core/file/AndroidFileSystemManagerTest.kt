@@ -42,6 +42,15 @@ class AndroidFileSystemManagerTest {
     val folder = TemporaryFolder()
 
     @Test
+    fun `createDirectories rejects an existing regular file`() {
+        val file = folder.newFile("regular-file")
+        val uri = Uri.fromFile(file).toKmpUri()
+
+        assertFailure { testSubject.createDirectories(uri) }.isInstanceOf<IOException>()
+        assertThat(file.isFile).isEqualTo(true)
+    }
+
+    @Test
     fun `openSink and openSource should write and read file content as roundtrip`() {
         // Arrange
         val tempFile = folder.newFile("tb-file-fs-test-android.txt")
