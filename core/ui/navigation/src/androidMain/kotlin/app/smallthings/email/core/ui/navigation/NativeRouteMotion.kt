@@ -9,7 +9,7 @@ import androidx.core.view.OneShotPreDrawListener
 
 /**
  * Short directional entrance for the new active route. Outgoing content retires immediately:
- * motion never keeps an old form, its focus, or its actions alive.
+ * motion never keeps an old form, its focus, or its actions alive. The arriving content keeps its own opacity.
  *
  * Reverb's NativeMainPanelMotion uses a 220 ms standard tween. This smaller route entrance uses
  * that timing/curve with a 32 dp travel, rather than moving the entire mail/form screen.
@@ -19,7 +19,6 @@ public class NativeRouteMotion {
     private var firstDraw: OneShotPreDrawListener? = null
     private var animator: ValueAnimator? = null
     private var target: View? = null
-    private var originalAlpha = 1f
     private var originalTranslation = 0f
     private val targetAttachment = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) = Unit
@@ -42,12 +41,10 @@ public class NativeRouteMotion {
         if (!view.isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) return
         target = view
         view.addOnAttachStateChangeListener(targetAttachment)
-        originalAlpha = view.alpha
         originalTranslation = view.translationX
         val direction = (if (forward) 1f else -1f) *
             (if (layoutDirection == View.LAYOUT_DIRECTION_RTL) -1f else 1f)
         val distance = travelDp * view.resources.displayMetrics.density * direction
-        view.alpha = 0f
         view.translationX = originalTranslation + distance
         val next = ValueAnimator.ofFloat(0f, 1f)
         animator = next
@@ -56,7 +53,6 @@ public class NativeRouteMotion {
         next.addUpdateListener {
             if (animator === next) {
                 val progress = it.animatedValue as Float
-                view.alpha = originalAlpha * progress
                 view.translationX = originalTranslation + distance * (1f - progress)
             }
         }
@@ -84,7 +80,6 @@ public class NativeRouteMotion {
         previous?.cancel()
         target?.let {
             it.removeOnAttachStateChangeListener(targetAttachment)
-            it.alpha = originalAlpha
             it.translationX = originalTranslation
         }
         target = null

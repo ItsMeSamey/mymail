@@ -167,10 +167,31 @@ class NativeNavigationHostTest {
             val target = android.view.View(activity).apply { alpha = 0.75f; translationX = 8f }
             parent.addView(target)
             NativeRouteMotion().enter(target, forward = true, layoutDirection = parent.layoutDirection)
-            assertEquals(0f, target.alpha, 0f)
-            parent.removeView(target)
             assertEquals(0.75f, target.alpha, 0f)
+            assertTrue(target.translationX > 8f)
+            target.alpha = 0.6f
+            parent.removeView(target)
+            assertEquals(0.6f, target.alpha, 0f)
             assertEquals(8f, target.translationX, 0f)
+        }
+    }
+
+    @Test
+    fun `reader slide leaves its opacity under content ownership until it settles`() = withMotionScale(1f) {
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val page = android.view.View(activity).apply { alpha = 0.75f; translationX = 8f }
+            activity.setContentView(page)
+            val motion = NativeRouteMotion()
+            motion.enterReader(page, android.view.View.LAYOUT_DIRECTION_RTL)
+            assertEquals(0.75f, page.alpha, 0f)
+            assertEquals(8f - 12f * page.resources.displayMetrics.density, page.translationX, 0.001f)
+
+            page.viewTreeObserver.dispatchOnPreDraw()
+            page.alpha = 0.6f
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            assertEquals(0.6f, page.alpha, 0f)
+            assertEquals(8f, page.translationX, 0f)
         }
     }
 
@@ -201,11 +222,13 @@ class NativeNavigationHostTest {
             activity.host.navigate(NavigationHostTestActivity.DETAILS)
             val second = activity.host.getChildAt(0)
             assertTrue(second.translationX > 0f)
+            assertEquals(1f, second.alpha, 0f)
             assertEquals(1, activity.host.childCount)
             assertEquals(Lifecycle.State.CREATED, activity.owners.getValue(NavigationHostTestActivity.FORM).lifecycle.currentState)
             assertTrue(activity.host.popBackStack())
             assertSame(first, activity.host.getChildAt(0))
             assertTrue(first.translationX < 0f)
+            assertEquals(1f, first.alpha, 0f)
             assertEquals(1f, second.alpha, 0f)
             assertEquals(0f, second.translationX, 0f)
             assertEquals(1, activity.models.getValue(NavigationHostTestActivity.DETAILS).clearCount)
@@ -239,6 +262,7 @@ class NativeNavigationHostTest {
             activity.host.navigate(NavigationHostTestActivity.DETAILS)
             val editor = activity.host.getChildAt(0)
             assertTrue(editor.translationX < 0f)
+            assertEquals(1f, editor.alpha, 0f)
             controller.pause()
             assertEquals(1f, editor.alpha, 0f)
             assertEquals(0f, editor.translationX, 0f)

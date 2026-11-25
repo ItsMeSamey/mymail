@@ -99,6 +99,7 @@ class ReaderSlideComparisonTest {
                             putString("emailSlideAB", JSONObject().put("recipe", route).put("order", index + 1)
                                 .put("animatorScale", initialScale).put("travelDp", result.travelDp.toDouble())
                                 .put("firstDrawToSettledCommitMs", (result.settledCommit - result.firstDraw) / 1e6)
+                                .put("minimumObservedAlpha", result.minAlpha.toDouble())
                                 .put("middleFrameCommits", result.middleCommits).toString())
                         })
                     }
@@ -142,18 +143,22 @@ class ReaderSlideComparisonTest {
         var settledCommit = 0L
         var middleCommits = 0
         var travelDp = 0f
+        var minAlpha = 1f
     }
 
     private fun measure(pane: View, brief: Boolean, capture: WindowCapture): Result {
         val result = Result()
         val done = CountDownLatch(1)
         val motion = NativeRouteMotion()
+        var startX = 0f
         val sampler = object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (result.firstDraw == 0L) result.firstDraw = System.nanoTime()
                 val alpha = pane.alpha
                 val travel = abs(pane.translationX)
-                if (alpha > 0f && alpha < 1f && travel > 0f) {
+                result.minAlpha = minOf(result.minAlpha, alpha)
+                val remaining = pane.translationX / startX
+                if (remaining > 0f && remaining < 1f) {
                     pane.viewTreeObserver.registerFrameCommitCallback { result.middleCommits++ }
                 }
                 if (alpha == 1f && travel == 0f) {
@@ -174,10 +179,13 @@ class ReaderSlideComparisonTest {
                 result.start = System.nanoTime()
                 if (brief) motion.enterReader(pane, pane.layoutDirection)
                 else motion.enter(pane, forward = true, layoutDirection = pane.layoutDirection)
-                result.travelDp = abs(pane.translationX) / pane.resources.displayMetrics.density
+                startX = pane.translationX
+                result.minAlpha = pane.alpha
+                result.travelDp = abs(startX) / pane.resources.displayMetrics.density
                 check(abs(result.travelDp - (if (brief) 12f else 32f)) < .01f)
             }
             check(done.await(5, TimeUnit.SECONDS)) { "Reader entrance never presented its settled frame" }
+            check(result.minAlpha == 1f) { "The loaded reader faded during its entrance." }
         } finally {
             capture.onMain {
                 if (pane.viewTreeObserver.isAlive) pane.viewTreeObserver.removeOnPreDrawListener(sampler)
