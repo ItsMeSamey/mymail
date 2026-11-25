@@ -885,6 +885,7 @@ public class MessageCompose extends BaseActivity implements
     @Override
     protected void onResume() {
         super.onResume();
+        attachmentPresenter.onResume();
         messagingController.addListener(messagingListener);
 
         if (account == null) {
@@ -946,6 +947,7 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     protected void onDestroy() {
+        if (attachmentPresenter != null) attachmentPresenter.attachmentProgressDialogCancelled();
         if (recipientPresenter != null) recipientPresenter.close();
         if (buildingSend != null) {
             buildingSend.detach(this);
@@ -2769,6 +2771,11 @@ public class MessageCompose extends BaseActivity implements
         @Override
         public void performSaveAfterChecks() {
             MessageCompose.this.performSaveAfterChecks();
+        }
+
+        @Override
+        public void showAttachmentLoadFailure() {
+            Toast.makeText(MessageCompose.this, R.string.message_compose_attachment_load_failed, Toast.LENGTH_LONG).show();
         }
 
         @Override
