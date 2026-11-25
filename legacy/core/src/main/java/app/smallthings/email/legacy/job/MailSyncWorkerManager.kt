@@ -14,6 +14,7 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.core.preference.BackgroundOps
 import app.smallthings.email.core.preference.GeneralSettingsManager
@@ -25,26 +26,41 @@ class MailSyncWorkerManager
 @OptIn(ExperimentalTime::class)
 constructor(
     private val workManager: WorkManager,
+    private val accountManager: LegacyAccountManager,
     val clock: Clock,
     val syncDebugLogger: Logger,
     val generalSettingsManager: GeneralSettingsManager,
 ) {
 
-    fun cancelMailSync(account: LegacyAccount) {
-        cancelMailSyncWork(account)
-    }
-
     fun scheduleMailSync(account: LegacyAccount) {
-        enqueueMailSyncWork(account)
+        submitMailSync(account.id)
     }
 
     suspend fun reconcileMailSync(account: LegacyAccount) {
-        (enqueueMailSyncWork(account) ?: cancelMailSyncWork(account)).await()
+        submitMailSync(account.id).await()
     }
 
-    private fun cancelMailSyncWork(account: LegacyAccount): Operation {
-        Log.v(TAG, "Canceling mail sync worker for %s", account)
-        return workManager.cancelUniqueWork(createUniqueWorkName(account.id))
+    // Read eligibility and submit work under the same monitor as removal. WorkManager serializes
+    // the submitted operations. Waiting for their results must stay outside this monitor.
+    @Synchronized
+    private fun submitMailSync(accountId: AccountId): Operation {
+        val account = accountManager.findById(accountId)
+        return if (account != null && account.isFinishedSetup) {
+            enqueueMailSyncWork(account) ?: cancelMailSyncWork(accountId)
+        } else {
+            cancelMailSyncWork(accountId)
+        }
+    }
+
+    @Synchronized
+    fun cancelMailSyncIfMissing(accountId: AccountId): Operation? {
+        if (accountManager.findById(accountId) != null) return null
+        return cancelMailSyncWork(accountId)
+    }
+
+    private fun cancelMailSyncWork(accountId: AccountId): Operation {
+        Log.v(TAG, "Canceling mail sync worker for %s", accountId)
+        return workManager.cancelUniqueWork(createUniqueWorkName(accountId))
     }
 
     private fun enqueueMailSyncWork(account: LegacyAccount): Operation? {

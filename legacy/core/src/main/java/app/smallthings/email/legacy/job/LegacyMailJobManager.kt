@@ -29,7 +29,6 @@ class LegacyMailJobManager(
     }
 
     fun scheduleMailSync(account: LegacyAccount) {
-        mailSyncWorkerManager.cancelMailSync(account)
         mailSyncWorkerManager.scheduleMailSync(account)
     }
 

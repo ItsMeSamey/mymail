@@ -29,9 +29,12 @@ class AccountRemoverWorker(
             inputData.getString(ARG_ACCOUNT_UUID)?.let { AccountIdFactory.of(it) },
         ) { "No account UUID provided" }
 
-        accountRemover.removeAccount(accountId)
-
-        return Result.success()
+        return try {
+            accountRemover.removeAccount(accountId)
+            Result.success()
+        } catch (_: MailSyncCleanupException) {
+            Result.retry()
+        }
     }
 
     override fun getForegroundInfo(): ForegroundInfo {
