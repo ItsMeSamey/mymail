@@ -25,9 +25,10 @@ import androidx.lifecycle.asLiveData
 import app.smallthings.email.legacy.controller.push.PushController
 import java.util.Locale
 import kotlin.math.max
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import org.koin.android.ext.android.inject
+import smallthingz.ui.components.NativeUiAppearance
 
 abstract class BaseActivity(
     private val themeType: ThemeType,
@@ -73,18 +74,20 @@ abstract class BaseActivity(
     }
 
     private fun bindNativeWindowAppearance() {
-        val ui = reverbUiEnvironment()
+        val appearance = NativeUiAppearance.Default
+        val darkTheme = nativeThemeIsDark()
+        val colors = appearance.resolveColorScheme(this, darkTheme)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { ui.darkTheme },
-            navigationBarStyle = SystemBarStyle.auto(ui.colors.surface, ui.colors.surface) { ui.darkTheme },
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme },
+            navigationBarStyle = SystemBarStyle.auto(colors.surface, colors.surface) { darkTheme },
         )
         // Translucent dialog Activities keep their transparent window and owned modal surfaces.
         if (themeType == ThemeType.DEFAULT) {
-            window.setBackgroundDrawable(ui.appearance.backdrops.pageBackground(ui.colors))
+            window.setBackgroundDrawable(appearance.backdrops.pageBackground(colors))
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !ui.darkTheme
-            isAppearanceLightNavigationBars = !ui.darkTheme
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
         }
     }
 
