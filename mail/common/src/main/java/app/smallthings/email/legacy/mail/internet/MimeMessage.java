@@ -117,21 +117,7 @@ public class MimeMessage extends Message {
     private void parse(InputStream in, boolean recurse, BodyFactory bodyFactory)
             throws IOException, MessagingException {
         mHeader.clear();
-        mFrom = null;
-        mTo = null;
-        mCc = null;
-        mBcc = null;
-        mReplyTo = null;
-        xOriginalTo = null;
-        deliveredTo = null;
-        xEnvelopeTo = null;
-
-        mMessageId = null;
-        mReferences = null;
-        mInReplyTo = null;
-
-        mSentDate = null;
-
+        clearParsedHeaders();
         mBody = null;
 
         MimeConfig parserConfig = new MimeConfig.Builder()
@@ -153,6 +139,31 @@ public class MimeMessage extends Message {
         } catch (MimeException me) {
             throw new MessagingException(me.getMessage(), me);
         }
+    }
+
+    /** Adopts parsed MIME content while retaining this message's UID, flags and mailbox metadata. */
+    public final void adoptMimeContent(MimeMessage parsed) {
+        mHeader = parsed.mHeader;
+        mBody = parsed.mBody;
+        clearParsedHeaders();
+    }
+
+    private void clearParsedHeaders() {
+        mFrom = null;
+        mSender = null;
+        mTo = null;
+        mCc = null;
+        mBcc = null;
+        mReplyTo = null;
+        xOriginalTo = null;
+        deliveredTo = null;
+        xEnvelopeTo = null;
+
+        mMessageId = null;
+        mReferences = null;
+        mInReplyTo = null;
+
+        mSentDate = null;
     }
 
     @Override

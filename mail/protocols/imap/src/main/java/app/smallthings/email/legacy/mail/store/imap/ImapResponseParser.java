@@ -17,6 +17,7 @@ import static app.smallthings.email.legacy.mail.LegacyMailLib.DEBUG_PROTOCOL_IMA
 
 class ImapResponseParser {
     private static final String TAG = "ImapResponseParser";
+    private enum ListEnd { PAREN, BRACKET }
 
     private PeekableInputStream inputStream;
     private ImapResponse response;
@@ -261,9 +262,8 @@ class ImapResponseParser {
     private Object readToken(ImapResponse response) throws IOException {
         while (true) {
             Object token = parseToken(response);
-            if (token == null || !(token.equals(")") || token.equals("]"))) {
-                return token;
-            }
+            if (!(token instanceof ListEnd)) return token;
+            if (isFetchResponse()) throw new IOException("Unexpected FETCH list terminator");
         }
     }
 
@@ -277,14 +277,15 @@ class ImapResponseParser {
                 return parseList(parent, '[', ']');
             } else if (ch == ')') {
                 expect(')');
-                return ")";
+                return ListEnd.PAREN;
             } else if (ch == ']') {
                 expect(']');
-                return "]";
-            } else if (ch == '"') {
-                return parseQuoted();
-            } else if (ch == '{') {
-                return parseLiteral();
+                return ListEnd.BRACKET;
+            } else if (ch == '"' || ch == '{') {
+                Object value = ch == '"' ? parseQuoted() : parseLiteral();
+                FetchBodyCallback callback = fetchBodyCallback(parent);
+                return callback != null && value instanceof String
+                        ? callback.decodeBodyString(parent, (String) value) : value;
             } else if (ch == ' ') {
                 expect(' ');
             } else if (ch == '\r') {
@@ -297,7 +298,9 @@ class ImapResponseParser {
             } else if (ch == '\t') {
                 expect('\t');
             } else {
-                return parseBareString(true);
+                String atom = parseBareString(true);
+                FetchBodyCallback callback = fetchBodyCallback(parent);
+                return callback != null ? callback.decodeBodyAtom(parent, atom) : atom;
             }
         }
     }
@@ -334,21 +337,35 @@ class ImapResponseParser {
         ImapList list = new ImapList();
         parent.add(list);
 
-        String endString = String.valueOf(end);
+        ListEnd expected = end == ')' ? ListEnd.PAREN : ListEnd.BRACKET;
 
         Object token;
         while (true) {
             token = parseToken(list);
             if (token == null) {
+                if (isFetchResponse()) throw new IOException("Unterminated FETCH list");
                 return null;
-            } else if (token.equals(endString)) {
+            } else if (token == expected) {
                 break;
+            } else if (token instanceof ListEnd) {
+                throw new IOException("Mismatched IMAP list terminator");
             } else if (!(token instanceof ImapList)) {
                 list.add(token);
             }
         }
 
         return list;
+    }
+
+    private FetchBodyCallback fetchBodyCallback(ImapList parent) {
+        if (response.getCallback() instanceof FetchBodyCallback && response.getKeyedValue("FETCH") == parent) {
+            return (FetchBodyCallback) response.getCallback();
+        }
+        return null;
+    }
+
+    private boolean isFetchResponse() {
+        return response.getTag() == null && response.size() >= 2 && equalsIgnoreCase(response.get(1), "FETCH");
     }
 
     private String parseBareString(boolean allowBrackets) throws IOException {
@@ -415,11 +432,10 @@ class ImapResponseParser {
             }
 
             boolean someDataWasRead = fixed.available() != size;
-            if (someDataWasRead) {
-                if (result == null && callbackException == null) {
-                    throw new AssertionError("Callback consumed some data but returned no result");
-                }
-
+            if (someDataWasRead && result == null && callbackException == null) {
+                throw new AssertionError("Callback consumed some data but returned no result");
+            }
+            if (result != null || callbackException != null) {
                 fixed.skipRemaining();
             }
 
