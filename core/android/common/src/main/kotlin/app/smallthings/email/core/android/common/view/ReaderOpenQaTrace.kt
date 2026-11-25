@@ -1,0 +1,43 @@
+package app.smallthings.email.core.android.common.view
+
+import android.webkit.WebView
+import androidx.annotation.MainThread
+
+typealias ReaderQaObserver = (Any?, String, WebView?, (() -> Boolean)?, Long) -> Unit
+
+/** The isolated instrumentation owns installation and the synchronous click's selection token. */
+object ReaderOpenQaTrace {
+    private var observer: ReaderQaObserver? = null
+    private var pendingSelection: Trace? = null
+
+    class Trace internal constructor(private val selection: Any?, private val observer: ReaderQaObserver) {
+        fun mark(phase: String) = observer(selection, phase, null, null, System.nanoTime())
+
+        @MainThread
+        fun documentFence(web: WebView, isCurrentDocument: () -> Boolean) =
+            observer(selection, "production-visual-fence", web, isCurrentDocument, System.nanoTime())
+    }
+
+    @MainThread
+    fun observeForQa(observer: ReaderQaObserver?) {
+        this.observer = observer
+        pendingSelection = null
+    }
+
+    @MainThread
+    fun setSelectionForQa(selection: Any?) {
+        pendingSelection = if (selection == null) null else observer?.let { Trace(selection, it) }
+    }
+
+    @MainThread
+    fun takeSelection(): Trace? = pendingSelection.also { pendingSelection = null }
+
+    /** Context work can outlive the initiating callback. Keep its original observer. */
+    @MainThread
+    fun contextTrace(): Trace? = observer?.let { Trace(null, it) }
+
+    @MainThread
+    fun markContext(phase: String) {
+        observer?.invoke(null, phase, null, null, System.nanoTime())
+    }
+}

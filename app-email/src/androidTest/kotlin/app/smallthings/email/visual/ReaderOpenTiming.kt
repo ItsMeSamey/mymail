@@ -1,0 +1,217 @@
+package app.smallthings.email.visual
+
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewTreeObserver
+import android.webkit.WebView
+import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.legacy.ui.messageview.ReaderRouteQaProbe
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Owns an observer for the isolated test, with a separate identity for each synthetic click. */
+internal class ReaderOpenTiming(private val mode: String, private val capture: WindowCapture) : AutoCloseable {
+    private data class Phase(val name: String, val nanos: Long)
+    private data class Fence(val web: WebView, val documentIsCurrent: () -> Boolean)
+    private class Attempt(val decor: View, val matchingWeb: () -> WebView?) {
+        val selection = Any()
+        val observer: ViewTreeObserver = decor.viewTreeObserver
+        val phases = mutableListOf<Phase>()
+        val fences = mutableListOf<Fence>()
+        var preDraw: ViewTreeObserver.OnPreDrawListener? = null
+        var armed: Pair<Fence, Runnable>? = null
+        var submitted: Fence? = null
+    }
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val phaseLock = Any()
+    private val contextPhases = mutableListOf<Phase>()
+    private var active: Attempt? = null
+    private var complete = emptyList<Phase>()
+    private var precedingContextEnd = Long.MIN_VALUE
+    private var closed = false
+
+    init {
+        capture.onMain { ReaderRouteQaProbe.observe(::recordPhase) }
+    }
+
+    fun awaitRequestedReadiness() {
+        if (mode != "ready-idle") return
+        val deadline = SystemClock.uptimeMillis() + 12_000
+        while (true) {
+            val warm = synchronized(phaseLock) {
+                check(contextPhases.none { it.name == "provider-error" }) { "WebView prewarming reported provider error" }
+                contextPhases.any { it.name == "spare-warm-dispatched" }
+            }
+            if (warm) return
+            check(SystemClock.uptimeMillis() < deadline) { "Provider and pristine spare did not warm at inbox idle" }
+            SystemClock.sleep(8)
+        }
+    }
+
+    /** Main thread. Only the synchronous dispatch can claim the selection for this attempt. */
+    fun begin(decor: View, matchingWeb: () -> WebView?) {
+        val attempt = Attempt(decor, matchingWeb)
+        synchronized(phaseLock) {
+            check(!closed && active == null)
+            active = attempt
+        }
+        check(decor.isAttachedToWindow && decor.hasWindowFocus() && attempt.observer.isAlive)
+        val preDraw = ViewTreeObserver.OnPreDrawListener {
+            armOwnedDraw(attempt)
+            true
+        }
+        attempt.preDraw = preDraw
+        attempt.observer.addOnPreDrawListener(preDraw)
+        ReaderRouteQaProbe.select(attempt.selection)
+    }
+
+    fun endSelectionDispatch() = ReaderRouteQaProbe.select(null)
+
+    fun mark(name: String, at: Long = System.nanoTime()) {
+        synchronized(phaseLock) {
+            if (!closed) active?.phases?.add(Phase(name, at))
+        }
+    }
+
+    /** Opaque identity for keeping the independent exact-body check on the same document. */
+    fun submittedDocument(web: WebView): Any? {
+        val attempt = synchronized(phaseLock) { active } ?: return null
+        return attempt.submitted?.takeIf { it.web === web && matchingFence(attempt) === it }
+    }
+
+    private fun recordPhase(
+        selection: Any?,
+        name: String,
+        web: WebView?,
+        documentIsCurrent: (() -> Boolean)?,
+        nanos: Long,
+    ) {
+        val attempt = synchronized(phaseLock) {
+            if (closed) return
+            if (selection == null) {
+                contextPhases += Phase(name, nanos)
+                return
+            }
+            val current = active?.takeIf { it.selection === selection } ?: return
+            current.phases += Phase(name, nanos)
+            current
+        }
+        // Only the production document fence carries a WebView. Worker stages above touch no UI.
+        if (web == null || documentIsCurrent == null) return
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (web.rootView !== attempt.decor || !attempt.decor.isAttachedToWindow) return
+        attempt.fences.removeAll { it.web === web || !it.documentIsCurrent() }
+        attempt.fences += Fence(web, documentIsCurrent)
+        // The next owned window draw can acknowledge the WebView state after the production fence.
+        attempt.decor.postInvalidateOnAnimation()
+    }
+
+    private fun matchingFence(attempt: Attempt): Fence? {
+        if (!attempt.decor.isAttachedToWindow || !attempt.decor.hasWindowFocus() ||
+            attempt.decor.viewTreeObserver !== attempt.observer
+        ) return null
+        val web = attempt.matchingWeb() ?: return null
+        if (!web.isHardwareAccelerated || web.rootView !== attempt.decor) return null
+        return attempt.fences.lastOrNull { it.web === web && it.documentIsCurrent() }
+    }
+
+    private fun armOwnedDraw(attempt: Attempt) {
+        if (!isActive(attempt)) return
+        attempt.fences.removeAll { !it.documentIsCurrent() }
+        val fence = matchingFence(attempt)
+        if (attempt.armed?.first === fence) return
+        disarm(attempt)
+        if (fence == null || attempt.submitted === fence) return
+
+        lateinit var callback: Runnable
+        callback = Runnable {
+            val committedAt = System.nanoTime()
+            // Recheck on main without making a renderer thread wait for the window.
+            val verify = Runnable verifyFrame@{
+                if (!isActive(attempt) || attempt.armed?.second !== callback) return@verifyFrame
+                attempt.armed = null
+                if (matchingFence(attempt) === fence) {
+                    attempt.submitted = fence
+                    mark("body-frame-submitted", committedAt)
+                } else if (attempt.decor.isAttachedToWindow) {
+                    attempt.decor.postInvalidateOnAnimation()
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) verify.run() else mainHandler.post(verify)
+        }
+        attempt.armed = fence to callback
+        attempt.observer.registerFrameCommitCallback(callback)
+    }
+
+    private fun isActive(attempt: Attempt): Boolean = synchronized(phaseLock) { !closed && active === attempt }
+
+    private fun disarm(attempt: Attempt) {
+        val armed = attempt.armed ?: return
+        attempt.armed = null
+        if (attempt.observer.isAlive) attempt.observer.unregisterFrameCommitCallback(armed.second)
+    }
+
+    /** Main thread. Retire admission first so an already captured callback cannot join a later attempt. */
+    fun end() {
+        val attempt = synchronized(phaseLock) {
+            val retiring = active
+            active = null
+            if (retiring != null) complete = retiring.phases.toList()
+            retiring
+        }
+        try {
+            if (attempt != null) {
+                try {
+                    disarm(attempt)
+                } finally {
+                    if (attempt.observer.isAlive) attempt.preDraw?.let(attempt.observer::removeOnPreDrawListener)
+                    attempt.fences.clear()
+                    attempt.submitted = null
+                }
+            }
+        } finally {
+            endSelectionDispatch()
+        }
+    }
+
+    fun report(pass: Int, click: Long, end: Long) {
+        val (selected, context) = synchronized(phaseLock) {
+            val selected = complete.filter { it.nanos in click..end }
+            val context = contextPhases.filter { it.nanos > precedingContextEnd && it.nanos <= end }
+            complete = emptyList()
+            precedingContextEnd = end
+            selected to context
+        }
+        fun events(phases: List<Phase>): JSONArray = JSONArray().apply {
+            phases.sortedBy { it.nanos }.forEach {
+                put(JSONObject().put("name", it.name).put("msFromClick", (it.nanos - click) / 1_000_000.0))
+            }
+        }
+        instrumentation.sendStatus(0, Bundle().apply {
+            putString(
+                "emailReaderOpenPhases",
+                JSONObject().put("cohort", mode).put("pass", pass)
+                    .put("phases", events(selected)).put("contextPhases", events(context)).toString(),
+            )
+        })
+    }
+
+    override fun close() {
+        synchronized(phaseLock) {
+            if (closed) return
+            closed = true
+        }
+        capture.onMain {
+            try {
+                end()
+            } finally {
+                ReaderRouteQaProbe.observe(null)
+            }
+        }
+    }
+}

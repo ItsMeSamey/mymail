@@ -35,6 +35,7 @@ import app.smallthings.email.legacy.ui.crypto.MessageCryptoHelper;
 import app.smallthings.email.legacy.ui.crypto.OpenPgpApiFactory;
 import app.smallthings.email.legacy.ui.message.LocalMessageExtractorLoader;
 import app.smallthings.email.legacy.ui.message.LocalMessageLoader;
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace;
 import app.smallthings.email.feature.account.AccountId;
 import org.openintents.openpgp.OpenPgpDecryptionResult;
 import app.smallthings.email.legacy.logging.Log;
@@ -93,6 +94,7 @@ public class MessageLoaderHelper {
 
     private LocalMessage localMessage;
     @Nullable private LocalMessageLoader.InitialRead initialReaderRead;
+    @Nullable private ReaderOpenQaTrace.Trace readerQaTrace;
     private long sourceGeneration = -1L;
     private MessageCryptoAnnotations messageCryptoAnnotations;
     private OpenPgpDecryptionResult cachedDecryptionResult;
@@ -120,8 +122,10 @@ public class MessageLoaderHelper {
 
 
     @UiThread
-    public void startSelectedReader(MessageReference reference, @Nullable LocalMessageLoader.InitialRead initialRead) {
+    public void startSelectedReader(MessageReference reference, @Nullable LocalMessageLoader.InitialRead initialRead,
+            @Nullable ReaderOpenQaTrace.Trace trace) {
         initialReaderRead = initialRead;
+        readerQaTrace = trace;
         try {
             asyncStartOrResumeLoadingMessage(reference, null);
         } finally {
@@ -511,7 +515,8 @@ public class MessageLoaderHelper {
                 messageCryptoAnnotations,
                 messageViewInfoExtractor,
                 includePlainText,
-                sourceGeneration
+                sourceGeneration,
+                readerQaTrace
             );
         }
 

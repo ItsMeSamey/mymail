@@ -28,6 +28,7 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.MarginPageTransformer
 import androidx.viewpager2.widget.ViewPager2
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.android.common.view.prepareWebViewProvider
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
@@ -54,6 +55,10 @@ class MessageViewContainerFragment : Fragment() {
         private set
 
     private var initialRead: Pair<MessageReference, InitialRead>? = null
+    private var tracedSelection: Pair<MessageReference, ReaderOpenQaTrace.Trace>? = null
+
+    internal fun traceFor(reference: MessageReference): ReaderOpenQaTrace.Trace? =
+        tracedSelection?.takeIf { it.first == reference }?.second
     private val loaderFactory by lazy { GlobalContext.get().get<MessageLoaderHelperFactory>() }
     private var selectedPreparation: Pair<MessageReference, SelectedReaderPreparation>? = null
     private var selectedPreparationJob: Job? = null
@@ -63,15 +68,24 @@ class MessageViewContainerFragment : Fragment() {
         retireSelectedPreparation()
         val preparation = SelectedReaderPreparation()
         selectedPreparation = reference to preparation
+        val trace = ReaderOpenQaTrace.takeSelection()
+        tracedSelection = trace?.let { reference to it }
         val generation = ReaderHtmlCache.shared.currentGeneration()
-        val read = InitialRead(generation) {
+        val read = InitialRead(generation, trace) {
+            trace?.mark("local-read-start")
             val message = MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
+            trace?.mark("local-read-complete")
             if (preparation.isCurrent) {
+                trace?.mark("optional-source-start")
                 try {
-                    loaderFactory.openSelectedReaderHtml(message, generation)?.let(preparation::offer)
+                    loaderFactory.openSelectedReaderHtml(message, generation)?.let {
+                        trace?.mark("optional-source-opened")
+                        preparation.offer(it)
+                    }
                 } catch (_: Exception) {
                     // Optional source acquisition must preserve the successful local read.
                 }
+                trace?.mark("optional-source-complete")
             }
             message
         }
@@ -92,7 +106,7 @@ class MessageViewContainerFragment : Fragment() {
             }
             ensureActive()
             try {
-                loaderFactory.prepareSelectedReaderHtml(reference, generation, preparation)
+                loaderFactory.prepareSelectedReaderHtml(reference, generation, preparation, trace)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -126,6 +140,7 @@ class MessageViewContainerFragment : Fragment() {
         retireSelectedPreparation()
         initialRead?.second?.cancel(false)
         initialRead = null
+        tracedSelection = null
         super.onDestroy()
     }
 

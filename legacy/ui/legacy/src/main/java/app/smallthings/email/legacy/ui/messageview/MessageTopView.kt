@@ -27,6 +27,7 @@ import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import smallthingz.ui.components.NativeTextRole
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.ShowPictures
@@ -155,6 +156,8 @@ class MessageTopView(
     internal fun allowsRemoteImagesForPrint(message: MessageViewInfo): Boolean =
         (containerView.getChildAt(0) as? MessageContainerView)?.allowsRemoteImagesForPrint(message) == true
 
+    internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
+
     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) {
         resetAndPrepareMessageView(messageViewInfo)
 
@@ -167,6 +170,7 @@ class MessageTopView(
 
         val hideUnsignedTextDivider = account.isOpenPgpHideSignOnly
         view.onBodyDrawn = onBodyDrawn
+        view.readerQaTrace = readerQaTrace
         view.displayMessageViewContainer(
             messageViewInfo,
             renderPlainFormat,

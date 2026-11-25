@@ -304,3 +304,8 @@
 }
 -keep,allowoptimization,includedescriptorclasses class kotlin.text.StringsKt___StringsJvmKt {}
 -keep,allowoptimization,includedescriptorclasses class kotlin.text.StringsKt___StringsKt {}
+
+-keep,allowoptimization class app.smallthings.email.legacy.ui.messageview.ReaderRouteQaProbe {
+    public static void observe(kotlin.jvm.functions.Function5);
+    public static void select(java.lang.Object);
+}

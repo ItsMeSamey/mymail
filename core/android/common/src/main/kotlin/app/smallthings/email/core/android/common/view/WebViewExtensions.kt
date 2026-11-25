@@ -22,12 +22,15 @@ private var pendingReady: (() -> Unit)? = null
 @MainThread
 fun prepareWebViewProvider(context: Context, onReady: (() -> Unit)? = null) {
     if (providerReady) {
+        ReaderOpenQaTrace.markContext("provider-already-ready")
         onReady?.invoke()
         return
     }
     if (onReady != null) pendingReady = onReady
     if (providerStartupRequested) return
     providerStartupRequested = true
+    val trace = ReaderOpenQaTrace.contextTrace()
+    trace?.mark("provider-start")
     val config = WebViewStartUpConfig.Builder(ForkJoinPool.commonPool())
         .setShouldRunUiThreadStartUpTasks(true)
         .build()
@@ -38,6 +41,7 @@ fun prepareWebViewProvider(context: Context, onReady: (() -> Unit)? = null) {
             override fun onResult(result: WebViewStartUpResult) {
                 Handler(Looper.getMainLooper()).post {
                     providerReady = true
+                    trace?.mark("provider-ready")
                     val callback = pendingReady
                     pendingReady = null
                     callback?.invoke()
@@ -47,6 +51,7 @@ fun prepareWebViewProvider(context: Context, onReady: (() -> Unit)? = null) {
             override fun onError(error: WebViewStartupException) {
                 Handler(Looper.getMainLooper()).post {
                     providerStartupRequested = false
+                    trace?.mark("provider-error")
                     pendingReady = null
                 }
             }

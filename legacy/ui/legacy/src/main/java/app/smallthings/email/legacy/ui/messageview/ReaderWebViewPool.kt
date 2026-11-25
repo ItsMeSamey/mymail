@@ -11,6 +11,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.legacy.view.MessageWebView
 import java.io.ByteArrayInputStream
 
@@ -32,17 +33,23 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
         acceptReturns = true
         // Start Chromium's first local document while the list is idle. This pristine view may
         // be checked out immediately: no message has ever been bound to it.
+        ReaderOpenQaTrace.markContext("spare-warm-start")
         spare = newView(activity).apply {
             setReaderNetworkAllowed(false)
             loadUrl("data:text/html,%3C!--reader-warm--%3E")
         }
         ready = true
+        ReaderOpenQaTrace.markContext("spare-warm-dispatched")
     }
 
     internal fun acquire(context: Context): MessageWebView {
         acceptReturns = !closed
         val idle = spare
-        if (closed || !ready || idle == null) return newView(context)
+        if (closed || !ready || idle == null) {
+            ReaderOpenQaTrace.markContext("renderer-new-start")
+            return newView(context).also { ReaderOpenQaTrace.markContext("renderer-new-ready") }
+        }
+        ReaderOpenQaTrace.markContext("renderer-acquired-spare")
         spare = null
         ready = false
         (idle.parent as? ViewGroup)?.removeView(idle)
@@ -67,6 +74,7 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
         spare = view
         ready = false
         val ticket = ++generation
+        val trace = ReaderOpenQaTrace.contextTrace()
         // A data: navigation replaces the DOM. An about:blank fragment could only scroll the previous page.
         val blank = "data:text/html,%3C!--email-reset-$ticket--%3E"
         fun complete(url: String?) {
@@ -79,6 +87,7 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
             (view.parent as? ViewGroup)?.removeView(view)
             view.webViewClient = WebViewClient()
             ready = true
+            trace?.mark("spare-reset-committed")
         }
         view.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =

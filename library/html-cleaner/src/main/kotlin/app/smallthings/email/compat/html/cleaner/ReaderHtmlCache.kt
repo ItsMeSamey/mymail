@@ -38,7 +38,12 @@ class ReaderHtmlCache internal constructor(
         internal val folder: Long,
         internal val id: Long,
         internal val uid: String,
-    )
+        internal val qaObserver: ((String) -> Unit)? = null,
+    ) {
+        /** Associate fixed phase receipts with this extraction, without exposing its cache identity. */
+        fun withQaObserver(observer: (String) -> Unit): Message =
+            Message(cache, generation, account, folder, id, uid, observer)
+    }
 
     /** Capture before the first account or database lookup, including the selected-tap read. */
     @Synchronized
@@ -55,6 +60,7 @@ class ReaderHtmlCache internal constructor(
     }
 
     internal fun render(owner: Message, input: String, display: HtmlDisplayPolicy, generated: Boolean, render: () -> String): String {
+        val observe = owner.qaObserver
         if (input.length > MAX_INPUT_CHARS || display.characters > maxBytes / 4) {
             synchronized(this) {
                 if (owner.generation == generation && policy != null && policy != display) {
@@ -62,9 +68,14 @@ class ReaderHtmlCache internal constructor(
                     policy = null
                 }
             }
+            observe?.invoke("cache-bypass-size")
             return render()
         }
+        observe?.invoke("cache-digest-start")
         val key = contentKey(owner, input, generated)
+        observe?.invoke("cache-digest-end")
+        var cached: String? = null
+        var joined = false
         val preparation = synchronized(this) {
             if (generation != owner.generation) return@synchronized null
             if (policy != display) {
@@ -73,15 +84,34 @@ class ReaderHtmlCache internal constructor(
                 policy = display
                 if (coldPreparation != null) preparing[key] = coldPreparation
             }
-            entries[key]?.let { return it.html }
-            val selected = preparing[key] ?: startPreparation(key, display, render) ?: return@synchronized null
+            entries[key]?.let {
+                if (observe == null) return it.html
+                cached = it.html
+                return@synchronized null
+            }
+            val queued = preparing[key]
+            val selected = queued ?: startPreparation(key, display, render) ?: return@synchronized null
+            joined = queued != null
             selected.authoritativeUsers++
             selected
-        } ?: return render()
+        }
+        cached?.let {
+            observe?.invoke("cache-hit")
+            return it
+        }
+        if (preparation == null) {
+            observe?.invoke("cache-bypass-unavailable")
+            return render()
+        }
         // Only the first worker runs the sanitizer. A selected message can take a task ahead of speculation.
         try {
+            if (observe != null) observe(if (joined) "cache-join-preparation" else "cache-new-preparation")
+            observe?.invoke("cache-task-start")
             preparation.task.run()
+            observe?.invoke("cache-task-return")
+            if (observe != null && !preparation.task.isDone) observe("cache-wait-running-task")
             val html = preparation.awaitResult()
+            observe?.invoke("cache-result")
             synchronized(this) {
                 if (preparing[key] === preparation) storeDocument(key, display, html)
             }
