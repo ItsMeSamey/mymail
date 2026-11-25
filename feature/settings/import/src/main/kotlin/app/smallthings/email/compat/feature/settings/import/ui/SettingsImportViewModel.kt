@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -45,6 +46,7 @@ internal class SettingsImportViewModel(
     private val logger: Logger,
     viewModelScope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()),
     private val qrCodeSettingsReleaser: QrCodeSettingsReleaser? = null,
+    private val qrHandoffCleanupScope: CoroutineScope = viewModelScope,
 ) : ViewModel(viewModelScope) {
     private val uiModelLiveData = MutableLiveData<SettingsImportUiModel>()
     private val actionLiveData = SingleLiveEvent<Action>()
@@ -57,6 +59,7 @@ internal class SettingsImportViewModel(
     private var accountsMap: MutableMap<AccountNumber, AccountUuid> = mutableMapOf()
     private val accountStateMap: MutableMap<AccountNumber, AccountState> = mutableMapOf()
     private var contentUri: Uri? = null
+    private var sourceOperation: Job? = null
     private var currentlyAuthorizingAccountUuid: String? = null
 
     private val containsGeneralSettings: Boolean
@@ -103,6 +106,7 @@ internal class SettingsImportViewModel(
     @Suppress("LongMethod")
     private fun initializeFromSavedState(savedInstanceState: Bundle) {
         wasActionHandled = true
+        contentUri = BundleCompat.getParcelable(savedInstanceState, STATE_CONTENT_URI, Uri::class.java)
         // This fresh ViewModel cannot own the old process's asynchronous work. An interrupted
         // import may have written some accounts already, so only recover a usable screen.
         if (savedInstanceState.getBoolean(STATE_IMPORT_PROGRESS_VISIBLE)) {
@@ -116,7 +120,6 @@ internal class SettingsImportViewModel(
             updateUiModel { showReadFailureText() }
             return
         }
-        contentUri = BundleCompat.getParcelable(savedInstanceState, STATE_CONTENT_URI, Uri::class.java)
         currentlyAuthorizingAccountUuid = savedInstanceState.getString(STATE_CURRENTLY_AUTHORIZING_ACCOUNT_UUID)
 
         updateUiModel {
@@ -249,6 +252,7 @@ internal class SettingsImportViewModel(
 
     fun onDocumentPickCanceled() {
         if (action == SettingsImportAction.ScanQrCode) {
+            abandonSource()
             sendActionEvent(Action.Close(importSuccess = false))
         } else {
             updateUiModel {
@@ -258,6 +262,17 @@ internal class SettingsImportViewModel(
     }
 
     fun onDocumentPicked(contentUri: Uri) {
+        if (uiModel.isLoadingProgressVisible || uiModel.isImportProgressVisible) {
+            // A duplicate result must not replace the source of a read or committing import.
+            if (this.contentUri?.isSameSource(contentUri) != true) {
+                retireQrCodeHandoff(contentUri, sourceOperation)
+            }
+            return
+        }
+        val previousSource = this.contentUri
+        if (previousSource != null && !previousSource.isSameSource(contentUri)) {
+            retireQrCodeHandoff(previousSource, sourceOperation)
+        }
         updateUiModel {
             showLoadingProgress()
         }
@@ -266,15 +281,32 @@ internal class SettingsImportViewModel(
     }
 
     fun onImportButtonClicked() {
+        val source = contentUri ?: return
+        if (uiModel.isLoadingProgressVisible || uiModel.isImportProgressVisible) return
         updateUiModel {
             showImportingProgress()
         }
 
-        startImportSettings()
+        startImportSettings(source)
     }
 
     fun onCloseButtonClicked() {
+        abandonSource()
         sendActionEvent(Action.Close(importSuccess = uiModel.wasAccountImportSuccessful))
+    }
+
+    fun abandonSource() {
+        val source = contentUri ?: return
+        contentUri = null
+        retireQrCodeHandoff(source, sourceOperation)
+    }
+
+    private fun retireQrCodeHandoff(source: Uri, operation: Job? = null) {
+        if (qrCodeSettingsReleaser == null) return
+        qrHandoffCleanupScope.launch(backgroundDispatcher) {
+            operation?.join()
+            releaseQrCodeHandoff(source)
+        }
     }
 
     fun onSettingsListItemClicked(position: Int) {
@@ -379,7 +411,7 @@ internal class SettingsImportViewModel(
     private fun startReadSettingsFile(contentUri: Uri) {
         this.contentUri = contentUri
 
-        viewModelScope.launch {
+        sourceOperation = viewModelScope.launch {
             try {
                 val (elapsed, contents) = measureRealtimeMillisWithResult {
                     withContext(backgroundDispatcher) {
@@ -419,9 +451,8 @@ internal class SettingsImportViewModel(
         }
     }
 
-    private fun startImportSettings() {
-        val contentUri = this.contentUri ?: error("contentUri is missing")
-        viewModelScope.launch {
+    private fun startImportSettings(contentUri: Uri) {
+        sourceOperation = viewModelScope.launch {
             try {
                 val containsGeneralSettings = this@SettingsImportViewModel.containsGeneralSettings
                 val importGeneralSettings = containsGeneralSettings && includeGeneralSettings
@@ -661,3 +692,7 @@ private class SavedAccountState(
     val incomingServerPasswordNeeded: Boolean,
     val outgoingServerPasswordNeeded: Boolean,
 ) : Parcelable
+
+// FileProvider aliases have the same underlying file despite a different display query or fragment.
+private fun Uri.isSameSource(other: Uri): Boolean =
+    this == other || (scheme == "content" && other.scheme == scheme && authority == other.authority && path == other.path)

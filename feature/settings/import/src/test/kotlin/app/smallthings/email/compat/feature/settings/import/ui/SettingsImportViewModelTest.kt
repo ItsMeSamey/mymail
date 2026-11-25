@@ -33,6 +33,7 @@ import org.mockito.Mockito.mockingDetails
 import org.junit.runner.RunWith
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doReturnConsecutively
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
@@ -265,6 +266,63 @@ class SettingsImportViewModelTest {
         viewModel.onImportButtonClicked()
         testScope.testScheduler.advanceUntilIdle()
         assertThat(releasedHandoffs).isEqualTo(listOf(uri))
+    }
+
+    @Test
+    fun `failed read and canceled replacement retain source until another document is selected`() = testScope.runTest {
+        val first = "content://fixture/failed-qr".toUri()
+        val second = "content://fixture/replacement-qr".toUri()
+        val stream = "".byteInputStream()
+        contentResolver.stub {
+            on { openInputStream(first) } doThrow IllegalStateException("Synthetic read error")
+            on { openInputStream(second) } doReturn stream
+        }
+        settingsImporter.stub { on { getImportStreamContents(stream) } doReturn ImportContents(true, emptyList()) }
+
+        viewModel.initialize()
+        viewModel.onDocumentPicked(first)
+        testScope.testScheduler.advanceUntilIdle()
+        assertThat(viewModel.getUiModel().value!!.statusText).isEqualTo(StatusText.IMPORT_READ_FAILURE)
+        viewModel.onPickDocumentButtonClicked()
+        viewModel.onDocumentPickCanceled()
+        assertThat(releasedHandoffs).isEqualTo(emptyList())
+
+        viewModel.onDocumentPicked(second)
+        testScope.testScheduler.advanceUntilIdle()
+        assertThat(releasedHandoffs).isEqualTo(listOf(first))
+        assertThat(viewModel.getUiModel().value!!.importButton).isEqualTo(ButtonState.ENABLED)
+
+        viewModel.onCloseButtonClicked()
+        viewModel.abandonSource()
+        testScope.testScheduler.advanceUntilIdle()
+        assertThat(releasedHandoffs).isEqualTo(listOf(first, second))
+    }
+
+    @Test
+    fun `abandon and late duplicate picker result both wait for the import second read`() = testScope.runTest {
+        val uri = "content://fixture/retained-qr".toUri()
+        val firstRead = "".byteInputStream()
+        val secondRead = "".byteInputStream()
+        contentResolver.stub { on { openInputStream(uri) } doReturnConsecutively listOf(firstRead, secondRead) }
+        settingsImporter.stub {
+            on { getImportStreamContents(firstRead) } doReturn ImportContents(true, emptyList())
+            on { importSettings(secondRead, true, emptyList()) } doAnswer {
+                assertThat(releasedHandoffs).isEqualTo(emptyList())
+                ImportResults(false, emptyList(), emptyList())
+            }
+        }
+
+        viewModel.initialize()
+        viewModel.onDocumentPicked(uri)
+        testScope.testScheduler.advanceUntilIdle()
+        viewModel.onImportButtonClicked()
+        viewModel.abandonSource()
+        viewModel.onDocumentPicked(uri)
+        assertThat(releasedHandoffs).isEqualTo(emptyList())
+        testScope.testScheduler.advanceUntilIdle()
+
+        verify(settingsImporter).importSettings(secondRead, true, emptyList())
+        assertThat(releasedHandoffs).isEqualTo(listOf(uri, uri))
     }
 
     @Test

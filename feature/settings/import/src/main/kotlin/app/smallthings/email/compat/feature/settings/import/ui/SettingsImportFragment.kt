@@ -84,6 +84,14 @@ class SettingsImportFragment : Fragment() {
         super.onDestroyView()
     }
 
+    override fun onDestroy() {
+        val host = activity
+        if (host?.isChangingConfigurations != true && (isRemoving || host?.isFinishing == true)) {
+            viewModel.abandonSource()
+        }
+        super.onDestroy()
+    }
+
     private fun handleActionEvents(action: Action) {
         when (action) {
             is Action.Close -> closeImportScreen(action)
