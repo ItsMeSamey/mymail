@@ -2,9 +2,6 @@
 
 import argparse
 import os
-import re
-import requests
-import yaml
 import sys
 
 from jinja2 import Template
@@ -13,9 +10,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "changelog"))
 from generate_changelog_json import (  # noqa: E402
+    APP_CONFIG,
     extract_release,
     load_existing_index,
+    load_release_notes,
     load_schema,
+    note_applies,
+    release_note_group,
     to_resource_name,
     update_index,
     validate_json,
@@ -40,45 +41,8 @@ def render_notes(
     Update changelog files based on short release notes from email-notes.
     Render long-form notes to specified file,
     """
-    tb_notes_filename = f"{version}.yml"
-    tb_notes_directory = "android_release"
-    if re.search(r"0b\d+$", version):
-        tb_notes_filename = f"{re.sub(r'b\d+$', 'beta', version)}.yml"
-        tb_notes_directory = "android_beta"
-
-    if application == "k9mail":
-        build_type = "release"
-    else:
-        if applicationid == "net.thunderbird.android":
-            build_type = "release"
-        elif applicationid == "net.thunderbird.android.beta":
-            build_type = "beta"
-        else:
-            # // throw error
-            print("Error: Unsupported applicationid")
-            sys.exit(1)
-
-    if os.path.isdir(os.path.expanduser(notesrepo)):
-        notes_path = os.path.join(
-            os.path.expanduser(notesrepo), tb_notes_directory, tb_notes_filename
-        )
-        with open(notes_path) as fp:
-            yaml_content = yaml.safe_load(fp.read())
-    else:
-        tb_notes_url = (
-            os.path.join(
-                f"https://api.github.com/repos/{notesrepo}/",
-                f"contents/{tb_notes_directory}/{tb_notes_filename}?ref={notesbranch}",
-            )
-        )
-
-        headers = {
-            "Accept": "application/vnd.github.v3.raw"
-        }
-
-        response = requests.get(tb_notes_url, headers=headers)
-        response.raise_for_status()
-        yaml_content = yaml.safe_load(response.text)
+    app_config = APP_CONFIG[applicationid]
+    yaml_content = load_release_notes(version, notesrepo, notesbranch)
 
     render_data = {"releases": {}}
     for release in reversed(yaml_content["release"]["releases"]):
@@ -91,14 +55,9 @@ def render_notes(
         render_data["releases"][vers]["short_notes"] = {}
         render_data["releases"][vers]["notes"] = {}
         render_data["releases"][vers]["long_notes"] = []
+        group = release_note_group(vers)
         for note in yaml_content["notes"]:
-            if ("0b" not in version) or (
-                "0b" in version and note["group"] == int(vers[-1])
-            ):
-                if (
-                    note.get("email_only", False) and application == "compat"
-                ) or (note.get("compat_only", False) and application == "email"):
-                    continue
+            if (group is None or note.get("group") == group) and note_applies(note, application):
                 if "note" in note:
                     tag = note["tag"].lower().capitalize()
                     if tag not in render_data["releases"][vers]["notes"]:
@@ -164,7 +123,9 @@ def render_notes(
 
             if not print_only:
                 try:
-                    with open(config["outfile"], "w" if overwrite else "x") as file:
+                    output = Path(config["outfile"])
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    with output.open("w" if overwrite else "x", encoding="utf-8") as file:
                         file.write(stripped)
                 except FileExistsError:
                     print(
@@ -174,7 +135,7 @@ def render_notes(
                     )
                     return 1
 
-    output_dir = Path(f"app-{application}/src/{build_type}/res/raw")
+    output_dir = Path(app_config["app_dir"]) / "src" / app_config["build_type"] / "res" / "raw"
     schema_dir = Path(__file__).resolve().parents[2] / "schemas"
     release_schema = load_schema(schema_dir / "changelog-release.schema.json")
     index_schema = load_schema(schema_dir / "changelog-index.schema.json")
@@ -224,12 +185,8 @@ def main():
     parser.add_argument(
         "applicationid",
         type=str,
-        choices=[
-            "app.smallthings.email.android",
-            "app.smallthings.email.android.beta",
-            "app.smallthings.email.legacy",
-        ],
-        help="email or compat",
+        choices=APP_CONFIG,
+        help="Email release or beta application ID",
     )
     parser.add_argument("version", type=str, help="Version name for this release")
     parser.add_argument(
@@ -248,15 +205,10 @@ def main():
     )
     args = parser.parse_args()
 
-    if args.applicationid == "com.fsck.k9":
-        application = "compat"
-    else:
-        application = "email"
-
     return render_notes(
         args.version,
         args.versioncode,
-        application,
+        "email",
         args.applicationid,
         args.longform_file,
         print_only=args.print,
