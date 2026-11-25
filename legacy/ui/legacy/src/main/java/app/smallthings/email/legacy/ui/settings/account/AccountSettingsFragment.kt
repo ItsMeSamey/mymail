@@ -27,6 +27,7 @@ import androidx.preference.PreferenceGroupAdapter
 import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
@@ -95,6 +96,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     private var notificationLightPreference: ListPreference? = null
     private var notificationVibrationPreference: VibrationPreference? = null
     private var dropdowns: ReverbDropdownOwner? = null
+    private var keepTopOnRetryInsert: (() -> Unit)? = null
     private var pendingMissingProviderNotice = false
 
     private val accountId: AccountId by lazy {
@@ -138,8 +140,14 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             init {
                 registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
                     override fun onChanged() = scheduleRefresh()
-                    override fun onItemRangeInserted(positionStart: Int, itemCount: Int) =
+                    override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
+                        if (positionStart == 0 && getItem(0)?.key == PREFERENCE_RETRY_FOLDERS) {
+                            val keepTop = keepTopOnRetryInsert
+                            keepTopOnRetryInsert = null
+                            keepTop?.invoke()
+                        }
                         scheduleRefresh()
+                    }
                     override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) =
                         scheduleRefresh()
                     override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) =
@@ -185,6 +193,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             }
 
             override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+                keepTopOnRetryInsert = null
                 mainHandler.removeCallbacksAndMessages(null)
                 refreshPending = false
                 super.onDetachedFromRecyclerView(recyclerView)
@@ -222,6 +231,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     }
 
     override fun onDestroyView() {
+        keepTopOnRetryInsert = null
         findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = null
         dropdowns?.close()
         dropdowns = null
@@ -587,7 +597,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 state.collect { loadState ->
                     val failed = loadState == RemoteFolderLoadState.Failed
-                    findPreference<Preference>(PREFERENCE_RETRY_FOLDERS)?.isVisible = failed
+                    updateFolderRetryVisibility(failed)
                     findPreference<FolderListPreference>(PREFERENCE_AUTO_SELECT_FOLDER)?.setFolderLoadFailed(failed)
                     for ((key, type) in SPECIAL_FOLDER_PREFERENCES) {
                         val preference = findPreference<FolderListPreference>(key) ?: continue
@@ -601,6 +611,42 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                     }
                 }
             }
+        }
+    }
+
+    private fun updateFolderRetryVisibility(visible: Boolean) {
+        val retry = findPreference<Preference>(PREFERENCE_RETRY_FOLDERS) ?: return
+        if (retry.isVisible == visible) return
+        keepTopOnRetryInsert = if (visible) preserveFolderRetryTop() else null
+        retry.isVisible = visible
+    }
+
+    private fun preserveFolderRetryTop(): (() -> Unit)? {
+        val list = listView
+        fun isIdleAndVisible() = list.isAttachedToWindow && list.isShown &&
+            list.scrollState == RecyclerView.SCROLL_STATE_IDLE && !list.isComputingLayout
+        if (!isIdleAndVisible() || !list.isLaidOut || list.isLayoutRequested || list.canScrollVertically(-1)) return null
+
+        val layout = list.layoutManager as? LinearLayoutManager ?: return null
+        val adapter = list.adapter ?: return null
+        val firstHolder = list.findViewHolderForAdapterPosition(0) ?: return null
+        val firstId = firstHolder.itemId
+        if (firstId == RecyclerView.NO_ID) return null
+        val first = firstHolder.itemView
+        val params = first.layoutParams as RecyclerView.LayoutParams
+        val top = list.paddingTop
+        fun firstStart() = layout.getDecoratedTop(first) - params.topMargin
+        if (firstStart() != top) return null
+
+        val owner = viewLifecycleOwner
+        return keepTop@{
+            // PreferenceGroupAdapter inserts on a later main-loop turn. A user can scroll in between.
+            if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !isIdleAndVisible() ||
+                layout !== list.layoutManager || adapter !== list.adapter || first.parent !== list ||
+                firstHolder.itemId != firstId || list.paddingTop != top || firstStart() != top
+            ) return@keepTop
+            // The adapter already has Retry at zero. Anchor its next layout before the old row is restored.
+            layout.scrollToPositionWithOffset(0, 0)
         }
     }
 

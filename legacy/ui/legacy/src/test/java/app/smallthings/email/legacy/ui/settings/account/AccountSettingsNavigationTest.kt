@@ -15,18 +15,26 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.folder.api.RemoteFolder
+import app.smallthings.email.feature.mail.folder.api.data.FolderError
+import app.smallthings.email.feature.mail.folder.api.data.repository.RemoteFolderQueryRepository
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.storage.mapper.AvatarDataMapper
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.TestApp
+import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.controller.push.PushController
 import app.smallthings.email.legacy.notification.NotificationSettingsUpdater
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.test.R as TestR
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import net.thunderbird.components.core.outcome.Outcome
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,6 +62,13 @@ import org.robolectric.annotation.LooperMode
 class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
     private val account = FakeLegacyAccount.create(name = "Original")
     private val accounts = FakeLegacyAccountManager(listOf(account))
+    private val folderResult = CompletableDeferred<Outcome<List<RemoteFolder>, FolderError>>()
+    private val folderQuery = object : RemoteFolderQueryRepository {
+        override suspend fun getAllByAccountId(accountId: AccountId): Outcome<List<RemoteFolder>, FolderError> {
+            check(accountId == account.id)
+            return folderResult.await()
+        }
+    }
     private lateinit var launch: Intent
     private var controller: ActivityController<AccountSettingsActivity>? = null
     private val activity get() = requireNotNull(controller).get()
@@ -67,7 +82,13 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
             single<LegacyAccountManager> { accounts }
             single<PushController> { mock() }
             single<ThemeManager> { mock { on { appThemeResourceId } doReturn TestR.style.Theme_ComposerDraftTest_Light } }
-            viewModel { AccountSettingsViewModel(accounts, mock(), mock()) }
+            single<MessagingController> {
+                mock {
+                    on { supportsFolderSubscriptions(account.id) } doReturn true
+                    on { isMoveCapable(account.id) } doReturn true
+                }
+            }
+            viewModel { AccountSettingsViewModel(accounts, folderQuery, mock(), Dispatchers.Main.immediate) }
             single { AccountSettingsDataStoreFactory(accounts, mock(), DirectExecutorService(), mock(), mock(), mock(), TestApp.logger) }
             single<Vibrator> { mock() }
             single<NotificationSettingsUpdater> { mock() }
@@ -159,6 +180,69 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
         assertEquals(root.preferenceScreen.title, activity.title)
         assertEquals(0, fragments.backStackEntryCount)
     }
+
+    @Test
+    @Config(qualifiers = "w360dp-h504dp")
+    fun failedFolderLoadKeepsRetryFullyAtTopOfAnIdleList() {
+        val folders = openFolderLoading()
+        val list = folders.listView
+        val layout = list.layoutManager as LinearLayoutManager
+        val originalFirst = requireNotNull(layout.findViewByPosition(0))
+        assertEquals(list.paddingTop, originalFirst.top)
+        assertFalse(list.canScrollVertically(-1))
+        assertEquals(-1, folderPosition(folders, "retry_special_folders"))
+
+        failFolderQuery(folders)
+
+        val retry = requireNotNull(list.findViewHolderForAdapterPosition(0)?.itemView)
+        assertEquals(list.paddingTop, retry.top)
+        assertEquals(0, layout.findFirstCompletelyVisibleItemPosition())
+        assertFalse(list.canScrollVertically(-1))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h360dp")
+    fun failedFolderLoadDoesNotJumpADeliberatelyScrolledListToRetry() {
+        val folders = openFolderLoading()
+        val list = folders.listView
+        val layout = list.layoutManager as LinearLayoutManager
+        layout.scrollToPositionWithOffset(folderPosition(folders, "drafts_folder"), 0)
+        await {
+            !list.isLayoutRequested && list.canScrollVertically(-1) && layout.findFirstVisibleItemPosition() > 0
+        }
+        val prior = layout.findFirstVisibleItemPosition()
+        val priorTop = requireNotNull(layout.findViewByPosition(prior)).top
+
+        failFolderQuery(folders)
+
+        assertTrue(list.canScrollVertically(-1))
+        assertEquals(prior + 1, layout.findFirstVisibleItemPosition())
+        assertEquals(priorTop, requireNotNull(layout.findViewByPosition(prior + 1)).top)
+    }
+
+    private fun openFolderLoading(): AccountSettingsFragment {
+        activity.showSettingsScreen(section("main"), "folders")
+        val folders = section("folders")
+        val title = activity.getString(R.string.special_folders_loading)
+        await {
+            !folders.listView.isLayoutRequested &&
+                folders.findPreference<ListPreference>("auto_select_folder")?.summary?.toString() == title
+        }
+        return folders
+    }
+
+    private fun failFolderQuery(folders: AccountSettingsFragment) {
+        check(folderResult.complete(Outcome.Failure(FolderError.Unavailable)))
+        val title = activity.getString(R.string.special_folders_unavailable)
+        await {
+            folderPosition(folders, "retry_special_folders") == 0 &&
+                !folders.listView.isLayoutRequested && !folders.listView.isAnimating &&
+                folders.findPreference<ListPreference>("auto_select_folder")?.summary?.toString() == title
+        }
+    }
+
+    private fun folderPosition(folders: AccountSettingsFragment, key: String) =
+        (folders.listView.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
 
     private fun section(key: String): AccountSettingsFragment {
         fun active() = fragments.fragments.filterIsInstance<AccountSettingsFragment>().singleOrNull {
