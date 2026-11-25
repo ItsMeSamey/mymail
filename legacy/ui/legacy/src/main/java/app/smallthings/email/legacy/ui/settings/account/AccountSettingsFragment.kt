@@ -479,7 +479,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 setSummary(R.string.account_settings_crypto_summary_off)
                 oneTimeClickListener(clickHandled = false) {
                     val context = requireContext().applicationContext
-                    val openPgpProviderPackages = OpenPgpProviderUtil.getOpenPgpProviderPackages(context)
+                    val openPgpProviderPackages = OpenPgpAppSelectDialog.eligibleProviderPackages(context)
                     if (openPgpProviderPackages.size == 1) {
                         setOpenPgpProvider(account.id, openPgpProviderPackages[0])
                         accountManager.findById(account.id)?.let(::configureCryptoPreferences)
