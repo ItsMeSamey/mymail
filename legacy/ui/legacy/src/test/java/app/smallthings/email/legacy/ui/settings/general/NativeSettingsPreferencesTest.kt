@@ -628,6 +628,34 @@ class NativeSettingsPreferencesTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Suppress("DEPRECATION")
+    fun categoryRetainsMeasuredTextOnRebindAndRefreshesDetachedFontChanges() {
+        val base = context().createConfigurationContext(Configuration().apply { fontScale = 1f })
+        val themed = ContextThemeWrapper(base, TestR.style.Theme_ComposerDraftTest_Light)
+        val pref = ReverbPreferenceCategory(themed).apply { title = "Account settings" }
+        val holder = bind(pref)
+        val label = descendants(holder.itemView).filterIsInstance<ParagraphView>().single()
+        awaitDropdown { label.currentParagraph != null && label.height > 0 }
+        val paragraph = checkNotNull(label.currentParagraph)
+        val initialHeight = label.height
+
+        pref.onBindViewHolder(holder)
+        assertSame(paragraph, label.currentParagraph)
+        assertTrue(androidx.core.view.ViewCompat.isAccessibilityHeading(label))
+
+        val page = holder.itemView.parent as ViewGroup
+        val params = holder.itemView.layoutParams
+        page.removeView(holder.itemView)
+        val resources = themed.resources
+        resources.updateConfiguration(Configuration(resources.configuration).apply { fontScale = 2f }, resources.displayMetrics)
+        page.addView(holder.itemView, params)
+        awaitDropdown { label.height > initialHeight && label.currentParagraph != null }
+        assertNotSame(paragraph, label.currentParagraph)
+        assertEquals("Account settings", label.getText().toString())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Suppress("DEPRECATION")
     fun cachedDropdownRefreshesDetachedChangesAndRetiresOnPreferenceOrOwnerReplacement() {
         val base = context().createConfigurationContext(Configuration().apply { setLocale(Locale.US) })
         val themed = ContextThemeWrapper(base, TestR.style.Theme_ComposerDraftTest_Light)

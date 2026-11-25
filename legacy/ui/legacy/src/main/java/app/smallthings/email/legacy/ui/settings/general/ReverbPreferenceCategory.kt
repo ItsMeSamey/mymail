@@ -8,8 +8,8 @@ import android.widget.FrameLayout
 import androidx.core.view.ViewCompat
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import smallthingz.ui.text.view.ParagraphView
 
 class ReverbPreferenceCategory @JvmOverloads constructor(
@@ -23,36 +23,60 @@ class ReverbPreferenceCategory @JvmOverloads constructor(
         holder.isDividerAllowedBelow = false
         holder.itemView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
-        val content = (container.getChildAt(0) as? ReverbSectionTitle) ?: ReverbSectionTitle(container.context).also {
+        val value = title?.toString().orEmpty()
+        val content = container.getChildAt(0) as? ReverbSectionTitle
+        if (content == null) {
             container.removeAllViews()
-            container.addView(it, FrameLayout.LayoutParams(-1, -2))
+            container.addView(ReverbSectionTitle(container.context, value), FrameLayout.LayoutParams(-1, -2))
+        } else {
+            content.bind(value)
         }
-        content.bind(title?.toString().orEmpty())
     }
 }
 
-private class ReverbSectionTitle(context: Context) : FrameLayout(context) {
-    private val initial = context.reverbUiEnvironment()
-    private val label = ParagraphView(context, initial.appearance.settingsSelectors.sectionTitle,
-        initial.textDensity, initial.fontResolver, initial.colors.ink)
+private class ReverbSectionTitle(context: Context, title: String) : FrameLayout(context) {
+    private val appearance = SettingsRowAppearance(context)
+    private val label = appearance.ui.let { ui ->
+        ParagraphView(context, ui.appearance.settingsSelectors.sectionTitle, ui.textDensity, ui.fontResolver, ui.colors.ink)
+    }
+    private var refreshOnAttach = false
 
     init {
         addView(label, LayoutParams(-1, -2))
         ViewCompat.setAccessibilityHeading(label, true)
+        label.setText(title)
+        bindAppearance()
     }
 
     fun bind(value: String) {
         label.setText(value)
-        bindAppearance()
+        refreshAppearance()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (refreshOnAttach) {
+            refreshOnAttach = false
+            refreshAppearance()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        refreshOnAttach = true
+        super.onDetachedFromWindow()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        bindAppearance()
+        refreshAppearance()
+    }
+
+    private fun refreshAppearance() {
+        if (appearance.refresh(checkColors = true)) bindAppearance()
     }
 
     private fun bindAppearance() {
-        val ui = context.reverbUiEnvironment()
+        val ui = appearance.ui
         val layout = ui.appearance.settingsSelectors
         label.setTypography(layout.sectionTitle, ui.textDensity, ui.fontResolver)
         label.animateTextColor(ui.colors.ink)
