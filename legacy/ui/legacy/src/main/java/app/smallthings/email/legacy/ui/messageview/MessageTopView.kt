@@ -152,6 +152,9 @@ class MessageTopView(
         content?.release()
     }
 
+    internal fun allowsRemoteImagesForPrint(message: MessageViewInfo): Boolean =
+        (containerView.getChildAt(0) as? MessageContainerView)?.allowsRemoteImagesForPrint(message) == true
+
     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) {
         resetAndPrepareMessageView(messageViewInfo)
 
