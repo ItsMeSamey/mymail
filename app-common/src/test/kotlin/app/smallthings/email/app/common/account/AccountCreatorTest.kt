@@ -2,6 +2,7 @@ package app.smallthings.email.app.common.account
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.Account
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountOptions
+import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalContract.AccountCreator.AccountCreatorResult
 import assertk.assertThat
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
@@ -19,6 +20,9 @@ import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
 import app.smallthings.email.legacy.preferences.UnifiedInboxConfigurator
 import kotlin.test.Test
+import kotlin.test.assertIs
+import app.smallthings.email.legacy.logging.Log
+import net.thunderbird.components.core.logging.testing.TestLogger
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -26,13 +30,16 @@ import kotlinx.coroutines.test.runTest
 import app.smallthings.email.app.common.account.data.FakeAccountProfileRepository
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
 import app.smallthings.email.core.android.account.DeletePolicy
+import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
+import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 class AccountCreatorTest {
@@ -43,6 +50,7 @@ class AccountCreatorTest {
         },
         featureFlagProvider = { FeatureFlagResult.Disabled },
     )
+    private val localFoldersCreator = mock<SpecialLocalFoldersCreator>()
     private val backend = mock<Backend>()
     private val backendManager = mock<BackendManager>()
 
@@ -52,19 +60,22 @@ class AccountCreatorTest {
             repository = FakeAccountProfileRepository(),
             accountColors = persistentListOf(0x123456),
         ),
-        localFoldersCreator = mock<SpecialLocalFoldersCreator>(),
+        localFoldersCreator = localFoldersCreator,
         accountManager = accountManager,
         context = mock(),
         messagingController = mock<MessagingController>(),
         backendManager = backendManager,
-        deletePolicyProvider = mock<DeletePolicyProvider>(),
+        deletePolicyProvider = mock<DeletePolicyProvider> {
+            on { getDeletePolicy(any()) } doReturn DeletePolicy.NEVER
+        },
         avatarMonogramCreator = { _, _ -> "AB" },
         unifiedInboxConfigurator = mock<UnifiedInboxConfigurator>(),
         accountDefaultsProvider = accountDefaultsProvider,
-        featureFlagProvider = mock(),
+        featureFlagProvider = { FeatureFlagResult.Disabled },
         getFolderIdsForTypeUseCase = mock(),
         setPushForFolderUseCase = mock(),
         coroutineDispatcher = UnconfinedTestDispatcher(),
+        enableServices = {},
     )
 
     @Test
@@ -185,6 +196,70 @@ class AccountCreatorTest {
         assertThat(savedAccount.inboxFolderId).isEqualTo(42L)
         assertThat(savedAccount.sentFolderId).isEqualTo(43L)
         assertThat(savedAccount.lastFolderListRefreshTime).isGreaterThan(0L)
+    }
+
+    @Test
+    fun `local folder failure does not publish unfinished account and setup can retry`() = runTest {
+        ensureLogger()
+        val firstAttempt = setupAccount()
+        whenever(localFoldersCreator.prepareNewAccount(any()))
+            .thenThrow(IllegalStateException("Synthetic DB failure"))
+            .thenAnswer { it.getArgument<LegacyAccount>(0) }
+
+        assertIs<AccountCreatorResult.Error>(testSubject.createAccount(firstAttempt))
+        assertThat(accountManager.findById(firstAttempt.id)).isNull()
+
+        val retry = setupAccount()
+        whenever(backendManager.getBackend(retry.id)).thenReturn(backend)
+        assertThat(testSubject.createAccount(retry)).isEqualTo(AccountCreatorResult.Success(retry.id))
+        assertThat(requireNotNull(accountManager.findById(retry.id)).isFinishedSetup).isEqualTo(true)
+        assertThat(accountManager.findById(firstAttempt.id)).isNull()
+    }
+
+    @Test
+    fun `folder refresh failure returns success for the durable configured account`() = runTest {
+        ensureLogger()
+        val account = setupAccount()
+        whenever(localFoldersCreator.prepareNewAccount(any())).thenAnswer {
+            assertThat(accountManager.findById(account.id)).isNull()
+            it.getArgument<LegacyAccount>(0).copy(sentFolderId = 43L)
+        }
+        whenever(backendManager.getBackend(account.id)).thenReturn(backend)
+        whenever(backend.refreshFolderList()).thenAnswer {
+            val persisted = requireNotNull(accountManager.findById(account.id))
+            assertThat(persisted.isFinishedSetup).isEqualTo(true)
+            assertThat(persisted.sentFolderId).isEqualTo(43L)
+            error("Synthetic folder refresh failure")
+        }
+
+        assertThat(testSubject.createAccount(account)).isEqualTo(AccountCreatorResult.Success(account.id))
+        verify(backend).refreshFolderList()
+        assertThat(requireNotNull(accountManager.findById(account.id)).sentFolderId).isEqualTo(43L)
+    }
+
+    private fun setupAccount() = Account(
+        id = AccountIdFactory.create(),
+        emailAddress = "setup@example.invalid",
+        incomingServerSettings = createServerSettings("imap"),
+        outgoingServerSettings = createServerSettings("smtp"),
+        authorizationState = null,
+        specialFolderSettings = null,
+        options = AccountOptions(
+            accountName = "Fixture",
+            displayName = "Fixture",
+            emailSignature = null,
+            checkFrequencyInMinutes = 30,
+            messageDisplayCount = 50,
+            showNotification = false,
+        ),
+    )
+
+    private fun ensureLogger() {
+        try {
+            Log.logger
+        } catch (_: UninitializedPropertyAccessException) {
+            Log.logger = TestLogger()
+        }
     }
 
     private fun createServerSettings(type: String) = ServerSettings(

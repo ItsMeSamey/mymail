@@ -62,7 +62,7 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
     private val accountManagerModule = module {
         single<SpecialLocalFoldersCreator> {
             mock<SpecialLocalFoldersCreator>().also { creator ->
-                whenever(creator.prepareImportedAccount(any())).thenAnswer { it.getArgument<LegacyAccount>(0) }
+                whenever(creator.prepareNewAccount(any())).thenAnswer { it.getArgument<LegacyAccount>(0) }
             }
         }
         single<ImportedAccountPublisher> { publisherFor(get(), get()) }

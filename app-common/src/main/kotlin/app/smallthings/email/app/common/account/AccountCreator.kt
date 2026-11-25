@@ -27,6 +27,7 @@ import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.isUseCompr
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.pathPrefix
 import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
 import app.smallthings.email.legacy.preferences.UnifiedInboxConfigurator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,16 +64,18 @@ internal class AccountCreator(
     private val getFolderIdsForTypeUseCase: GetFolderIdsForTypeUseCase,
     private val setPushForFolderUseCase: SetPushForFolderUseCase,
     private val coroutineDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val enableServices: (Context) -> Unit = Core::setServicesEnabled,
 ) : AccountSetupExternalContract.AccountCreator {
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun createAccount(account: Account): AccountCreatorResult {
         return try {
             withContext(coroutineDispatcher) { AccountCreatorResult.Success(create(account)) }
-        } catch (e: Exception) {
-            Log.e(TAG, e, "Error while creating new account")
-
-            AccountCreatorResult.Error(e.message ?: "Unknown create account error")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Log.e(TAG, "Could not create account")
+            AccountCreatorResult.Error("Could not create account")
         }
     }
 
@@ -123,47 +126,45 @@ internal class AccountCreator(
     }
 
     private suspend fun create(account: Account): AccountId {
-        var newAccount = createLegacyAccount(account)
-
-        // this needs the updated incoming server settings
-        newAccount = newAccount.copy(
+        val newAccount = createLegacyAccount(account)
+        val accountWithDeletePolicy = newAccount.copy(
             deletePolicy = deletePolicyProvider.getDeletePolicy(newAccount.incomingServerSettings.type),
         )
+        val preparedAccount = localFoldersCreator.prepareNewAccount(accountWithDeletePolicy)
+        val configuredAccount = account.specialFolderSettings?.let { preparedAccount.setSpecialFolders(it) }
+            ?: preparedAccount
+        accountManager.createSync(configuredAccount.copy(isFinishedSetup = true))
 
-        accountManager.createSync(newAccount)
-        localFoldersCreator.createSpecialLocalFolders(newAccount.id)
-
-        newAccount = accountManager.updateSync(newAccount.id) { createdAccount ->
-            val accountWithSpecialFolders = account.specialFolderSettings?.let { specialFolderSettings ->
-                createdAccount.setSpecialFolders(specialFolderSettings)
-            } ?: createdAccount
-
-            accountWithSpecialFolders.copy(isFinishedSetup = true)
-        } ?: error("Account not found after creating local folders")
-
-        unifiedInboxConfigurator.configureUnifiedInbox()
-
-        Core.setServicesEnabled(context)
-
-        refreshInitialFolderList(newAccount.id)
-
-        featureFlagProvider.provide(GeneratedFeatureFlagKey.PUSH_ENABLED_ON_INBOX_BY_DEFAULT)
-            .onEnabled {
-                // The AccountCreator is only called when not importing settings.
-                // We can update inbox push here by default, as it's always a new account.
-                getFolderIdsForTypeUseCase(
-                    newAccount.id,
-                    FolderType.INBOX,
-                ).firstOrNull()?.let { inboxFolderId ->
-                    setPushForFolderUseCase(accountUuid = newAccount.id, folderId = inboxFolderId, enabled = true)
+        // The account is already durable. Startup tasks may fail without making setup retry creation.
+        runPostCreateTask("configure the unified inbox") { unifiedInboxConfigurator.configureUnifiedInbox() }
+        runPostCreateTask("enable services") { enableServices(context) }
+        runPostCreateTask("refresh initial folders") { refreshInitialFolderList(account.id) }
+        runPostCreateTask("configure Inbox push") {
+            featureFlagProvider.provide(GeneratedFeatureFlagKey.PUSH_ENABLED_ON_INBOX_BY_DEFAULT)
+                .onEnabled {
+                    getFolderIdsForTypeUseCase(account.id, FolderType.INBOX).firstOrNull()?.let { inboxFolderId ->
+                        setPushForFolderUseCase(accountUuid = account.id, folderId = inboxFolderId, enabled = true)
+                    }
                 }
-            }
-
+        }
         if (account.options.checkFrequencyInMinutes == -1) {
-            messagingController.checkMail(newAccount.id, false, true, false, null)
+            runPostCreateTask("schedule initial mail check") {
+                messagingController.checkMail(account.id, false, true, false, null)
+            }
         }
 
-        return newAccount.id
+        return account.id
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private inline fun runPostCreateTask(description: String, task: () -> Unit) {
+        try {
+            task()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Log.w(TAG, "Could not $description after creating account")
+        }
     }
 
     /**
