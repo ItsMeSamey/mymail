@@ -58,10 +58,8 @@ internal class CommandMoveOrCopyMessages(private val imapStore: ImapStore) {
 
             Log.d(
                 TAG,
-                "moveOrCopyMessages: source folder = %s, %d messages, destination folder = %s, isCopy = %s",
-                srcFolder,
+                "moveOrCopyMessages: %d messages, isCopy = %s",
                 messages.size,
-                destFolder,
                 isCopy,
             )
 

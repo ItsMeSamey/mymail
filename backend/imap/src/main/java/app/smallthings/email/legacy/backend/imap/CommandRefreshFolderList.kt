@@ -46,12 +46,12 @@ internal class CommandRefreshFolderList(
                 }
             }
 
-            logger.verbose(TAG) { "refreshFolderList: foldersToCreate = $foldersToCreate" }
+            logger.verbose(TAG) { "refreshFolderList: creating ${foldersToCreate.size} folders" }
             createFolders(foldersToCreate)
 
             val newFolderServerIds = foldersOnServer.map { it.normalizedServerId }
             val removedFolderServerIds = oldFolderServerIds - newFolderServerIds
-            logger.verbose(TAG) { "refreshFolderList: folders to remove = $removedFolderServerIds" }
+            logger.verbose(TAG) { "refreshFolderList: removing ${removedFolderServerIds.size} folders" }
             deleteFolders(removedFolderServerIds)
         }
         return folderPathDelimiter

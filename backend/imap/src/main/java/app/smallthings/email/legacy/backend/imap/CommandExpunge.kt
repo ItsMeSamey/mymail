@@ -9,7 +9,7 @@ private const val TAG = "CommandExpunge"
 internal class CommandExpunge(private val imapStore: ImapStore) {
 
     fun expunge(folderServerId: String) {
-        Log.d(TAG, "processPendingExpunge: folder = %s", folderServerId)
+        Log.d(TAG, "processPendingExpunge: started")
 
         val remoteFolder = imapStore.getFolder(folderServerId)
         try {
@@ -17,7 +17,7 @@ internal class CommandExpunge(private val imapStore: ImapStore) {
 
             remoteFolder.expunge()
 
-            Log.d(TAG, "processPendingExpunge: complete for folder = %s", folderServerId)
+            Log.d(TAG, "processPendingExpunge: complete")
         } finally {
             remoteFolder.close()
         }
