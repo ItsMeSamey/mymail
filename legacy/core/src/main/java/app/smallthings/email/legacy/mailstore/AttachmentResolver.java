@@ -3,6 +3,8 @@ package app.smallthings.email.legacy.mailstore;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Stack;
 
@@ -50,9 +52,26 @@ public class AttachmentResolver {
         return new AttachmentResolver(contentIdToAttachmentUriMap);
     }
 
+    @WorkerThread
+    static AttachmentResolver createFromPart(AttachmentInfoExtractor attachmentInfoExtractor, Part part,
+            List<AttachmentViewInfo> attachments) {
+        Map<Part, AttachmentViewInfo> extractedAttachments = new IdentityHashMap<>();
+        for (AttachmentViewInfo attachment : attachments) {
+            if (attachment.part != null) {
+                extractedAttachments.put(attachment.part, attachment);
+            }
+        }
+        return new AttachmentResolver(buildCidToAttachmentUriMap(attachmentInfoExtractor, part, extractedAttachments));
+    }
+
     @VisibleForTesting
     static Map<String,Uri> buildCidToAttachmentUriMap(AttachmentInfoExtractor attachmentInfoExtractor,
             Part rootPart) {
+        return buildCidToAttachmentUriMap(attachmentInfoExtractor, rootPart, Collections.emptyMap());
+    }
+
+    private static Map<String, Uri> buildCidToAttachmentUriMap(AttachmentInfoExtractor attachmentInfoExtractor,
+            Part rootPart, Map<Part, AttachmentViewInfo> extractedAttachments) {
         HashMap<String,Uri> result = new HashMap<>();
 
         Stack<Part> partsToCheck = new Stack<>();
@@ -71,8 +90,13 @@ public class AttachmentResolver {
                 try {
                     String contentId = part.getContentId();
                     if (contentId != null) {
-                        AttachmentViewInfo attachmentInfo = attachmentInfoExtractor.extractAttachmentInfo(part);
-                        result.put(contentId, attachmentInfo.internalUri);
+                        AttachmentViewInfo attachmentInfo = extractedAttachments.get(part);
+                        if (attachmentInfo == null) {
+                            attachmentInfo = attachmentInfoExtractor.extractAttachmentInfo(part);
+                        }
+                        if (!attachmentInfo.isUnavailable()) {
+                            result.put(contentId, attachmentInfo.internalUri);
+                        }
                     }
                 } catch (MessagingException e) {
                     Log.e(TAG, e, "Error extracting attachment info");

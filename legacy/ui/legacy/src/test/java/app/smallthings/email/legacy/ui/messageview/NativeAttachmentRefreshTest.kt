@@ -22,10 +22,12 @@ import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.DefaultAttachmentViewInfoMapper
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import java.io.ByteArrayInputStream
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import net.thunderbird.components.core.logging.testing.TestLogger
 import org.junit.After
@@ -54,6 +56,8 @@ import org.robolectric.annotation.SQLiteMode
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeSettingsRow
+import app.smallthings.email.feature.mail.message.reader.api.R as MessageReaderR
 
 /** Real Container/native cards; unrelated HTML/text widgets are inert, with no account or network. */
 @Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
@@ -150,6 +154,71 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val download = descendants(card).filterIsInstance<NativeMaterialButtonView>().single()
         assertTrue(download.performClick())
         verify(callback).onSaveAttachment(same(original))
+    }
+
+    @Test
+    fun attachmentOnlyReaderShowsMultipleUnavailablePartsWithoutAnEmptyCidEntry() {
+        val first = unavailableAttachment("first.pdf")
+        val second = unavailableAttachment("second.pdf")
+        val info = MessageViewInfo(null, false, null, null, false, "", null, listOf(first),
+            null, null, null, listOf(second), null)
+        container.displayMessageViewContainer(
+            messageViewInfo = info,
+            renderPlainFormat = false,
+            allowRemotePictures = { false },
+            hideUnsignedTextDivider = false,
+            attachmentCallback = callback,
+            messageReaderViewModel = model,
+        )
+        val cidLookup = ReflectionHelpers.getField<Map<Uri, AttachmentViewInfo>>(container, "attachments")
+        assertFalse(cidLookup.containsKey(Uri.EMPTY))
+
+        model.publish(with(mapper) { listOf(first.toUiItem(encrypted = false), second.toUiItem(encrypted = true)) })
+        // This fixture replaces the WebView visual fence with its pending render callback.
+        ReflectionHelpers.getField<() -> Unit>(container, "pendingAttachmentRender").invoke()
+        advanceUntil("unavailable attachment rows were not mounted") {
+            host.childCount == 1 && cards().childCount == 2
+        }
+
+        listOf(first, second).forEachIndexed { index, attachment ->
+            val card = cardAt(index)
+            assertUnavailableRow(descendants(card).filterIsInstance<NativeSettingsRow>().single(), attachment)
+            assertFalse((card as ViewGroup).getChildAt(0).isClickable)
+            assertTrue(descendants(card).none { it is NativeMaterialButtonView })
+        }
+        verifyNoInteractions(callback)
+    }
+
+    @Test
+    fun attachmentSheetHidesSaveAllUntilThereIsAnActionablePrimaryAttachment() {
+        val unavailable = unavailableAttachment("unavailable.pdf")
+        val remote = attachment()
+        val blockedItem = AttachmentListItemModel(unavailable, isLocked = false)
+        val remoteItem = AttachmentListItemModel(remote, isLocked = false)
+        fun assertSheet(vararg items: AttachmentListItemModel, actionCount: Int) {
+            val sheet = AttachmentListModalBottomSheet(
+                anchor = container,
+                attachments = persistentListOf(*items),
+                sizeFormatter = SizeFormatter(activity.resources),
+                onDismissRequest = {},
+                onAttachmentClick = callback::onViewAttachment,
+                onSaveClick = callback::onSaveAttachment,
+                onSaveAllClick = {},
+            )
+            try {
+                val contents = requireNotNull(sheet.window).decorView
+                val rows = descendants(contents).filterIsInstance<NativeSettingsRow>().toList()
+                assertEquals(items.size, rows.size)
+                assertUnavailableRow(rows.first(), unavailable)
+                assertEquals(actionCount, descendants(contents).count { it is NativeMaterialButtonView })
+                if (items.size > 1) assertTrue(rows[1].isClickable)
+            } finally {
+                sheet.dismiss()
+            }
+        }
+
+        assertSheet(blockedItem, actionCount = 0)
+        assertSheet(blockedItem, remoteItem, actionCount = 2)
     }
 
     @Test
@@ -404,6 +473,20 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         uri: String = "content://attachment-fixture/image",
         part: Part? = MimeBodyPart(),
     ) = AttachmentViewInfo("image/png", "memory.png", 1L, Uri.parse(uri), false, part, false)
+
+    private fun unavailableAttachment(name: String) = AttachmentViewInfo(
+        "application/pdf", name, 1L, Uri.EMPTY, false, MimeBodyPart(), false, isUnavailable = true,
+    )
+
+    private fun assertUnavailableRow(row: NativeSettingsRow, attachment: AttachmentViewInfo) {
+        val status = activity.getString(MessageReaderR.string.reader_attachment_unavailable)
+        assertEquals(attachment.displayName, row.titleView.text.toString())
+        assertEquals(status, row.detailView.text.toString())
+        assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, row.detailView.importantForAccessibility)
+        assertEquals(View.VISIBLE, row.detailView.visibility)
+        assertFalse(row.isClickable)
+        assertFalse(row.isFocusable)
+    }
 
     private fun bind(regular: List<AttachmentViewInfo>, encrypted: List<AttachmentViewInfo> = emptyList()) {
         val registry = ReflectionHelpers.getField<MutableMap<Uri, AttachmentViewInfo>>(container, "attachments")

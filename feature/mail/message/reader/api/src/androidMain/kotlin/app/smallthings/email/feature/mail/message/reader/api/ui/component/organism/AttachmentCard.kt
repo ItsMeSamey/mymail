@@ -42,13 +42,13 @@ fun <TPart> AttachmentCard(
     fun dp(value: Int) = (density * value).roundToInt()
     val title = when {
         attachment.filename == null -> context.getString(R.string.unnamed_attachment_title)
-        attachment.encrypted -> context.getString(R.string.encrypted_attachment_title)
+        attachment.encrypted && !attachment.isUnavailable -> context.getString(R.string.encrypted_attachment_title)
         else -> requireNotNull(attachment.filename)
     }
     val groupRecipe = ui.appearance.groupSurfaces.settingsGroup
     val card = groupRecipe.create(context).apply {
         groupRecipe.bind(this, ui.colors)
-        setOnClickListener { onClick() }
+        if (!attachment.isUnavailable) setOnClickListener { onClick() }
     }
     val owner = ReaderAttachmentOwner(context)
     owner.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -59,7 +59,7 @@ fun <TPart> AttachmentCard(
         } else {
             "data:image/png;base64," + attachment.rawBase64
         }
-        is AttachmentUiItem.File, is AttachmentUiItem.InlinedFile -> null
+        is AttachmentUiItem.File, is AttachmentUiItem.InlinedFile, is AttachmentUiItem.Unavailable -> null
     }
     if (imageSource != null) {
         val preview = FrameLayout(context)
@@ -111,35 +111,46 @@ fun <TPart> AttachmentCard(
         card.addRow(preview, NativeGroupLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(256)))
     }
     val isImage = attachment is AttachmentUiItem.InlinedImage || attachment is AttachmentUiItem.RemoteImage
-    val glyph = ImageView(context).apply {
-        setImageResource(if (attachment.encrypted) R.drawable.reader_lock else R.drawable.reader_download)
-    }
-    val download = NativeMaterialButtonView(
-        context, ui.appearance.buttons.raisedIcon, ui.textDensity, ui.fontResolver, onClick = onDownloadClick,
-    ).apply {
-        contentDescription = context.getString(
-            if (attachment.encrypted) R.string.encrypted_attachment_title else R.string.reader_download_attachment,
-        )
-        setLeadingView(glyph)
-        bind("", true, ui.colors.buttonPalette)
+    val download = if (attachment.isUnavailable) {
+        null
+    } else {
+        val glyph = ImageView(context).apply {
+            setImageResource(if (attachment.encrypted) R.drawable.reader_lock else R.drawable.reader_download)
+        }
+        NativeMaterialButtonView(
+            context, ui.appearance.buttons.raisedIcon, ui.textDensity, ui.fontResolver, onClick = onDownloadClick,
+        ).apply {
+            contentDescription = context.getString(
+                if (attachment.encrypted) R.string.encrypted_attachment_title else R.string.reader_download_attachment,
+            )
+            setLeadingView(glyph)
+            bind("", true, ui.colors.buttonPalette)
+        }
     }
     val row = NativeSettingsRow(context, palette, NativeSettingsRowStyle(containerFill = true)).apply {
         bind(
             title = title,
-            detail = attachment.formattedSize,
+            detail = if (attachment.isUnavailable) {
+                context.getString(R.string.reader_attachment_unavailable)
+            } else {
+                attachment.formattedSize
+            },
             icon = ContextCompat.getDrawable(context, if (isImage) R.drawable.reader_image else R.drawable.reader_description),
-            onClick = onClick,
+            value = attachment.formattedSize.takeIf { attachment.isUnavailable },
+            onClick = onClick.takeUnless { attachment.isUnavailable },
         )
-        setAccessory(NativeButtonTouchTarget(download)) { ink -> download.setLeadingImageTint(ink) }
+        if (download != null) {
+            setAccessory(NativeButtonTouchTarget(download)) { ink -> download.setLeadingImageTint(ink) }
+        }
     }
     owner.repaint = {
         ui = context.reverbUiEnvironment()
         groupRecipe.bind(card, ui.colors)
         row.applyPalette(ui.colors.settingsControls)
-        download.bindTypography(ui.textDensity, ui.fontResolver)
-        download.bind("", true, ui.colors.buttonPalette)
+        download?.bindTypography(ui.textDensity, ui.fontResolver)
+        download?.bind("", true, ui.colors.buttonPalette)
     }
-    owner.retire = download::close
+    if (download != null) owner.retire = download::close
     card.addRow(row, NativeGroupLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     return owner
 }

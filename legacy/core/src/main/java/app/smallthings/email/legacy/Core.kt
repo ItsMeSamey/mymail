@@ -51,18 +51,21 @@ object Core : KoinComponent {
      */
     @JvmStatic
     fun setServicesEnabled(context: Context) {
-        val appContext = context.applicationContext
-        val acctLength = accountManager.findAll().size
-        val enable = acctLength > 0
-
-        setServicesEnabled(appContext, enable)
+        reconcileServices(context.applicationContext, scheduleMailJobs = true)
     }
 
     fun setServicesEnabled() {
         setServicesEnabled(context)
     }
 
-    private fun setServicesEnabled(context: Context, enabled: Boolean) {
+    fun reconcileComponentsAfterRemoval() {
+        // The removal worker cleans up its own periodic work. Other accounts retain their requests.
+        reconcileServices(context.applicationContext, scheduleMailJobs = false)
+    }
+
+    @Synchronized
+    private fun reconcileServices(context: Context, scheduleMailJobs: Boolean) {
+        val enabled = accountManager.findAll().isNotEmpty()
         val pm = context.packageManager
 
         for (clazz in appConfig.componentsToDisable) {
@@ -82,7 +85,7 @@ object Core : KoinComponent {
             }
         }
 
-        if (enabled) {
+        if (enabled && scheduleMailJobs) {
             jobManager.scheduleAllMailJobs()
         }
     }

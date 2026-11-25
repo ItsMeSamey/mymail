@@ -5,10 +5,15 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
@@ -38,6 +43,7 @@ public class DeferredFileBody implements RawDataBody, SizeAware {
     @Nullable
     private byte[] data;
     private File file;
+    private long fileSize;
 
 
     public DeferredFileBody(FileFactory fileFactory, String transferEncoding) {
@@ -54,21 +60,32 @@ public class DeferredFileBody implements RawDataBody, SizeAware {
 
     public OutputStream getOutputStream() throws IOException {
         return new DeferredFileOutputStream(memoryBackedThreshold, fileFactory) {
+            private boolean closed;
+
             @Override
             public void close() throws IOException {
+                if (closed) {
+                    return;
+                }
                 super.close();
 
-                if (isThresholdExceeded()) {
-                    file = getFile();
-                } else {
-                    data = getData();
+                synchronized (DeferredFileBody.this) {
+                    if (isThresholdExceeded()) {
+                        file = getFile();
+                        fileSize = file.length();
+                        data = null;
+                    } else {
+                        data = getData();
+                        file = null;
+                    }
                 }
+                closed = true;
             }
         };
     }
 
     @Override
-    public InputStream getInputStream() throws MessagingException {
+    public synchronized InputStream getInputStream() throws MessagingException {
         try {
             if (file != null) {
                 Log.d(TAG, "Decrypted data is file-backed.");
@@ -86,9 +103,9 @@ public class DeferredFileBody implements RawDataBody, SizeAware {
     }
 
     @Override
-    public long getSize() {
+    public synchronized long getSize() {
         if (file != null) {
-            return file.length();
+            return fileSize;
         }
         if (data != null) {
             return data.length;
@@ -97,7 +114,7 @@ public class DeferredFileBody implements RawDataBody, SizeAware {
         throw new IllegalStateException("Data must be fully written before it can be read!");
     }
 
-    public File getFile() throws IOException {
+    public synchronized File getFile() throws IOException {
         if (file == null) {
             writeMemoryToFile();
         }
@@ -114,11 +131,31 @@ public class DeferredFileBody implements RawDataBody, SizeAware {
 
         Log.d(TAG, "Writing body to file for attachment access");
 
-        file = fileFactory.createFile();
-        FileOutputStream fos = new FileOutputStream(file);
-        fos.write(data);
-        fos.close();
+        File candidate = fileFactory.createFile();
+        Path path = candidate.toPath();
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile() || attributes.size() != 0) {
+                throw new IOException("Body file must be new and empty");
+            }
+        } catch (NoSuchFileException missing) {
+            Files.createFile(path);
+        }
 
+        try (OutputStream out = Files.newOutputStream(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            out.write(data);
+        } catch (IOException failure) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
+
+        fileSize = data.length;
+        file = candidate;
         data = null;
     }
 
@@ -129,8 +166,9 @@ public class DeferredFileBody implements RawDataBody, SizeAware {
 
     @Override
     public void writeTo(OutputStream out) throws IOException, MessagingException {
-        InputStream inputStream = getInputStream();
-        IOUtils.copy(inputStream, out);
+        try (InputStream inputStream = getInputStream()) {
+            IOUtils.copy(inputStream, out);
+        }
     }
 
     @Override

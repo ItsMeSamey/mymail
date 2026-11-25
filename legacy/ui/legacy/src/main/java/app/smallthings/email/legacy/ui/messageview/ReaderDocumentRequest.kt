@@ -7,6 +7,12 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 
+internal val AttachmentViewInfo.hasReaderActions: Boolean
+    get() = !isUnavailable && internalUri != Uri.EMPTY
+
+internal val AttachmentViewInfo.canSaveToReaderDirectory: Boolean
+    get() = !inlineAttachment && hasReaderActions
+
 @ConsistentCopyVisibility
 internal data class ReaderDocumentRequest private constructor(
     private val sourceMessage: String,
@@ -31,14 +37,18 @@ internal data class ReaderDocumentRequest private constructor(
         if (messageInfo == null) return Resolution.Waiting
 
         if (kind == Kind.SAVE_ATTACHMENTS_TO_DIRECTORY) {
-            val attachments = messageInfo.attachments.orEmpty().filterNot { it.inlineAttachment }
+            val attachments = messageInfo.attachments.orEmpty().filter { it.canSaveToReaderDirectory }
             return if (attachments.isEmpty()) Resolution.Unavailable else Resolution.SaveAttachments(attachments, target)
         }
 
         val candidates = (messageInfo.attachments.orEmpty() + messageInfo.extraAttachments.orEmpty())
             .filter { it.internalUri == attachmentUri }
         val attachment = candidates.firstOrNull { it === selectedAttachment } ?: candidates.singleOrNull()
-        return attachment?.let { Resolution.SaveAttachment(it, target) } ?: Resolution.Unavailable
+        return if (attachment?.hasReaderActions == true) {
+            Resolution.SaveAttachment(attachment, target)
+        } else {
+            Resolution.Unavailable
+        }
     }
 
     fun toBundle(): Bundle = Bundle().apply {

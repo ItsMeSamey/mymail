@@ -247,6 +247,7 @@ public class AttachmentInfoExtractorTest extends RobolectricTest {
         List<AttachmentViewInfo> unavailableAttachments = attachmentInfoExtractor.extractAttachmentInfoForView(parts);
         assertEquals(1, unavailableAttachments.size());
         AttachmentViewInfo unavailable = unavailableAttachments.get(0);
+        assertTrue(unavailable.isUnavailable());
         assertSame(part, unavailable.part);
         assertEquals(Uri.EMPTY, unavailable.internalUri);
         assertEquals(TEST_SIZE, unavailable.size);
@@ -256,6 +257,7 @@ public class AttachmentInfoExtractorTest extends RobolectricTest {
         List<AttachmentViewInfo> attachments = attachmentInfoExtractor.extractAttachmentInfoForView(parts);
         assertEquals(1, attachments.size());
         AttachmentViewInfo attachment = attachments.get(0);
+        assertFalse(attachment.isUnavailable());
         assertEquals(TEST_URI, attachment.internalUri);
         assertEquals(TEST_SIZE, attachment.size);
         assertTrue(attachment.isContentAvailable());

@@ -7,6 +7,7 @@ import app.smallthings.email.feature.account.AccountRepository
 internal class DefaultAccountRepository(
     private val accountManager: DefaultLegacyAccountManager,
 ) : AccountRepository {
+    @Synchronized
     override fun delete(accountId: AccountId) {
         accountManager.delete(accountId)
     }
