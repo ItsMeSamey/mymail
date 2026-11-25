@@ -33,7 +33,7 @@ import app.smallthings.email.legacy.helper.MessageHelper
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.Flag
+import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.ServerSettings
