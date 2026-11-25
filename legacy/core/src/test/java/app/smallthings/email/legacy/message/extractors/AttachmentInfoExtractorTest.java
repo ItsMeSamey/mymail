@@ -1,5 +1,9 @@
 package app.smallthings.email.legacy.message.extractors;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
 import android.content.Context;
 import android.net.Uri;
 import androidx.annotation.Nullable;
@@ -22,6 +26,7 @@ import app.smallthings.email.feature.account.AccountIdFactory;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -220,5 +225,37 @@ public class AttachmentInfoExtractorTest extends RobolectricTest {
         assertEquals(TEST_MIME_TYPE, attachmentViewInfo.mimeType);
         assertFalse(attachmentViewInfo.inlineAttachment);
         assertTrue(attachmentViewInfo.isContentAvailable());
+    }
+
+    @Test
+    public void extractViewAttachmentsRetriesWhenDecryptedProviderDoesNotReturnAUri() throws Exception {
+        AtomicReference<Uri> providerUri = new AtomicReference<>();
+        attachmentInfoExtractor = new AttachmentInfoExtractor(context) {
+            @Nullable
+            @Override
+            protected Uri getDecryptedFileProviderUri(DeferredFileBody body, String mimeType) {
+                return providerUri.get();
+            }
+        };
+        DeferredFileBody body = mock(DeferredFileBody.class);
+        when(body.getSize()).thenReturn(TEST_SIZE);
+        MimeBodyPart part = new MimeBodyPart(body, TEST_MIME_TYPE);
+        List<Part> parts = Collections.singletonList(part);
+
+        List<AttachmentViewInfo> unavailableAttachments = attachmentInfoExtractor.extractAttachmentInfoForView(parts);
+        assertEquals(1, unavailableAttachments.size());
+        AttachmentViewInfo unavailable = unavailableAttachments.get(0);
+        assertSame(part, unavailable.part);
+        assertEquals(Uri.EMPTY, unavailable.internalUri);
+        assertEquals(TEST_SIZE, unavailable.size);
+        assertFalse(unavailable.isContentAvailable());
+
+        providerUri.set(TEST_URI);
+        List<AttachmentViewInfo> attachments = attachmentInfoExtractor.extractAttachmentInfoForView(parts);
+        assertEquals(1, attachments.size());
+        AttachmentViewInfo attachment = attachments.get(0);
+        assertEquals(TEST_URI, attachment.internalUri);
+        assertEquals(TEST_SIZE, attachment.size);
+        assertTrue(attachment.isContentAvailable());
     }
 }

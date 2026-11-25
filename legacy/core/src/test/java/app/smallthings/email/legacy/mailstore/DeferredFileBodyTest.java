@@ -1,23 +1,41 @@
 package app.smallthings.email.legacy.mailstore;
 
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 
+import app.smallthings.email.legacy.logging.Log;
 import app.smallthings.email.legacy.mailstore.util.FileFactory;
+import net.thunderbird.components.core.logging.testing.TestLogger;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.output.ByteArrayOutputStream;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 
 public class DeferredFileBodyTest {
@@ -30,9 +48,13 @@ public class DeferredFileBodyTest {
     private File createdFile;
     private DeferredFileBody deferredFileBody;
 
+    @Rule
+    public TemporaryFolder temporaryFolder = new TemporaryFolder();
+
 
     @Before
     public void setUp() throws Exception {
+        Log.logger = new TestLogger();
         FileFactory fileFactory = new FileFactory() {
             @Override
             public File createFile() throws IOException {
@@ -95,7 +117,66 @@ public class DeferredFileBodyTest {
         byte[] dataFromFile = IOUtils.toByteArray(fileInputStream);
 
         assertSame(createdFile, returnedFile);
+        assertSame(returnedFile, deferredFileBody.getFile());
         assertArrayEquals(TEST_DATA_SHORT, dataFromFile);
+    }
+
+    @Test
+    public void getFileRetriesFromOriginalBytesAfterAnUnwritablePath() throws Exception {
+        File badFile = new File(temporaryFolder.getRoot(), "missing-parent/body");
+        File writableFile = temporaryFolder.newFile();
+        FileFactory fileFactory = mock(FileFactory.class);
+        when(fileFactory.createFile()).thenReturn(badFile, writableFile);
+        deferredFileBody = new DeferredFileBody(TEST_THRESHOLD, fileFactory, TEST_ENCODING);
+        writeShortTestData();
+
+        assertThrows(IOException.class, deferredFileBody::getFile);
+        assertFalse(badFile.exists());
+        assertEquals(TEST_DATA_SHORT.length, deferredFileBody.getSize());
+        try (InputStream input = deferredFileBody.getInputStream()) {
+            assertArrayEquals(TEST_DATA_SHORT, IOUtils.toByteArray(input));
+        }
+
+        assertSame(writableFile, deferredFileBody.getFile());
+        assertSame(writableFile, deferredFileBody.getFile());
+        assertArrayEquals(TEST_DATA_SHORT, Files.readAllBytes(writableFile.toPath()));
+        verify(fileFactory, times(2)).createFile();
+    }
+
+    @Test
+    public void getFilePreservesExistingDataAndRetriesAfterFactoryFailure() throws Exception {
+        File existingFile = temporaryFolder.newFile();
+        Files.write(existingFile.toPath(), TEST_DATA_LONG);
+        File newFile = new File(temporaryFolder.getRoot(), "new-body");
+        FileFactory fileFactory = mock(FileFactory.class);
+        IOException factoryFailure = new IOException("No temporary file available");
+        when(fileFactory.createFile()).thenThrow(factoryFailure).thenReturn(existingFile, newFile);
+        deferredFileBody = new DeferredFileBody(TEST_THRESHOLD, fileFactory, TEST_ENCODING);
+        writeShortTestData();
+
+        assertSame(factoryFailure, assertThrows(IOException.class, deferredFileBody::getFile));
+        assertThrows(IOException.class, deferredFileBody::getFile);
+        assertArrayEquals(TEST_DATA_LONG, Files.readAllBytes(existingFile.toPath()));
+        assertEquals(TEST_DATA_SHORT.length, deferredFileBody.getSize());
+        assertSame(newFile, deferredFileBody.getFile());
+        assertArrayEquals(TEST_DATA_SHORT, Files.readAllBytes(newFile.toPath()));
+    }
+
+    @Test
+    public void newWriteReplacesTheBodyWithoutChangingPreviouslyExportedBytes() throws Exception {
+        writeShortTestData();
+        File previousFile = deferredFileBody.getFile();
+        byte[] replacement = { 1, 2, 3 };
+
+        try (OutputStream output = deferredFileBody.getOutputStream()) {
+            output.write(replacement);
+        }
+
+        assertEquals(replacement.length, deferredFileBody.getSize());
+        try (InputStream input = deferredFileBody.getInputStream()) {
+            assertArrayEquals(replacement, IOUtils.toByteArray(input));
+        }
+        assertArrayEquals(TEST_DATA_SHORT, Files.readAllBytes(previousFile.toPath()));
     }
 
     @Test
@@ -115,6 +196,35 @@ public class DeferredFileBodyTest {
         deferredFileBody.writeTo(baos);
 
         assertArrayEquals(TEST_DATA_SHORT, baos.toByteArray());
+    }
+
+    @Test
+    public void writeToClosesItsInputAndLeavesTheOutputOpen() throws Exception {
+        DeferredFileBody body = spy(deferredFileBody);
+        InputStream input = spy(new ByteArrayInputStream(TEST_DATA_SHORT));
+        ByteArrayOutputStream output = spy(new ByteArrayOutputStream());
+        doReturn(input).when(body).getInputStream();
+
+        body.writeTo(output);
+
+        assertArrayEquals(TEST_DATA_SHORT, output.toByteArray());
+        verify(input).close();
+        verify(output, never()).close();
+    }
+
+    @Test
+    public void writeToClosesItsInputWhenCopyFailsAndLeavesTheOutputOpen() throws Exception {
+        DeferredFileBody body = spy(deferredFileBody);
+        InputStream input = spy(new ByteArrayInputStream(TEST_DATA_SHORT));
+        OutputStream output = mock(OutputStream.class);
+        IOException writeFailure = new IOException("Output unavailable");
+        doReturn(input).when(body).getInputStream();
+        doThrow(writeFailure).when(output).write(any(byte[].class), anyInt(), anyInt());
+
+        assertSame(writeFailure, assertThrows(IOException.class, () -> body.writeTo(output)));
+
+        verify(input).close();
+        verify(output, never()).close();
     }
 
     @Test(expected = UnsupportedOperationException.class)
