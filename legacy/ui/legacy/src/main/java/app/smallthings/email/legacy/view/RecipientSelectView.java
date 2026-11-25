@@ -7,6 +7,7 @@ import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -27,6 +28,7 @@ import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
@@ -90,6 +92,8 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
     private Recipient alternatesPopupRecipient;
     private TokenListener<Recipient> listener;
     private int tokenTextSize = FONT_DEFAULT;
+    @Nullable private CharSequence recipientError;
+    @Nullable private BiConsumer<CharSequence, Boolean> recipientErrorListener;
 
 
     public RecipientSelectView(Context context) {
@@ -114,6 +118,48 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
             outAttrs.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
         }
         return ic;
+    }
+
+    public void setRecipientErrorListener(@NonNull BiConsumer<CharSequence, Boolean> listener) {
+        recipientErrorListener = listener;
+        listener.accept(recipientError, false);
+    }
+
+    @Nullable
+    @Override
+    public CharSequence getError() {
+        return recipientError;
+    }
+
+    @Override
+    public void setError(@Nullable CharSequence error) {
+        publishRecipientError(error, false);
+    }
+
+    public void showValidationError(@NonNull CharSequence error) {
+        requestFocus();
+        publishRecipientError(error, true);
+    }
+
+    private void publishRecipientError(@Nullable CharSequence error, boolean reveal) {
+        if (!reveal && TextUtils.equals(recipientError, error)) return;
+        recipientError = error;
+        if (recipientErrorListener != null) recipientErrorListener.accept(error, reveal);
+    }
+
+    @Override
+    protected void onTextChanged(CharSequence text, int start, int before, int count) {
+        super.onTextChanged(text, start, before, count);
+        setError(null);
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(@NonNull AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (recipientError != null) {
+            info.setContentInvalid(true);
+            info.setError(recipientError);
+        }
     }
 
     private boolean isIncognitoKeyboardEnabled() {

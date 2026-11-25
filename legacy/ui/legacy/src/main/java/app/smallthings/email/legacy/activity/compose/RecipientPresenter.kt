@@ -159,12 +159,12 @@ class RecipientPresenter @JvmOverloads constructor(
         recipientMvpView.recipientCcTryPerformCompletion()
         recipientMvpView.recipientBccTryPerformCompletion()
 
-        if (recipientMvpView.recipientToHasUncompletedText()) {
+        if (recipientMvpView.recipientToHasUncompletedText() || toAddresses.any { isUnresolved(it, true) }) {
             recipientMvpView.showToUncompletedError()
             return true
         }
 
-        if (recipientMvpView.recipientCcHasUncompletedText()) {
+        if (recipientMvpView.recipientCcHasUncompletedText() || ccAddresses.any { isUnresolved(it, true) }) {
             recipientMvpView.showCcUncompletedError()
             return true
         }
@@ -174,7 +174,10 @@ class RecipientPresenter @JvmOverloads constructor(
             return true
         }
 
-        if (hasUnresolvedRecipients(showError = true)) return true
+        if (replyNeedsDestination && toAddresses.isEmpty() && ccAddresses.isEmpty()) {
+            recipientMvpView.showToUncompletedError()
+            return true
+        }
 
         if (toAddresses.isEmpty() && ccAddresses.isEmpty() && bccAddresses.isEmpty()) {
             recipientMvpView.showNoRecipientsError()
@@ -662,20 +665,23 @@ class RecipientPresenter @JvmOverloads constructor(
     fun hasUnresolvedRecipients(showError: Boolean): Boolean = hasUnresolvedRecipients(showError, requireComplete = true)
 
     private fun hasUnresolvedRecipients(showError: Boolean, requireComplete: Boolean): Boolean {
-        fun unresolved(address: Address): Boolean =
-            !RecipientLoader.isSupportedEmailAddress(address.address) ||
-                (requireComplete && (address.hostname.isNullOrBlank() || address.address.substringBeforeLast('@').isBlank()))
-        if (toAddresses.any(::unresolved) || (replyNeedsDestination && toAddresses.isEmpty() && ccAddresses.isEmpty())) {
+        if (toAddresses.any { isUnresolved(it, requireComplete) } ||
+            (replyNeedsDestination && toAddresses.isEmpty() && ccAddresses.isEmpty())
+        ) {
             if (showError) recipientMvpView.showToUncompletedError()
             return true
         }
-        if (ccAddresses.any(::unresolved)) {
+        if (ccAddresses.any { isUnresolved(it, requireComplete) }) {
             if (showError) recipientMvpView.showCcUncompletedError()
             return true
         }
         return false
     }
 
+
+    private fun isUnresolved(address: Address, requireComplete: Boolean): Boolean =
+        !RecipientLoader.isSupportedEmailAddress(address.address) ||
+            (requireComplete && (address.hostname.isNullOrBlank() || address.address.substringBeforeLast('@').isBlank()))
 
     private fun addRecipientFromContactUri(recipientType: RecipientType, uri: Uri?) {
         object : RecipientLoader(context, account.openPgpProvider, uri, false) {

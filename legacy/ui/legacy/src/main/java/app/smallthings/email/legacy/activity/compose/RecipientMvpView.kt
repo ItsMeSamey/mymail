@@ -244,11 +244,13 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
     fun setCcVisibility(visible: Boolean) {
         ccWrapper.isVisible = visible
         ccDivider.isVisible = visible
+        if (!visible) ccView.error = null
     }
 
     fun setBccVisibility(visible: Boolean) {
         bccWrapper.isVisible = visible
         bccDivider.isVisible = visible
+        if (!visible) bccView.error = null
     }
 
     fun setRecipientExpanderVisibility(visible: Boolean) {
@@ -260,7 +262,7 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
     }
 
     fun showNoRecipientsError() {
-        toView.error = toView.context.getString(R.string.message_compose_error_no_recipients)
+        toView.showValidationError(toView.context.getString(R.string.message_compose_error_no_recipients))
     }
 
     fun recipientToHasUncompletedText(): Boolean {
@@ -288,15 +290,19 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
     }
 
     fun showToUncompletedError() {
-        toView.error = toView.context.getString(R.string.compose_error_incomplete_recipient)
+        toView.showValidationError(toView.context.getString(R.string.compose_error_incomplete_recipient))
     }
 
     fun showCcUncompletedError() {
-        ccView.error = ccView.context.getString(R.string.compose_error_incomplete_recipient)
+        setCcVisibility(true)
+        setRecipientExpanderVisibility(!isBccVisible)
+        ccView.showValidationError(ccView.context.getString(R.string.compose_error_incomplete_recipient))
     }
 
     fun showBccUncompletedError() {
-        bccView.error = bccView.context.getString(R.string.compose_error_incomplete_recipient)
+        setBccVisibility(true)
+        setRecipientExpanderVisibility(!isCcVisible)
+        bccView.showValidationError(bccView.context.getString(R.string.compose_error_incomplete_recipient))
     }
 
     fun showCryptoSpecialMode(cryptoSpecialModeDisplayType: CryptoSpecialModeDisplayType) {

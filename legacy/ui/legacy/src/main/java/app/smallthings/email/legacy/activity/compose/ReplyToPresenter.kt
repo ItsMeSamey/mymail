@@ -24,8 +24,8 @@ class ReplyToPresenter(private val view: ReplyToView) {
 
     fun isNotReadyForSending(): Boolean {
         return if (view.hasUncompletedText()) {
+            if (!view.isVisible) view.isVisible = true
             view.showError()
-            view.isVisible = true
             true
         } else {
             false
