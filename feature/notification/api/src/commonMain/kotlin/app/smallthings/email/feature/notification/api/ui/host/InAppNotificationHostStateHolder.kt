@@ -110,16 +110,9 @@ class InAppNotificationHostStateHolder(private val enabled: ImmutableSet<Display
                 bannerInlineVisuals = (visual as? BannerInlineVisual)?.let { bannerInlineVisual ->
                     (current.bannerInlineVisuals - bannerInlineVisual).toPersistentSet()
                 } ?: current.bannerInlineVisuals,
-                snackbarVisual = visual.nullIfDifferent(otherwise = current.snackbarVisual),
+                snackbarVisual = current.snackbarVisual?.takeUnless { it == visual },
             )
         }
-    }
-
-    private inline fun <reified T : InAppNotificationVisual> InAppNotificationVisual?.nullIfDifferent(
-        otherwise: T?,
-    ): T? {
-        val current = (this as? T?) ?: otherwise
-        return if (this == current) null else otherwise
     }
 
     private fun isEnabled(flag: DisplayInAppNotificationFlag): Boolean {

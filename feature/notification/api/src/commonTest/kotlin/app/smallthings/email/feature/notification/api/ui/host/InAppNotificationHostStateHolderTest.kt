@@ -36,6 +36,26 @@ import app.smallthings.email.feature.notification.testing.fake.ui.action.createF
 @Suppress("MaxLineLength", "LargeClass")
 class InAppNotificationHostStateHolderTest {
     @Test
+    fun `dismissal of an earlier snackbar preserves its replacement`() {
+        val holder = InAppNotificationHostStateHolder(DisplayInAppNotificationFlag.AllNotifications)
+        val first = FakeInAppOnlyNotification(
+            contentText = "First notice",
+            inAppNotificationStyle = inAppNotificationStyle { snackbar() },
+            actions = setOf(createFakeNotificationAction()),
+        )
+        holder.showInAppNotification(first)
+        val earlier = requireNotNull(holder.currentInAppNotificationHostState.value.snackbarVisual)
+        holder.showInAppNotification(first.copy(contentText = "Second notice"))
+        val current = requireNotNull(holder.currentInAppNotificationHostState.value.snackbarVisual)
+
+        holder.dismiss(earlier)
+
+        assertThat(holder.currentInAppNotificationHostState.value.snackbarVisual).isEqualTo(current)
+        holder.dismiss(current)
+        assertThat(holder.currentInAppNotificationHostState.value.snackbarVisual).isNull()
+    }
+
+    @Test
     fun `showInAppNotification should show bannerGlobal when InAppNotification has BannerGlobalNotification style and BannerGlobalNotifications is enabled`() =
         runTest {
             // Arrange
