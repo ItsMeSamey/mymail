@@ -53,6 +53,19 @@ abstract class BaseServerValidationViewModel(
     private val pageAuthorization = accountStateRepository.bindServerOperation(pageAccount)
     private var pendingAuthorization: ServerOperation? = null
     private var lastValidation: ServerOperation? = null
+    private var pendingNextAdmission: (() -> Boolean)? = null
+
+    override suspend fun collectEffects(onEffect: (Effect) -> Unit) {
+        super<BaseViewModel>.collectEffects { effect ->
+            if (effect == Effect.NavigateNext) {
+                val admission = pendingNextAdmission
+                pendingNextAdmission = null
+                if (admission?.invoke() == true) onEffect(effect)
+            } else {
+                onEffect(effect)
+            }
+        }
+    }
 
     override fun event(event: Event) {
         if (event != Event.OnBackClicked && rejectStaleIncomingEdit()) return
@@ -342,6 +355,7 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun navigateBack() {
+        pendingNextAdmission = null
         pendingAuthorization = null
         lastValidation = null
         oAuthViewModel.invalidate()
@@ -350,7 +364,9 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun navigateNext() {
-        if (rejectStaleIncomingEdit() || rejectStaleValidation(lastValidation)) return
+        if (pendingNextAdmission != null || rejectStaleIncomingEdit() || rejectStaleValidation(lastValidation)) return
+        val admitted = lastValidation
+        pendingNextAdmission = { !rejectStaleIncomingEdit() && !rejectStaleValidation(admitted) }
         pendingAuthorization = null
         lastValidation = null
         oAuthViewModel.invalidate()

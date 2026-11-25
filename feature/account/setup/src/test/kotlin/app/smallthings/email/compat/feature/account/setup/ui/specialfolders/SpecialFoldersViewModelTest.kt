@@ -21,8 +21,10 @@ import app.smallthings.email.legacy.mail.folders.RemoteFolder
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import net.thunderbird.components.core.outcome.Outcome
@@ -329,6 +331,27 @@ class SpecialFoldersViewModelTest {
         repository.setState(replacement)
         subject.event(Event.OnNextClicked)
 
+        assertThat(subject.state.value.error).isEqualTo(SpecialFoldersContract.Failure.LoadFoldersFailed(null))
+        assertThat(repository.getState()).isEqualTo(replacement)
+    }
+
+
+    @Test
+    fun `queued automatic navigation stays bound to the loaded stage`() = runMviTest {
+        val replacement = AccountState(emailAddress = "other@example.invalid")
+        val repository = InMemoryAccountStateRepository(AccountState(emailAddress = "first@example.invalid"))
+        val subject = createTestSubject(accountStateRepository = repository)
+        subject.event(Event.LoadSpecialFolderOptions)
+        testScope.advanceUntilIdle()
+        assertThat(subject.state.value.isSuccess).isEqualTo(true)
+
+        repository.setState(replacement)
+        val received = mutableListOf<Effect>()
+        testScope.backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            subject.collectEffects { received += it }
+        }
+
+        assertThat(received).isEqualTo(emptyList<Effect>())
         assertThat(subject.state.value.error).isEqualTo(SpecialFoldersContract.Failure.LoadFoldersFailed(null))
         assertThat(repository.getState()).isEqualTo(replacement)
     }
