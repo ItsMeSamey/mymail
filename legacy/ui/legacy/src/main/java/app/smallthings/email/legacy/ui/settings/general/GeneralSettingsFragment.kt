@@ -1,7 +1,10 @@
 package app.smallthings.email.legacy.ui.settings.general
 
 import android.animation.ValueAnimator
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -13,6 +16,7 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -22,6 +26,7 @@ import androidx.preference.PreferenceGroupAdapter
 import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
+import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.work.WorkInfo
@@ -40,6 +45,9 @@ import app.smallthings.email.legacy.ui.settings.remove
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -73,21 +81,34 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         }
     private val choseFileSyncDebugLogsResultContract =
         registerForActivityResult(CreateDocument("text/plain")) { contentUri ->
-            if (BuildConfig.DEBUG && contentUri != null) {
-                context?.contentResolver?.takePersistableUriPermission(
-                    contentUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-                jobManager.scheduleDebugLogLimit(contentUri.toString()).observe(
-                    this,
-                ) { workInfo: WorkInfo? ->
-                    if (workInfo != null) {
-                        if (workInfo.state == WorkInfo.State.SUCCEEDED) {
-                            viewModel.showExportSnackbar(true)
-                        } else if (workInfo.state == WorkInfo.State.FAILED) {
-                            viewModel.showExportSnackbar(false)
+            if (!BuildConfig.DEBUG) return@registerForActivityResult
+            val checkBox = findPreference<TwoStatePreference>(PREFERENCE_SYNC_DEBUG_LOGGING)
+                ?: return@registerForActivityResult
+            if (checkBox.isChecked || !checkBox.isEnabled) return@registerForActivityResult
+
+            val resolver = requireContext().contentResolver
+            checkBox.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val work = admitSyncDebugLogging(
+                        destination = contentUri,
+                        grantAccess = { resolver.acquireSyncDebugLogGrant(it) },
+                        schedule = jobManager::scheduleDebugLogLimit,
+                        enable = { checkBox.isChecked = true },
+                    )
+                    work?.observe(this@GeneralSettingsFragment) { workInfo ->
+                        when (workInfo?.state) {
+                            WorkInfo.State.SUCCEEDED -> viewModel.showExportSnackbar(true)
+                            WorkInfo.State.FAILED -> viewModel.showExportSnackbar(false)
+                            else -> Unit
                         }
                     }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    viewModel.showExportSnackbar(false)
+                } finally {
+                    checkBox.isEnabled = true
                 }
             }
         }
@@ -141,11 +162,17 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 jobManager.cancelDebugLogLimit()
                 exportSyncDebugLogsResultContract.launch(formatFileExportUriString())
             } else {
-                choseFileSyncDebugLogsResultContract.launch(formatFileExportUriString())
+                try {
+                    choseFileSyncDebugLogsResultContract.launch(formatFileExportUriString())
+                } catch (_: ActivityNotFoundException) {
+                    viewModel.showExportSnackbar(false)
+                }
+                // Enable only after a destination was chosen and the timer was enqueued.
+                return@OnPreferenceChangeListener false
             }
             true
         }
-        findPreference<Preference>("sync_debug_logging")?.onPreferenceChangeListener = listener
+        findPreference<Preference>(PREFERENCE_SYNC_DEBUG_LOGGING)?.onPreferenceChangeListener = listener
         findPreference<Preference>("debug_secret_debug_screen")?.onPreferenceClickListener =
             Preference.OnPreferenceClickListener {
                 viewModel.onOpenSecretDebugScreen(requireContext())
@@ -382,11 +409,50 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         private const val CHOICE_DRAFT = "reverb.preference.choice.draft"
         private const val CHOICE_MULTI_CHANGED = "reverb.preference.choice.changed"
         private const val CHOICE_PICKER_STATE = "reverb.choice.picker.state"
+        private const val PREFERENCE_SYNC_DEBUG_LOGGING = "sync_debug_logging"
         private const val PREFERENCE_SCREEN_DEBUGGING = "debug_preferences"
         const val DEFAULT_SYNC_FILENAME = "email-sync-logs"
 
         fun create(rootKey: String? = null) = GeneralSettingsFragment().withArguments {
             putString(ARG_PREFERENCE_ROOT, canonicalGeneralSettingsRoot(rootKey))
+        }
+    }
+}
+
+internal suspend fun admitSyncDebugLogging(
+    destination: Uri?,
+    grantAccess: (Uri) -> (() -> Unit),
+    schedule: suspend (String) -> Flow<WorkInfo?>,
+    enable: () -> Unit,
+): Flow<WorkInfo?>? {
+    if (destination == null) return null
+    val releaseNewGrant = grantAccess(destination)
+    val work = try {
+        schedule(destination.toString())
+    } catch (error: Exception) {
+        releaseNewGrant()
+        throw error
+    }
+    enable()
+    return work
+}
+
+private fun ContentResolver.acquireSyncDebugLogGrant(destination: Uri): () -> Unit {
+    val readFlag = Intent.FLAG_GRANT_READ_URI_PERMISSION
+    val writeFlag = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    val previous = persistedUriPermissions.firstOrNull { it.uri == destination }
+    var missing = 0
+    if (previous?.isReadPermission != true) missing = missing or readFlag
+    if (previous?.isWritePermission != true) missing = missing or writeFlag
+    if (missing != 0) takePersistableUriPermission(destination, missing)
+    return {
+        if (missing != 0) {
+            // A revoked provider grant is already released.
+            try {
+                releasePersistableUriPermission(destination, missing)
+            } catch (_: SecurityException) {
+                Unit
+            }
         }
     }
 }

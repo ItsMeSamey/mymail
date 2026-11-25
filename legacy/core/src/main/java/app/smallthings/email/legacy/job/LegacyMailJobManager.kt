@@ -15,7 +15,7 @@ class LegacyMailJobManager(
     private val mailSyncWorkerManager: MailSyncWorkerManager,
     private val syncDebugFileLogManager: FileLogLimitWorkManager,
 ) {
-    fun scheduleDebugLogLimit(contentUriString: String): Flow<WorkInfo?> {
+    suspend fun scheduleDebugLogLimit(contentUriString: String): Flow<WorkInfo?> {
         return syncDebugFileLogManager.scheduleFileLogTimeLimit(contentUriString)
     }
 
