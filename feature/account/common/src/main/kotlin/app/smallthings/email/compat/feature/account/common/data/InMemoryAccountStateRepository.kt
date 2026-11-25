@@ -79,11 +79,13 @@ class InMemoryAccountStateRepository(
         return object : AccountDomainContract.ServerOperation {
             private var authorization = state.authorizationState?.value
 
-            private fun isCurrentLocked(): Boolean =
+            private fun isSameStageLocked(): Boolean =
                 serverGeneration == generation &&
                     state.incomingServerSettings == incoming &&
-                    state.outgoingServerSettings == outgoing &&
-                    state.authorizationState?.value == authorization
+                    state.outgoingServerSettings == outgoing
+
+            private fun isCurrentLocked(): Boolean =
+                isSameStageLocked() && state.authorizationState?.value == authorization
 
             override fun isCurrent(): Boolean = synchronized(this@InMemoryAccountStateRepository) { isCurrentLocked() }
 
@@ -108,6 +110,14 @@ class InMemoryAccountStateRepository(
                     state = state.copy(authorizationState = authorizationState)
                     true
                 }
+
+            override fun revokeAuthorizationForStage(): Boolean = synchronized(this@InMemoryAccountStateRepository) {
+                if (!isSameStageLocked()) return@synchronized false
+                // A refresh may have rotated this stage's grant. Retire every operation that could restore it.
+                serverGeneration++
+                state = state.copy(authorizationState = null)
+                true
+            }
 
             override fun commitSpecialFolderSettings(settings: SpecialFolderSettings): Boolean =
                 synchronized(this@InMemoryAccountStateRepository) {

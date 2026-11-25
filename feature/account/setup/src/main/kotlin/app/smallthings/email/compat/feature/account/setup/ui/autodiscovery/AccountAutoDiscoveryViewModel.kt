@@ -38,9 +38,17 @@ internal class AccountAutoDiscoveryViewModel(
     internal var configurationGeneration = 0L
         private set
     private var discoveryJob: Job? = null
+    private var pendingConsentOperation: AccountDomainContract.ServerOperation? = null
+    private var publishedConsentOperation: AccountDomainContract.ServerOperation? = null
 
     private fun invalidateConfiguration(): Long {
         configurationGeneration++
+        if (pendingConsentOperation != null || publishedConsentOperation != null) {
+            publishedConsentOperation?.revokeAuthorizationForStage()
+            publishedConsentOperation = null
+            pendingConsentOperation = null
+            updateState { it.copy(authorizationState = null) }
+        }
         discoveryJob?.cancel()
         discoveryJob = null
         oAuthViewModel.invalidate()
@@ -48,8 +56,22 @@ internal class AccountAutoDiscoveryViewModel(
     }
 
     override suspend fun collectEffects(onEffect: (Effect) -> Unit) {
-        super<BaseViewModel>.collectEffects { effect ->
-            if (effect.configurationGeneration == configurationGeneration) onEffect(effect)
+        super<BaseViewModel>.collectEffects consume@{ effect ->
+            if (effect.configurationGeneration != configurationGeneration) return@consume
+            val operation = pendingConsentOperation
+            if (operation != null) {
+                pendingConsentOperation = null
+                val current = state.value
+                val authorization = current.authorizationState
+                if (current.configurationApproved.value != true || authorization == null ||
+                    !operation.commitAuthorizationState(authorization)
+                ) {
+                    updateState { it.copy(authorizationState = null) }
+                    return@consume
+                }
+                publishedConsentOperation = operation
+            }
+            onEffect(effect)
         }
     }
 
@@ -109,6 +131,9 @@ internal class AccountAutoDiscoveryViewModel(
     }
 
     private fun changeConfigurationApproval(approved: Boolean) {
+        if (!approved && state.value.configStep == ConfigStep.OAUTH && state.value.autoDiscoverySettings?.isTrusted == false) {
+            invalidateConfiguration()
+        }
         updateState {
             it.copy(
                 configurationApproved = it.configurationApproved.updateValue(approved),
@@ -297,12 +322,7 @@ internal class AccountAutoDiscoveryViewModel(
             ConfigStep.PASSWORD,
             ConfigStep.MANUAL_SETUP,
             -> updateState {
-                it.copy(
-                    configStep = ConfigStep.EMAIL_ADDRESS,
-                    password = StringInputField(),
-                    authorizationState = null,
-                    isNextButtonVisible = true,
-                )
+                State(emailAddress = it.emailAddress)
             }
         }
     }
@@ -310,6 +330,9 @@ internal class AccountAutoDiscoveryViewModel(
     private fun onOAuthResult(result: OAuthResult) {
         if (state.value.configStep != ConfigStep.OAUTH || result.attemptId != oAuthViewModel.attemptId) return
         if (result is OAuthResult.Success) {
+            val current = state.value
+            val settings = current.autoDiscoverySettings ?: return
+            if (!settings.isTrusted && current.configurationApproved.value != true) return
             updateState {
                 it.copy(authorizationState = result.authorizationState)
             }
@@ -325,7 +348,21 @@ internal class AccountAutoDiscoveryViewModel(
     private fun navigateBack() = emitEffect(Effect.NavigateBack(configurationGeneration))
 
     private fun navigateNext(isAutomaticConfig: Boolean) {
-        accountStateRepository.setState(state.value.toAccountState())
+        val current = state.value
+        val account = current.toAccountState()
+        if (isAutomaticConfig && current.configStep == ConfigStep.OAUTH && current.autoDiscoverySettings?.isTrusted == false) {
+            // The user can withdraw approval while a completed browser result waits for the setup screen.
+            val staged = account.copy(authorizationState = null)
+            accountStateRepository.setState(staged)
+            val operation = accountStateRepository.bindServerOperation(staged)
+            if (operation == null) {
+                updateState { it.copy(authorizationState = null) }
+                return
+            }
+            pendingConsentOperation = operation
+        } else {
+            accountStateRepository.setState(account)
+        }
 
         emitEffect(
             Effect.NavigateNext(
