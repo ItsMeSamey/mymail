@@ -13,6 +13,7 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfo;
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace;
 import app.smallthings.email.legacy.logging.Log;
 
 
@@ -22,6 +23,7 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
     private final MessageViewInfoExtractor messageViewInfoExtractor;
     private final boolean includesPlainText;
     private final long sourceGeneration;
+    @Nullable private final ReaderOpenQaTrace.Trace readerQaTrace;
 
     private LegacyAccountManager accountManager;
 
@@ -37,7 +39,8 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
         @Nullable MessageCryptoAnnotations annotations,
         MessageViewInfoExtractor messageViewInfoExtractor,
         boolean includePlainText,
-        long sourceGeneration
+        long sourceGeneration,
+        @Nullable ReaderOpenQaTrace.Trace readerQaTrace
     ) {
         super(context);
         this.accountManager = accountManager;
@@ -45,6 +48,7 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
         this.annotations = annotations;
         this.includesPlainText = includePlainText;
         this.sourceGeneration = sourceGeneration;
+        this.readerQaTrace = readerQaTrace;
         this.messageViewInfoExtractor = includePlainText ?
                 messageViewInfoExtractor : messageViewInfoExtractor.forHtmlDisplayOnly();
     }
@@ -70,11 +74,20 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
     @WorkerThread
     public MessageViewInfo loadInBackground() {
         try {
+            if (readerQaTrace != null) readerQaTrace.mark("extract-worker-start");
             ReaderHtmlCache.Message owner = messageViewInfoExtractor.beginReaderDocument(message, sourceGeneration);
+            if (owner != null && readerQaTrace != null) {
+                owner = owner.withQaObserver(phase -> {
+                    readerQaTrace.mark(phase);
+                    return kotlin.Unit.INSTANCE;
+                });
+            }
             LegacyAccount account = accountManager.findById(message.getAccountId());
             boolean isOpenPgpProviderConfigured = account != null && account.isOpenPgpProviderConfigured();
-            return messageViewInfoExtractor.extractMessageForView(message, annotations, isOpenPgpProviderConfigured,
-                    account == null ? null : owner);
+            MessageViewInfo result = messageViewInfoExtractor.extractMessageForView(message, annotations,
+                    isOpenPgpProviderConfigured, account == null ? null : owner);
+            if (readerQaTrace != null) readerQaTrace.mark("extract-worker-result");
+            return result;
         } catch (Exception e) {
             Log.e(TAG, e, "Error while decoding message");
             return null;

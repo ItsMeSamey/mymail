@@ -43,6 +43,8 @@ class PerformanceRoutesTest {
         val id = checkNotNull(args.getString("visualFixture"))
         val mail = PerfMail.values().singleOrNull { "perf-reader-" + it.name.lowercase() == id }
         check(mail != null || id == "perf-settings")
+        val readerTiming = args.getString("visualReaderTiming")
+        check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle")))
         VisualFixtureAdapter.assertIsolatedPackage(context)
         instrumentation.runOnMainSync {
             val monitor = ActivityLifecycleMonitorRegistry.getInstance()
@@ -57,8 +59,10 @@ class PerformanceRoutesTest {
                 val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
                 PerfWindowFrames(capture).use { frames ->
                     if (mail != null) {
-                        val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
-                        PerformanceReaderFixture.measure(home, session, mail, capture, frames)
+                        readerTiming?.let { ReaderOpenTiming(it, capture) }.use { timing ->
+                            val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
+                            PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing)
+                        }
                     } else measureSettings(capture, frames)
                 }
             }

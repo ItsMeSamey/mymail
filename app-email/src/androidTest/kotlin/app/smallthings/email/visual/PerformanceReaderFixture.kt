@@ -97,8 +97,10 @@ internal object PerformanceReaderFixture {
     }
 
     fun measure(home: MessageHomeActivity, session: HomeOverviewVisualFixtures.Session, mail: PerfMail,
-        capture: WindowCapture, frames: PerfWindowFrames) {
+        capture: WindowCapture, frames: PerfWindowFrames, timing: ReaderOpenTiming? = null) {
         val decor = home.window.decorView
+        if (timing != null) check(android.os.Build.VERSION.SDK_INT >= 29)
+        timing?.awaitRequestedReadiness()
         var previousWeb: WeakReference<WebView>? = null
         repeat(3) { pass ->
             session.assertOwnedAccountsOnly()
@@ -118,70 +120,121 @@ internal object PerformanceReaderFixture {
             var verifiedWeb: WeakReference<WebView>? = null
             lateinit var instanceComparison: String
             var end = 0L
-            capture.onMain {
-                val target = checkNotNull(row(home, mail))
-                IsolatedVisualDisplay.beforeLocalInput(home, decor)
-                start = System.nanoTime()
-                fun observe() {
-                    if (System.nanoTime() - start > 15_000_000_000L || end > 0L) return
-                    val container = home.findViewById<ViewGroup>(R.id.message_view_container)
-                    val page = container?.descendants?.filterIsInstance<ViewGroup>()?.firstOrNull {
-                        it.id == R.id.message_view && it.findViewById<TextView>(R.id.subject)?.let { title ->
-                            visible(title) && title.text.toString() == mail.subject
-                        } == true
+            var observing = true
+            var findOwner: WebView? = null
+            var verifiedDocument: Any? = null
+            var measurementFailure: Throwable? = null
+            fun matchingPage(): ViewGroup? {
+                val container = home.findViewById<ViewGroup>(R.id.message_view_container)
+                return container?.descendants?.filterIsInstance<ViewGroup>()?.firstOrNull {
+                    it.id == R.id.message_view && it.findViewById<TextView>(R.id.subject)?.let { title ->
+                        visible(title) && title.text.toString() == mail.subject
+                    } == true
+                }
+            }
+            try {
+                capture.onMain {
+                    val target = checkNotNull(row(home, mail))
+                    IsolatedVisualDisplay.beforeLocalInput(home, decor)
+                    start = System.nanoTime()
+                    timing?.begin(decor) {
+                        matchingPage()?.findViewById<WebView>(R.id.message_content)?.takeIf(::visible)
                     }
-                    if (page != null && firstHeader == 0L) {
-                        firstHeader = System.nanoTime()
-                        val pager = home.findViewById<ViewGroup>(R.id.message_viewpager)
-                        pagerCount = (pager?.getChildAt(0) as? RecyclerView)?.adapter?.itemCount ?: 0
-                    }
-                    val web = page?.findViewById<WebView>(R.id.message_content)
-                    if (web != null && web.isAttachedToWindow && attachedWeb == 0L) attachedWeb = System.nanoTime()
-                    if (web == null || !visible(web) || web.contentHeight <= 0) {
-                        decor.postOnAnimation { observe() }
-                    } else if (verifiedWeb?.get() === web) {
-                        if (settled(web)) {
-                            end = System.nanoTime()
-                            val previous = previousWeb?.get()
-                            instanceComparison = when {
-                                previousWeb == null -> "no-prior-observation"
-                                previous === web -> "same-instance"
-                                previous == null -> "previous-reference-cleared"
-                                else -> "different-instance"
-                            }
-                            previousWeb = verifiedWeb
-                            done.countDown()
-                        } else decor.postOnAnimation { observe() }
-                    } else {
-                        web.setFindListener { _, count, complete ->
-                            if (complete) {
-                                web.setFindListener(null)
-                                web.clearMatches()
-                                if (count == 0) decor.postOnAnimation { observe() }
-                                else {
-                                    found = System.nanoTime()
-                                    web.postVisualStateCallback(pass.toLong(), object : WebView.VisualStateCallback() {
-                                        override fun onComplete(id: Long) {
-                                            web.postOnAnimation {
-                                                if (visible(web)) {
-                                                    verified = System.nanoTime()
-                                                    verifiedWeb = WeakReference(web)
+                    fun documentMatches(web: WebView, document: Any?) =
+                        timing == null || (document != null && timing.submittedDocument(web) === document)
+                    fun observe() {
+                        if (!observing || System.nanoTime() - start > 15_000_000_000L || end > 0L) return
+                        val page = matchingPage()
+                        if (page != null && firstHeader == 0L) {
+                            firstHeader = System.nanoTime()
+                            val pager = home.findViewById<ViewGroup>(R.id.message_viewpager)
+                            pagerCount = (pager?.getChildAt(0) as? RecyclerView)?.adapter?.itemCount ?: 0
+                        }
+                        val web = page?.findViewById<WebView>(R.id.message_content)
+                        if (web != null && web.isAttachedToWindow && attachedWeb == 0L) attachedWeb = System.nanoTime()
+                        val document = if (web != null) timing?.submittedDocument(web) else null
+                        if (web == null || !visible(web) || web.contentHeight <= 0 ||
+                            (timing != null && document == null)
+                        ) {
+                            decor.postOnAnimation { observe() }
+                        } else if (verifiedWeb?.get() === web && verifiedDocument === document) {
+                            if (settled(web)) {
+                                end = System.nanoTime()
+                                val previous = previousWeb?.get()
+                                instanceComparison = when {
+                                    previousWeb == null -> "no-prior-observation"
+                                    previous === web -> "same-instance"
+                                    previous == null -> "previous-reference-cleared"
+                                    else -> "different-instance"
+                                }
+                                previousWeb = verifiedWeb
+                                done.countDown()
+                            } else decor.postOnAnimation { observe() }
+                        } else {
+                            findOwner = web
+                            web.setFindListener finding@{ _, count, complete ->
+                                if (observing && findOwner === web && complete) {
+                                    findOwner = null
+                                    web.setFindListener(null)
+                                    if (!documentMatches(web, document)) {
+                                        decor.postOnAnimation { observe() }
+                                        return@finding
+                                    }
+                                    web.clearMatches()
+                                    timing?.mark(if (count == 0) "find-no-match" else "find-matching-complete")
+                                    if (count == 0) decor.postOnAnimation { observe() }
+                                    else {
+                                        found = System.nanoTime()
+                                        web.postVisualStateCallback(pass.toLong(), object : WebView.VisualStateCallback() {
+                                            override fun onComplete(id: Long) {
+                                                web.postOnAnimation {
+                                                    if (observing && visible(web) && documentMatches(web, document)) {
+                                                        verified = System.nanoTime()
+                                                        verifiedWeb = WeakReference(web)
+                                                        verifiedDocument = document
+                                                    }
+                                                    observe()
                                                 }
-                                                observe()
                                             }
-                                        }
-                                    })
+                                        })
+                                    }
                                 }
                             }
+                            timing?.mark("find-issued")
+                            web.findAllAsync(mail.text)
                         }
-                        web.findAllAsync(mail.text)
                     }
+                    try {
+                        check(target.performClick())
+                    } finally {
+                        timing?.endSelectionDispatch()
+                    }
+                    clickReturned = System.nanoTime()
+                    decor.postOnAnimation { observe() }
                 }
-                check(target.performClick())
-                clickReturned = System.nanoTime()
-                decor.postOnAnimation { observe() }
+                check(done.await(16, TimeUnit.SECONDS)) { "Synthetic body did not match and reach a drawable frame: " + mail.name }
+            } catch (failure: Throwable) {
+                measurementFailure = failure
+                throw failure
+            } finally {
+                try {
+                    if (timing != null || measurementFailure != null) {
+                        capture.onMain {
+                            observing = false
+                            try {
+                                findOwner?.setFindListener(null)
+                            } finally {
+                                findOwner = null
+                                timing?.end()
+                            }
+                        }
+                    }
+                    if (start > 0L) timing?.report(pass + 1, start, end.takeIf { it != 0L } ?: System.nanoTime())
+                } catch (cleanup: Throwable) {
+                    val failure = measurementFailure ?: throw cleanup
+                    failure.addSuppressed(cleanup)
+                }
             }
-            check(done.await(16, TimeUnit.SECONDS)) { "Synthetic body did not match and reach a drawable frame: " + mail.name }
             if (mail == PerfMail.MANY) {
                 check(pagerCount > MANY_MAILBOX_NEIGHBORS) { "Large-mailbox reader mounted only " + pagerCount + " pages" }
             }

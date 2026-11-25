@@ -6,8 +6,10 @@ import java.util.concurrent.FutureTask;
 
 import android.content.Context;
 import androidx.loader.content.AsyncTaskLoader;
+import androidx.annotation.Nullable;
 
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace;
 import app.smallthings.email.feature.account.AccountId;
 import app.smallthings.email.legacy.logging.Log;
 import app.smallthings.email.compat.legacy.message.controller.MessageReference;
@@ -31,14 +33,20 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
 
     public static final class InitialRead extends FutureTask<LocalMessage> {
         private final long generation;
+        @Nullable private final ReaderOpenQaTrace.Trace trace;
 
         public InitialRead(Callable<LocalMessage> operation) {
             this(ReaderHtmlCache.shared.currentGeneration(), operation);
         }
 
         public InitialRead(long sourceGeneration, Callable<LocalMessage> operation) {
+            this(sourceGeneration, null, operation);
+        }
+
+        public InitialRead(long sourceGeneration, @Nullable ReaderOpenQaTrace.Trace trace, Callable<LocalMessage> operation) {
             super(operation);
             generation = sourceGeneration;
+            this.trace = trace;
         }
     }
 
@@ -92,8 +100,11 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
             initialRead = null;
             if (selectedRead != null) {
                 // If IO did not pick it up yet, run here. FutureTask executes its callable only once.
+                if (selectedRead.trace != null) selectedRead.trace.mark("local-loader-claim");
                 selectedRead.run();
-                return recordRead(selectedRead.get(), selectedRead.generation);
+                LocalMessage result = recordRead(selectedRead.get(), selectedRead.generation);
+                if (selectedRead.trace != null) selectedRead.trace.mark("local-loader-result");
+                return result;
             }
             long generation = ReaderHtmlCache.shared.currentGeneration();
             LocalMessage result = onlyLoadMetadata ? loadMessageMetadataFromDatabase() : loadMessageFromDatabase();

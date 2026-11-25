@@ -18,6 +18,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import android.webkit.WebView.HitTestResult
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -70,6 +71,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     private var webPool: ReaderWebViewPool? = null
     internal var onBodyDrawn: (() -> Unit)? = null
+    internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
     private var pendingAttachmentRender: (() -> Unit)? = null
     private lateinit var messageContentView: MessageWebView
     private lateinit var attachmentsContainer: ViewGroup
@@ -554,12 +556,18 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         contextActions?.close()
         contextActions = null
         fun isCurrent() = !released && documentGeneration == generation
+        val trace = readerQaTrace
+        trace?.mark("document-bind-start")
         messageContentView.displayReaderDocument(htmlText, currentAttachmentResolver) committed@{
             if (!isCurrent()) return@committed
+            trace?.mark("matching-document-commit")
             // The visual fence includes the committed DOM without waiting for remote resource completion.
             messageContentView.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
                     if (!isCurrent() || requestId != generation) return
+                    trace?.documentFence(messageContentView) {
+                        isCurrent() && messageContentView.committedReaderDocumentUrl != null
+                    }
                     postOnAnimation firstFrame@{
                         if (!isCurrent()) return@firstFrame
                         postOnAnimation {
@@ -574,6 +582,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 }
             })
         }
+        trace?.mark("document-load-dispatched")
     }
 
     private fun renderAttachments(

@@ -38,6 +38,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.core.android.common.activity.CreateDocumentResultContract
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import com.eygraber.uri.toKmpUri
 import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.activity.MessageLoaderHelper
@@ -378,6 +379,8 @@ class MessageViewFragment :
         super.onDestroyView()
     }
 
+    private var readerQaTrace: ReaderOpenQaTrace.Trace? = null
+
     private fun startReaderLoad() {
         if (view == null || readerLoadStarted) return
         readerLoadStarted = true
@@ -394,7 +397,9 @@ class MessageViewFragment :
         account = accountManager.findById(messageReference.accountId)
             ?: error("Account ${messageReference.accountId} not found")
 
-        messageLoaderHelper.startSelectedReader(messageReference, parent?.takeInitialRead(messageReference))
+        readerQaTrace = parent?.traceFor(messageReference)
+        messageTopView.readerQaTrace = readerQaTrace
+        messageLoaderHelper.startSelectedReader(messageReference, parent?.takeInitialRead(messageReference), readerQaTrace)
 
         invalidateMenu()
     }
@@ -1237,6 +1242,7 @@ class MessageViewFragment :
             this@MessageViewFragment.message = message
 
             displayHeaderForLoadingMessage(message)
+            readerQaTrace?.mark("header-bound")
             messageTopView.setToLoadingState()
             showProgressThreshold = null
 
@@ -1251,6 +1257,7 @@ class MessageViewFragment :
         }
 
         override fun onMessageViewInfoLoadFinished(messageViewInfo: MessageViewInfo) {
+            readerQaTrace?.mark("extract-delivered")
             mMessageViewInfo = messageViewInfo
             attachmentMetadataLoadFailed = false
             showMessage(messageViewInfo)

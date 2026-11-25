@@ -16,6 +16,7 @@ import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCa
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.feature.mail.message.composer.html.MessageComposerHtmlSettingsProvider
 import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
 
@@ -38,16 +39,22 @@ class MessageLoaderHelperFactory(
         reference: MessageReference,
         generation: Long,
         preparation: SelectedReaderPreparation,
+        trace: ReaderOpenQaTrace.Trace?,
     ) = withContext(readerPreparation) {
         val source = preparation.take() ?: return@withContext
-        fun isEligible() = preparation.isCurrent && canPrepareSelectedReaderHtml(reference.accountId, generation)
-        val html = source.use {
+        trace?.mark("optional-extract-start")
+        try {
+            fun isEligible() = preparation.isCurrent && canPrepareSelectedReaderHtml(reference.accountId, generation)
+            val html = source.use {
+                if (!isEligible()) return@withContext
+                it.readHtml()
+            } ?: return@withContext
             if (!isEligible()) return@withContext
-            it.readHtml()
-        } ?: return@withContext
-        if (!isEligible()) return@withContext
-        val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
-        if (isEligible()) extractor.prepareSelectedReaderHtml(html, source.owner) { preparation.isCurrent }
+            val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+            if (isEligible()) extractor.prepareSelectedReaderHtml(html, source.owner) { preparation.isCurrent }
+        } finally {
+            trace?.mark("optional-extract-end")
+        }
     }
 
     private fun canPrepareSelectedReaderHtml(accountId: AccountId, generation: Long): Boolean {
