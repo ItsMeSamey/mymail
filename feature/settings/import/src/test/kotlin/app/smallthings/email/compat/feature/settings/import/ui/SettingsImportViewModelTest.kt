@@ -25,6 +25,7 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import kotlin.test.Test
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
 import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.logging.testing.TestLogger
 import org.mockito.Mockito.mockingDetails
@@ -298,7 +299,7 @@ class SettingsImportViewModelTest {
 
 
     @Test
-    fun `fresh ViewModel does not repeat interrupted import but retained ViewModel keeps its job`() {
+    fun `fresh ViewModel does not repeat interrupted import but retained ViewModel keeps its job`() = testScope.runTest {
         val uri = "content://fixture/interrupted".toUri()
         val inputStream = "".byteInputStream()
         contentResolver.stub { on { openInputStream(uri) } doReturn inputStream }
