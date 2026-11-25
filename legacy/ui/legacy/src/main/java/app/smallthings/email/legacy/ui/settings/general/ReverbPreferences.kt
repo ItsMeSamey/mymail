@@ -204,7 +204,8 @@ private class ReverbPreferenceContent(
             currentKind = kind
             create(kind)
         }
-        paint(appearanceChanged = rebuild || changedAppearance)
+        // A newly created dropdown is bound by the field constructor.
+        paint(appearanceChanged = rebuild || changedAppearance, rebindDropdown = !rebuild)
     }
 
     override fun bindEdges(first: Boolean, last: Boolean) {
@@ -279,7 +280,7 @@ private class ReverbPreferenceContent(
         }
     }
 
-    private fun paint(appearanceChanged: Boolean = false) {
+    private fun paint(appearanceChanged: Boolean = false, rebindDropdown: Boolean = true) {
         val selected = preference ?: return
         if (appearanceChanged) {
             group?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
@@ -322,7 +323,7 @@ private class ReverbPreferenceContent(
                 bind(choices, selected.value, ui.colors.settingsControls, ui.textDensity.density)
             }
             dropdown?.apply {
-                bind(checkNotNull(dropdownContent))
+                if (rebindDropdown) bind(checkNotNull(dropdownContent))
                 view.isEnabled = selected.isEnabled && selected.isSelectable
             }
         }
