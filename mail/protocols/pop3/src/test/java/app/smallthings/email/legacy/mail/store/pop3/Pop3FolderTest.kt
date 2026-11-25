@@ -279,7 +279,7 @@ class Pop3FolderTest {
             Content-Transfer-Encoding: 7bit
 
             this is some test text.
-            """.trimIndent().crlf().byteInputStream()
+            """.trimIndent().crlf().plus("\r\n.\r\n").byteInputStream()
         folder.open()
         val messageList = setupMessageFromServer()
         val fetchProfile = FetchProfile()
@@ -291,7 +291,7 @@ class Pop3FolderTest {
 
         folder.fetch(messageList, fetchProfile, messageRetrievalListener, MAX_DOWNLOAD_SIZE)
 
-        assertThat(messageList.first().body.writeToString()).isEqualTo("this is some test text.")
+        assertThat(messageList.first().body.writeToString()).isEqualTo("this is some test text.\r\n")
     }
 
     private fun setupMessageFromServer(): List<Pop3Message> {
