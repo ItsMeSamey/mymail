@@ -1,16 +1,21 @@
 # Current fork status
 
-Candidate 35 is the current source checkpoint. It pins SmallThingz Kotlin UI
-`0f563378e3c6967936ace0f0b1aedb0675e4b83c`. The targeted C35 app host run
-passed 27 cases and the library host run passed 118. Six ordinary
-private-device checks passed. The optimized candidate reached a visible
-reader document about 120 ms sooner at the median across four matched
-pairs. Scroll frame times did not improve in that comparison. The personal app still matches its
-previously installed build.
+The personal app was updated in place to the signed Candidate 36 build from
+`1b1f5a02b1b26b23613aca7b0d01e8ea6339960a`, version **0.1.0/code 4**. The
+13,414,504-byte APK matched the installed bytes. The signing certificate,
+existing application UID, first-install record and data directory identities
+were preserved. The personal app was not launched during verification.
+[Delivery record](latest-increment.md#delivery-record)
+
+Candidate 35 passed 27 targeted app host cases, 118 library host cases and
+six private-device checks. Across four matched optimized pairs the candidate
+reached a visible reader document about 120 ms sooner at the median. Scroll
+frame times did not improve. Candidate 36 retains the same production code.
+[Verification evidence](latest-increment.md#current-checkpoints)
 
 The Candidate 26 host cohort recorded 906 passes and two skips across
 three runs. It includes 378 cases reported by up-to-date Gradle tasks.
-The previous personal installation and the scope of the isolated checks are recorded below.
+The historical installation and isolated checks are recorded below.
 [Current verification](latest-increment.md#current-checkpoints)
 
 ## Previous shared dropdowns and composer fields
