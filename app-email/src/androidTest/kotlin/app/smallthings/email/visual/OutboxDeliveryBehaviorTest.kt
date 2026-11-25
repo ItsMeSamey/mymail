@@ -40,7 +40,7 @@ class OutboxDeliveryBehaviorTest {
                 val message = "outbox_delivery_accepted"
                 val confirm = "outbox_delivery_retry_filing"
                 val before = actions.submission(accepted)
-                actions.cancel(home, actions.sheet(home, message, confirm, "outbox-accepted"))
+                actions.dismiss(home, actions.sheet(home, message, confirm, "outbox-accepted"))
                 check(actions.submission(accepted) == before && actions.sentSubjects().isEmpty())
                 actions.confirm(home, actions.sheet(home, message, confirm), confirm)
                 until("accepted row filed into local Sent exactly once") {
@@ -51,7 +51,7 @@ class OutboxDeliveryBehaviorTest {
                 val confirm = "outbox_delivery_retry_cleanup"
                 val message = "outbox_delivery_cleanup"
                 val before = actions.submission(cleanup)
-                actions.cancel(home, actions.sheet(home, message, confirm, "outbox-cleanup"))
+                actions.dismiss(home, actions.sheet(home, message, confirm, "outbox-cleanup"))
                 check(actions.submission(cleanup) == before)
                 actions.confirm(home, actions.sheet(home, message, confirm), confirm)
                 until("accepted discard completed locally") { actions.absent(cleanup) }
@@ -71,7 +71,7 @@ class OutboxDeliveryBehaviorTest {
             actions.review(ready) { home ->
                 val message = "outbox_delivery_ready"
                 val confirm = "move_to_drafts_action"
-                actions.cancel(home, actions.sheet(home, message, confirm, "outbox-ready"))
+                actions.dismiss(home, actions.sheet(home, message, confirm, "outbox-ready"))
                 actions.assertUntouched(ready)
                 val doomed = actions.sheet(home, message, confirm)
                 try {
@@ -89,8 +89,10 @@ class OutboxDeliveryBehaviorTest {
                     actions.confirmAfterProvingRetention(home, contended, confirm, ready)
                     actions.assertReader(home, ready)
                     check(actions.status(ready) == OutboxDeliveryStatus.SENDING)
-                    val busy = actions.sheet(home, "outbox_delivery_busy", null, "outbox-busy")
-                    actions.cancel(home, busy)
+                    val close = string("outbox_delivery_close")
+                    val busy = actions.sheet(home, "outbox_delivery_busy", null, "outbox-busy", dismissLabel = close)
+                    actions.dismiss(home, busy, close)
+                    check(actions.status(ready) == OutboxDeliveryStatus.SENDING)
                 }
                 actions.assertUntouched(ready)
                 actions.confirmAfterProvingRetention(home, actions.sheet(home, message, confirm), confirm, ready)
@@ -103,7 +105,7 @@ class OutboxDeliveryBehaviorTest {
                 val message = "outbox_delivery_create_draft_warning"
                 val confirm = "outbox_delivery_create_draft"
                 val receipt = actions.submission(unknown)
-                actions.cancel(home, actions.sheet(home, message, confirm, "outbox-unconfirmed"))
+                actions.dismiss(home, actions.sheet(home, message, confirm, "outbox-unconfirmed"))
                 check(actions.submission(unknown) == receipt && actions.status(unknown) == OutboxDeliveryStatus.UNCONFIRMED)
                 actions.confirm(home, actions.sheet(home, message, confirm), confirm)
                 until("confirmed draft contains the original unconfirmed message") {
@@ -218,7 +220,13 @@ class OutboxDeliveryBehaviorTest {
             }
         }
 
-        fun sheet(host: MessageHomeActivity, message: String, confirm: String?, caption: String? = null): View {
+        fun sheet(
+            host: MessageHomeActivity,
+            message: String,
+            confirm: String?,
+            caption: String? = null,
+            dismissLabel: String = host.getString(android.R.string.cancel),
+        ): View {
             val decor = host.window.decorView
             clickFocused(host, decor, host.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description))
             val overflow = fixture.popup(host)
@@ -234,7 +242,7 @@ class OutboxDeliveryBehaviorTest {
             }
             clickFocused(host, overflow, title)
             val bodyText = fixture.string(message)
-            val expectedActions = listOfNotNull(host.getString(android.R.string.cancel), confirm?.let(fixture::string))
+            val expectedActions = listOfNotNull(dismissLabel, confirm?.let(fixture::string))
             lateinit var dialog: NativeActionSheet
             lateinit var window: ViewGroup
             fixture.until("focused delivery sheet for $message") {
@@ -307,8 +315,8 @@ class OutboxDeliveryBehaviorTest {
             clickFooter(host, window, fixture.string(action))
             awaitDecision(window)
         }
-        fun cancel(host: MessageHomeActivity, window: View) {
-            clickFooter(host, window, host.getString(android.R.string.cancel))
+        fun dismiss(host: MessageHomeActivity, window: View, label: String = host.getString(android.R.string.cancel)) {
+            clickFooter(host, window, label)
             awaitDecision(window)
         }
 

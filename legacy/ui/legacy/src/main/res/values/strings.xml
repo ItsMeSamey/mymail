@@ -51,6 +51,7 @@
     <string name="edit_as_new_message_action">Edit as new message</string>
     <string name="move_action">Move</string>
     <string name="outbox_delivery_title">Outbox delivery</string>
+    <string name="outbox_delivery_close">Close</string>
     <string name="outbox_delivery_busy">This message is being processed. Try again when it finishes.</string>
     <string name="outbox_delivery_unconfirmed">Delivery could not be confirmed.</string>
     <string name="outbox_delivery_accepted">The message was sent, but the copy could not be saved to Sent.</string>
