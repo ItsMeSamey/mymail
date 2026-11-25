@@ -9,7 +9,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
-import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.activity.misc.Attachment
 import app.smallthings.email.legacy.message.Attachment.LoadingState
 import java.io.File
@@ -19,7 +19,7 @@ import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 
-class ComposerAttachmentLoaderTest : RobolectricTest() {
+class ComposerAttachmentLoaderTest : LegacyMailRobolectricTest() {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val uri = Uri.parse("content://compose-attachment-test/1")
 
