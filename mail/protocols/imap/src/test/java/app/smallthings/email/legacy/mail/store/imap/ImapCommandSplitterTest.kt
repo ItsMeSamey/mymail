@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.mail.store.imap
 
+import app.smallthings.email.core.common.exception.MessagingException
+import org.junit.Assert.assertThrows
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isLessThanOrEqualTo
@@ -49,6 +51,29 @@ class ImapCommandSplitterTest {
 
         assertThat(commands.size).isEqualTo(1)
         assertThat(commands[0]).isEqualTo("UID SEARCH UID 1,2")
+    }
+
+    @Test
+    fun singleUidOrRangeThatCannotFitFailsBeforeSendingAnyCommands() {
+        val grouped = GroupedIds(setOf(1L), listOf(ContiguousIdGroup(1000L, 1002L)))
+        assertThrows(MessagingException::class.java) {
+            ImapCommandSplitter.splitCommand("UID COPY", "Archive", grouped, 18)
+        }
+        assertThrows(MessagingException::class.java) {
+            ImapCommandSplitter.splitCommand("UID COPY", "Long folder name", GroupedIds(setOf(1L), emptyList()), 10)
+        }
+    }
+
+    @Test
+    fun exactByteLimitIncludesUtf8FolderNameAndOnlyRequiredSeparators() {
+        val ids = GroupedIds(setOf(12L, 34L), emptyList())
+        val expected = "UID COPY 12 é"
+        val limit = expected.toByteArray().size
+        assertThat(ImapCommandSplitter.splitCommand("UID COPY", "é", ids, limit))
+            .isEqualTo(listOf(expected, "UID COPY 34 é"))
+        assertThrows(MessagingException::class.java) {
+            ImapCommandSplitter.splitCommand("UID COPY", "é", ids, limit - 1)
+        }
     }
 
     private fun assertCommandLengthLimit(commands: List<String>, lengthLimit: Int) {
