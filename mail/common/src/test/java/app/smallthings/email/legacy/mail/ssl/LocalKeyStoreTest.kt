@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.mail.ssl
 
+import app.smallthings.email.legacy.logging.Log
 import assertk.assertThat
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
@@ -10,10 +11,12 @@ import java.security.KeyStore
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import net.thunderbird.components.core.logging.testing.TestLogger
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Before
 import org.junit.Test
 
 class LocalKeyStoreTest {
@@ -22,6 +25,11 @@ class LocalKeyStoreTest {
 
     private val tempDirectory = Files.createTempDirectory("KeyStore").toFile()
     private val localKeyStore = LocalKeyStore(directoryProvider = { tempDirectory })
+
+    @Before
+    fun setUp() {
+        Log.logger = TestLogger()
+    }
 
     @After
     fun tearDown() {
