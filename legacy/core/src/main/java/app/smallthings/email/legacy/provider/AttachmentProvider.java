@@ -172,8 +172,10 @@ public class AttachmentProvider extends ContentProvider {
             AttachmentInfo attachmentInfo = localStore.getAttachmentInfo(id);
             if (mimeType != null) {
                 type = mimeType;
-            } else {
+            } else if (attachmentInfo != null && attachmentInfo.type != null) {
                 type = attachmentInfo.type;
+            } else {
+                type = MimeTypeUtil.DEFAULT_ATTACHMENT_MIME_TYPE;
             }
         } catch (MessagingException e) {
             Log.e(TAG, e, "Unable to retrieve LocalStore for %s", accountId);

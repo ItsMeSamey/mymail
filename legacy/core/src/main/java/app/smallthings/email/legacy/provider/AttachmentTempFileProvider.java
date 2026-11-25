@@ -14,7 +14,7 @@ import android.content.IntentFilter;
 import android.net.Uri;
 import android.os.AsyncTask;
 import androidx.annotation.MainThread;
-import androidx.annotation.NonNull;
+import androidx.annotation.VisibleForTesting;
 import androidx.annotation.WorkerThread;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
@@ -23,7 +23,6 @@ import app.smallthings.email.legacy.logging.Log;
 
 import app.smallthings.email.legacy.LegacyMail;
 import app.smallthings.email.core.preference.GeneralSettingsManager;
-import okio.ByteString;
 import org.apache.commons.io.IOUtils;
 
 
@@ -51,8 +50,7 @@ public class AttachmentTempFileProvider extends FileProvider {
     public static Uri createTempUriForContentUri(Context context, Uri uri, String displayName) throws IOException {
         Context applicationContext = context.getApplicationContext();
 
-        File tempFile = getTempFileForUri(uri, applicationContext);
-        writeUriContentToTempFileIfNotExists(context, uri, tempFile);
+        File tempFile = stageAttachmentCopy(context, uri, getTempFileDirectory(applicationContext));
         Uri tempFileUri = FileProvider.getUriForFile(context, AUTHORITY, tempFile, displayName);
 
         registerFileCleanupReceiver(applicationContext);
@@ -60,35 +58,26 @@ public class AttachmentTempFileProvider extends FileProvider {
         return tempFileUri;
     }
 
-    @NonNull
-    private static File getTempFileForUri(Uri uri, Context context) {
-        Context applicationContext = context.getApplicationContext();
-
-        String tempFilename = getTempFilenameForUri(uri);
-        File tempDirectory = getTempFileDirectory(applicationContext);
-        return new File(tempDirectory, tempFilename);
-    }
-
-    private static String getTempFilenameForUri(Uri uri) {
-        return ByteString.encodeUtf8(uri.toString()).sha1().hex();
-    }
-
-    private static void writeUriContentToTempFileIfNotExists(Context context, Uri uri, File tempFile)
-            throws IOException {
+    @VisibleForTesting
+    static File stageAttachmentCopy(Context context, Uri uri, File directory) throws IOException {
         synchronized (tempFileWriteMonitor) {
-            if (tempFile.exists()) {
-                return;
+            File staged = File.createTempFile("attachment-", ".pending", directory);
+            // Part IDs can be reused after deletion, so every view gets an independent snapshot of its source.
+            File complete = new File(directory, "complete-" + staged.getName().replace(".pending", ""));
+            try {
+                try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+                    if (input == null) throw new IOException("Attachment content unavailable");
+                    try (FileOutputStream output = new FileOutputStream(staged)) {
+                        IOUtils.copy(input, output);
+                    }
+                }
+                if (complete.exists() || !staged.renameTo(complete)) {
+                    throw new IOException("Could not install temporary attachment");
+                }
+                return complete;
+            } finally {
+                staged.delete();
             }
-
-            FileOutputStream outputStream = new FileOutputStream(tempFile);
-            InputStream inputStream = context.getContentResolver().openInputStream(uri);
-            if (inputStream == null) {
-                throw new IOException("Failed to resolve content at uri: " + uri);
-            }
-            IOUtils.copy(inputStream, outputStream);
-
-            outputStream.close();
-            IOUtils.closeQuietly(inputStream);
         }
     }
 
@@ -106,7 +95,9 @@ public class AttachmentTempFileProvider extends FileProvider {
         File tempDirectory = getTempFileDirectory(context);
         boolean allFilesDeleted = true;
         long deletionThreshold = System.currentTimeMillis() - FILE_DELETE_THRESHOLD_MILLISECONDS;
-        for (File tempFile : tempDirectory.listFiles()) {
+        File[] files = tempDirectory.listFiles();
+        if (files == null) return !tempDirectory.exists();
+        for (File tempFile : files) {
             long lastModified = tempFile.lastModified();
             if (lastModified < deletionThreshold) {
                 boolean fileDeleted = tempFile.delete();
