@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipboardManager as AndroidClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import android.os.Message
 import android.view.Menu
@@ -11,6 +12,8 @@ import android.view.MenuItem
 import android.webkit.WebView
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.legacy.helper.ClipboardManager
+import app.smallthings.email.legacy.mailstore.AttachmentResolver
+import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.ui.R
 import java.util.zip.GZIPInputStream
 import org.junit.After
@@ -25,6 +28,7 @@ import org.koin.dsl.module
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -91,7 +95,57 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         val menu = openMenu(imageUrl)
 
         assertEquals(listOf(imageUrl), menu.headings())
+        assertTrue(menu.hasAction(R.string.webview_contextmenu_image_view_action))
         assertTrue(menu.hasAction(R.string.webview_contextmenu_image_download_action))
+    }
+
+    @Test
+    fun unresolvedInlineImageHasNoExternalViewOrSaveMenu() {
+        ReflectionHelpers.setField(container, "currentAttachmentResolver", mock<AttachmentResolver>())
+        val hitResult = mock<WebView.HitTestResult>()
+        whenever(hitResult.type).thenReturn(WebView.HitTestResult.IMAGE_TYPE)
+        whenever(hitResult.extra).thenReturn("cid:unavailable-image")
+        val webView = mock<WebView>()
+        whenever(webView.hitTestResult).thenReturn(hitResult)
+
+        var delivered = false
+        assertFalse(container.contentActionsFor(webView) { delivered = true })
+        assertFalse(delivered)
+    }
+
+    @Test
+    fun unresolvedCidImageKeepsOnlyItsIndependentLinkActions() {
+        val linkUrl = "https://example.org/article"
+        val menu = openMenu("CID:unavailable-image", linkUrl)
+
+        assertEquals(listOf(linkUrl), menu.headings())
+        assertFalse(menu.hasAction(R.string.webview_contextmenu_image_view_action))
+        assertFalse(menu.hasAction(R.string.webview_contextmenu_image_save_action))
+        assertFalse(menu.hasAction(R.string.webview_contextmenu_image_download_action))
+        menu.click(R.string.webview_contextmenu_link_view_action)
+        val intent = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(linkUrl, intent.data.toString())
+    }
+
+    @Test
+    fun resolvedInlineImageUsesAttachmentActions() {
+        val attachmentUri = Uri.parse("content://test/inline-image")
+        val resolver = mock<AttachmentResolver>()
+        whenever(resolver.getAttachmentUriForContentId("available-image")).thenReturn(attachmentUri)
+        ReflectionHelpers.setField(container, "currentAttachmentResolver", resolver)
+        val attachment = AttachmentViewInfo("image/png", "img.png", 3, attachmentUri, true, null, true)
+        ReflectionHelpers.getField<MutableMap<Uri, AttachmentViewInfo>>(container, "attachments")[attachmentUri] =
+            attachment
+        val callback = mock<AttachmentViewCallback>()
+        ReflectionHelpers.setField(container, "attachmentCallback", callback)
+        val menu = openMenu("cid:available-image")
+
+        menu.click(R.string.webview_contextmenu_image_view_action)
+        menu.click(R.string.webview_contextmenu_image_save_action)
+
+        verify(callback).onViewAttachment(attachment)
+        verify(callback).onSaveAttachment(attachment)
     }
 
     @Test
