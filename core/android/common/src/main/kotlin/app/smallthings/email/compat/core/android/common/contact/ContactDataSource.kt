@@ -24,7 +24,7 @@ internal class ContentResolverContactDataSource(
     override fun getContactFor(emailAddress: EmailAddress): Contact? {
         getCursorFor(emailAddress).use { cursor ->
             if (cursor.moveToFirst()) {
-                val contactId = cursor.getLongOrThrow(ContactsContract.CommonDataKinds.Email._ID)
+                val contactId = cursor.getLongOrThrow(ContactsContract.CommonDataKinds.Email.CONTACT_ID)
                 val lookupKey = cursor.getStringOrNull(ContactsContract.Contacts.LOOKUP_KEY)
                 val uri = ContactsContract.Contacts.getLookupUri(contactId, lookupKey)
 
@@ -59,13 +59,18 @@ internal class ContentResolverContactDataSource(
                 Uri.encode(emailAddress.address),
             )
 
-            contentResolver.query(
-                uri,
-                PROJECTION,
-                null,
-                null,
-                SORT_ORDER,
-            ) ?: EmptyCursor()
+            try {
+                contentResolver.query(
+                    uri,
+                    PROJECTION,
+                    null,
+                    null,
+                    SORT_ORDER,
+                ) ?: EmptyCursor()
+            } catch (_: SecurityException) {
+                // Permission can be revoked between the check and the provider call.
+                EmptyCursor()
+            }
         } else {
             EmptyCursor()
         }
@@ -77,7 +82,7 @@ internal class ContentResolverContactDataSource(
             ", " + ContactsContract.CommonDataKinds.Email._ID
 
         private val PROJECTION = arrayOf(
-            ContactsContract.CommonDataKinds.Email._ID,
+            ContactsContract.CommonDataKinds.Email.CONTACT_ID,
             ContactsContract.CommonDataKinds.Identity.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Photo.PHOTO_URI,
             ContactsContract.Contacts.LOOKUP_KEY,
