@@ -643,26 +643,52 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun ordinaryDraftCanSaveACorrectableAddressWhileSendIsBlocked() {
+    fun shareWithUnsupportedMailboxRetainsEditorOnSaveAndSend() {
         scheduleRecoveryOnTestWorker()
         val context = ApplicationProvider.getApplicationContext<Application>()
-        val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_COMPOSE)
+        val intent = Intent(context, MessageCompose::class.java).setAction(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_EMAIL, arrayOf("é@example.invalid"))
             .putExtra(MessageCompose.EXTRA_ACCOUNT, accountId.toString())
         val controller = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
         try {
             val activity = controller.get()
             body(activity).setText("keep this draft")
             val to = activity.findViewById<app.smallthings.email.legacy.view.RecipientSelectView>(R.id.to)
-            to.addRecipients(app.smallthings.email.legacy.view.RecipientSelectView.Recipient(
-                app.smallthings.email.legacy.mail.Address("é@example.invalid")))
+            assertEquals(listOf("é@example.invalid"), to.addresses.map { it.address })
             activity.performSendAfterChecks()
             drainTasks()
             assertNoWrites()
             activity.onOptionsItemSelected(menuItem(R.id.save))
             drainTasks()
+            assertFalse(activity.isFinishing)
+            assertEquals("keep this draft", body(activity).text.toString())
+            assertEquals(listOf("é@example.invalid"), to.addresses.map { it.address })
+            assertNoWrites()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun reopenedDraftPreservesAsciiDomainLiteralAfterBodyEdit() {
+        scheduleRecoveryOnTestWorker()
+        val controller = start()
+        try {
+            val activity = controller.get()
+            val info = viewInfo("original text")
+            (info.message as MimeMessage).setHeader("To", "chosen@[192.0.2.1]")
+            sessions.single().local(complete())
+            sessions.single().decoded(info)
+            body(activity).append(" edited")
+            activity.saveDraftEventually()
+            assertNoWrites()
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            drainTasks()
             val saved = argumentCaptor<Message>()
-            verify(mail).saveComposerDraft(eq(accountId), saved.capture(), isNull(), isNull(), any())
-            assertEquals(listOf("é@example.invalid"), saved.firstValue.getRecipients(Message.RecipientType.TO).map { it.address })
+            verify(mail).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), isNull(), any())
+            assertEquals(listOf("chosen@[192.0.2.1]"), saved.firstValue.getRecipients(Message.RecipientType.TO).map { it.address })
+            assertEquals("original text edited", app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(saved.firstValue))
             verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
         } finally {
             controller.pause().stop().destroy()
@@ -728,8 +754,16 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             drainTasks()
             assertNoWrites()
             val to = restored.findViewById<app.smallthings.email.legacy.view.RecipientSelectView>(R.id.to)
-            to.addRecipients(app.smallthings.email.legacy.view.RecipientSelectView.Recipient(
-                app.smallthings.email.legacy.mail.Address("chosen@example.invalid")))
+            // Android defers error-popup layout until the chip edit returns to the main looper.
+            val main = shadowOf(Looper.getMainLooper())
+            val previouslyPaused = main.isPaused
+            main.pause()
+            try {
+                to.addRecipients(app.smallthings.email.legacy.view.RecipientSelectView.Recipient(
+                    app.smallthings.email.legacy.mail.Address("chosen@example.invalid")))
+            } finally {
+                if (!previouslyPaused) main.unPause()
+            }
             restored.onOptionsItemSelected(menuItem(R.id.save))
             drainTasks()
             val saved = argumentCaptor<Message>()

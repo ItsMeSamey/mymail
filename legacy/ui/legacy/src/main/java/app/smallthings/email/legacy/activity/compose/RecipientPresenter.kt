@@ -657,13 +657,14 @@ class RecipientPresenter @JvmOverloads constructor(
     }
 
     fun hasUnresolvedDraftRecipients(isReply: Boolean, showError: Boolean): Boolean =
-        (isReply || replyNeedsDestination) && hasUnresolvedRecipients(showError)
+        hasUnresolvedRecipients(showError, requireComplete = isReply || replyNeedsDestination)
 
-    fun hasUnresolvedRecipients(showError: Boolean): Boolean {
-        fun unresolved(address: Address): Boolean {
-            return address.hostname.isNullOrBlank() || address.address.substringBeforeLast('@').isBlank() ||
-                !RecipientLoader.isSupportedEmailAddress(address.address)
-        }
+    fun hasUnresolvedRecipients(showError: Boolean): Boolean = hasUnresolvedRecipients(showError, requireComplete = true)
+
+    private fun hasUnresolvedRecipients(showError: Boolean, requireComplete: Boolean): Boolean {
+        fun unresolved(address: Address): Boolean =
+            !RecipientLoader.isSupportedEmailAddress(address.address) ||
+                (requireComplete && (address.hostname.isNullOrBlank() || address.address.substringBeforeLast('@').isBlank()))
         if (toAddresses.any(::unresolved) || (replyNeedsDestination && toAddresses.isEmpty() && ccAddresses.isEmpty())) {
             if (showError) recipientMvpView.showToUncompletedError()
             return true
