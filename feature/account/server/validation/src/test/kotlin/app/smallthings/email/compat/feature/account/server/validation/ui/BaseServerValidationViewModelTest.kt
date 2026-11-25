@@ -23,6 +23,7 @@ import app.smallthings.email.compat.feature.account.server.validation.ui.ServerV
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.State
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
 import assertk.assertions.isTrue
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -162,7 +163,7 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
             actual = turbines.effectTurbine.awaitItem(),
             turbines = turbines,
         ) {
-            isEqualTo(Effect.NavigateNext)
+            isInstanceOf<Effect.NavigateNext>()
         }
     }
 
@@ -211,7 +212,7 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
             actual = turbines.effectTurbine.awaitItem(),
             turbines = turbines,
         ) {
-            isEqualTo(Effect.NavigateNext)
+            isInstanceOf<Effect.NavigateNext>()
         }
     }
 
@@ -268,7 +269,7 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
             actual = turbines.effectTurbine.awaitItem(),
             turbines = turbines,
         ) {
-            isEqualTo(Effect.NavigateNext)
+            isInstanceOf<Effect.NavigateNext>()
         }
     }
 
@@ -298,7 +299,7 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
         }
         resumedOwner.lifecycle.currentState = Lifecycle.State.STARTED
         runCurrent()
-        assertThat(delivered).isEqualTo(listOf(Effect.NavigateNext))
+        assertThat(delivered.single()).isInstanceOf<Effect.NavigateNext>()
         resumedOwner.lifecycle.currentState = Lifecycle.State.DESTROYED
         runCurrent()
 
@@ -310,7 +311,7 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
         }
         replacementOwner.lifecycle.currentState = Lifecycle.State.STARTED
         runCurrent()
-        assertThat(delivered).isEqualTo(listOf(Effect.NavigateNext))
+        assertThat(delivered.single()).isInstanceOf<Effect.NavigateNext>()
         replacementOwner.lifecycle.currentState = Lifecycle.State.DESTROYED
     }
 
@@ -462,8 +463,40 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
 
 
     @Test
-    fun `queued OAuth validation navigation rejects replacement before UI collection`() = runTest {
-        val settings = SERVER_SETTINGS.copy(authenticationType = AuthType.XOAUTH2)
+    fun `queued validation navigation rejects replacement before UI collection`() = runTest {
+        for (authenticationType in listOf(AuthType.XOAUTH2, AuthType.PLAIN)) {
+            assertQueuedNavigationRejectsReplacement(authenticationType)
+        }
+    }
+
+    @Test
+    fun `stage replaced during initial binding never starts a plain validation`() = runTest {
+        val original = oauthAccount(SERVER_SETTINGS, null)
+        val staged = InMemoryAccountStateRepository(original)
+        val repository = object : AccountDomainContract.AccountStateRepository by staged {
+            override fun bindServerOperation(expected: AccountState): AccountDomainContract.ServerOperation? {
+                staged.setState(expected.copy(emailAddress = "replacement@example.invalid"))
+                return staged.bindServerOperation(expected)
+            }
+        }
+        val subject = createTestSubject(
+            accountStateRepository = repository,
+            validateServerSettings = { error("Retired stage must not call transport") },
+            authorizationStateRepository = { error("Plain validation does not use OAuth") },
+            certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
+            oAuthViewModel = FakeAccountOAuthViewModel(),
+            initialState = State(serverSettings = SERVER_SETTINGS),
+        )
+
+        subject.event(Event.ValidateServerSettings)
+        advanceUntilIdle()
+        assertThat(subject.state.value.error is Error.UnknownError).isTrue()
+    }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.assertQueuedNavigationRejectsReplacement(
+        authenticationType: AuthType,
+    ) {
+        val settings = SERVER_SETTINGS.copy(authenticationType = authenticationType)
         val original = oauthAccount(settings, "initial")
         val repository = InMemoryAccountStateRepository(original)
         val subject = createTestSubject(
@@ -488,6 +521,35 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
         assertThat(received).isEqualTo(emptyList<Effect>())
         assertThat(subject.state.value.error is Error.UnknownError).isTrue()
         assertThat(repository.getState()).isEqualTo(replacement)
+    }
+
+    @Test
+    fun `retired queued next cannot consume newer admission around back`() = runTest {
+        val settings = SERVER_SETTINGS.copy(authenticationType = AuthType.PLAIN)
+        val original = oauthAccount(settings, null)
+        val repository = InMemoryAccountStateRepository(original)
+        val subject = createTestSubject(
+            accountStateRepository = repository,
+            validateServerSettings = { ServerSettingsValidationResult.Success },
+            authorizationStateRepository = { error("Plain validation does not authorize") },
+            certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
+            oAuthViewModel = FakeAccountOAuthViewModel(),
+            initialState = State(serverSettings = settings),
+        )
+
+        subject.event(Event.ValidateServerSettings)
+        advanceUntilIdle()
+        assertThat(subject.state.value.isSuccess).isTrue()
+        subject.event(Event.OnBackClicked)
+        subject.event(Event.OnNextClicked)
+        val received = mutableListOf<Effect>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            subject.collectEffects { received += it }
+        }
+
+        assertThat(received.size).isEqualTo(2)
+        assertThat(received.first()).isEqualTo(Effect.NavigateBack)
+        assertThat(received.last()).isInstanceOf<Effect.NavigateNext>()
     }
 
     private fun oauthAccount(settings: ServerSettings, authorization: String?): AccountState =

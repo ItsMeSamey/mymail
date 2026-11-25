@@ -39,7 +39,7 @@ interface ServerValidationContract {
     }
 
     sealed interface Effect {
-        object NavigateNext : Effect
+        class NavigateNext internal constructor() : Effect
         object NavigateBack : Effect
     }
 

@@ -77,7 +77,7 @@ internal class NativeServerValidationView(
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     viewModel.collectEffects { effect ->
-                        when (effect) { Effect.NavigateNext -> onNext(); Effect.NavigateBack -> onBack() }
+                        when (effect) { is Effect.NavigateNext -> onNext(); Effect.NavigateBack -> onBack() }
                     }
                 }
                 if (!isAttachedToWindow) return@repeatOnLifecycle
