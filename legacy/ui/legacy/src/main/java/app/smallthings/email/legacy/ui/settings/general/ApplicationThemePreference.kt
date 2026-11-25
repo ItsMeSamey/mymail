@@ -31,6 +31,7 @@ import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeSegmentedControl
 import smallthingz.ui.components.NativeThemeMode
 import smallthingz.ui.components.NativeThemeSelector
+import kotlin.math.roundToInt
 
 /** The library owns the localized title, mode icons, segmented control and explicit-choice dropdown. */
 class ApplicationThemePreference @JvmOverloads constructor(
@@ -77,6 +78,7 @@ private class ApplicationThemeView(
     private var capsule: NativeSegmentedControl? = null
     private var singleLineWidth = 0
     private var fieldWidth = -1
+    private var sectionInset = 0
     private var pendingResize: Runnable? = null
     private var latestWidth = 0
     private var dropdownOwner: ReverbDropdownOwner? = null
@@ -110,7 +112,7 @@ private class ApplicationThemeView(
         super.onAttachedToWindow()
         if (selector == null) {
             val ui = context.reverbUiEnvironment()
-            bindPageInsets(ui)
+            bindSectionInset(ui)
             val mode = currentMode()
             boundMode = mode
             selector = ui.appearance.settingsSelectors.createThemeSelector(
@@ -148,7 +150,7 @@ private class ApplicationThemeView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         if (touchTarget != null) {
             val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
-                else MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+                else (MeasureSpec.getSize(widthMeasureSpec) - 2 * sectionInset).coerceAtLeast(0)
             latestWidth = available
             val owner = dropdownOwner
             val useDropdown = requiresDropdown(available)
@@ -237,7 +239,7 @@ private class ApplicationThemeView(
         field.view.filterTouchesWhenObscured = true
         group.addRow(field.view, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
-        addView(group, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(group, dropdownLayoutParams())
     }
 
     private fun retireDropdown(): Boolean {
@@ -294,9 +296,18 @@ private class ApplicationThemeView(
         AppTheme.DARK -> NativeThemeMode.DARK
     }
 
-    private fun bindPageInsets(ui: ReverbUiEnvironment) {
-        val side = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
-        if (paddingStart != side || paddingEnd != side) setPaddingRelative(side, 0, side, 0)
+    private fun bindSectionInset(ui: ReverbUiEnvironment) {
+        val inset = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).roundToInt()
+        if (sectionInset == inset) return
+        sectionInset = inset
+        dropdownGroup?.layoutParams = dropdownLayoutParams()
+        requestLayout()
+    }
+
+    // The shared Theme selector owns its gutter. Match it when the compact dropdown replaces it.
+    private fun dropdownLayoutParams() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        marginStart = sectionInset
+        marginEnd = sectionInset
     }
 
     private fun bindCommittedMode(force: Boolean = false) {
@@ -305,7 +316,7 @@ private class ApplicationThemeView(
         if (!force && mode == boundMode) return
         boundMode = mode
         val ui = context.reverbUiEnvironment()
-        bindPageInsets(ui)
+        bindSectionInset(ui)
         singleLineWidth = 0
         control.bind(
             selected = mode,

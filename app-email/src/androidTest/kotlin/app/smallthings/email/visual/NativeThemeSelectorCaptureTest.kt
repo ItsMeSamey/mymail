@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.autofill.AutofillManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.ViewCompat
@@ -31,6 +32,7 @@ import java.io.File
 import smallthingz.ui.R as NativeR
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeSegmentedChoice
+import smallthingz.ui.components.NativeSegmentedControl
 import smallthingz.ui.components.NativeThemeSelector
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.abs
@@ -134,27 +136,46 @@ class NativeThemeSelectorCaptureTest {
                 val selector = views(row).single { it.isShown && (it is NativeThemeSelector || it is NativeDropdown<*>) }
                 val compact = selector is NativeDropdown<*>
                 val widthDp = (row.width / row.resources.displayMetrics.density).roundToInt()
-                if (row.resources.configuration.locales[0].language == "en" && row.resources.configuration.fontScale == 1f) when (widthDp) {
+                val defaultEnglish = row.resources.configuration.locales[0].language == "en" &&
+                    row.resources.configuration.fontScale == 1f
+                if (defaultEnglish) when (widthDp) {
                     224 -> check(compact) { "224 dp requires one Theme dropdown" }
                     360 -> check(!compact) { "360 dp requires the inline theme choices" }
                 }
+                val ui = row.context.reverbUiEnvironment()
+                val inset = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).roundToInt()
+                fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
+                    row.offsetDescendantRectToMyCoords(view, it)
+                }
+                check(inset > 0)
                 if (compact) {
                     val labels = views(selector).filterIsInstance<ParagraphView>().filter { it.isShown }
                         .map { it.getText().toString() }.toList()
                     check(labels == listOf(host.getString(NativeR.string.native_theme_title),
                         host.getString(if (dark) NativeR.string.native_theme_dark else NativeR.string.native_theme_light)))
                     check(views(row).filterIsInstance<NativeSegmentedChoice>().none { it.isShown })
+                    val field = bounds(selector)
+                    check(field.left == inset && row.width - field.right == inset)
                 } else {
                     val choices = views(selector).filterIsInstance<NativeSegmentedChoice>().single()
                     check(choices.childCount == 3 && choices.selectedId == if (dark) "DARK" else "LIGHT")
                     check((0 until choices.childCount).map { choices.getChildAt(it).top }.distinct().size == 1)
-                }
-                val ui = row.context.reverbUiEnvironment()
-                val inset = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
-                val bounds = Rect(0, 0, selector.width, selector.height)
-                row.offsetDescendantRectToMyCoords(selector, bounds)
-                check(inset > 0 && bounds.left == inset && row.width - bounds.right == inset) {
-                    "Theme selector must align with both settings panel edges: $bounds in ${row.width}, inset=$inset"
+                    val title = bounds(views(selector).filterIsInstance<ParagraphView>().single())
+                    val capsule = bounds(views(selector).filterIsInstance<NativeSegmentedControl>().single())
+                    val rtl = selector.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                    check((if (rtl) row.width - title.right else title.left) == inset)
+                    check((if (rtl) capsule.left else row.width - capsule.right) == inset)
+                    if (defaultEnglish && widthDp == 360) {
+                        check(title.top < capsule.bottom && capsule.top < title.bottom) {
+                            "The title and choices must share one row at 360 dp"
+                        }
+                        val options = (0 until choices.childCount).map { choices.getChildAt(it) as TextView }
+                        for (option in options) {
+                            val layout = checkNotNull(option.layout)
+                            check(layout.getLineEnd(layout.lineCount - 1) == option.text.length)
+                            check((0 until layout.lineCount).all { layout.getEllipsisCount(it) == 0 })
+                        }
+                    }
                 }
                 compact
             }
