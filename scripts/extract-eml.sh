@@ -1,99 +1,97 @@
 #!/usr/bin/env bash
+# Copy exported EML files. Source removal requires explicit selected filenames.
 set -euo pipefail
+umask 077
 
-# Extract exported .eml files from a connected Android device using adb.
-#
-# Default behavior: pull all .eml files from the Downloads folder into a local directory ./eml-files, preserving
-# filenames. If a filename already exists locally, it will be overwritten. After a successful pull, the file is removed
-# from the device by default.
-#
-# To keep files on the device, add --keep|-k to the command line.
-#
-# Requirements:
-# - adb must be installed and a device connected with USB debugging enabled
-# - The .eml files should have been exported on-device via "Export as EML" into Downloads.
-#
-# Usage:
-#   scripts/extract-eml.sh [--keep|-k]
-#     Pulls .eml files into ./eml-files (fixed target directory).
-#     If --keep|-k is specified, files are not deleted from the device after pulling.
+usage() {
+    printf 'Usage: %s --serial SERIAL [--output DIRECTORY] [--delete] [--] [NAME.eml ...]\n' "${0##*/}"
+}
+serial=
+output=./eml-files
+delete=false
+while (( $# )); do
+    case "$1" in
+        --serial|--output)
+            if (( $# < 2 )); then usage >&2; exit 2; fi
+            if [[ "$1" == --serial ]]; then serial=$2; else output=$2; fi
+            shift 2 ;;
+        --delete) delete=true; shift ;;
+        -k|--keep) delete=false; shift ;;
+        -h|--help) usage; exit 0 ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+if [[ -z "$serial" ]] || { $delete && (( $# == 0 )); }; then
+    usage >&2
+    exit 2
+fi
+adb_target=(adb -s "$serial")
+source=/sdcard/Download
 
-TARGET_DIR="./eml-files"
-SOURCE_DIRS=(
-  "/sdcard/Download"
-  "/storage/emulated/0/Download"
-)
+shell_quote() {
+    local text=$1
+    printf "'%s'" "${text//\'/\'\\\'\'}"
+}
 
-# Options
-KEEP=0
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -k|--keep)
-      KEEP=1
-      shift
-      ;;
-    -h|--help)
-      echo "Usage: scripts/extract-eml.sh [--keep|-k]"
-      exit 0
-      ;;
-    *)
-      echo "Unknown option: $1" >&2
-      echo "Usage: scripts/extract-eml.sh [--keep|-k]" >&2
-      exit 2
-      ;;
-  esac
+mkdir -p -- "$output"
+scratch=$(mktemp -d -- "$output/.eml-copy.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+names=("$@")
+if (( ${#names[@]} == 0 )); then
+    "${adb_target[@]}" exec-out "find '$source' -maxdepth 1 -type f -name '*.eml' -print0" > "$scratch/list"
+    mapfile -d '' -t paths < "$scratch/list"
+    for path in "${paths[@]}"; do
+        if [[ "$path" != "$source/"* ]]; then
+            printf 'Unexpected path returned from Downloads.\n' >&2
+            exit 1
+        fi
+        names+=("${path#"$source/"}")
+    done
+fi
+for name in "${names[@]}"; do
+    if [[ "$name" != *.eml || "$name" == */* || "$name" == .eml ]]; then
+        printf 'Expected an exported EML filename without a directory.\n' >&2
+        exit 2
+    fi
 done
 
-mkdir -p "${TARGET_DIR}"
-
-echo "Waiting for device..."
-adb wait-for-device
-
-if ! adb get-state >/dev/null 2>&1; then
-  echo "Error: No device detected by adb. Make sure USB debugging is enabled and run 'adb devices'." >&2
-  exit 1
-fi
-
-EML_LIST=$(adb shell ls /sdcard/Download/*.eml 2>/dev/null || true)
-
-if [[ -z "${EML_LIST}" ]]; then
-  echo "No .eml files found on device in: ${SOURCE_DIRS[*]}"
-  exit 0
-fi
-
-COUNT=0
-DELETED=0
-
-while IFS= read -r REMOTE_PATH; do
-  [[ -z "${REMOTE_PATH}" ]] && continue
-  BASENAME=$(basename "${REMOTE_PATH}")
-  DEST_PATH="${TARGET_DIR}/${BASENAME}"
-
-  echo "Pulling (overwriting if exists): ${REMOTE_PATH} -> ${DEST_PATH}"
-  if ! adb pull "${REMOTE_PATH}" "${DEST_PATH}" >/dev/null; then
-    echo "Warning: Failed to pull ${REMOTE_PATH}" >&2
-    continue
-  fi
-  ((COUNT++)) || true
-
-  if [[ "${KEEP}" != "1" ]]; then
-    if adb shell rm -f "${REMOTE_PATH}" >/dev/null 2>&1; then
-      ((DELETED++)) || true
-      echo "Deleted on device: ${REMOTE_PATH}"
-    else
-      echo "Warning: Failed to delete on device: ${REMOTE_PATH}" >&2
+failed=0
+copied=0
+deleted=0
+for name in "${names[@]}"; do
+    remote="$source/$name"
+    quoted=$(shell_quote "$remote")
+    local_file="$output/$name"
+    if [[ -e "$local_file" || -L "$local_file" ]]; then
+        printf 'Skipping existing output: %s\n' "$local_file" >&2
+        failed=1
+        continue
     fi
-  fi
-
-done < <(printf '%s\n' "${EML_LIST}")
-
-if [[ ${COUNT} -gt 0 ]]; then
-  if [[ "${KEEP}" != "1" ]]; then
-    echo "Done. Pulled ${COUNT} file(s) into ${TARGET_DIR} and deleted ${DELETED} on device."
-  else
-    echo "Done. Pulled ${COUNT} file(s) into ${TARGET_DIR}. (Kept files on device)"
-  fi
-else
-  echo "No files pulled."
-fi
-
+    if ! "${adb_target[@]}" shell "test -f $quoted && test ! -L $quoted" ||
+        ! "${adb_target[@]}" pull "$remote" "$scratch/file" >/dev/null ||
+        ! ln -T -- "$scratch/file" "$local_file"; then
+        printf 'Could not copy %s.\n' "$name" >&2
+        rm -f -- "$scratch/file"
+        failed=1
+        continue
+    fi
+    rm -- "$scratch/file"
+    copied=$((copied + 1))
+    if $delete; then
+        local_hash=$(sha256sum < "$local_file")
+        local_hash=${local_hash%% *}
+        if "${adb_target[@]}" shell "test -f $quoted && test ! -L $quoted &&
+            sum=\$(sha256sum < $quoted) && test \"\${sum%% *}\" = '$local_hash' && rm -- $quoted"; then
+            deleted=$((deleted + 1))
+        else
+            printf 'Source changed or could not be removed: %s\n' "$name" >&2
+            failed=1
+        fi
+    fi
+done
+printf 'Copied %s file(s), removed %s source file(s).\n' "$copied" "$deleted"
+exit "$failed"
