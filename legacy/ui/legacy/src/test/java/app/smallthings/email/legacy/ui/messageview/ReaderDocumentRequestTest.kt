@@ -79,17 +79,46 @@ class ReaderDocumentRequestTest : RobolectricTest() {
             request.resolve(message, info(inline, visible), loadFailed = false))
     }
 
+    @Test
+    fun attachmentSaveRejectsTheEmptyAttachmentUri() {
+        val attachment = attachment(Uri.EMPTY, downloaded = false)
+        val request = ReaderDocumentRequest.saveAttachment(message, attachment).withDestination(destination)
+
+        assertEquals(
+            ReaderDocumentRequest.Resolution.Unavailable,
+            request.resolve(message, info(attachment), loadFailed = false),
+        )
+    }
+
+    @Test
+    fun restoredBulkSaveSkipsAttachmentsWithoutContentUrisAndKeepsRemoteAttachments() {
+        val request = restore(
+            ReaderDocumentRequest.saveAttachmentsToDirectory(message).withDestination(destination),
+        )
+        val exportFailed = attachment(Uri.EMPTY, downloaded = false)
+        val remoteAttachment = attachment(attachmentUri, downloaded = false)
+
+        assertEquals(
+            ReaderDocumentRequest.Resolution.Unavailable,
+            request.resolve(message, info(exportFailed), loadFailed = false),
+        )
+        assertEquals(
+            ReaderDocumentRequest.Resolution.SaveAttachments(listOf(remoteAttachment), destination),
+            request.resolve(message, info(exportFailed, remoteAttachment), loadFailed = false),
+        )
+    }
+
     private fun restore(request: ReaderDocumentRequest): ReaderDocumentRequest =
         checkNotNull(ReaderDocumentRequest.fromBundle(request.toBundle()))
 
-    private fun attachment(uri: Uri, inline: Boolean = false) = AttachmentViewInfo(
+    private fun attachment(uri: Uri, inline: Boolean = false, downloaded: Boolean = true) = AttachmentViewInfo(
         mimeType = "application/pdf",
         displayName = "fixture.pdf",
         size = 1,
         internalUri = uri,
         inlineAttachment = inline,
         part = null,
-        isContentAvailable = true,
+        isContentAvailable = downloaded,
     )
 
     private fun info(vararg attachments: AttachmentViewInfo) = MessageViewInfo(
