@@ -1,7 +1,11 @@
 package app.smallthings.email.feature.account.settings
 
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.logging.Logger
+import app.smallthings.email.core.android.account.AccountMailSyncScheduler
 import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigation
 import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
@@ -40,6 +44,7 @@ import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.Sendin
 import app.smallthings.email.feature.account.settings.impl.ui.syncAndNotifications.SyncAndNotificationSettingsBuilder
 import app.smallthings.email.feature.account.settings.impl.ui.syncAndNotifications.SyncAndNotificationSettingsContract
 import app.smallthings.email.feature.account.settings.impl.ui.syncAndNotifications.SyncAndNotificationSettingsViewModel
+import org.koin.core.error.InstanceCreationException
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -68,9 +73,23 @@ val featureAccountSettingsModule = module {
     }
 
     single {
+        val scheduler = lazy { get<AccountMailSyncScheduler>() }
         UpdateFetchingMailSettings(
             repository = get(),
-            mailSyncScheduler = get(),
+            mailSyncScheduler = AccountMailSyncScheduler { account ->
+                withContext(Dispatchers.IO) {
+                    val resolved = try {
+                        scheduler.value
+                    } catch (error: InstanceCreationException) {
+                        val cause = generateSequence<Throwable>(error) {
+                            (it as? InstanceCreationException)?.cause
+                        }.last()
+                        if (cause is CancellationException) throw cause
+                        throw error
+                    }
+                    resolved.reconcile(account)
+                }
+            },
         )
     }
     factory<UseCase.UpdateFetchingMailSettings> { get<UpdateFetchingMailSettings>() }
