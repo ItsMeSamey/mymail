@@ -8,7 +8,6 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import kotlin.test.BeforeTest
 import kotlin.test.Test
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,8 +163,8 @@ class MultiFeatureFlagProviderEvaluatorTest {
     fun `enabledFlags should exclude a flag disabled by a higher priority provider`() =
         runTest(UnconfinedTestDispatcher()) {
             // Arrange
-            val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST, scope = backgroundScope)
-            val bundled = FakeResolvedCatalogFeatureFlagProvider(name = SECOND, scope = backgroundScope)
+            val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST)
+            val bundled = FakeResolvedCatalogFeatureFlagProvider(name = SECOND)
             val testSubject = createTestSubject(remote, bundled)
 
             testSubject.enabledFlags.test {
@@ -188,8 +187,8 @@ class MultiFeatureFlagProviderEvaluatorTest {
     fun `enabledFlags should include a flag enabled by a higher priority provider`() =
         runTest(UnconfinedTestDispatcher()) {
             // Arrange
-            val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST, scope = backgroundScope)
-            val bundled = FakeResolvedCatalogFeatureFlagProvider(name = SECOND, scope = backgroundScope)
+            val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST)
+            val bundled = FakeResolvedCatalogFeatureFlagProvider(name = SECOND)
             val testSubject = createTestSubject(remote, bundled)
 
             testSubject.enabledFlags.test {
@@ -213,8 +212,8 @@ class MultiFeatureFlagProviderEvaluatorTest {
     fun `enabledFlags should fall back to the lower priority provider when the higher one is cleared`() =
         runTest(UnconfinedTestDispatcher()) {
             // Arrange
-            val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST, scope = backgroundScope)
-            val bundled = FakeResolvedCatalogFeatureFlagProvider(name = SECOND, scope = backgroundScope)
+            val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST)
+            val bundled = FakeResolvedCatalogFeatureFlagProvider(name = SECOND)
             val testSubject = createTestSubject(remote, bundled)
 
             testSubject.enabledFlags.test {
@@ -239,7 +238,7 @@ class MultiFeatureFlagProviderEvaluatorTest {
     @Test
     fun `enabledFlags should ignore keys unknown to the app`() = runTest(UnconfinedTestDispatcher()) {
         // Arrange
-        val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST, scope = backgroundScope)
+        val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST)
         val testSubject = createTestSubject(remote)
 
         testSubject.enabledFlags.test {
@@ -255,8 +254,8 @@ class MultiFeatureFlagProviderEvaluatorTest {
     @Test
     fun `enabledFlags should be empty when no provider enables a flag`() = runTest(UnconfinedTestDispatcher()) {
         // Arrange
-        val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST, scope = backgroundScope)
-        val bundled = FakeResolvedCatalogFeatureFlagProvider(name = SECOND, scope = backgroundScope)
+        val remote = FakeResolvedCatalogFeatureFlagProvider(name = FIRST)
+        val bundled = FakeResolvedCatalogFeatureFlagProvider(name = SECOND)
         val testSubject = createTestSubject(remote, bundled)
 
         testSubject.enabledFlags.test {
@@ -324,8 +323,7 @@ private data class FakeProviderMetadata(override val name: String) : ProviderMet
  */
 private class FakeResolvedCatalogFeatureFlagProvider(
     name: String,
-    scope: CoroutineScope,
-) : BaseCatalogFeatureFlagProvider(providerName = name, logger = TestLogger(), scope = scope) {
+) : BaseCatalogFeatureFlagProvider(providerName = name, logger = TestLogger()) {
     fun resolveFlags(flags: FlagOverrides) {
         resolve(
             context = null,

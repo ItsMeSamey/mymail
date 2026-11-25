@@ -1,5 +1,6 @@
 package app.smallthings.email.core.featureflag.provider.evaluator
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,7 +43,6 @@ internal class DefaultMultiFeatureFlagProviderEvaluator(
 ) : BaseCatalogFeatureFlagProvider(
     providerName = "multi_provider",
     logger = logger,
-    scope = scope,
 ),
     MultiFeatureFlagProviderEvaluator {
 
@@ -111,12 +111,18 @@ internal class DefaultMultiFeatureFlagProviderEvaluator(
                 "$logPrefix A MultiFeatureFlagProviderEvaluator requires a one BundledCatalogFeatureFlagProvider"
             }
 
-        bundledCatalogProvider.initialize(initialContext)
+        try {
+            bundledCatalogProvider.initialize(initialContext)
 
-        providers
-            .filterNot { it == bundledCatalogProvider }
-            .filterIsInstance<BaseCatalogFeatureFlagProvider>()
-            .forEach { it.initialize(initialContext) }
+            providers
+                .filterNot { it == bundledCatalogProvider }
+                .filterIsInstance<BaseCatalogFeatureFlagProvider>()
+                .forEach { it.initialize(initialContext) }
+        } catch (e: CancellationException) {
+            // The startup gate must release even if initialization is cancelled.
+            updateState { CatalogFeatureFlagProvider.State.Resolved }
+            throw e
+        }
     }
 
     override fun toString(): String = "feature-flag provider '${metadata.name}': ${providers.size} providers"

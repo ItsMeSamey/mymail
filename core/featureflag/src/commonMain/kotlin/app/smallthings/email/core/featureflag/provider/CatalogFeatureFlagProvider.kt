@@ -1,13 +1,8 @@
 package app.smallthings.email.core.featureflag.provider
 
 import androidx.annotation.CallSuper
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.featureflag.FeatureFlagKey
@@ -43,7 +38,7 @@ interface CatalogFeatureFlagProvider : FeatureFlagProvider {
  *
  * Effective flag values are the catalog [base defaults][FeatureFlagCatalog.flags] overlaid with the
  * per-build-type overrides for the current build (`app`/`build_type` attributes from the
- * [FeatureFlagContext]; overrides win), re-resolved whenever the context changes. Keys absent from
+ * [FeatureFlagContext]; overrides win), resolved against the initialization context. Keys absent from
  * the resolved catalog return [FeatureFlagResult.Unavailable], so a `MultiProvider` using first-match
  * strategy falls through to the next provider.
  *
@@ -53,7 +48,6 @@ interface CatalogFeatureFlagProvider : FeatureFlagProvider {
 abstract class BaseCatalogFeatureFlagProvider internal constructor(
     providerName: String,
     private val logger: Logger,
-    private val scope: CoroutineScope,
 ) : CatalogFeatureFlagProvider {
     final override val metadata: ProviderMetadata = CatalogProviderMetadata(providerName)
     protected val logPrefix get() = "[feature-flag][${metadata.name}]"
@@ -61,12 +55,10 @@ abstract class BaseCatalogFeatureFlagProvider internal constructor(
     final override val state: StateFlow<State>
         field: MutableStateFlow<State> = MutableStateFlow(State.Initializing)
 
-    protected val catalog: StateFlow<FeatureFlagCatalog?>
-        field = MutableStateFlow(null)
-    internal open val resolvedFlags: StateFlow<FlagOverrides> = catalog
-        .map { catalog -> resolve(context, catalog) }
-        .distinctUntilChanged()
-        .stateIn(scope = scope, started = SharingStarted.Eagerly, initialValue = emptyMap())
+    internal open val resolvedFlags: StateFlow<FlagOverrides>
+        get() = catalogFlags
+
+    private val catalogFlags = MutableStateFlow<FlagOverrides>(emptyMap())
 
     protected var context: FeatureFlagContext? = null
 
@@ -89,19 +81,14 @@ abstract class BaseCatalogFeatureFlagProvider internal constructor(
     /** The variant-resolved baseline values, for surfaces that enumerate all flags. */
     protected fun resolvedFlags(): Map<String, Boolean> = resolvedFlags.value
 
-    protected fun clearCatalog() {
-        catalog.update { null }
+    protected fun resolve(context: FeatureFlagContext?, catalog: FeatureFlagCatalog?) {
+        updateState { State.ResolvingFlags }
+        val flags = catalog?.let { resolveCatalogFlags(context, it) }.orEmpty()
+        catalogFlags.value = flags
+        updateState { State.Resolved }
     }
 
-    protected fun resolve(context: FeatureFlagContext?, catalog: FeatureFlagCatalog?): Map<String, Boolean> {
-        this.catalog.update { catalog }
-        updateState { State.ResolvingFlags }
-        logger.verbose(TAG) { "$logPrefix resolving feature flag catalog for '${metadata.name}' provider" }
-        if (catalog == null) {
-            logger.verbose(TAG) { "$logPrefix no catalog available" }
-            updateState { State.Resolved }
-            return emptyMap()
-        }
+    private fun resolveCatalogFlags(context: FeatureFlagContext?, catalog: FeatureFlagCatalog): FlagOverrides {
         val base = catalog.flags.associate { it.key to it.default }
         logger.verbose(TAG) { "$logPrefix base flags: $base" }
 
@@ -115,7 +102,6 @@ abstract class BaseCatalogFeatureFlagProvider internal constructor(
         }
         val resolvedFlags = base + overrides
         logger.verbose(TAG) { "$logPrefix resolved flags: $resolvedFlags" }
-        updateState { State.Resolved }
         return resolvedFlags
     }
 

@@ -10,7 +10,6 @@ import assertk.assertions.isEqualTo
 import kotlin.test.Test
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -222,7 +221,7 @@ class RuntimeDebugOverrideFeatureFlagProviderTest {
         runTest(UnconfinedTestDispatcher()) {
             // Arrange
             val testSubject = createTestSubject(FakeFeatureFlagConfigStore())
-            val bundled = FakeResolvedCatalogFeatureFlagProvider(scope = backgroundScope).apply {
+            val bundled = FakeResolvedCatalogFeatureFlagProvider().apply {
                 resolveFlags(mapOf(MESSAGE_VIEW_ACTION_EXPORT_EML.key to true, ARCHIVE_MARKS_AS_READ.key to false))
             }
             val evaluator = DefaultMultiFeatureFlagProviderEvaluator(
@@ -245,7 +244,7 @@ class RuntimeDebugOverrideFeatureFlagProviderTest {
         runTest(UnconfinedTestDispatcher()) {
             // Arrange
             val testSubject = createTestSubject(FakeFeatureFlagConfigStore())
-            val bundled = FakeResolvedCatalogFeatureFlagProvider(scope = backgroundScope).apply {
+            val bundled = FakeResolvedCatalogFeatureFlagProvider().apply {
                 resolveFlags(
                     mapOf(
                         MESSAGE_VIEW_ACTION_EXPORT_EML.key to true,
@@ -316,9 +315,7 @@ private class FakeFeatureFlagConfigStore(
  * A lower priority [BaseCatalogFeatureFlagProvider] whose resolved flags are set directly by the
  * test, standing in for the bundled catalog in the evaluation chain.
  */
-private class FakeResolvedCatalogFeatureFlagProvider(
-    scope: CoroutineScope,
-) : BaseCatalogFeatureFlagProvider(providerName = "fake_bundled_catalog", logger = TestLogger(), scope = scope) {
+private class FakeResolvedCatalogFeatureFlagProvider : BaseCatalogFeatureFlagProvider(providerName = "fake_bundled_catalog", logger = TestLogger()) {
     fun resolveFlags(flags: FlagOverrides) {
         resolve(
             context = null,
