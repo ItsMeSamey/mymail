@@ -17,7 +17,7 @@ internal class UidValidityResponse private constructor(val uidValidity: Long) {
             }
 
             val uidValidity = responseTextList.getLong(1)
-            if (uidValidity !in 0L..0xFFFFFFFFL) return null
+            if (uidValidity !in 1L..0xFFFFFFFFL) return null
 
             return UidValidityResponse(uidValidity)
         }

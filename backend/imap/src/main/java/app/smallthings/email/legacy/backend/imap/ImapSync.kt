@@ -21,6 +21,7 @@ import java.util.Collections
 import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.exception.rootCauseMessage
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.logging.Log
@@ -89,14 +90,15 @@ internal class ImapSync(
             listener.syncAuthenticationSuccess()
 
             val uidValidity = remoteFolder.getUidValidity()
+                ?: throw MessagingException("Server did not report a valid UIDVALIDITY")
             val oldUidValidity = backendFolder.getFolderExtraNumber(EXTRA_UID_VALIDITY)
-            if (oldUidValidity == null && uidValidity != null) {
+            if (oldUidValidity == null) {
                 Log.d(TAG, "SYNC: Saving UIDVALIDITY for %s", folder)
                 backendFolder.setFolderExtraNumber(EXTRA_UID_VALIDITY, uidValidity)
-            } else if (oldUidValidity != null && oldUidValidity != uidValidity) {
+            } else if (oldUidValidity != uidValidity) {
                 Log.d(TAG, "SYNC: UIDVALIDITY for %s changed; clearing local message cache", folder)
                 backendFolder.clearAllMessages()
-                backendFolder.setFolderExtraNumber(EXTRA_UID_VALIDITY, uidValidity!!)
+                backendFolder.setFolderExtraNumber(EXTRA_UID_VALIDITY, uidValidity)
                 backendFolder.setFolderExtraNumber(EXTRA_HIGHEST_KNOWN_UID, 0)
             }
 

@@ -146,6 +146,7 @@ internal class RealImapFolder(
             val openCommand = if (mode == OpenMode.READ_WRITE) "SELECT" else "EXAMINE"
             val escapedFolderName = ImapUtility.encodeString(encodedName)
             val command = String.format("%s %s", openCommand, escapedFolderName)
+            uidValidity = null
             val responses = executeSimpleCommand(command)
 
             this.mode = mode

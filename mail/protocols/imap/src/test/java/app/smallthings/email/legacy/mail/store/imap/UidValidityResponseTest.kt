@@ -49,6 +49,11 @@ class UidValidityResponseTest {
     }
 
     @Test
+    fun zeroUidValidity_shouldReturnNull() {
+        assertNotValid("* OK [UIDVALIDITY 0]")
+    }
+
+    @Test
     fun negativeUidValidity_shouldReturnNull() {
         assertNotValid("* OK [UIDVALIDITY -1]")
     }

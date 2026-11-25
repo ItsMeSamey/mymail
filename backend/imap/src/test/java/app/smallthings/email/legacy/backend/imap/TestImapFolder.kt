@@ -31,7 +31,7 @@ open class TestImapFolder(override val serverId: String) : ImapFolder {
 
     private val messages = mutableMapOf<Long, Message>()
     private val messageFlags = mutableMapOf<Long, MutableSet<Flag>>()
-    private var uidValidity: Long? = null
+    private var uidValidity: Long? = 1L
 
     fun addMessage(uid: Long, message: Message) {
         require(!messages.containsKey(uid)) {
@@ -49,7 +49,7 @@ open class TestImapFolder(override val serverId: String) : ImapFolder {
         messageFlags.clear()
     }
 
-    fun setUidValidity(value: Long) {
+    fun setUidValidity(value: Long?) {
         uidValidity = value
     }
 
