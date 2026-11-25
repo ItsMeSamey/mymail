@@ -14,7 +14,6 @@ import android.view.View
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import androidx.core.net.toUri
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -293,7 +292,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             if (notificationSoundPreference.receivedActivityResultJustNow) {
                 notificationSoundPreference.receivedActivityResultJustNow = false
             } else {
-                updateNotificationPreferences(getAccount())
+                accountManager.findById(accountId)?.let(::updateNotificationPreferences)
             }
         }
     }
@@ -413,21 +412,26 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
     @SuppressLint("NewApi")
     private fun updateNotificationPreferences(account: LegacyAccount) {
-        notificationSettingsUpdater.updateNotificationSettings(account)
-        val notificationSettings = account.notificationSettings
+        val settings = dataStore.bindNotificationChannel(
+            account, notificationSettingsUpdater.updateNotificationSettings(account),
+        )
 
-        notificationSoundPreference?.setNotificationSound(notificationSettings.ringtone?.toUri())
-
-        notificationLightPreference?.value = notificationSettings.light.name
-
-        notificationVibrationPreference?.let { preference ->
-            val notificationVibration = notificationSettings.vibration
-            preference.setVibration(
-                isVibrationEnabled = notificationVibration.isEnabled,
-                vibratePattern = notificationVibration.pattern,
-                vibrationTimes = notificationVibration.repeatCount,
-            )
+        notificationLightPreference?.apply {
+            // ListPreference's setter also persists. The OS projection here is only a display bind.
+            val wasPersistent = isPersistent
+            isPersistent = false
+            try {
+                value = settings.light.name
+            } finally {
+                isPersistent = wasPersistent
+            }
         }
+
+        notificationVibrationPreference?.bindVibration(
+            isVibrationEnabled = settings.vibration.isEnabled,
+            vibratePattern = settings.vibration.pattern,
+            vibrationTimes = settings.vibration.repeatCount,
+        )
     }
 
     private fun configureCryptoPreferences(account: LegacyAccount) {

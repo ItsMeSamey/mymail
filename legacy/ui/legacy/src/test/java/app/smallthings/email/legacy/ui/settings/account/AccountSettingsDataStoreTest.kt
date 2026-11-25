@@ -16,11 +16,17 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.notification.NotificationLight
+import app.smallthings.email.feature.notification.NotificationVibration
+import app.smallthings.email.feature.notification.VibratePattern
 import app.smallthings.email.legacy.logging.Log
+import app.smallthings.email.legacy.notification.NotificationChannelManager
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 
 class AccountSettingsDataStoreTest {
     private val account = FakeLegacyAccount.create(name = "Old name")
@@ -38,12 +44,14 @@ class AccountSettingsDataStoreTest {
         on { scheduleMailSync(any()) } doAnswer { scheduledAccount = it.getArgument(0) }
     }
 
+    private val notificationChannels = mock<NotificationChannelManager>()
+
     private val testSubject = AccountSettingsDataStore(
         accountManager = accountManager,
         executorService = DirectExecutorService(),
         account = account,
         jobManager = jobManager,
-        notificationChannelManager = mock(),
+        notificationChannelManager = notificationChannels,
         notificationController = mock(),
         messagingController = messagingController,
         logger = TestLogger(),
@@ -182,9 +190,69 @@ class AccountSettingsDataStoreTest {
         }
     }
 
+    @Test
+    fun `Android channel changes rebind without writing and preserve unedited settings on next edit`() {
+        val observed = account.notificationSettings.copy(
+            isRingEnabled = true,
+            ringtone = SYSTEM_SOUND,
+            light = NotificationLight.Disabled,
+            vibration = NotificationVibration(true, VibratePattern.Default, 2),
+        )
+
+        assertThat(testSubject.bindNotificationChannel(account, observed)).isEqualTo(observed)
+        assertThat(testSubject.getString("account_ringtone", null)).isEqualTo(SYSTEM_SOUND)
+        assertThat(testSubject.getString("notification_light", null)).isEqualTo(observed.light.name)
+        assertThat(testSubject.getString("account_combined_vibration", null)).isEqualTo("true|Default|2")
+        assertThat(accountManager.findById(account.id)?.notificationSettings).isEqualTo(account.notificationSettings)
+        verifyNoInteractions(notificationChannels)
+
+        testSubject.putString("account_ringtone", "")
+
+        val expected = observed.copy(isRingEnabled = false, ringtone = null)
+        assertThat(accountManager.findById(account.id)?.notificationSettings).isEqualTo(expected)
+        assertThat(testSubject.getString("account_ringtone", null)).isNull()
+        verify(notificationChannels).recreateMessagesNotificationChannel(account.id)
+    }
+
+    @Test
+    fun `recorded channel projection cannot overwrite a later channel generation`() {
+        val observed = account.notificationSettings.copy(isRingEnabled = true, ringtone = SYSTEM_SOUND)
+        testSubject.bindNotificationChannel(account, observed)
+        val newer = account.notificationSettings.copy(isRingEnabled = true, ringtone = NEWER_SOUND)
+        accountManager.updateSync(account.id) {
+            it.copy(
+                messagesNotificationChannelVersion = it.messagesNotificationChannelVersion + 1,
+                notificationSettings = newer,
+            )
+        }
+
+        testSubject.putString("notification_light", NotificationLight.White.name)
+
+        val current = requireNotNull(accountManager.findById(account.id))
+        assertThat(current.notificationSettings).isEqualTo(newer.copy(light = NotificationLight.White))
+    }
+
+    @Test
+    fun `channel rebind does not replace an app edit waiting for a successful write`() {
+        accountManager.failingSaveCount = 1
+        testSubject.putString("account_ringtone", NEWER_SOUND)
+
+        val observed = account.notificationSettings.copy(isRingEnabled = true, ringtone = SYSTEM_SOUND)
+        assertThat(testSubject.bindNotificationChannel(account, observed).ringtone).isEqualTo(NEWER_SOUND)
+        verifyNoInteractions(notificationChannels)
+
+        testSubject.putBoolean("always_show_cc_bcc", true)
+
+        val current = requireNotNull(accountManager.findById(account.id))
+        assertThat(current.notificationSettings.ringtone).isEqualTo(NEWER_SOUND)
+        verify(notificationChannels).recreateMessagesNotificationChannel(account.id)
+    }
+
     private companion object {
         const val LAST_SYNC_TIME = 1_700_000_000_000L
         const val INBOX_FOLDER_ID = 42L
+        const val SYSTEM_SOUND = "content://test.example.invalid/system"
+        const val NEWER_SOUND = "content://test.example.invalid/newer"
     }
 
     /** Fake account manager whose next [failingSaveCount] saves fail, like a storage commit that doesn't succeed. */

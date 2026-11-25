@@ -58,13 +58,14 @@ constructor(
     }
 
     fun setVibration(isVibrationEnabled: Boolean, vibratePattern: VibratePattern, vibrationTimes: Int) {
+        bindVibration(isVibrationEnabled, vibratePattern, vibrationTimes)
+        persistString(encode(isVibrationEnabled, vibratePattern, vibrationTimes))
+    }
+
+    fun bindVibration(isVibrationEnabled: Boolean, vibratePattern: VibratePattern, vibrationTimes: Int) {
         this.isVibrationEnabled = isVibrationEnabled
         this.vibratePattern = vibratePattern
         this.vibrationTimes = vibrationTimes
-
-        val encoded = encode(isVibrationEnabled, vibratePattern, vibrationTimes)
-        persistString(encoded)
-
         updateSummary()
     }
 
