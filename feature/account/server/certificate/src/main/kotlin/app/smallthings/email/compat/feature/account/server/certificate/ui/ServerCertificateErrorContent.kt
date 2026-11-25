@@ -66,6 +66,9 @@ internal class CertificateContent(
         }
         text("subtitle", context.getString(R.string.account_server_certificate_unknown_error_subtitle),
             NativeTypographyRole.TITLE_MEDIUM, heading = true)
+        if (state.hasCertificateSaveError) {
+            text("save-error", context.getString(R.string.account_server_certificate_trust_write_failed))
+        }
         state.certificateError?.let { error ->
             text("description", context.getString(R.string.account_server_certificate_unknown_error_description_format,
                 DefaultServerNameFormatter().format(error.hostname)))

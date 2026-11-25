@@ -6,6 +6,7 @@ import app.smallthings.email.compat.feature.account.server.certificate.domain.en
 import app.smallthings.email.compat.feature.account.server.certificate.domain.entity.ServerCertificateError
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.Event
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorViewModel
+import java.io.IOException
 import java.security.cert.X509Certificate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -63,5 +64,34 @@ class CertificatePromptOwnershipTest {
             trusted,
         )
         assertEquals(foreign, repository.getCertificateError())
+    }
+
+    @Test
+    fun persistenceFailureKeepsPromptAndRetryUsesSameCertificate() = runTest(dispatcher) {
+        val leaf = mock<X509Certificate>()
+        val target = ServerCertificateError("fixture.example.invalid", 993, listOf(leaf))
+        val writes = mutableListOf<Triple<String, Int, X509Certificate?>>()
+        val repository = InMemoryServerCertificateErrorRepository(target)
+        val subject = ServerCertificateErrorViewModel(
+            repository,
+            UseCase.AddServerCertificateException { host, port, certificate ->
+                writes += Triple(host, port, certificate)
+                if (writes.size == 1) throw IOException("Synthetic disk error")
+            },
+            UseCase.FormatServerCertificateError { mock<FormattedServerCertificateError>() },
+            promptError = target,
+        )
+        subject.event(Event.OnCertificateAcceptedClicked)
+        advanceUntilIdle()
+
+        assertEquals(true, subject.state.value.hasCertificateSaveError)
+        assertEquals(false, subject.state.value.isSavingCertificate)
+        assertEquals(target, repository.getCertificateError())
+
+        subject.event(Event.OnCertificateAcceptedClicked)
+        advanceUntilIdle()
+        assertEquals(false, subject.state.value.hasCertificateSaveError)
+        assertEquals(null, repository.getCertificateError())
+        assertEquals(List(2) { Triple(target.hostname, target.port, leaf) }, writes)
     }
 }

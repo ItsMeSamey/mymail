@@ -38,4 +38,5 @@
 
     <!-- Heading for the "fingerprints" of the server certificate. This is a technical term. If in doubt, do not translate. See https://en.wikipedia.org/wiki/Fingerprint_(computing) -->
     <string name="account_server_certificate_fingerprints_section">Fingerprints</string>
+    <string name="account_server_certificate_trust_write_failed">The certificate exception could not be saved. You can try again or go back.</string>
 </resources>
