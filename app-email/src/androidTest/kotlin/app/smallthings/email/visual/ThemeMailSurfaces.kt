@@ -86,7 +86,21 @@ internal object ThemeMailSurfaces {
         } }
         val decor = checkNotNull(sheet.window).decorView
         observe(host, decor, capture, mode, "account-name")
-        capture.captureDialog(host, sheet, "account-name-theme-" + mode.name.lowercase())
+        // Keep the live editor untouched during the idle observation. Only the still capture omits its blinking caret.
+        val (editor, cursorWasVisible) = capture.onMain {
+            IsolatedVisualDisplay.checkActivity(host)
+            check(sheet.hasCurrentWindowFocus && decor === sheet.window?.decorView)
+            val edit = checkNotNull(decor.findViewById<EditText>(android.R.id.edit))
+            check(edit.isAttachedToWindow && edit.text.toString() == original)
+            val previous = edit.isCursorVisible
+            edit.isCursorVisible = false
+            edit to previous
+        }
+        try {
+            capture.captureDialog(host, sheet, "account-name-theme-" + mode.name.lowercase())
+        } finally {
+            capture.onMain { editor.isCursorVisible = cursorWasVisible }
+        }
         capture.onMain {
             IsolatedVisualDisplay.beforeLocalInput(host, decor)
             val header = (decor as android.view.ViewGroup).descendants.filterIsInstance<NativeStandardIconButtonView>()
