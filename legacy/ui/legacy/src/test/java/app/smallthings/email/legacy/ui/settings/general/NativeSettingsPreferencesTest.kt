@@ -3,8 +3,13 @@ package app.smallthings.email.legacy.ui.settings.general
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Looper
+import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -22,8 +27,10 @@ import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSet
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.test.R as TestR
 import app.smallthings.email.legacy.ui.settings.account.FolderListPreference
 import java.time.Duration
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -47,6 +54,7 @@ import smallthingz.ui.components.NativeSegmentedChoice
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.components.NativeToggleRow
+import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -474,6 +482,163 @@ class NativeSettingsPreferencesTest {
             ShadowChoreographer.setPaused(wasPaused)
             stopKoin()
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun cachedDropdownDetachRetiresOnlyItsOwnPopupAndKeepsSiblingChoiceActionable() {
+        val page = FrameLayout(context())
+        controller.get().setContentView(page)
+        val owner = ReverbDropdownOwner(page).also { dropdownOwner = it }
+        val bindings = PreferenceRowBindings()
+        val first = twoChoices(page.context, "First")
+        val second = twoChoices(page.context, "Second")
+        val writes = mutableListOf<String>()
+        second.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, value -> writes += value.toString(); true }
+        val a = addDropdown(page, owner, bindings, first, 0)
+        val b = addDropdown(page, owner, bindings, second, 100)
+        val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
+        val old = dropdownOf(a)
+        val bTrigger = dropdownOf(b)
+        fun open(trigger: NativeDropdown<*>): NativeDropdown<*> {
+            awaitDropdown { trigger.width > 0 && trigger.isShown }
+            check(trigger.performClick())
+            fun action() = descendants(window).filterIsInstance<NativeDropdown<*>>().singleOrNull {
+                it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
+                    it.createAccessibilityNodeInfo().contentDescription == "Two"
+            }
+            awaitDropdown { action() != null }
+            return checkNotNull(action())
+        }
+
+        val ownOption = open(old)
+        a.prepareCachedDropdownDetach()
+        page.removeView(a.itemView)
+        assertFalse(owner.isExpanded)
+        assertFalse(ownOption.performClick())
+        page.addView(a.itemView)
+        val rebuilt = dropdownOf(a)
+        assertNotSame(old, rebuilt)
+        assertFalse(old.performClick())
+        assertEquals("one", first.value)
+
+        val siblingOption = open(bTrigger)
+        assertTrue(siblingOption.requestFocusFromTouch())
+        a.prepareCachedDropdownDetach()
+        page.removeView(a.itemView)
+        a.releaseCachedPreferenceDropdown()
+        assertNull(a.reverbDropdownOwner())
+        assertSame(owner, b.reverbDropdownOwner())
+        assertTrue(owner.isExpanded)
+        assertTrue(siblingOption.isFocused)
+        assertFalse(rebuilt.performClick())
+        assertTrue(siblingOption.performClick())
+        awaitDropdown { !owner.isExpanded }
+        assertEquals(listOf("two"), writes)
+        assertEquals("two", second.value)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Suppress("DEPRECATION")
+    fun cachedDropdownRefreshesDetachedChangesAndRetiresOnPreferenceOrOwnerReplacement() {
+        val base = context().createConfigurationContext(Configuration().apply { setLocale(Locale.US) })
+        val themed = ContextThemeWrapper(base, TestR.style.Theme_ComposerDraftTest_Light)
+        val page = FrameLayout(themed)
+        controller.get().setContentView(page)
+        val owner = ReverbDropdownOwner(page).also { dropdownOwner = it }
+        val pref = twoChoices(themed, "Count")
+        val holder = addDropdown(page, owner, PreferenceRowBindings(), pref, 0)
+        val field = dropdownOf(holder)
+        awaitDropdown { field.width > 0 && field.height > 0 }
+        fun fillLightness(): Float {
+            val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                canvas.translate(-field.width / 2f, -3f)
+                field.draw(canvas)
+                return Color.luminance(bitmap.getPixel(0, 0))
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val initialHeight = field.height
+        val initialLightness = fillLightness()
+        holder.prepareCachedDropdownDetach()
+        page.removeView(holder.itemView)
+        assertFalse(field.performClick())
+
+        val translated = "Afficher tous les résultats disponibles pour cette recherche"
+        pref.entries = arrayOf("Un", translated)
+        pref.value = "two"
+        themed.setTheme(TestR.style.Theme_ComposerDraftTest_Dark)
+        val resources = themed.resources
+        resources.updateConfiguration(Configuration(resources.configuration).apply {
+            setLocale(Locale.FRANCE)
+            fontScale = 1.25f
+        }, resources.displayMetrics)
+        val width = (180 * resources.displayMetrics.density).toInt()
+        page.addView(holder.itemView, FrameLayout.LayoutParams(width, -2))
+        awaitDropdown {
+            holder.itemView.width == width && field.height > initialHeight && fillLightness() < initialLightness
+        }
+        assertSame(field, dropdownOf(holder))
+        assertTrue(descendants(field).filterIsInstance<ParagraphView>().any { it.getText().toString() == translated })
+        assertEquals(Locale.FRANCE, field.resources.configuration.locales[0])
+        assertEquals(1.25f, field.resources.configuration.fontScale, 0f)
+
+        val other = twoChoices(themed, "Other")
+        other.onBindViewHolder(holder)
+        val nextField = dropdownOf(holder)
+        assertNotSame(field, nextField)
+        assertFalse(field.performClick())
+        val nextOwner = ReverbDropdownOwner(page)
+        try {
+            bindReverbDropdownOwner(holder, nextOwner)
+            other.onBindViewHolder(holder)
+            assertNotSame(nextField, dropdownOf(holder))
+            assertFalse(nextField.performClick())
+            assertEquals("one", other.value)
+            assertEquals("two", pref.value)
+        } finally {
+            holder.releaseCachedPreferenceDropdown()
+            nextOwner.close()
+        }
+    }
+
+    private fun twoChoices(context: Context, label: String) = ReverbDropdownPreference(context).apply {
+        title = label
+        entries = arrayOf("One", "Two")
+        entryValues = arrayOf("one", "two")
+        value = "one"
+    }
+
+    private fun addDropdown(
+        page: FrameLayout,
+        owner: ReverbDropdownOwner,
+        bindings: PreferenceRowBindings,
+        preference: ReverbDropdownPreference,
+        topDp: Int,
+    ): PreferenceViewHolder {
+        val row = LayoutInflater.from(page.context).inflate(preference.layoutResource, page, false)
+        val holder = PreferenceViewHolder.createInstanceForTests(row)
+        bindReverbDropdownOwner(holder, owner, bindings)
+        preference.onBindViewHolder(holder)
+        page.addView(row, FrameLayout.LayoutParams(-1, -2).apply {
+            topMargin = (topDp * page.resources.displayMetrics.density).toInt()
+        })
+        return holder
+    }
+
+    private fun dropdownOf(holder: PreferenceViewHolder) =
+        descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().single()
+
+    private fun awaitDropdown(ready: () -> Boolean) {
+        repeat(90) {
+            if (ready()) return
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        }
+        assertTrue("Dropdown did not reach expected state", ready())
     }
 
     private class ClickTrackingHost(context: Context) : FrameLayout(context) {

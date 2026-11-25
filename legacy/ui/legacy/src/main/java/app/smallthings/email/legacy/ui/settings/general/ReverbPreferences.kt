@@ -131,6 +131,21 @@ internal fun bindReverbDropdownOwner(
     holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, bindings)
 }
 
+/** Snapshot before the native anchor's detach listener can dismiss its expanded session. */
+internal fun PreferenceViewHolder.prepareCachedDropdownDetach() {
+    val container = findViewById(R.id.reverb_preference_content) as? FrameLayout
+    (container?.getChildAt(0) as? ReverbPreferenceContent)?.prepareCachedDetach()
+}
+
+internal fun PreferenceViewHolder.releaseCachedPreferenceDropdown() {
+    val container = findViewById(R.id.reverb_preference_content) as? FrameLayout
+    (container?.getChildAt(0) as? ReverbPreferenceContent)?.unbind()
+    // The adapter shares the binding record with other rows. Drop only this holder's reference.
+    itemView.setTag(R.id.reverb_preference_dropdown_owner, null)
+    itemView.setOnClickListener(null)
+    itemView.isClickable = false
+}
+
 internal fun bindNativePreferenceEdges(holder: PreferenceViewHolder, first: Boolean, last: Boolean) {
     val container = holder.findViewById(R.id.reverb_preference_content) as? FrameLayout ?: return
     (container.getChildAt(0) as? ReverbPanelContent)?.bindEdges(first, last)
@@ -143,6 +158,7 @@ private class ReverbPreferenceContent(
 ) : FrameLayout(context), ReverbPanelContent {
     private val appearance = SettingsRowAppearance(context, initial)
     private val ui get() = appearance.ui
+    private var retainForNextDetach = false
     private var returning = false
     private var preference: Preference? = null
     private var currentKind: String? = null
@@ -163,6 +179,7 @@ private class ReverbPreferenceContent(
 
     fun bind(next: Preference, forceAction: Boolean, nextOwner: ReverbDropdownOwner?, forceAppearance: Boolean = false) {
         val changedOwner = preference !== next || dropdownOwner !== nextOwner
+        if (changedOwner) retainForNextDetach = false
         preference = next
         actionOnly = forceAction
         dropdownOwner = nextOwner
@@ -344,6 +361,7 @@ private class ReverbPreferenceContent(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        retainForNextDetach = false
         if (returning) {
             returning = false
             preference?.let { bind(it, actionOnly, dropdownOwner, forceAppearance = true) }
@@ -355,12 +373,29 @@ private class ReverbPreferenceContent(
         preference?.let { bind(it, actionOnly, dropdownOwner, forceAppearance = true) }
     }
 
+    fun prepareCachedDetach() {
+        retainForNextDetach = dropdown != null && dropdownOwner?.isExpanded == false
+    }
+
     override fun onDetachedFromWindow() {
         returning = true
-        // Native controls cancel input on detach. A popup must release its field and session as well.
-        if (dropdown != null) retire()
+        // An expanded screen group may own this field or a sibling. Retiring only this
+        // field closes its own session. Closed, same-owner cached fields retain text measurements.
+        if (dropdown != null && (!retainForNextDetach || dropdownOwner?.isExpanded != false)) retire()
+        retainForNextDetach = false
         super.onDetachedFromWindow()
     }
+
+    fun unbind() {
+        retainForNextDetach = false
+        returning = false
+        preference = null
+        dropdownOwner = null
+        dropdownContent = null
+        currentKind = null
+        retire()
+    }
+
     private fun retire() {
         target?.close()
         dropdown?.close()
