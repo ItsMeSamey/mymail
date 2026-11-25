@@ -24,6 +24,7 @@ import kotlin.test.Test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.testing.coroutines.MainDispatcherHelper
 import app.smallthings.email.core.android.testing.mvi.assertThatAndEffectTurbineConsumed
@@ -202,17 +203,23 @@ class SpecialFoldersViewModelTest {
 
     @Test
     fun `should save form data and emit NavigateNext effect when OnNextClicked event received`() = runMviTest {
-        val initialState = State(isManualSetup = true)
         val accountStateRepository = InMemoryAccountStateRepository()
         val testSubject = createTestSubject(
-            initialState = initialState,
             accountStateRepository = accountStateRepository,
+            validateSpecialFolderOptions = { Outcome.Failure(TestValidationError) },
+            getSpecialFolderOptions = {
+                val automatic = listOf(SpecialFolderOption.None(isAutomatic = true))
+                SpecialFolderOptions(automatic, automatic, automatic, automatic, automatic)
+            },
         )
-        val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
+        testSubject.event(Event.LoadSpecialFolderOptions)
+        testScope.advanceUntilIdle()
+        val admitted = testSubject.state.value
+        assertThat(admitted.isManualSetup).isEqualTo(true)
+        assertThat(admitted.isLoading).isEqualTo(false)
+        val turbines = turbinesWithInitialStateCheck(testSubject, admitted)
 
         testSubject.event(Event.OnNextClicked)
-
-        assertThat(turbines.awaitStateItem()).isEqualTo(initialState.copy(isLoading = false))
 
         turbines.assertThatAndEffectTurbineConsumed {
             isEqualTo(Effect.NavigateNext(true))
@@ -285,6 +292,45 @@ class SpecialFoldersViewModelTest {
         turbines.assertThatAndEffectTurbineConsumed {
             isEqualTo(Effect.NavigateNext(false))
         }
+    }
+
+    @Test
+    fun `superseded folder fetch never publishes old account options`() = runMviTest {
+        val replacement = AccountState(emailAddress = "other@example.invalid")
+        val repository = InMemoryAccountStateRepository(AccountState(emailAddress = "first@example.invalid"))
+        val subject = createTestSubject(
+            accountStateRepository = repository,
+            getSpecialFolderOptions = {
+                repository.setState(replacement)
+                SPECIAL_FOLDER_OPTIONS
+            },
+            validateSpecialFolderOptions = { error("Retired options must not be processed") },
+        )
+        subject.event(Event.LoadSpecialFolderOptions)
+        testScope.advanceUntilIdle()
+
+        assertThat(subject.state.value.formState).isEqualTo(FormState())
+        assertThat(subject.state.value.error).isEqualTo(SpecialFoldersContract.Failure.LoadFoldersFailed(null))
+        assertThat(repository.getState()).isEqualTo(replacement)
+    }
+
+    @Test
+    fun `manual next cannot commit previously displayed folders to replacement stage`() = runMviTest {
+        val replacement = AccountState(emailAddress = "other@example.invalid")
+        val repository = InMemoryAccountStateRepository(AccountState(emailAddress = "first@example.invalid"))
+        val subject = createTestSubject(
+            accountStateRepository = repository,
+            validateSpecialFolderOptions = { Outcome.Failure(TestValidationError) },
+        )
+        subject.event(Event.LoadSpecialFolderOptions)
+        testScope.advanceUntilIdle()
+        assertThat(subject.state.value.isManualSetup).isEqualTo(true)
+
+        repository.setState(replacement)
+        subject.event(Event.OnNextClicked)
+
+        assertThat(subject.state.value.error).isEqualTo(SpecialFoldersContract.Failure.LoadFoldersFailed(null))
+        assertThat(repository.getState()).isEqualTo(replacement)
     }
 
     private object TestValidationError : ValidationError
