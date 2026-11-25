@@ -446,6 +446,17 @@ class AttachmentResolverTest : RobolectricTest() {
     }
 
     @Test
+    fun `resolveAttachmentSize ignores malformed out-of-range and negative MIME sizes`() {
+        val part = MimeBodyPart.create(null, "application/octet-stream")
+
+        for (size in listOf("unknown", "9223372036854775808", "-1")) {
+            part.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, "attachment; size=$size")
+
+            assertThat(with(testSubject) { part.resolveAttachmentSize(copiedFile = null) }).isEqualTo(0L)
+        }
+    }
+
+    @Test
     fun `isInline should return true for an inline image with a content id`() {
         // Arrange
         val part = buildPart(disposition = "INLINE; filename=logo.png", contentId = "<logo@example.com>")

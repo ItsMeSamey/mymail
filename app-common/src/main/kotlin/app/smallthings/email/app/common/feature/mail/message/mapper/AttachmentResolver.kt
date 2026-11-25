@@ -61,7 +61,7 @@ internal class AttachmentResolver(
     fun Part.resolveAttachmentSize(copiedFile: File?): Long =
         copiedFile?.length()
             ?: (this as? LocalPart)?.size
-            ?: MimeUtility.getHeaderParameter(disposition, "size")?.toLong()
+            ?: MimeUtility.getHeaderParameter(disposition, "size")?.toLongOrNull()?.takeIf { it >= 0 }
             ?: 0L
 
     /**

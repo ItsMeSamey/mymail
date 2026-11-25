@@ -38,11 +38,7 @@ internal class DomainToLegacyMessageMapper(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     suspend fun map(domain: Message): LegacyMessage = withContext(ioDispatcher) {
-        logger.verbose(TAG) {
-            """$LOG_ID parsing domain message to legacy message.
-                |   domain = $domain
-            """.trimMargin()
-        }
+        logger.verbose(TAG) { "$LOG_ID parsing domain message to legacy message." }
         val message = MimeMessage.create()
         message.apply {
             uid = domain.serverId?.value
