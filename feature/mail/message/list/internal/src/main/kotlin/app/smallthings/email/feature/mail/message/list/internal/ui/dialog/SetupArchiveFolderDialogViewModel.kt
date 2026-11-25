@@ -58,24 +58,21 @@ internal class SetupArchiveFolderDialogViewModel(
             }
 
             is State.EmailCantBeArchived -> {
-                updateState { State.ChooseArchiveFolder(isLoadingFolders = true) }
+                val loading = State.ChooseArchiveFolder(isLoadingFolders = true)
+                updateState { loading }
+
+                fun finishLoading(result: State.ChooseArchiveFolder) {
+                    updateState { current -> if (current === loading) result else current }
+                }
                 viewModelScope.launch {
                     getAccountFolders(accountId = accountId).handle(
                         onSuccess = { folders ->
-                            updateState {
-                                State.ChooseArchiveFolder(
-                                    isLoadingFolders = false,
-                                    folders = folders,
-                                )
-                            }
+                            finishLoading(State.ChooseArchiveFolder(isLoadingFolders = false, folders = folders))
                         },
                         onFailure = { error ->
-                            updateState {
-                                State.ChooseArchiveFolder(
-                                    isLoadingFolders = false,
-                                    errorMessage = error.exception.message,
-                                )
-                            }
+                            finishLoading(
+                                State.ChooseArchiveFolder(isLoadingFolders = false, errorMessage = error.exception.message),
+                            )
                         },
                     )
                 }
