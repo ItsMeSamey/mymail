@@ -1,8 +1,10 @@
 package app.smallthings.email.visual
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -16,6 +18,7 @@ import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -39,28 +42,44 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** One real forward route transition. No duration override, global write or whole-display capture. */
+/** Capture hardware frames from the retained route host at the device's existing animation scales. */
 @RunWith(AndroidJUnit4::class)
 class NativeRouteMotionCaptureTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-    @Test
-    fun captureForwardRouteMotion(): Unit = IsolatedVisualDisplay.runIfRequested {
+    private enum class Passage(val fixture: String, val forward: Boolean) {
+        FORWARD("motion-navigation-forward", true),
+        BACK("motion-navigation-back", false),
+        RAPID_BACK("motion-navigation-rapid-back", false);
+
+        val destination get() = if (forward) OUTGOING else INCOMING
+        val depth get() = if (forward) 2 else 1
+    }
+
+    @Test fun captureForwardRouteMotion() = captureRoute(Passage.FORWARD)
+    @Test fun captureBackRouteMotion() = captureRoute(Passage.BACK)
+    @Test fun captureInterruptedRouteMotion() = captureRoute(Passage.RAPID_BACK)
+
+    private fun captureRoute(passage: Passage): Unit = IsolatedVisualDisplay.runIfRequested {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("visualCapture") == "true")
         check(args.getString("visualFixtureScope") == "synthetic-native-motion")
-        check(args.getString("visualFixture") == "motion-navigation-forward")
-        check(!args.getString("visualSourceRevision").isNullOrBlank())
+        check(args.getString("visualFixture") == passage.fixture)
+        check(args.getString("visualSourceRevision")?.matches(Regex("[0-9a-f]{40}")) == true)
         check(Build.VERSION.SDK_INT >= 29) { "Frame-commit capture requires API29+; no fallback." }
         assertIsolated()
         check(liveActivities().isEmpty()) { "Isolated visual Activity already live." }
         val scales = readScales()
         val expectedScales = when (args.getString("visualMotionSystemScales")) {
             null -> listOf(0.5f, 0.5f, 0.5f)
+            "1/1/1" -> listOf(1f, 1f, 1f)
             "0/0/0.5" -> listOf(0f, 0f, 0.5f)
             else -> error("Unsupported existing system animation scales")
         }
         check(scales == expectedScales) { "Expected existing $expectedScales scales, found $scales." }
+        if (passage != Passage.FORWARD || scales == listOf(1f, 1f, 1f)) {
+            check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        }
         var owner: FragmentActivity? = null
         var navigation: NativeNavigationHost? = null
         var sampler: Sampler? = null
@@ -84,18 +103,22 @@ class NativeRouteMotionCaptureTest {
                     assertSyntheticEditors(activity)
                 }
             }
+            var finishes = 0
+            var outgoingCreations = 0
+            var backDispatches = 0
             val host = capture.onMain {
                 activity.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 activity.getSystemService(AutofillManager::class.java)?.cancel()
                 val registry = NativeRouteRegistry().apply {
                     register(INCOMING) { ServerVisualFixtures.create(activity, "server-incoming") }
                     register(OUTGOING) {
+                        outgoingCreations++
                         ServerVisualFixtures.create(activity, "server-outgoing").also {
                             check(it.alpha == 1f && it.translationX == 0f) { "Outgoing fixture baseline changed." }
                         }
                     }
                 }
-                NativeNavigationHost(activity, registry, activity, INCOMING, onFinish = {}).also {
+                NativeNavigationHost(activity, registry, activity, INCOMING, onFinish = { finishes++ }).also {
                     navigation = it
                     it.isFocusableInTouchMode = true
                     activity.setContentView(it)
@@ -109,17 +132,53 @@ class NativeRouteMotionCaptureTest {
                         ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(activity) == Stage.RESUMED
                 }
             }
+            val incoming = capture.onMain { host.getChildAt(0) }
+            val server = capture.onMain {
+                views(incoming).filterIsInstance<EditText>().single { it.text.toString() == "imap.example.invalid" }.also {
+                    if (!passage.forward) it.setSelection(2, 5)
+                }
+            }
+            lateinit var outgoing: View
+            fun forward() {
+                check(host.currentRoute == INCOMING && host.backStackSize == 1 && host.getChildAt(0) === incoming)
+                host.navigate(OUTGOING)
+                outgoing = host.getChildAt(0)
+                check(!incoming.isAttachedToWindow && host.childCount == 1)
+                host.requestFocus()
+                activity.getSystemService(InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
+            }
+            fun back() {
+                IsolatedVisualDisplay.beforeLocalInput(activity, activity.window.decorView)
+                backDispatches++
+                activity.onBackPressedDispatcher.onBackPressed()
+                val retired = outgoing
+                check(host.getChildAt(0) === incoming && !retired.isAttachedToWindow)
+                check(retired.alpha == 1f && retired.translationX == 0f)
+                host.requestFocus()
+            }
+            if (passage == Passage.BACK) {
+                capture.onMain { forward() }
+                await("Forward route did not settle before Back.") {
+                    capture.onMain {
+                        val route = outgoing
+                        route.isLaidOut && route.alpha == 1f && route.translationX == 0f
+                    }
+                }
+            }
             val observation = capture.onMain {
                 assertOwnWindow(activity)
                 assertSyntheticEditors(activity)
                 expectedWindow = windowConfiguration(activity)
-                Sampler(activity, host, checkNotNull(expectedWindow)).also {
+                Sampler(activity, host, checkNotNull(expectedWindow), passage).also {
                     sampler = it
-                    it.start {
-                        host.navigate(OUTGOING)
-                        host.requestFocus()
-                        activity.getSystemService(InputMethodManager::class.java)
-                            ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
+                    when (passage) {
+                        Passage.FORWARD -> it.start(::forward)
+                        Passage.BACK -> it.start(::back)
+                        Passage.RAPID_BACK -> {
+                            forward()
+                            it.interruptCommittedEntrance(::back)
+                        }
                     }
                 }
             }
@@ -131,19 +190,30 @@ class NativeRouteMotionCaptureTest {
             val trace = capture.onMain {
                 assertOwnWindow(activity)
                 assertSyntheticEditors(activity)
-                check(host.currentRoute == OUTGOING && host.backStackSize == 2 && host.childCount == 1)
-                check(abs(host.getChildAt(0).alpha - 1f) < 0.001f && abs(host.getChildAt(0).translationX) < 0.001f)
-                observation.metadata()
+                val expected = if (passage.forward) outgoing else incoming
+                check(host.currentRoute == passage.destination && host.backStackSize == passage.depth)
+                check(host.childCount == 1 && host.getChildAt(0) === expected && host.hasWindowFocus())
+                check(expected.alpha == 1f && expected.translationX == 0f)
+                check(server.isAttachedToWindow == !passage.forward && server.text.toString() == "imap.example.invalid")
+                if (!passage.forward) {
+                    check(server.selectionStart == 2 && server.selectionEnd == 5) { "Retained editor selection changed after Back." }
+                    check(!outgoing.isAttachedToWindow && outgoing.alpha == 1f && outgoing.translationX == 0f)
+                }
+                val expectedBackDispatches = if (passage.forward) 0 else 1
+                check(finishes == 0 && outgoingCreations == 1 && backDispatches == expectedBackDispatches)
+                observation.metadata().put("backDispatches", backDispatches).put("finishCallbacks", finishes)
+                    .put("outgoingCreations", outgoingCreations).put("retainedIncomingRestored", !passage.forward)
             }
-            val settled = capture.captureActivity(activity, "motion-navigation-settled")
+            val prefix = if (passage.forward) "motion-navigation" else passage.fixture
+            val settled = capture.captureActivity(activity, "$prefix-settled")
             artifacts += settled
             artifacts += File(settled.parentFile, settled.nameWithoutExtension + ".json")
-            val png = File(settled.parentFile, "fork-motion-navigation-transient-${SystemClock.uptimeMillis()}.png")
+            val png = File(settled.parentFile, "fork-$prefix-transient-${SystemClock.uptimeMillis()}.png")
             artifacts += png
             png.outputStream().use { check(transient.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             val settledMetadata = JSONObject(artifacts[1].readText())
             val metadata = JSONObject(settledMetadata.toString())
-                .put("fixture", "motion-navigation-forward")
+                .put("fixture", passage.fixture)
                 .put("status", "captured-unreviewed")
                 .put("captureMethod", "PixelCopy.Window.transient+" + settledMetadata.getString("captureMethod") + ".settled")
                 .put("png", png.name).put("pngSha256", sha256(png))
@@ -151,13 +221,18 @@ class NativeRouteMotionCaptureTest {
                 .put("wholeDisplayCapture", false)
                 .put("animationScalesBefore", JSONArray(scales))
                 .put("animationScalesAfter", JSONArray(readScales()))
+                .put("frameworkAnimatorScale", if (Build.VERSION.SDK_INT >= 33) ValueAnimator.getDurationScale().toDouble() else JSONObject.NULL)
                 .put("motion", trace)
                 .put("transientPng", png.name)
                 .put("transientPngSha256", sha256(png))
                 .put("settledPng", settled.name)
                 .put("settledPngSha256", sha256(settled))
                 .put("settledMetadata", artifacts[1].name)
-                .put("coverage", "One forward actual NativeNavigationHost route; no back/RTL/cancellation/performance claim.")
+                .put("coverage", when (passage) {
+                    Passage.FORWARD -> "Forward retained-host route entrance."
+                    Passage.BACK -> "Back from a settled route to the retained form."
+                    Passage.RAPID_BACK -> "Back during a committed, active forward entrance to the retained form."
+                })
             val json = File(settled.parentFile, png.nameWithoutExtension + ".json")
             artifacts += json
             json.writeText(metadata.toString(2) + "\n")
@@ -199,12 +274,17 @@ class NativeRouteMotionCaptureTest {
         private val owner: FragmentActivity,
         private val host: NativeNavigationHost,
         private val initialWindow: MotionWindowConfiguration,
+        private val passage: Passage,
     ) : AutoCloseable {
         val done = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>()
         var bitmap: Bitmap? = null
             private set
         private val frames = JSONArray()
+        private var interruption: JSONObject? = null
+        private var interruptObserver: ViewTreeObserver? = null
+        private var interruptDraw: ViewTreeObserver.OnPreDrawListener? = null
+        private var interruptCommit: Runnable? = null
         private var requested = false
         private var commitScheduled = false
         private var commitObserver: android.view.ViewTreeObserver? = null
@@ -224,6 +304,56 @@ class NativeRouteMotionCaptureTest {
         private var token: android.os.IBinder? = null
         private val callback = Choreographer.FrameCallback { frame -> sample(frame) }
 
+        // Dispatch Back only after an actual intermediate forward frame commits, while its
+        // view is still moving. The destination sampler starts synchronously with Back.
+        fun interruptCommittedEntrance(back: () -> Unit) {
+            assertBoundWindow()
+            val decor = owner.window.decorView
+            val outgoing = host.getChildAt(0)
+            val forwardSign = if (host.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
+            val observer = decor.viewTreeObserver
+            check(observer.isAlive && decor.isHardwareAccelerated && host.currentRoute == OUTGOING)
+            interruptObserver = observer
+            val draw = object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (stopped) return true
+                    val alpha = outgoing.alpha
+                    val x = outgoing.translationX
+                    if (outgoing.isLaidOut && alpha > 0f && alpha < .85f && x * forwardSign > 0f) {
+                        observer.removeOnPreDrawListener(this)
+                        interruptDraw = null
+                        val commit = Runnable {
+                            val committedAt = SystemClock.elapsedRealtimeNanos()
+                            decor.post {
+                                if (!stopped) {
+                                    try {
+                                        assertBoundWindow()
+                                        check(outgoing === host.getChildAt(0) && outgoing.isAttachedToWindow &&
+                                            host.currentRoute == OUTGOING && host.backStackSize == 2)
+                                        check(outgoing.alpha > 0f && outgoing.alpha < 1f && outgoing.translationX * forwardSign > 0f) {
+                                            "Forward route settled before the interruption."
+                                        }
+                                        interruption = JSONObject().put("committedAlpha", alpha.toDouble())
+                                            .put("committedTranslationXPx", x.toDouble())
+                                            .put("commitNanos", committedAt)
+                                            .put("alphaAtBack", outgoing.alpha.toDouble())
+                                            .put("translationXAtBackPx", outgoing.translationX.toDouble())
+                                        start(back)
+                                    } catch (error: Throwable) { fail(error) }
+                                }
+                            }
+                        }
+                        interruptCommit = commit
+                        observer.registerFrameCommitCallback(commit)
+                    }
+                    return true
+                }
+            }
+            interruptDraw = draw
+            observer.addOnPreDrawListener(draw)
+            decor.invalidate()
+        }
+
         fun start(navigate: () -> Unit) {
             assertBoundWindow()
             check(owner.window.decorView.isHardwareAccelerated) { "Frame-commit capture needs hardware rendering." }
@@ -231,7 +361,10 @@ class NativeRouteMotionCaptureTest {
             started = SystemClock.elapsedRealtimeNanos()
             navigate()
             routeView = host.getChildAt(0)
-            check(routeView!!.alpha < 1f && routeView!!.translationX != 0f) { "Actual route motion did not start." }
+            val route = checkNotNull(routeView)
+            val forwardSign = if (host.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
+            val sign = if (passage.forward) forwardSign else -forwardSign
+            check(route.alpha < 1f && route.translationX * sign > 0f) { "Route motion did not start in its expected direction." }
             Choreographer.getInstance().postFrameCallback(callback)
         }
 
@@ -241,8 +374,7 @@ class NativeRouteMotionCaptureTest {
                 assertBoundWindow()
                 check(owner.window.decorView.windowToken == token)
                 val route = checkNotNull(routeView)
-                check(host.isAttachedToWindow && route.isAttachedToWindow &&
-                    host.currentRoute == OUTGOING && host.backStackSize == 2 && host.getChildAt(0) === route)
+                assertDestination(route)
                 check(!commitScheduled || commitObserver?.isAlive == true) { "Frame-commit observer died." }
                 val elapsed = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
                 check(elapsed < 2500 && frames.length() < 240) { "Motion did not settle within bounded observation." }
@@ -277,9 +409,7 @@ class NativeRouteMotionCaptureTest {
                         try {
                             assertBoundWindow()
                             check(observer.isAlive && decor.windowToken == token)
-                            check(host.isAttachedToWindow && route.isAttachedToWindow &&
-                                host.currentRoute == OUTGOING && host.backStackSize == 2 &&
-                                host.getChildAt(0) === route)
+                            assertDestination(route)
                             check(route.alpha > 0f && route.alpha < 0.85f) {
                                 "Committed frame arrived too late for a proven transient copy."
                             }
@@ -307,9 +437,8 @@ class NativeRouteMotionCaptureTest {
                 try {
                     check(status == PixelCopy.SUCCESS) { "Exact transient Window copy failed." }
                     assertBoundWindow()
-                    check(owner.window.decorView.windowToken == token && host.isAttachedToWindow &&
-                        route.isAttachedToWindow && host.getChildAt(0) === route && host.backStackSize == 2 &&
-                        host.currentRoute == OUTGOING)
+                    check(owner.window.decorView.windowToken == token)
+                    assertDestination(route)
                     assertSyntheticEditors(owner)
                     callbackAlpha = route.alpha
                     check(callbackAlpha > 0f && callbackAlpha < 1f) {
@@ -333,7 +462,8 @@ class NativeRouteMotionCaptureTest {
                 .put("localeTags", initialWindow.localeTags).put("uiMode", initialWindow.uiMode)
                 .put("orientation", initialWindow.orientation).put("rotation", initialWindow.rotation)
                 .put("timeZoneId", initialWindow.timeZoneId).put("themeManagerAppTheme", initialWindow.themeManagerAppTheme))
-            .put("fromRoute", INCOMING).put("toRoute", OUTGOING)
+            .put("fromRoute", if (passage.forward) INCOMING else OUTGOING).put("toRoute", passage.destination)
+            .put("interruptedForward", interruption ?: JSONObject.NULL)
             .put("baselineAlpha", 1.0).put("baselineTranslationXPx", 0.0)
             .put("bufferGate", "hardware-decor-frame-commit-before-PixelCopy")
             .put("eligibleFrameNanos", eligibleFrameNanos)
@@ -343,6 +473,11 @@ class NativeRouteMotionCaptureTest {
             .put("transientCallbackAlpha", callbackAlpha.toDouble())
             .put("settledFrameCount", settledFrames)
             .put("frames", frames)
+
+        private fun assertDestination(route: View) {
+            check(host.isAttachedToWindow && host.childCount == 1 && route.isAttachedToWindow &&
+                host.currentRoute == passage.destination && host.backStackSize == passage.depth && host.getChildAt(0) === route)
+        }
 
         private fun assertBoundWindow() {
             assertOwnWindow(owner)
@@ -358,6 +493,10 @@ class NativeRouteMotionCaptureTest {
 
         override fun close() {
             stopped = true
+            interruptObserver?.takeIf { it.isAlive }?.let { observer ->
+                interruptDraw?.let { observer.removeOnPreDrawListener(it) }
+                interruptCommit?.let { observer.unregisterFrameCommitCallback(it) }
+            }
             commitObserver?.takeIf { it.isAlive }?.let { observer ->
                 commitCallback?.let { observer.unregisterFrameCommitCallback(it) }
             }
@@ -422,10 +561,7 @@ class NativeRouteMotionCaptureTest {
         }) { "Unexpected own-window editor content; no artifact may be retained." }
     }
 
-    private fun readScales(): List<Float> = listOf(
-        Settings.Global.WINDOW_ANIMATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE,
-        Settings.Global.ANIMATOR_DURATION_SCALE,
-    ).map { Settings.Global.getFloat(instrumentation.targetContext.contentResolver, it) }
+    private fun readScales() = readMotionScales(instrumentation.targetContext)
 
     private fun liveActivities(): List<Activity> = onMain {
         val monitor = ActivityLifecycleMonitorRegistry.getInstance()
@@ -459,5 +595,20 @@ class NativeRouteMotionCaptureTest {
     private companion object {
         const val INCOMING = "visual/motion/incoming"
         const val OUTGOING = "visual/motion/outgoing"
+    }
+}
+
+internal fun readMotionScales(context: Context): List<Float> = listOf(
+    Settings.Global.WINDOW_ANIMATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE,
+    Settings.Global.ANIMATOR_DURATION_SCALE,
+).map { key ->
+    val stored = Settings.Global.getString(context.contentResolver, key)
+    if (stored == null) 1f else checkNotNull(stored.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f }) {
+        "Invalid stored animation scale for $key"
+    }
+}.also { scales ->
+    check(ValueAnimator.areAnimatorsEnabled()) { "Framework animators are disabled." }
+    if (Build.VERSION.SDK_INT >= 33) {
+        check(ValueAnimator.getDurationScale() == scales.last()) { "Framework animator scale differs from system setting." }
     }
 }
