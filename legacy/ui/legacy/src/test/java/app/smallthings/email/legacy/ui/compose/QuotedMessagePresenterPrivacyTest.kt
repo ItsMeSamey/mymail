@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.compose
 
 import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.FakeLegacyAccount
@@ -11,8 +12,14 @@ import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
+import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.message.IdentityField
+import app.smallthings.email.legacy.message.MessageBuilder
+import app.smallthings.email.legacy.message.html.HtmlConverter
+import app.smallthings.email.legacy.message.quote.HtmlQuoteCreator
+import app.smallthings.email.legacy.message.quote.InsertableHtmlContent
 import app.smallthings.email.legacy.message.quote.QuoteDateFormatter
 import app.smallthings.email.legacy.message.quote.TextQuoteCreator
 import java.time.ZonedDateTime
@@ -27,11 +34,14 @@ import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
+import org.mockito.Answers
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.annotation.Config
 
@@ -110,6 +120,124 @@ class QuotedMessagePresenterPrivacyTest : LegacyMailRobolectricTest() {
         presenter.onSwitchAccount(account(hidden = true))
 
         assertEquals(edited, quotedText)
+    }
+
+    @Test
+    fun restoringBottomPostedHtmlReplyKeepsOriginalQuoteAndUsesItsHeader() {
+        val source = source(html = true)
+        val original = "<p>Original &#x2603;</p><blockquote>Nested thread</blockquote>"
+        val historical = HtmlQuoteCreator.quoteOriginalHtmlMessage(source.message, original, QuoteStyle.PREFIX, false)
+        val quote = historical.quotedContent
+        val top = historical.insertionPoint
+        val bottom = historical.footerInsertionPoint
+        val authored = "Café & reply"
+        val authoredHtml = HtmlConverter.textToHtmlFragment(authored)
+        historical.setInsertionLocation(InsertableHtmlContent.InsertionLocation.AFTER_QUOTE)
+        historical.setUserContent(authoredHtml)
+        val part = MimeBodyPart.create(TextBody(historical.toString()), "text/html")
+        val draft = MessageViewInfo(source.message, false, part, "Draft", false,
+            null, null, emptyList(), null, null, null, emptyList(), null)
+        val presenter = QuotedMessagePresenter(composer, view, account(false, true).copy(isReplyAfterQuote = true))
+
+        presenter.processDraftMessage(draft, mapOf(
+            IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.QUOTE_STYLE to "PREFIX",
+            IdentityField.QUOTED_TEXT_MODE to "SHOW", IdentityField.OFFSET to bottom.toString(),
+            IdentityField.FOOTER_OFFSET to bottom.toString(), IdentityField.LENGTH to authoredHtml.length.toString(),
+            IdentityField.CURSOR_POSITION to "3",
+        ))
+
+        verify(view).setMessageContentCharacters(authored)
+        verify(view).setMessageContentCursorPosition(3)
+        assertEquals(quote, quotedHtml)
+        val builder = mock<MessageBuilder>(defaultAnswer = Answers.RETURNS_SELF)
+        assertTrue(presenter.builderSetProperties(builder))
+        val captured = argumentCaptor<InsertableHtmlContent>()
+        verify(builder).setQuotedHtmlContent(captured.capture())
+        verify(builder).setReplyAfterQuote(false)
+        val restored = captured.firstValue
+        assertEquals(bottom, restored.footerInsertionPoint)
+        restored.setUserContent(authoredHtml)
+        assertEquals(quote.substring(0, top) + authoredHtml + quote.substring(top), restored.toString())
+    }
+
+    @Test
+    fun unrelatedMarkupWithTheSameFooterDoesNotMoveTheReply() {
+        val prefix = "<html><body><div class=\"gmail_quote\">Original</div><!-- "
+        val footer = "</blockquote></div>"
+        val tail = " --></body></html>"
+        val point = prefix.length + footer.length
+        val authored = HtmlConverter.textToHtmlFragment("Saved")
+        val part = MimeBodyPart.create(TextBody(prefix + footer + authored + tail), "text/html")
+        val draft = MessageViewInfo(mock(), false, part, "Draft", false,
+            null, null, emptyList(), null, null, null, emptyList(), null)
+        val presenter = QuotedMessagePresenter(composer, view, account(false, true))
+        presenter.processDraftMessage(draft, mapOf(
+            IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.QUOTE_STYLE to "PREFIX",
+            IdentityField.OFFSET to point.toString(), IdentityField.FOOTER_OFFSET to point.toString(),
+            IdentityField.LENGTH to authored.length.toString(),
+        ))
+
+        val builder = mock<MessageBuilder>(defaultAnswer = Answers.RETURNS_SELF)
+        assertTrue(presenter.builderSetProperties(builder))
+        val captured = argumentCaptor<InsertableHtmlContent>()
+        verify(builder).setQuotedHtmlContent(captured.capture())
+        assertEquals(point, captured.firstValue.insertionPoint)
+        assertEquals(prefix + footer + tail, captured.firstValue.quotedContent)
+    }
+
+    @Test
+    fun blankReplyRetainsItsEntirePlainQuoteInBothDraftPlacements() {
+        val plainQuote = "> Original text"
+        val html = "<p>Original text</p>"
+        for (below in listOf(true, false)) {
+            quotedText = ""
+            val plain = if (below) "$plainQuote\r\n" else "\r\n\r\n$plainQuote"
+            val alternative = MimeMultipart("multipart/alternative", "fixture").apply {
+                addBodyPart(MimeBodyPart.create(TextBody(plain), "text/plain"))
+                addBodyPart(MimeBodyPart.create(TextBody(html), "text/html"))
+            }
+            val draft = MessageViewInfo(mock(), false, MimeBodyPart.create(alternative), "Draft", false,
+                null, null, emptyList(), null, null, null, emptyList(), null)
+            val presenter = QuotedMessagePresenter(composer, view, account(false, true))
+            presenter.processDraftMessage(draft, mapOf(
+                IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.LENGTH to "0", IdentityField.OFFSET to "0",
+                IdentityField.PLAIN_LENGTH to "0", IdentityField.PLAIN_OFFSET to if (below) plain.length.toString() else "0",
+            ))
+            assertEquals(plainQuote, quotedText)
+            assertEquals(html, quotedHtml)
+        }
+    }
+
+    @Test
+    fun unusableSignedOrOverflowingHtmlRangesFailBeforePublishingAnEmptyReply() {
+        val draft = source(html = true)
+        for (range in listOf("-1" to "1", "2" to "-1", "2147483647" to "1")) {
+            val presenter = QuotedMessagePresenter(composer, view, account(false, true))
+            try {
+                presenter.processDraftMessage(draft, mapOf(
+                    IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.OFFSET to range.first,
+                    IdentityField.LENGTH to range.second,
+                ))
+                throw AssertionError("Unusable draft range was accepted")
+            } catch (_: MessagingException) {
+                assertEquals("", quotedHtml)
+            }
+        }
+    }
+
+    @Test(expected = MessagingException::class)
+    fun plainTextDraftRequiresItsAuthoredMimePart() {
+        QuotedMessagePresenter(composer, view, account(false))
+            .processDraftMessage(source(html = true), mapOf(IdentityField.MESSAGE_FORMAT to "TEXT"))
+    }
+
+    @Test(expected = MessagingException::class)
+    fun unreadableHtmlDraftUsesTheInitialDraftLoadFailurePath() {
+        val part = MimeBodyPart().apply { setHeader("Content-Type", "text/html") }
+        val draft = MessageViewInfo(mock(), false, part, "Draft", false,
+            null, null, emptyList(), null, null, null, emptyList(), null)
+        QuotedMessagePresenter(composer, view, account(false, true))
+            .processDraftMessage(draft, mapOf(IdentityField.MESSAGE_FORMAT to "HTML"))
     }
 
     private fun account(hidden: Boolean, html: Boolean = false) =
