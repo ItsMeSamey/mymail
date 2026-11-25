@@ -93,7 +93,6 @@ import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
-import app.smallthings.email.feature.mail.message.export.MessageExporter
 import app.smallthings.email.feature.mail.message.export.MessageFileNameSuggester
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import app.smallthings.email.feature.mail.message.reader.api.strategy.ReplyActionStrategy
@@ -162,7 +161,7 @@ class MessageViewFragment :
     private var mMessageViewInfo: MessageViewInfo? = null
     private var preferredUnsubscribeUri: UnsubscribeUri? = null
 
-    private val messageExporter: MessageExporter by inject()
+    private val confirmedMessageExport: ConfirmedMessageExport by inject()
 
     private val fileNameSuggester: MessageFileNameSuggester by inject()
 
@@ -933,13 +932,14 @@ class MessageViewFragment :
     }
 
     private fun exportEmlTo(destination: Uri) {
-        viewLifecycleOwner.lifecycleScope.launch {
-            val result = messageExporter.export(
-                sourceUri = RawMessageProvider.getRawMessageUri(messageReference).toKmpUri(),
-                destinationUri = destination.toKmpUri(),
-            )
-            if (result.isFailure) showDocumentSaveFailure()
-        }
+        val context = requireContext().applicationContext
+        confirmedMessageExport.start(
+            source = RawMessageProvider.getRawMessageUri(messageReference).toKmpUri(),
+            destination = destination.toKmpUri(),
+            onFailure = {
+                Toast.makeText(context, R.string.message_view_status_attachment_not_saved, Toast.LENGTH_LONG).show()
+            },
+        )
     }
 
     private fun showDocumentSaveFailure() {
