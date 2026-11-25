@@ -3,6 +3,7 @@ package app.smallthings.email.feature.account.settings.impl.ui.general
 import android.net.Uri
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isNull
 import com.eygraber.uri.toKmpUri
 import kotlin.test.Test
@@ -71,7 +72,7 @@ internal class AvatarEditorSessionTest {
         assertThat(editor.beginImageSelection(draft)).isEqualTo(true)
         editor.finishImageSelection(picked)
 
-        editor.commitImage(draft) { complete ->
+        editor.commit(draft) { complete ->
             assertThat(draft.saving).isEqualTo(true)
             complete(false)
         }
@@ -81,8 +82,31 @@ internal class AvatarEditorSessionTest {
         assertThat(draft.error).isEqualTo(AvatarImageError.SAVE_FAILED)
         assertThat(draft.selectedImage).isEqualTo(picked)
 
-        editor.commitImage(draft) { complete -> complete(true) }
+        editor.commit(draft) { complete -> complete(true) }
 
+        assertThat(editor.draft).isNull()
+    }
+
+    @Test
+    fun `failed color save keeps draft for retry and only confirmed success retires it`() {
+        val editor = AvatarEditorSession()
+        val avatar = Avatar.Icon(AccountIdFactory.create(), "star")
+        val draft = AvatarEditorDraft.Color(avatar, color = 1).apply { selected = 2 }
+        editor.draft = draft
+        var complete: ((Boolean) -> Unit)? = null
+
+        editor.commit(draft) { complete = it }
+        editor.commit(draft) { error("Duplicate save while commit pending") }
+
+        assertThat(draft.saving).isTrue()
+        assertThat(editor.draft).isEqualTo(draft)
+        checkNotNull(complete)(false)
+        assertThat(draft.saving).isFalse()
+        assertThat(draft.saveFailed).isTrue()
+        assertThat(draft.selected).isEqualTo(2)
+        assertThat(editor.draft).isEqualTo(draft)
+
+        editor.commit(draft) { callback -> callback(true) }
         assertThat(editor.draft).isNull()
     }
 

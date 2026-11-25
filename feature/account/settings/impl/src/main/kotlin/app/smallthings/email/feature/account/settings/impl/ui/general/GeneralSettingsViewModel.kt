@@ -46,7 +46,16 @@ internal class GeneralSettingsViewModel(
         }
     }
 
-    fun saveAvatarImage(uri: Uri, onComplete: (Boolean) -> Unit = {}) {
+    fun saveAvatarEditorChange(event: Event, onComplete: (Boolean) -> Unit) {
+        when (event) {
+            is Event.OnColorChange -> updateSetting(UpdateGeneralSettingCommand.UpdateColor(event.color), onComplete)
+            is Event.OnAvatarChange -> updateSetting(UpdateGeneralSettingCommand.UpdateAvatar(event.avatar), onComplete)
+            is Event.OnAvatarImagePicked -> saveAvatarImage(event.uri, onComplete)
+            else -> error("Unsupported avatar editor action")
+        }
+    }
+
+    private fun saveAvatarImage(uri: Uri, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             updateAvatarImage(accountId, uri).handle(
                 onSuccess = { onComplete(true) },
@@ -89,9 +98,15 @@ internal class GeneralSettingsViewModel(
             }.launchIn(viewModelScope)
     }
 
-    private fun updateSetting(command: UpdateGeneralSettingCommand) {
+    private fun updateSetting(command: UpdateGeneralSettingCommand, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            updateGeneralSettings(accountId, command)
+            updateGeneralSettings(accountId, command).handle(
+                onSuccess = { onComplete(true) },
+                onFailure = {
+                    handleError(it)
+                    onComplete(false)
+                },
+            )
         }
     }
 

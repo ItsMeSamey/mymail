@@ -1,7 +1,7 @@
 package app.smallthings.email.feature.account.settings.impl.domain.usecase
 
 import com.eygraber.uri.toKmpUri
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.sync.withLock
 import net.thunderbird.components.core.outcome.Outcome
@@ -40,10 +40,10 @@ internal class UpdateGeneralSettings(
             try {
                 val current = repository.getById(accountId).firstOrNull()?.avatar as? Avatar.Image
                 avatarImageRepository.deleteUnused(accountId, current?.uri?.toKmpUri())
-            } catch (_: IOException) {
-                // A cleanup failure must not undo a successfully saved profile.
-            } catch (_: SecurityException) {
-                // Retry obsolete-file cleanup on the next avatar change or account removal.
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The profile is already committed. Retry obsolete-file cleanup on a later change or removal.
             }
         }
         result
@@ -53,11 +53,17 @@ internal class UpdateGeneralSettings(
         accountId: AccountId,
         update: AccountProfile.() -> AccountProfile,
     ): Outcome<Unit, AccountSettingError> {
-        val accountProfile = repository.getById(accountId).firstOrNull()
-            ?: return Outcome.failure(
-                AccountSettingError.NotFound(message = "Account profile not found for accountId: $accountId"),
-            )
-        repository.update(update(accountProfile))
-        return Outcome.success(Unit)
+        return try {
+            val accountProfile = repository.getById(accountId).firstOrNull()
+                ?: return Outcome.failure(
+                    AccountSettingError.NotFound(message = "Account profile not found for accountId: $accountId"),
+                )
+            repository.update(update(accountProfile))
+            Outcome.success(Unit)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Outcome.failure(AccountSettingError.StorageError("Failed to save account profile"), cause = error)
+        }
     }
 }

@@ -96,13 +96,8 @@ internal class DefaultAccountAvatarEditor(
                 onChooseImage = ::launchImagePicker,
                 onSave = { event ->
                     if (isActive() && session.draft === draft && viewModel.state.value.avatar?.accountId == accountId) {
-                        if (draft is AvatarEditorDraft.Image && event is Event.OnAvatarImagePicked) {
-                            session.commitImage(draft) { complete -> viewModel.saveAvatarImage(event.uri, complete) }
-                            sheet?.bindDraft()
-                        } else {
-                            viewModel.event(event)
-                            dismiss()
-                        }
+                        session.commit(draft) { complete -> viewModel.saveAvatarEditorChange(event, complete) }
+                        sheet?.bindDraft()
                     }
                 },
                 onCancel = {
@@ -145,7 +140,7 @@ internal class DefaultAccountAvatarEditor(
                         }
                     }
                     launch {
-                        session.imageCommitRevision.collect {
+                        session.saveRevision.collect {
                             if (session.draft == null) {
                                 sheet?.close()
                                 sheet = null
@@ -198,7 +193,7 @@ internal class AvatarEditorSession : ViewModel() {
     var draft: AvatarEditorDraft? = null
     private var imageRequester: AvatarEditorDraft.Image? = null
     private val commitRevision = MutableStateFlow(0)
-    val imageCommitRevision = commitRevision.asStateFlow()
+    val saveRevision = commitRevision.asStateFlow()
 
     fun beginImageSelection(requester: AvatarEditorDraft.Image): Boolean {
         if (requester !== draft || requester.saving || imageRequester != null) return false
@@ -221,10 +216,11 @@ internal class AvatarEditorSession : ViewModel() {
         }
     }
 
-    fun commitImage(requester: AvatarEditorDraft.Image, save: ((Boolean) -> Unit) -> Unit) {
+    fun commit(requester: AvatarEditorDraft, save: ((Boolean) -> Unit) -> Unit) {
         if (requester !== draft || requester.saving) return
         requester.saving = true
-        requester.error = null
+        requester.saveFailed = false
+        if (requester is AvatarEditorDraft.Image) requester.error = null
         save { saved ->
             requester.saving = false
             if (requester === draft) {
@@ -232,7 +228,8 @@ internal class AvatarEditorSession : ViewModel() {
                     requested = null
                     draft = null
                 } else {
-                    requester.error = AvatarImageError.SAVE_FAILED
+                    requester.saveFailed = true
+                    if (requester is AvatarEditorDraft.Image) requester.error = AvatarImageError.SAVE_FAILED
                 }
                 commitRevision.value++
             }
@@ -243,6 +240,9 @@ internal class AvatarEditorSession : ViewModel() {
 internal enum class AvatarImageError { PICKER_UNAVAILABLE, SAVE_FAILED }
 
 internal sealed class AvatarEditorDraft(val avatar: Avatar, val color: Int) {
+    var saving = false
+    var saveFailed = false
+
     class Color(avatar: Avatar, color: Int) : AvatarEditorDraft(avatar, color) {
         var selected: Int = color
     }
@@ -257,7 +257,6 @@ internal sealed class AvatarEditorDraft(val avatar: Avatar, val color: Int) {
     class Image(avatar: Avatar, color: Int) : AvatarEditorDraft(avatar, color) {
         var selectedImage: Uri? = null
         var awaitingImage = false
-        var saving = false
         var error: AvatarImageError? = null
     }
 
