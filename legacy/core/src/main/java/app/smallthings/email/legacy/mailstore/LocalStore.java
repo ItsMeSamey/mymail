@@ -56,7 +56,6 @@ import org.apache.commons.io.IOUtils;
 import org.apache.james.mime4j.codec.Base64InputStream;
 import org.apache.james.mime4j.codec.QuotedPrintableInputStream;
 import org.apache.james.mime4j.util.MimeUtil;
-import org.openintents.openpgp.util.OpenPgpApi.OpenPgpDataSource;
 import app.smallthings.email.legacy.logging.Log;
 
 /**
@@ -464,17 +463,7 @@ public class LocalStore {
         });
     }
 
-    @Nullable
-    public OpenPgpDataSource getAttachmentDataSource(final String partId) throws MessagingException {
-        return new OpenPgpDataSource() {
-            @Override
-            public void writeTo(OutputStream os) throws IOException {
-                writeAttachmentDataToOutputStream(partId, os);
-            }
-        };
-    }
-
-    private void writeAttachmentDataToOutputStream(final String partId, final OutputStream outputStream)
+    public void writeAttachmentDataToOutputStream(final String partId, final OutputStream outputStream)
             throws IOException {
         try {
             database.execute(false, new DbCallback<Void>() {
@@ -502,15 +491,17 @@ public class LocalStore {
 
     private void writeCursorPartsToOutputStream(SQLiteDatabase db, Cursor cursor, OutputStream outputStream)
             throws IOException, MessagingException {
-        while (cursor.moveToNext()) {
-            String partId = cursor.getString(ATTACH_PART_ID_INDEX);
-            int location = cursor.getInt(ATTACH_LOCATION_INDEX);
-
-            if (location == DataLocation.IN_DATABASE || location == DataLocation.ON_DISK) {
-                writeSimplePartToOutputStream(partId, cursor, outputStream);
-            } else if (location == DataLocation.CHILD_PART_CONTAINS_DATA) {
-                writeRawBodyToStream(cursor, db, outputStream);
-            }
+        if (!cursor.moveToFirst()) {
+            throw new FileNotFoundException("Attachment part is unavailable");
+        }
+        String partId = cursor.getString(ATTACH_PART_ID_INDEX);
+        int location = cursor.getInt(ATTACH_LOCATION_INDEX);
+        if (location == DataLocation.IN_DATABASE || location == DataLocation.ON_DISK) {
+            writeSimplePartToOutputStream(partId, cursor, outputStream);
+        } else if (location == DataLocation.CHILD_PART_CONTAINS_DATA) {
+            writeRawBodyToStream(cursor, db, outputStream);
+        } else {
+            throw new FileNotFoundException("Attachment body is unavailable");
         }
     }
 
@@ -633,6 +624,7 @@ public class LocalStore {
         switch (location) {
             case DataLocation.IN_DATABASE: {
                 byte[] data = cursor.getBlob(ATTACH_DATA_INDEX);
+                if (data == null) throw new FileNotFoundException("Attachment body is unavailable");
                 return new ByteArrayInputStream(data);
             }
             case DataLocation.ON_DISK: {
