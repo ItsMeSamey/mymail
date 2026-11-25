@@ -9,12 +9,16 @@ import app.smallthings.email.legacy.mail.ServerSettings
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.logging.testing.TestLogger
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.testing.coroutines.MainDispatcherHelper
@@ -27,11 +31,16 @@ import app.smallthings.email.core.android.account.LegacyAccountRepository
 import app.smallthings.email.core.ui.setting.SettingValue.Select.SelectOption
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.settings.featureAccountSettingsModule
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateFetchingMailSettings
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import app.smallthings.email.core.common.resources.StringsResourceManager
+import org.koin.core.parameter.parametersOf
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class FetchingMailSettingsViewModelTest {
@@ -161,6 +170,62 @@ internal class FetchingMailSettingsViewModelTest {
         initialState = initialState,
         fetchingMailSettingsOptionsMapper = fetchingMailSettingsOptionsMapper,
     )
+
+    @Test
+    fun `live fetching route resolves its scheduler only after saving and retries a failed resolution`() = runTest {
+        val accountId = AccountIdFactory.create()
+        var saved = dummyLegacyAccount(accountId)
+        var writes = 0
+        val resolvedIntervals = mutableListOf<Int>()
+        val reconciledIntervals = mutableListOf<Int>()
+        val repository = object : LegacyAccountRepository {
+            override fun observeById(accountId: AccountId): Flow<LegacyAccount?> = flowOf(saved)
+            override suspend fun update(
+                accountId: AccountId,
+                transform: (LegacyAccount) -> LegacyAccount,
+            ): LegacyAccount {
+                writes++
+                saved = transform(saved)
+                return saved
+            }
+        }
+        val dependencies = module {
+            single<LegacyAccountRepository> { repository }
+            single<Logger> { TestLogger() }
+            single<StringsResourceManager> { this@FetchingMailSettingsViewModelTest.resources }
+            factory<AccountSettingsDomainContract.UseCase.GetAccountName> {
+                AccountSettingsDomainContract.UseCase.GetAccountName { flowOf(Outcome.success("Demo")) }
+            }
+            factory<AccountMailSyncScheduler> {
+                resolvedIntervals += saved.automaticCheckIntervalMinutes
+                if (writes == 1 && resolvedIntervals.size == 1) error("Synthetic scheduler lookup failure")
+                AccountMailSyncScheduler { account -> reconciledIntervals += account.automaticCheckIntervalMinutes }
+            }
+        }
+        val app = koinApplication { modules(featureAccountSettingsModule, dependencies) }
+        val model = app.koin.get<FetchingMailSettingsViewModel> { parametersOf(accountId) }
+        try {
+            model.state.first { it.folderPollFrequency.id == "720" }
+            model.event(FetchingMailSettingsContract.Event.OnRetryPollScheduling)
+            advanceUntilIdle()
+            assertThat(resolvedIntervals).isEmpty()
+            assertThat(writes).isEqualTo(0)
+
+            model.event(FetchingMailSettingsContract.Event.OnFolderPollFrequencyChange(SelectOption("30") { "" }))
+            model.state.first { it.pendingPollFrequency == 30 }
+            assertThat(resolvedIntervals).isEqualTo(listOf(30))
+            assertThat(reconciledIntervals).isEmpty()
+
+            model.event(FetchingMailSettingsContract.Event.OnRetryPollScheduling)
+            model.state.first { it.pendingPollFrequency == null }
+            assertThat(resolvedIntervals).isEqualTo(listOf(30, 30))
+            assertThat(reconciledIntervals).isEqualTo(listOf(30))
+            assertThat(writes).isEqualTo(1)
+        } finally {
+            model.viewModelScope.cancel()
+            app.close()
+        }
+    }
 
     @Test
     fun `reopened screen shows the saved frequency and can retry scheduling without saving again`() = runTest {
