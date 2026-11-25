@@ -38,10 +38,6 @@ constructor(
 
     var receivedActivityResultJustNow = false
 
-    fun setNotificationSound(sound: Uri?) {
-        persistRingtone(sound)
-    }
-
     fun onPreferenceClick(fragment: Fragment, preference: Preference) {
         launchRingtonePicker(fragment, getPersistedRingtone())
     }

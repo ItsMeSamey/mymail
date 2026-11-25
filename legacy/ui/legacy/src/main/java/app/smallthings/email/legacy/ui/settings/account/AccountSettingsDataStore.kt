@@ -17,6 +17,7 @@ import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.notification.NotificationLight
+import app.smallthings.email.feature.notification.NotificationSettings
 import app.smallthings.email.feature.notification.NotificationVibration
 
 private const val TAG = "AccountSettingsDataStore"
@@ -44,6 +45,23 @@ class AccountSettingsDataStore(
      */
     private val pendingUpdates = ConcurrentLinkedQueue<PendingUpdate>()
     private val saveLock = Any()
+    private var channelSnapshot: ChannelSnapshot? = null
+    @Volatile private var isApplyingChannelChanges = false
+
+    /** Android owns the current channel. Rebind without turning an OS read into an app edit. */
+    fun bindNotificationChannel(account: LegacyAccount, settings: NotificationSettings?): NotificationSettings {
+        if (account.id != accountId || isApplyingChannelChanges ||
+            pendingUpdates.any { it.followUpAction == FollowUpAction.RECREATE_NOTIFICATION_CHANNEL }
+        ) {
+            return this.account.notificationSettings
+        }
+        channelSnapshot = settings?.let { ChannelSnapshot(
+            account.messagesNotificationChannelVersion, account.notificationSettings, it,
+        ) }
+        val effective = settings ?: account.notificationSettings
+        this.account = this.account.copy(notificationSettings = effective)
+        return effective
+    }
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean {
         return when (key) {
@@ -166,7 +184,7 @@ class AccountSettingsDataStore(
             "trash_folder" -> loadSpecialFolder(account.trashFolderId, account.trashFolderSelection)
             "account_combined_vibration" -> getCombinedVibrationValue()
             "account_remote_search_num_results" -> account.remoteSearchNumResults.toString()
-            "account_ringtone" -> account.notificationSettings.ringtone
+            "account_ringtone" -> account.notificationSettings.ringtone.takeIf { account.notificationSettings.isRingEnabled }
             "notification_light" -> account.notificationSettings.light.name
             else -> defValue
         }
@@ -238,30 +256,30 @@ class AccountSettingsDataStore(
     }
 
     private fun setNotificationSound(value: String) {
+        val ringtone = value.takeIf { it.isNotEmpty() }
         val notificationSettings = account.notificationSettings
-        if (!notificationSettings.isRingEnabled || notificationSettings.ringtone != value) {
-            updateValue {
-                it.copy(
-                    notificationSettings = it.notificationSettings.copy(
-                        isRingEnabled = true,
-                        ringtone = value,
-                    ),
-                )
-            }
-            requestFollowUpAction(FollowUpAction.RECREATE_NOTIFICATION_CHANNEL)
+        if (notificationSettings.isRingEnabled != (ringtone != null) || notificationSettings.ringtone != ringtone) {
+            updateNotificationValue { it.copy(isRingEnabled = ringtone != null, ringtone = ringtone) }
         }
     }
 
     private fun setNotificationLight(value: String) {
         val light = NotificationLight.valueOf(value)
         if (light != account.notificationSettings.light) {
-            updateValue {
-                it.copy(
-                    notificationSettings = it.notificationSettings.copy(light = light),
-                )
-            }
-            requestFollowUpAction(FollowUpAction.RECREATE_NOTIFICATION_CHANNEL)
+            updateNotificationValue { it.copy(light = light) }
         }
+    }
+
+    private fun updateNotificationValue(update: (NotificationSettings) -> NotificationSettings) {
+        val snapshot = channelSnapshot
+        updateValue { current ->
+            val settings = current.notificationSettings
+            val baseline = snapshot?.takeIf {
+                current.messagesNotificationChannelVersion == it.channelVersion && settings == it.stored
+            }?.effective ?: settings
+            current.copy(notificationSettings = update(baseline))
+        }
+        requestFollowUpAction(FollowUpAction.RECREATE_NOTIFICATION_CHANNEL)
     }
 
     fun saveSettingsInBackground() {
@@ -274,6 +292,8 @@ class AccountSettingsDataStore(
             } catch (e: Exception) {
                 // Pending changes and follow-up actions are kept and retried with the next save
                 logger.error(tag = TAG, throwable = e) { "Failed to save account settings for accountId" }
+            } finally {
+                isApplyingChannelChanges = false
             }
         }
     }
@@ -285,6 +305,7 @@ class AccountSettingsDataStore(
         var appliedUpdates = emptyList<PendingUpdate>()
         accountManager.updateSync(accountId) { account ->
             appliedUpdates = pendingUpdates.toList()
+            isApplyingChannelChanges = appliedUpdates.any { it.followUpAction == FollowUpAction.RECREATE_NOTIFICATION_CHANNEL }
             appliedUpdates.fold(account) { updatedAccount, update -> update.transform(updatedAccount) }
         }
 
@@ -350,18 +371,9 @@ class AccountSettingsDataStore(
 
     private fun setCombinedVibrationValue(value: String) {
         val (isVibrationEnabled, vibrationPattern, vibrationTimes) = VibrationPreference.decode(value)
-        updateValue {
-            it.copy(
-                notificationSettings = it.notificationSettings.copy(
-                    vibration = NotificationVibration(
-                        isEnabled = isVibrationEnabled,
-                        pattern = vibrationPattern,
-                        repeatCount = vibrationTimes,
-                    ),
-                ),
-            )
+        updateNotificationValue {
+            it.copy(vibration = NotificationVibration(isVibrationEnabled, vibrationPattern, vibrationTimes))
         }
-        requestFollowUpAction(FollowUpAction.RECREATE_NOTIFICATION_CHANNEL)
     }
 
     private fun updateSubscribedFoldersOnly(value: Boolean) {
@@ -371,6 +383,12 @@ class AccountSettingsDataStore(
         }
     }
 }
+
+private data class ChannelSnapshot(
+    val channelVersion: Int,
+    val stored: NotificationSettings,
+    val effective: NotificationSettings,
+)
 
 private class PendingUpdate(
     val transform: (LegacyAccount) -> LegacyAccount,
