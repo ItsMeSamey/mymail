@@ -104,21 +104,32 @@ class NativeRouteMotionCaptureTest {
                 }
             }
             var finishes = 0
+            val finishRoute: () -> Unit = { finishes++ }
             var outgoingCreations = 0
             var backDispatches = 0
+            var backDispatchNanos = 0L
+            var formBackEvents = 0
+            var formBackEffects = 0
+            lateinit var handleFormBack: () -> Unit
             val host = capture.onMain {
                 activity.window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 activity.getSystemService(AutofillManager::class.java)?.cancel()
                 val registry = NativeRouteRegistry().apply {
-                    register(INCOMING) { ServerVisualFixtures.create(activity, "server-incoming") }
-                    register(OUTGOING) {
+                    register(INCOMING) { scope ->
+                        ServerVisualFixtures.create(activity, "server-incoming", scope.lifecycleOwner)
+                    }
+                    register(OUTGOING) { scope ->
                         outgoingCreations++
-                        ServerVisualFixtures.create(activity, "server-outgoing").also {
+                        ServerVisualFixtures.create(
+                            activity, "server-outgoing", scope.lifecycleOwner,
+                            onOutgoingBackEvent = { formBackEvents++ },
+                            onOutgoingBack = { handleFormBack() },
+                        ).also {
                             check(it.alpha == 1f && it.translationX == 0f) { "Outgoing fixture baseline changed." }
                         }
                     }
                 }
-                NativeNavigationHost(activity, registry, activity, INCOMING, onFinish = { finishes++ }).also {
+                NativeNavigationHost(activity, registry, activity, INCOMING, onFinish = finishRoute).also {
                     navigation = it
                     it.isFocusableInTouchMode = true
                     activity.setContentView(it)
@@ -151,11 +162,8 @@ class NativeRouteMotionCaptureTest {
             fun back() {
                 IsolatedVisualDisplay.beforeLocalInput(activity, activity.window.decorView)
                 backDispatches++
+                backDispatchNanos = SystemClock.elapsedRealtimeNanos()
                 activity.onBackPressedDispatcher.onBackPressed()
-                val retired = outgoing
-                check(host.getChildAt(0) === incoming && !retired.isAttachedToWindow)
-                check(retired.alpha == 1f && retired.translationX == 0f)
-                host.requestFocus()
             }
             if (passage == Passage.BACK) {
                 capture.onMain { forward() }
@@ -170,19 +178,32 @@ class NativeRouteMotionCaptureTest {
                 assertOwnWindow(activity)
                 assertSyntheticEditors(activity)
                 expectedWindow = windowConfiguration(activity)
-                Sampler(activity, host, checkNotNull(expectedWindow), passage).also {
-                    sampler = it
+                Sampler(activity, host, checkNotNull(expectedWindow), passage).also { observer ->
+                    sampler = observer
+                    handleFormBack = {
+                        observer.onFormBack(outgoing) {
+                            formBackEffects++
+                            check(formBackEvents == 1 && formBackEffects == 1 && backDispatches == 1)
+                            // AccountSetupNavHost routes the form effect through this same callback.
+                            if (!host.popBackStack()) finishRoute()
+                            check(host.getChildAt(0) === incoming && !outgoing.isAttachedToWindow)
+                            check(outgoing.alpha == 1f && outgoing.translationX == 0f)
+                            host.requestFocus()
+                        }
+                    }
                     when (passage) {
-                        Passage.FORWARD -> it.start(::forward)
-                        Passage.BACK -> it.start(::back)
+                        Passage.FORWARD -> observer.start(::forward)
+                        Passage.BACK -> observer.start(::back)
                         Passage.RAPID_BACK -> {
                             forward()
-                            it.interruptCommittedEntrance(::back)
+                            observer.interruptCommittedEntrance(::back)
                         }
                     }
                 }
             }
-            check(observation.done.await(4, TimeUnit.SECONDS)) { "Motion observation timed out." }
+            check(observation.done.await(4, TimeUnit.SECONDS)) {
+                "Motion observation timed out: dispatches=$backDispatches, form Back events=$formBackEvents, effects=$formBackEffects."
+            }
             observation.failure.get()?.let { throw it }
             assertIsolated()
             check(readScales() == scales)
@@ -201,7 +222,9 @@ class NativeRouteMotionCaptureTest {
                 }
                 val expectedBackDispatches = if (passage.forward) 0 else 1
                 check(finishes == 0 && outgoingCreations == 1 && backDispatches == expectedBackDispatches)
-                observation.metadata().put("backDispatches", backDispatches).put("finishCallbacks", finishes)
+                check(formBackEvents == expectedBackDispatches && formBackEffects == expectedBackDispatches)
+                observation.metadata(backDispatchNanos).put("backDispatches", backDispatches).put("finishCallbacks", finishes)
+                    .put("formBackEvents", formBackEvents).put("formBackEffects", formBackEffects)
                     .put("outgoingCreations", outgoingCreations).put("retainedIncomingRestored", !passage.forward)
             }
             val prefix = if (passage.forward) "motion-navigation" else passage.fixture
@@ -282,6 +305,8 @@ class NativeRouteMotionCaptureTest {
             private set
         private val frames = JSONArray()
         private var interruption: JSONObject? = null
+        private var interruptedStartX = Float.NaN
+        private var formBackNanos = 0L
         private var interruptObserver: ViewTreeObserver? = null
         private var interruptDraw: ViewTreeObserver.OnPreDrawListener? = null
         private var interruptCommit: Runnable? = null
@@ -318,6 +343,7 @@ class NativeRouteMotionCaptureTest {
             val observer = decor.viewTreeObserver
             check(observer.isAlive && decor.isHardwareAccelerated && host.currentRoute == OUTGOING)
             val startX = outgoing.translationX
+            interruptedStartX = startX
             check(outgoing.alpha == 1f && startX * forwardSign > 0f)
             interruptObserver = observer
             val draw = object : ViewTreeObserver.OnPreDrawListener {
@@ -367,6 +393,31 @@ class NativeRouteMotionCaptureTest {
             token = owner.window.decorView.windowToken
             started = SystemClock.elapsedRealtimeNanos()
             navigate()
+            if (passage.forward) observeDestination()
+        }
+
+        // Activity Back reaches the form first. Start sampling when its effect actually switches
+        // the route. The overall trace keeps its original start, including pre-input checks.
+        fun onFormBack(outgoing: View, pop: () -> Unit) {
+            val effectNanos = SystemClock.elapsedRealtimeNanos()
+            if (stopped) return
+            try {
+                assertBoundWindow()
+                check(!passage.forward && started != 0L && formBackNanos == 0L)
+                check(host.currentRoute == OUTGOING && host.backStackSize == 2 && host.getChildAt(0) === outgoing)
+                if (passage == Passage.RAPID_BACK) {
+                    check(outgoing.alpha == 1f && isIntermediate(outgoing.translationX, interruptedStartX)) {
+                        "Forward route settled before the Back effect reached the navigation host."
+                    }
+                    checkNotNull(interruption).put("translationXAtEffectPx", outgoing.translationX.toDouble())
+                }
+                formBackNanos = effectNanos
+                pop()
+                observeDestination()
+            } catch (error: Throwable) { fail(error) }
+        }
+
+        private fun observeDestination() {
             routeView = host.getChildAt(0)
             val route = checkNotNull(routeView)
             val forwardSign = if (host.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
@@ -466,7 +517,7 @@ class NativeRouteMotionCaptureTest {
             }
         }
 
-        fun metadata(): JSONObject = JSONObject()
+        fun metadata(backDispatchNanos: Long): JSONObject = JSONObject()
             .put("renderer", "NativeNavigationHost")
             .put("windowConfiguration", JSONObject().put("widthPx", initialWindow.width)
                 .put("heightPx", initialWindow.height).put("xPx", initialWindow.x).put("yPx", initialWindow.y)
@@ -476,6 +527,7 @@ class NativeRouteMotionCaptureTest {
                 .put("timeZoneId", initialWindow.timeZoneId).put("themeManagerAppTheme", initialWindow.themeManagerAppTheme))
             .put("fromRoute", if (passage.forward) INCOMING else OUTGOING).put("toRoute", passage.destination)
             .put("interruptedForward", interruption ?: JSONObject.NULL)
+            .put("dispatchToBackEffectMs", if (formBackNanos == 0L) JSONObject.NULL else (formBackNanos - backDispatchNanos) / 1_000_000.0)
             .put("baselineAlpha", 1.0).put("baselineTranslationXPx", 0.0)
             .put("bufferGate", "hardware-decor-frame-commit-before-PixelCopy")
             .put("initialTranslationXPx", initialX.toDouble()).put("eligibleTranslationXPx", eligibleX.toDouble())
