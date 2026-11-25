@@ -9,7 +9,6 @@ import androidx.annotation.Nullable;
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages;
 import app.smallthings.email.compat.legacy.message.controller.MessageReference;
-import app.smallthings.email.legacy.helper.FileHelper;
 import app.smallthings.email.legacy.helper.Utility;
 import app.smallthings.email.legacy.mail.Body;
 import app.smallthings.email.legacy.mail.BodyPart;
@@ -637,7 +636,18 @@ public class LocalFolder {
 
     private void moveTemporaryFile(File tempFile, String messagePartId) throws IOException {
         File destinationFile = localStore.getAttachmentFile(messagePartId);
-        FileHelper.renameOrMoveByCopying(tempFile, destinationFile);
+        if (tempFile.renameTo(destinationFile)) return;
+        // A cross-filesystem copy must finish before a partially written file can acquire the numeric part name.
+        File staged = File.createTempFile("attachment-", null, destinationFile.getParentFile());
+        try {
+            try (InputStream input = new FileInputStream(tempFile); OutputStream output = new FileOutputStream(staged)) {
+                IOUtils.copy(input, output);
+            }
+            if (!staged.renameTo(destinationFile)) throw new IOException("Unable to install downloaded attachment");
+            tempFile.delete();
+        } finally {
+            staged.delete();
+        }
     }
 
     private long updateOrInsertMessagePart(SQLiteDatabase db, ContentValues cv, Part part, long existingMessagePartId)
@@ -663,7 +673,9 @@ public class LocalFolder {
         long messagePartId;
         if (existingMessagePartId != INVALID_MESSAGE_PART_ID) {
             messagePartId = existingMessagePartId;
-            db.update("message_parts", cv, "id = ?", new String[] { Long.toString(messagePartId) });
+            if (db.update("message_parts", cv, "id = ?", new String[] { Long.toString(messagePartId) }) != 1) {
+                throw new MessagingException("Attachment changed before storage completed");
+            }
         } else {
             messagePartId = localStore.getDatabase().insertMessagePart(db, cv);
         }
@@ -807,36 +819,44 @@ public class LocalFolder {
     }
 
     public void addPartToMessage(final LocalMessage message, final Part part) throws MessagingException {
-        open();
-
-        localStore.getDatabase().execute(false, new DbCallback<Void>() {
-            @Override
-            public Void doDbWork(final SQLiteDatabase db) {
-                long messagePartId;
-
-                Cursor cursor = db.query("message_parts", new String[] { "id" }, "root = ? AND server_extra = ?",
-                        new String[] { Long.toString(message.getMessagePartId()), part.getServerExtra() },
-                        null, null, null);
-                try {
-                    if (!cursor.moveToFirst()) {
-                        throw new IllegalStateException("Message part not found");
-                    }
-
-                    messagePartId = cursor.getLong(0);
-                } finally {
-                    cursor.close();
-                }
-
-                try {
-                    updateOrInsertMessagePart(db, new ContentValues(), part, messagePartId);
-                } catch (Exception e) {
-                    Log.e(TAG, e, "Error writing message part");
-                }
-
-                return null;
+        Body body = part.getBody();
+        File downloaded = body instanceof BinaryTempFileBody ? ((BinaryTempFileBody) body).getFile() : null;
+        try {
+            open();
+            if (body == null || !getAccountId().equals(message.getAccountId())) {
+                throw new MessagingException("Downloaded attachment is unavailable");
             }
-        });
-
+            localStore.getDatabase().execute(true, db -> {
+                String sql = "SELECT p.id, p.data_location, p.data IS NOT NULL FROM message_parts p " +
+                        "JOIN messages m ON m.message_part_id = p.root " +
+                        "WHERE m.id = ? AND m.folder_id = ? AND m.uid = ? AND m.message_part_id = ? " +
+                        "AND m.deleted = 0 AND m.empty = 0 AND p.server_extra = ?";
+                String[] args = { Long.toString(message.getDatabaseId()), Long.toString(databaseId), message.getUid(),
+                        Long.toString(message.getMessagePartId()), part.getServerExtra() };
+                long partId;
+                try (Cursor cursor = db.rawQuery(sql, args)) {
+                    if (!cursor.moveToFirst()) throw new MessagingException("Attachment no longer belongs to this message");
+                    partId = cursor.getLong(0);
+                    int location = cursor.getInt(1);
+                    boolean stored = location == DataLocation.IN_DATABASE && cursor.getInt(2) != 0 ||
+                            location == DataLocation.ON_DISK && localStore.getAttachmentFile(Long.toString(partId)).isFile();
+                    if (cursor.moveToNext() || part instanceof LocalPart && ((LocalPart) part).getPartId() != partId) {
+                        throw new MessagingException("Attachment identity changed");
+                    }
+                    if (stored) return null;
+                }
+                try {
+                    updateOrInsertMessagePart(db, new ContentValues(), part, partId);
+                } catch (IOException e) {
+                    throw new MessagingException("Unable to store downloaded attachment", e);
+                }
+                return null;
+            });
+        } catch (RuntimeException e) {
+            throw new MessagingException("Unable to store downloaded attachment", e);
+        } finally {
+            if (downloaded != null && downloaded.exists()) downloaded.delete();
+        }
         localStore.notifyChange();
     }
 
