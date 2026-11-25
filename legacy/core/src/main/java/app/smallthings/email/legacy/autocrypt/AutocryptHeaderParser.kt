@@ -27,7 +27,7 @@ internal object AutocryptHeaderParser {
 
         return when {
             type != null && type != AutocryptHeader.AUTOCRYPT_TYPE_1 -> {
-                Log.e(TAG, "Unsupported type parameter: $type")
+                Log.e(TAG, "Unsupported type parameter")
                 null
             }
 

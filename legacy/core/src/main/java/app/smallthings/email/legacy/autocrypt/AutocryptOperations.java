@@ -15,6 +15,7 @@ import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.legacy.mail.Message.RecipientType;
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart;
+import app.smallthings.email.legacy.mail.internet.MimeUtility;
 import org.openintents.openpgp.AutocryptPeerUpdate;
 import org.openintents.openpgp.util.OpenPgpApi;
 
@@ -43,14 +44,24 @@ public class AutocryptOperations {
             return false;
         }
 
-        String messageFromAddress = currentMessage.getFrom()[0].getAddress();
+        // The advisory key is bound to a single From author, excluding the generic Sender fallback.
+        String[] fromHeaders = currentMessage.getHeader("From");
+        if (fromHeaders == null || fromHeaders.length != 1) {
+            return false;
+        }
+        Address[] from = Address.parse(MimeUtility.unfold(fromHeaders[0]));
+        if (from.length != 1) {
+            return false;
+        }
+        String messageFromAddress = from[0].getAddress();
         if (!autocryptHeader.getAddr().equalsIgnoreCase(messageFromAddress)) {
             return false;
         }
 
-        Date messageDate = currentMessage.getSentDate();
-        Date internalDate = currentMessage.getInternalDate();
-        Date effectiveDate = messageDate.before(internalDate) ? messageDate : internalDate;
+        Date effectiveDate = getEffectiveDate(currentMessage);
+        if (effectiveDate == null) {
+            return false;
+        }
 
         AutocryptPeerUpdate data = AutocryptPeerUpdate.create(
             autocryptHeader.getKeyData(), effectiveDate, autocryptHeader.isPreferEncryptMutual());
@@ -83,11 +94,20 @@ public class AutocryptOperations {
             return null;
         }
 
-        Date messageDate = message.getSentDate();
-        Date internalDate = message.getInternalDate();
-        Date effectiveDate = messageDate.before(internalDate) ? messageDate : internalDate;
+        Date effectiveDate = getEffectiveDate(message);
+        return effectiveDate == null ? null :
+                createGossipUpdateBundle(gossipAcceptedAddresses, autocryptGossipHeaders, effectiveDate);
+    }
 
-        return createGossipUpdateBundle(gossipAcceptedAddresses, autocryptGossipHeaders, effectiveDate);
+    /** Prefer the sent date, capped by the local received date; without that bound skip the optional update. */
+    @Nullable
+    private static Date getEffectiveDate(Message message) {
+        Date internalDate = message.getInternalDate();
+        if (internalDate == null) {
+            return null;
+        }
+        Date sentDate = message.getSentDate();
+        return sentDate != null && sentDate.before(internalDate) ? sentDate : internalDate;
     }
 
     @Nullable
@@ -133,7 +153,8 @@ public class AutocryptOperations {
         for (Address address : message.getRecipients(recipientType)) {
             String addr = address.getAddress();
             if (addr != null) {
-                result.remove(addr);
+                String normalizedAddress = addr.toLowerCase(Locale.ROOT);
+                result.removeIf(normalizedAddress::equals);
             }
         }
     }
