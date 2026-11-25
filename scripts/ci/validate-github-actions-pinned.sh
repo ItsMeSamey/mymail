@@ -2,8 +2,9 @@
 
 set -e
 
-sha1_regex='^[a-f0-9]{40}$'
-sha256_regex='^[A-Fa-f0-9]{64}$'
+action_regex='^[^[:space:]@]+@[a-fA-F0-9]{40}$'
+container_regex='^docker://[^[:space:]@]+@sha256:[a-fA-F0-9]{64}$'
+uses_regex="^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*(\"[^\"]+\"|'[^']+'|[^[:space:]#]+)"
 
 # Default values
 workflows_path=".github/workflows"
@@ -32,30 +33,25 @@ function fail() {
   exit 1
 }
 
-function assert_uses_version() {
+function assert_uses_pin() {
   local uses="$1"
-  [[ "$uses" == *@* ]]
-}
-
-function assert_uses_sha() {
-  local uses="$1"
-  if [[ "$uses" == docker://* ]]; then
-    [[ "$uses" =~ sha256:$sha256_regex ]]
+  if [[ "$uses" == ./* ]]; then
+    return 0
+  elif [[ "$uses" == docker://* ]]; then
+    [[ "$uses" =~ $container_regex ]]
   else
-    local sha_part
-    sha_part=$(echo "$uses" | awk -F'@' '{print $2}' | awk '{print $1}')
-    [[ "$sha_part" =~ $sha1_regex ]]
+    [[ "$uses" =~ $action_regex ]]
   fi
 }
 
 function run_assertions() {
   local uses="$1"
-  has_error=false
+  local has_error=false
 
   debug "Processing uses=$uses"
 
-  if assert_uses_version "$uses" && ! assert_uses_sha "$uses"; then
-    local message="$uses is not pinned to a full length commit SHA."
+  if ! assert_uses_pin "$uses"; then
+    local message="$uses is not pinned to a full commit SHA or container digest."
 
     if [[ "$dry_run" == true ]]; then
       echo "WARNING: $message"
@@ -82,12 +78,16 @@ function check_workflow() {
     fail "The $(basename "$file") workflow does not contain jobs."
   fi
 
+  local jobs uses
   jobs=$(sed -n '/jobs:/,/^[^ ]/p' "$file")
 
-  while read -r line; do
-    if [[ "$line" =~ ^[[:space:]]*uses: || "$line" =~ ^[[:space:]]*-\ uses: ]]; then
-        uses=$(echo "$line" | awk -F: '{print $2}' | xargs)
-        run_assertions "$uses" || file_has_error=true
+  while IFS= read -r line; do
+    if [[ "$line" =~ $uses_regex ]]; then
+      uses=${BASH_REMATCH[2]}
+      case "$uses" in
+        \"*\"|\'*\') uses=${uses:1:-1} ;;
+      esac
+      run_assertions "$uses" || file_has_error=true
     fi
   done <<< "$jobs"
 
@@ -95,6 +95,7 @@ function check_workflow() {
 }
 
 # Main script logic
+[[ -d "$workflows_path" ]] || fail "Workflow directory not found: $workflows_path"
 while IFS= read -r -d '' file; do
   if [[ -f "$file" ]]; then
     check_workflow "$file" || action_has_error=true
