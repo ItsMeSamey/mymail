@@ -585,6 +585,141 @@ class AttachmentPresenterTest : LegacyMailRobolectricTest() {
         assertThat(recreatedPresenter.hasMissingDraftParts()).isTrue()
     }
 
+    @Test
+    fun failedContentCopyCancelsWaitingSendInsteadOfSendingWithoutAttachment() {
+        val view = FakeAttachmentMvpView()
+        val presenter = createPresenter(view)
+        lateinit var callback: LoaderCallbacks<Attachment>
+        doAnswer {
+            callback = it.getArgument(2)
+            null
+        }.whenever(loaderManager).initLoader(anyInt(), any(), any<LoaderCallbacks<Attachment>>())
+        presenter.loadAllAvailableAttachments(messageViewInfoWith(availableAttachment(ATTACHMENT_NAME)))
+        assertThat(presenter.checkOkForSendingOrDraftSaving(WaitingAction.SEND)).isTrue()
+        callback.onLoadFinished(mock(), firstAttachmentWithMetadata(presenter).deriveWithLoadCancelled())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(view.loadFailures).isEqualTo(1)
+        assertThat(view.dismissWaitingDialogCount).isEqualTo(1)
+        assertThat(view.performSendCount).isEqualTo(0)
+    }
+
+    @Test
+    fun pendingInlineCopyDelaysDraftSaveUntilFileIsReady() {
+        val view = FakeAttachmentMvpView()
+        val presenter = createPresenter(view)
+        lateinit var callback: LoaderCallbacks<Attachment>
+        doAnswer {
+            callback = it.getArgument(2)
+            null
+        }.whenever(loaderManager).initLoader(anyInt(), any(), any<LoaderCallbacks<Attachment>>())
+        val part = LocalBodyPart(ACCOUNT_ID, mock(), MESSAGE_ID, SIZE).apply {
+            addHeader(MimeHeader.HEADER_CONTENT_ID, CONTENT_ID)
+        }
+        val inline = AttachmentViewInfo(MIME_TYPE, ATTACHMENT_NAME, SIZE, URI, true, part, true)
+        presenter.loadAllAvailableAttachments(messageViewInfoWith(inline))
+        assertThat(presenter.checkOkForSendingOrDraftSaving(WaitingAction.SAVE)).isTrue()
+        assertThat(view.performSaveCount).isEqualTo(0)
+        val metadata = presenter.inlineAttachments.getValue(CONTENT_ID) as Attachment
+        callback.onLoadFinished(mock(), metadata.deriveWithLoadComplete(PATH_TO_FILE))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(view.performSaveCount).isEqualTo(1)
+        assertThat(view.dismissWaitingDialogCount).isEqualTo(1)
+    }
+
+    @Test
+    fun postedCompletionBelongsToRecreatedComposerOnly() {
+        lateinit var callback: LoaderCallbacks<Attachment>
+        doAnswer {
+            callback = it.getArgument(2)
+            null
+        }.whenever(loaderManager).initLoader(anyInt(), any(), any<LoaderCallbacks<Attachment>>())
+        val oldView = FakeAttachmentMvpView()
+        val old = createPresenter(oldView)
+        old.loadAllAvailableAttachments(messageViewInfoWith(availableAttachment(ATTACHMENT_NAME)))
+        old.checkOkForSendingOrDraftSaving(WaitingAction.SAVE)
+        callback.onLoadFinished(mock(), firstAttachmentWithMetadata(old).deriveWithLoadComplete(PATH_TO_FILE))
+        val state = Bundle().also(old::onSaveInstanceState)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(oldView.performSaveCount).isEqualTo(0)
+        old.attachmentProgressDialogCancelled()
+        val currentView = FakeAttachmentMvpView()
+        createPresenter(currentView).onRestoreInstanceState(state)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(oldView.performSaveCount).isEqualTo(0)
+        assertThat(currentView.performSaveCount).isEqualTo(1)
+    }
+
+    @Test
+    fun sameComposerResumesPendingSendOnceAfterSavedState() {
+        lateinit var callback: LoaderCallbacks<Attachment>
+        doAnswer {
+            callback = it.getArgument(2)
+            null
+        }.whenever(loaderManager).initLoader(anyInt(), any(), any<LoaderCallbacks<Attachment>>())
+        val view = FakeAttachmentMvpView()
+        val presenter = createPresenter(view)
+        presenter.loadAllAvailableAttachments(messageViewInfoWith(availableAttachment(ATTACHMENT_NAME)))
+        presenter.checkOkForSendingOrDraftSaving(WaitingAction.SEND)
+        presenter.onSaveInstanceState(Bundle())
+        callback.onLoadFinished(mock(), firstAttachmentWithMetadata(presenter).deriveWithLoadComplete(PATH_TO_FILE))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(view.performSendCount).isEqualTo(0)
+        presenter.onResume()
+        presenter.onResume()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(view.performSendCount).isEqualTo(1)
+    }
+
+    @Test
+    fun restoredMixedCopiesResumeSaveOnlyAfterBothAreReady() {
+        checkRestoredMixedCopies(WaitingAction.SAVE, failInline = false)
+    }
+
+    @Test
+    fun restoredInlineFailureCancelsSendAndIgnoresLateSuccess() {
+        checkRestoredMixedCopies(WaitingAction.SEND, failInline = true)
+    }
+
+    private fun checkRestoredMixedCopies(action: WaitingAction, failInline: Boolean) {
+        val callbacks = mutableMapOf<Int, LoaderCallbacks<Attachment>>()
+        doAnswer {
+            callbacks[it.getArgument<Int>(0)] = it.getArgument(2)
+            null
+        }.whenever(loaderManager).initLoader(anyInt(), any(), any<LoaderCallbacks<Attachment>>())
+        val old = createPresenter(FakeAttachmentMvpView())
+        val part = LocalBodyPart(ACCOUNT_ID, mock(), MESSAGE_ID, SIZE).apply {
+            addHeader(MimeHeader.HEADER_CONTENT_ID, CONTENT_ID)
+        }
+        val inline = AttachmentViewInfo(MIME_TYPE, ATTACHMENT_NAME, SIZE, URI, true, part, true)
+        old.loadAllAvailableAttachments(messageViewInfoWith(
+            availableAttachment("regular", Uri.parse("content://fixture/regular")), inline,
+        ))
+        assertThat(old.checkOkForSendingOrDraftSaving(action)).isTrue()
+        val state = Bundle().also(old::onSaveInstanceState)
+        callbacks.clear()
+        val view = FakeAttachmentMvpView()
+        val restored = createPresenter(view)
+        restored.onRestoreInstanceState(state)
+        val regularCopy = firstAttachmentWithMetadata(restored)
+        val inlineCopy = restored.inlineAttachments.getValue(CONTENT_ID) as Attachment
+        callbacks.getValue(regularCopy.loaderId).onLoadFinished(mock(), regularCopy.deriveWithLoadComplete(PATH_TO_FILE))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(view.performSaveCount + view.performSendCount).isEqualTo(0)
+        val callback = callbacks.getValue(inlineCopy.loaderId)
+        if (failInline) {
+            callback.onLoadFinished(mock(), inlineCopy.deriveWithLoadCancelled())
+            callback.onLoadFinished(mock(), inlineCopy.deriveWithLoadComplete(PATH_TO_FILE))
+        } else {
+            callback.onLoadFinished(mock(), inlineCopy.deriveWithLoadComplete(PATH_TO_FILE))
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(view.loadFailures).isEqualTo(if (failInline) 1 else 0)
+        assertThat(view.performSaveCount).isEqualTo(if (failInline) 0 else 1)
+        assertThat(view.performSendCount).isEqualTo(0)
+        assertThat(view.dismissWaitingDialogCount).isEqualTo(1)
+        assertThat(restored.inlineAttachments.containsKey(CONTENT_ID)).isEqualTo(!failInline)
+    }
+
     private fun firstAttachmentWithMetadata(presenter: AttachmentPresenter): Attachment {
         return presenter.attachments.first {
             it?.state == app.smallthings.email.legacy.message.Attachment.LoadingState.METADATA
@@ -657,6 +792,8 @@ private class FakeAttachmentMvpView : AttachmentMvpView {
     var waitingDialogAction: WaitingAction? = null
     var dismissWaitingDialogCount = 0
     var performSendCount = 0
+    var performSaveCount = 0
+    var loadFailures = 0
 
     override fun showWaitingForAttachmentDialog(waitingAction: WaitingAction?) {
         waitingDialogAction = waitingAction
@@ -675,7 +812,9 @@ private class FakeAttachmentMvpView : AttachmentMvpView {
         performSendCount++
     }
 
-    override fun performSaveAfterChecks() = Unit
+    override fun performSaveAfterChecks() { performSaveCount++ }
+
+    override fun showAttachmentLoadFailure() { loadFailures++ }
 
     override fun showMissingAttachmentsPartialMessageWarning() {
         missingAttachmentsWarningCount++

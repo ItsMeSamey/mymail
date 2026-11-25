@@ -33,6 +33,8 @@ import app.smallthings.email.legacy.provider.RawMessageProvider;
 
 public class AttachmentPresenter {
     private static final String STATE_KEY_ATTACHMENTS = "app.smallthings.email.legacy.activity.MessageCompose.attachments";
+    private static final String STATE_KEY_INLINE_ATTACHMENTS = "inlineAttachments";
+    private static final String STATE_KEY_INLINE_CONTENT_ID = "inlineContentId";
     private static final String STATE_KEY_WAITING_FOR_ATTACHMENTS = "waitingForAttachments";
     private static final String STATE_KEY_NEXT_LOADER_ID = "nextLoaderId";
     private static final String STATE_KEY_COMPLETE_MESSAGE_DOWNLOAD = "completeMessageDownload";
@@ -53,6 +55,7 @@ public class AttachmentPresenter {
     private final LinkedHashMap<Uri, Attachment> attachments;
     private final LinkedHashMap<Uri, InlineAttachment> inlineAttachments;
     private int nextLoaderId = 0;
+    private boolean stateSaved;
     private WaitingAction actionToPerformAfterWaiting = WaitingAction.NONE;
     private CompleteMessageDownload completeMessageDownload = CompleteMessageDownload.NONE;
 
@@ -69,8 +72,17 @@ public class AttachmentPresenter {
     }
 
     public void onSaveInstanceState(Bundle outState) {
+        stateSaved = true;
         outState.putString(STATE_KEY_WAITING_FOR_ATTACHMENTS, actionToPerformAfterWaiting.name());
         outState.putParcelableArrayList(STATE_KEY_ATTACHMENTS, createAttachmentList());
+        ArrayList<Bundle> inlineState = new ArrayList<>();
+        for (InlineAttachment inline : inlineAttachments.values()) {
+            Bundle entry = new Bundle();
+            entry.putString(STATE_KEY_INLINE_CONTENT_ID, inline.getContentId());
+            entry.putParcelable(LOADER_ARG_ATTACHMENT, inline.getAttachment());
+            inlineState.add(entry);
+        }
+        outState.putParcelableArrayList(STATE_KEY_INLINE_ATTACHMENTS, inlineState);
         outState.putInt(STATE_KEY_NEXT_LOADER_ID, nextLoaderId);
         outState.putString(STATE_KEY_COMPLETE_MESSAGE_DOWNLOAD, completeMessageDownload.name());
     }
@@ -87,12 +99,42 @@ public class AttachmentPresenter {
         for (Attachment attachment : attachmentList) {
             attachments.put(attachment.uri, attachment);
             attachmentMvpView.addAttachmentView(attachment);
+        }
 
+        ArrayList<Bundle> inlineState = savedInstanceState.getParcelableArrayList(STATE_KEY_INLINE_ATTACHMENTS);
+        if (inlineState == null && actionToPerformAfterWaiting != WaitingAction.NONE) {
+            // Older versions did not persist inline copies. Never replay a send or save from incomplete state.
+            actionToPerformAfterWaiting = WaitingAction.NONE;
+            attachmentMvpView.dismissWaitingForAttachmentDialog();
+            attachmentMvpView.showAttachmentLoadFailure();
+        }
+        if (inlineState != null) {
+            for (Bundle entry : inlineState) {
+                Attachment attachment = BundleCompat.getParcelable(entry, LOADER_ARG_ATTACHMENT, Attachment.class);
+                String contentId = entry.getString(STATE_KEY_INLINE_CONTENT_ID);
+                if (attachment != null && contentId != null) {
+                    inlineAttachments.put(attachment.uri, new InlineAttachment(contentId, attachment));
+                }
+            }
+        }
+
+        // A retained loader can deliver its cached result synchronously from initLoader.
+        for (Attachment attachment : attachmentList) {
             if (attachment.getState() == LoadingState.URI_ONLY) {
                 initAttachmentInfoLoader(attachment);
             } else if (attachment.getState() == LoadingState.METADATA) {
                 initAttachmentContentLoader(attachment);
             }
+        }
+
+        for (InlineAttachment inline : new ArrayList<>(inlineAttachments.values())) {
+            if (inline.getAttachment().getState() == LoadingState.METADATA) {
+                initInlineAttachmentContentLoader(inline.getAttachment());
+            }
+        }
+
+        if (actionToPerformAfterWaiting != WaitingAction.NONE) {
+            postPerformStalledAction();
         }
 
         if (completeMessageDownload == CompleteMessageDownload.IN_PROGRESS) {
@@ -122,10 +164,10 @@ public class AttachmentPresenter {
 
     private boolean hasLoadingAttachments() {
         for (Attachment attachment : attachments.values()) {
-            Loader loader = loaderManager.getLoader(attachment.loaderId);
-            if (loader != null && loader.isStarted()) {
-                return true;
-            }
+            if (attachment.getState() != LoadingState.COMPLETE) return true;
+        }
+        for (InlineAttachment inline : inlineAttachments.values()) {
+            if (inline.getAttachment().getState() != LoadingState.COMPLETE) return true;
         }
         return false;
     }
@@ -201,6 +243,10 @@ public class AttachmentPresenter {
         inlineAttachments.put(
             attachment.uri, new InlineAttachment(attachmentViewInfo.part.getContentId(), attachment));
 
+        initInlineAttachmentContentLoader(attachment);
+    }
+
+    private void initInlineAttachmentContentLoader(Attachment attachment) {
         Bundle bundle = new Bundle();
         bundle.putParcelable(LOADER_ARG_ATTACHMENT, attachment.uri);
         loaderManager.initLoader(attachment.loaderId, bundle, mInlineAttachmentContentLoaderCallback);
@@ -396,6 +442,7 @@ public class AttachmentPresenter {
                     } else {
                         attachments.remove(attachment.uri);
                         attachmentMvpView.removeAttachmentView(attachment);
+                        onAttachmentLoadFailed();
                     }
                 }
 
@@ -428,6 +475,7 @@ public class AttachmentPresenter {
                     } else {
                         attachments.remove(attachment.uri);
                         attachmentMvpView.removeAttachmentView(attachment);
+                        onAttachmentLoadFailed();
                     }
 
                     postPerformStalledAction();
@@ -449,14 +497,20 @@ public class AttachmentPresenter {
 
                 @Override
                 public void onLoadFinished(Loader<Attachment> loader, Attachment attachment) {
+                    InlineAttachment current = inlineAttachments.get(attachment.uri);
+                    if (current == null || current.getAttachment().loaderId != attachment.loaderId ||
+                            current.getAttachment().getState() != LoadingState.METADATA) {
+                        return;
+                    }
                     int loaderId = loader.getId();
                     loaderManager.destroyLoader(loaderId);
 
                     if (attachment.getState() == Attachment.LoadingState.COMPLETE) {
                         inlineAttachments.put(attachment.uri, new InlineAttachment(
-                                inlineAttachments.get(attachment.uri).getContentId(), attachment));
+                                current.getContentId(), attachment));
                     } else {
                         inlineAttachments.remove(attachment.uri);
+                        onAttachmentLoadFailed();
                     }
 
                     postPerformStalledAction();
@@ -468,6 +522,14 @@ public class AttachmentPresenter {
                 }
             };
 
+    private void onAttachmentLoadFailed() {
+        if (actionToPerformAfterWaiting != WaitingAction.NONE) {
+            actionToPerformAfterWaiting = WaitingAction.NONE;
+            attachmentMvpView.dismissWaitingForAttachmentDialog();
+        }
+        attachmentMvpView.showAttachmentLoadFailure();
+    }
+
     private void postPerformStalledAction() {
         new Handler().post(new Runnable() {
             @Override
@@ -477,7 +539,16 @@ public class AttachmentPresenter {
         });
     }
 
+    public void onResume() {
+        if (stateSaved) {
+            stateSaved = false;
+            postPerformStalledAction();
+        }
+    }
+
     private void performStalledAction() {
+        if (stateSaved) return;
+
         if (actionToPerformAfterWaiting == WaitingAction.NONE) {
             return;
         }
@@ -576,6 +647,7 @@ public class AttachmentPresenter {
         void performSaveAfterChecks();
 
         void showMissingAttachmentsPartialMessageWarning();
+        void showAttachmentLoadFailure();
         void showMissingAttachmentsPartialMessageForwardWarning();
         void downloadCompleteMessage();
     }
