@@ -34,6 +34,12 @@ class AvatarSaveBehaviorTest {
             click(host, host.window.decorView, string(key))
             return popup(host) as ViewGroup
         }
+        fun visibleMonogramEditor(sheet: ViewGroup): EditText? {
+            if (!sheet.hasWindowFocus()) return null
+            return sheet.descendants.filterIsInstance<EditText>().singleOrNull {
+                it.rootView === sheet && it.isLaidOut && visible(it)
+            }
+        }
         fun mode(key: String): ViewGroup {
             val decor = host.window.decorView as ViewGroup
             val type = string("account_settings_avatar_type")
@@ -119,15 +125,21 @@ class AvatarSaveBehaviorTest {
         check(profile().color == Color.parseColor(swatch))
 
         val monogram = open(pencil)
-        capture.onMain {
-            IsolatedVisualDisplay.beforeLocalInput(host, monogram)
-            monogram.descendants.filterIsInstance<EditText>().single { visible(it) }.setText("QA")
+        until("visible monogram editor") {
+            capture.onMain {
+                val editor = visibleMonogramEditor(monogram) ?: return@onMain false
+                IsolatedVisualDisplay.beforeLocalInput(host, monogram)
+                editor.setText("QA")
+                true
+            }
         }
         close(monogram, save)
         until("saved monogram") { profile().avatar.let { it.avatarType == AvatarTypeDto.MONOGRAM && it.avatarMonogram == "QA" } }
         reopen()
         val checkedMonogram = open(pencil)
-        check(capture.onMain { checkedMonogram.descendants.filterIsInstance<EditText>().single { visible(it) }.text.toString() == "QA" })
+        until("visible reopened monogram editor with saved value") {
+            capture.onMain { visibleMonogramEditor(checkedMonogram)?.text?.toString() == "QA" }
+        }
         close(checkedMonogram, cancel)
 
         val icon = mode("account_settings_avatar_mode_icon")
