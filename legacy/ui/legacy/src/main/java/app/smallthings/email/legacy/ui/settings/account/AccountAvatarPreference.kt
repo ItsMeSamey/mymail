@@ -264,8 +264,10 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         } else {
             selectorTarget.visibility = VISIBLE
         }
-        if ((hadFocus || focusReturnedToField) && !hasFocus() && isShown && hasWindowFocus()) {
-            if (needsDropdown) dropdown?.view?.requestFocus() else selectorTarget.requestFocus(View.FOCUS_FORWARD)
+        if ((hadFocus || focusReturnedToField) && isShown && hasWindowFocus()) {
+            // Removing the previous target can give another action in this header default focus.
+            val destination = if (needsDropdown) dropdown?.view else selectorTarget
+            if (destination != null && !destination.hasFocus()) destination.requestFocus(View.FOCUS_FORWARD)
         }
     }
 
