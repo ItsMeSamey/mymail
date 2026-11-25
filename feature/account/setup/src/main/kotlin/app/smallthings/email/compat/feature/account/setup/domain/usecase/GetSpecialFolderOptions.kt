@@ -7,7 +7,7 @@ import app.smallthings.email.compat.feature.account.setup.domain.DomainContract.
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.folders.FolderFetcher
 import app.smallthings.email.legacy.mail.folders.RemoteFolder
-import app.smallthings.email.legacy.mail.oauth.AuthStateStorage
+import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,20 +15,22 @@ import kotlinx.coroutines.withContext
 class GetSpecialFolderOptions(
     private val folderFetcher: FolderFetcher,
     private val accountStateRepository: AccountDomainContract.AccountStateRepository,
-    private val authStateStorage: AuthStateStorage,
     private val coroutineDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : UseCase.GetSpecialFolderOptions {
     override suspend fun invoke(): SpecialFolderOptions {
+        val account = accountStateRepository.getState()
+        val incoming = account.incomingServerSettings ?: error("No incoming server settings available")
+        val serverSettings = incoming.copy(extra = incoming.extra.toMap())
+        val operation = accountStateRepository.bindServerOperation(account) ?: throw superseded()
         return withContext(coroutineDispatcher) {
-            val serverSettings = accountStateRepository.getState().incomingServerSettings
-                ?: error("No incoming server settings available")
-
-            val remoteFolders = folderFetcher.getFolders(serverSettings, authStateStorage)
+            if (!operation.isCurrent()) throw superseded()
+            val remoteFolders = folderFetcher.getFolders(serverSettings, operation)
                 .sortedWith(
                     compareByDescending<RemoteFolder> { it.type == FolderType.INBOX }
                         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.displayName },
                 )
 
+            if (!operation.isCurrent()) throw superseded()
             SpecialFolderOptions(
                 archiveSpecialFolderOptions = mapByFolderType(FolderType.ARCHIVE, remoteFolders),
                 draftsSpecialFolderOptions = mapByFolderType(FolderType.DRAFTS, remoteFolders),
@@ -38,6 +40,8 @@ class GetSpecialFolderOptions(
             )
         }
     }
+
+    private fun superseded() = IOException("Account setup changed; retry fetching folders")
 
     private fun mapByFolderType(
         folderType: FolderType,

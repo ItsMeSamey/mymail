@@ -3,7 +3,9 @@ package app.smallthings.email.compat.feature.account.server.validation.ui
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.feature.account.common.AccountCommonExternalContract
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
+import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.ServerOperation
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
+import app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState
 import app.smallthings.email.compat.feature.account.common.ui.WizardConstants
 import app.smallthings.email.compat.feature.account.oauth.domain.AccountOAuthDomainContract
 import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthResult
@@ -17,11 +19,13 @@ import app.smallthings.email.compat.feature.account.server.validation.ui.ServerV
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Event
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.State
 import app.smallthings.email.core.common.mail.Protocols
+import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.server.ServerSettingsValidationResult
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.SEND_CLIENT_INFO
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthClientId
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthRedirectUri
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
+import java.io.IOException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -45,6 +49,10 @@ abstract class BaseServerValidationViewModel(
     durableEffects = true,
 ),
     ServerValidationContract.ViewModel {
+    private val pageAccount = accountStateRepository.getState()
+    private val pageAuthorization = accountStateRepository.bindServerOperation(pageAccount)
+    private var pendingAuthorization: ServerOperation? = null
+    private var lastValidation: ServerOperation? = null
 
     override fun event(event: Event) {
         if (event != Event.OnBackClicked && rejectStaleIncomingEdit()) return
@@ -60,6 +68,8 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun loadAccountStateAndValidate() {
+        pendingAuthorization = null
+        lastValidation = null
         oAuthViewModel.invalidate()
         updateState {
             (checkedIncomingEdit ?: accountStateRepository.getState()).toServerValidationState(isIncomingValidation)
@@ -74,6 +84,8 @@ abstract class BaseServerValidationViewModel(
             staged.incomingServerSettings == checked.incomingServerSettings
         ) return false
 
+        pendingAuthorization = null
+        lastValidation = null
         oAuthViewModel.invalidate()
         updateState {
             it.copy(
@@ -105,24 +117,52 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun checkOAuthState() {
-        val authorizationState = accountStateRepository.getState().authorizationState
-        if (authorizationState != null) {
-            if (authorizationStateRepository.isAuthorized(authorizationState)) {
-                validateServerSettings()
-            } else {
-                startOAuthSignIn()
-            }
+        val operation = bindAuthorizationOperation(state.value.serverSettings) ?: return
+        val authorizationState = try {
+            operation.getAuthorizationState()?.let(::AuthorizationState)
+        } catch (_: IOException) {
+            reportSupersededValidation()
+            return
+        }
+        if (authorizationState != null && authorizationStateRepository.isAuthorized(authorizationState)) {
+            validateServerSettings(operation)
+        } else if (operation.isCurrent()) {
+            startOAuthSignIn(pageAccount, operation)
         } else {
-            startOAuthSignIn()
+            reportSupersededValidation()
         }
     }
 
-    private fun startOAuthSignIn() {
+    private fun bindAuthorizationOperation(settings: ServerSettings?): ServerOperation? {
+        val configured = if (isIncomingValidation) {
+            pageAccount.incomingServerSettings
+        } else {
+            pageAccount.outgoingServerSettings
+        }
+        val operation = pageAuthorization?.takeIf { configured == settings && it.isCurrent() }
+        if (operation == null) reportSupersededValidation()
+        return operation
+    }
+
+    private fun reportSupersededValidation() {
+        pendingAuthorization = null
+        lastValidation = null
+        oAuthViewModel.invalidate()
+        updateState {
+            it.copy(
+                needsAuthorization = false,
+                isLoading = false,
+                isSuccess = false,
+                error = Error.UnknownError("Account settings changed. Review them before checking again."),
+            )
+        }
+    }
+
+    private fun startOAuthSignIn(staged: AccountState, operation: ServerOperation) {
         val serverSettings = state.value.serverSettings
         val hostname = serverSettings?.host
-        val emailAddress = state.value.emailAddress
-        val profileSettings = checkedIncomingEdit?.incomingServerSettings
-            ?: accountStateRepository.getState().incomingServerSettings ?: serverSettings
+        val emailAddress = staged.emailAddress ?: state.value.emailAddress
+        val profileSettings = checkedIncomingEdit?.incomingServerSettings ?: staged.incomingServerSettings ?: serverSettings
 
         if (hostname == null || emailAddress == null) {
             updateError(Error.UnknownError("Hostname or email address not set"))
@@ -137,6 +177,7 @@ abstract class BaseServerValidationViewModel(
                     customOauthRedirectUri = profileSettings?.clientIdOauthRedirectUri,
                 ),
             )
+            pendingAuthorization = operation
             // Native state collectors may render synchronously and register the OAuth callback.
             // Publish the sign-in screen only after its stable account identity is initialized.
             updateState { state ->
@@ -149,27 +190,33 @@ abstract class BaseServerValidationViewModel(
 
     private fun onOAuthResult(result: OAuthResult) {
         if (!state.value.needsAuthorization || result.attemptId != oAuthViewModel.attemptId) return
+        val operation = pendingAuthorization ?: return
         if (result is OAuthResult.Success) {
-            accountStateRepository.setAuthorizationState(result.authorizationState)
-            updateState {
-                it.copy(
-                    needsAuthorization = false,
-                )
+            pendingAuthorization = null
+            if (!operation.commitAuthorizationState(result.authorizationState)) {
+                reportSupersededValidation()
+                return
             }
-
-            validateServerSettings()
+            updateState { it.copy(needsAuthorization = false) }
+            validateServerSettings(operation)
         }
     }
 
-    private fun validateServerSettings() {
+    private fun validateServerSettings(admittedAuthorization: ServerOperation? = null) {
+        val settings = checkedIncomingEdit?.incomingServerSettings ?: state.value.serverSettings
+        if (settings == null) {
+            updateError(Error.UnknownError("Server settings not set"))
+            return
+        }
+        val serverSettings = settings.copy(extra = settings.extra.toMap())
+        val operation = admittedAuthorization ?: if (serverSettings.isOAuth()) {
+            bindAuthorizationOperation(serverSettings) ?: return
+        } else {
+            null
+        }
+        lastValidation = operation
         viewModelScope.launch {
-            if (rejectStaleIncomingEdit() || rejectPop3OutgoingOAuth()) return@launch
-            val serverSettings = checkedIncomingEdit?.incomingServerSettings ?: state.value.serverSettings
-            if (serverSettings == null) {
-                updateError(Error.UnknownError("Server settings not set"))
-                return@launch
-            }
-
+            if (rejectStaleIncomingEdit() || rejectPop3OutgoingOAuth() || rejectStaleValidation(operation)) return@launch
             updateState {
                 it.copy(isLoading = true)
             }
@@ -182,11 +229,11 @@ abstract class BaseServerValidationViewModel(
                 serverSettings
             }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (rejectStaleIncomingEdit()) return@launch
-            val result = validateServerSettings.execute(validationSettings)
+            if (rejectStaleIncomingEdit() || rejectStaleValidation(operation)) return@launch
+            val result = validateServerSettings.execute(validationSettings, operation)
             // A canceled screen must not publish a late result from a non-cooperative validator.
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (rejectStaleIncomingEdit()) return@launch
+            if (rejectStaleIncomingEdit() || rejectStaleValidation(operation)) return@launch
             when (result) {
                 ServerSettingsValidationResult.Success -> updateSuccess()
 
@@ -275,6 +322,12 @@ abstract class BaseServerValidationViewModel(
         }
     }
 
+    private fun rejectStaleValidation(operation: ServerOperation?): Boolean {
+        if (operation == null || operation.isCurrent()) return false
+        reportSupersededValidation()
+        return true
+    }
+
     private fun onBack() {
         navigateBack()
     }
@@ -289,13 +342,17 @@ abstract class BaseServerValidationViewModel(
     }
 
     private fun navigateBack() {
+        pendingAuthorization = null
+        lastValidation = null
         oAuthViewModel.invalidate()
         viewModelScope.coroutineContext.cancelChildren()
         emitEffect(Effect.NavigateBack)
     }
 
     private fun navigateNext() {
-        if (rejectStaleIncomingEdit()) return
+        if (rejectStaleIncomingEdit() || rejectStaleValidation(lastValidation)) return
+        pendingAuthorization = null
+        lastValidation = null
         oAuthViewModel.invalidate()
         viewModelScope.coroutineContext.cancelChildren()
         emitEffect(Effect.NavigateNext)

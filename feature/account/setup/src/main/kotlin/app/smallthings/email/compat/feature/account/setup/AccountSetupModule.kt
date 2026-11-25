@@ -102,7 +102,6 @@ val featureAccountSetupModule: Module = module {
         GetSpecialFolderOptions(
             folderFetcher = get(),
             accountStateRepository = get(),
-            authStateStorage = get(),
         )
     }
 

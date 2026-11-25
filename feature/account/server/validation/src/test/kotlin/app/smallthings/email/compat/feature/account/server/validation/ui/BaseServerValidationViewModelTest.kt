@@ -9,6 +9,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
+import app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState
+import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthResult
 import app.smallthings.email.compat.feature.account.oauth.domain.AccountOAuthDomainContract
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
 import app.smallthings.email.compat.feature.account.oauth.ui.fake.FakeAccountOAuthViewModel
@@ -26,9 +28,13 @@ import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.server.ServerSettingsValidationResult
+import app.smallthings.email.legacy.mail.oauth.AuthStateStorage
+import java.io.IOException
 import kotlin.test.AfterTest
+import kotlin.test.assertFailsWith
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -351,7 +357,13 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
         val settings = SERVER_SETTINGS.copy(authenticationType = AuthType.XOAUTH2)
         val initialState = State(serverSettings = settings, emailAddress = "preview@example.invalid")
         val testSubject = createTestSubject(
-            accountStateRepository = InMemoryAccountStateRepository(),
+            accountStateRepository = InMemoryAccountStateRepository(
+                AccountState(
+                    emailAddress = "preview@example.invalid",
+                    incomingServerSettings = settings.takeIf { isIncomingValidation },
+                    outgoingServerSettings = settings.takeUnless { isIncomingValidation },
+                ),
+            ),
             validateServerSettings = { error("Validation must wait for authorization") },
             authorizationStateRepository = { false },
             certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
@@ -373,6 +385,88 @@ abstract class BaseServerValidationViewModelTest<T : BaseServerValidationViewMod
             emailAddress = "preview@example.invalid",
         )))
     }
+
+    @Test
+    fun `same endpoint replacement cannot supply authorization to an older validation worker`() = runTest {
+        val settings = SERVER_SETTINGS.copy(authenticationType = AuthType.XOAUTH2)
+        val original = oauthAccount(settings, "first-authorization")
+        val repository = InMemoryAccountStateRepository(original)
+        val started = CompletableDeferred<AuthStateStorage>()
+        val finish = CompletableDeferred<Unit>()
+        val validator = object : ServerValidationDomainContract.UseCase.ValidateServerSettings {
+            override suspend fun execute(settings: ServerSettings): ServerSettingsValidationResult =
+                error("Expected operation-bound storage")
+
+            override suspend fun execute(
+                settings: ServerSettings,
+                authStateStorage: AuthStateStorage?,
+            ): ServerSettingsValidationResult {
+                started.complete(checkNotNull(authStateStorage))
+                finish.await()
+                return ServerSettingsValidationResult.Success
+            }
+        }
+        val subject = createTestSubject(
+            accountStateRepository = repository,
+            validateServerSettings = validator,
+            authorizationStateRepository = { true },
+            certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
+            oAuthViewModel = FakeAccountOAuthViewModel(),
+            initialState = State(serverSettings = settings),
+        )
+        subject.event(Event.ValidateServerSettings)
+        val operation = started.await()
+        assertThat(operation.getAuthorizationState()).isEqualTo("first-authorization")
+        assertThat(operation.updateAuthorizationStateIfUnchanged("first-authorization", "refreshed")).isTrue()
+
+        val replacement = original.copy(authorizationState = AuthorizationState("other-authorization"))
+        repository.setState(replacement)
+        assertFailsWith<IOException> { operation.getAuthorizationState() }
+        assertThat(operation.updateAuthorizationStateIfUnchanged("refreshed", "stale-refresh")).isEqualTo(false)
+        assertFailsWith<IOException> { operation.updateAuthorizationState("stale-refresh") }
+        finish.complete(Unit)
+        advanceUntilIdle()
+
+        assertThat(repository.getState()).isEqualTo(replacement)
+        assertThat(subject.state.value.isSuccess).isEqualTo(false)
+        assertThat(subject.state.value.error is Error.UnknownError).isTrue()
+    }
+
+    @Test
+    fun `late browser authorization cannot overwrite a replaced staging operation`() = runTest {
+        val settings = SERVER_SETTINGS.copy(authenticationType = AuthType.XOAUTH2)
+        val original = oauthAccount(settings, null)
+        val repository = InMemoryAccountStateRepository(original)
+        val oauth = object : AccountOAuthContract.ViewModel by FakeAccountOAuthViewModel() {
+            override val attemptId = "old-browser"
+        }
+        val subject = createTestSubject(
+            accountStateRepository = repository,
+            validateServerSettings = { error("Stale authorization must not validate") },
+            authorizationStateRepository = { false },
+            certificateErrorRepository = InMemoryServerCertificateErrorRepository(),
+            oAuthViewModel = oauth,
+            initialState = State(serverSettings = settings),
+        )
+        subject.event(Event.ValidateServerSettings)
+        assertThat(subject.state.value.needsAuthorization).isTrue()
+
+        val replacement = original.copy(authorizationState = AuthorizationState("replacement"))
+        repository.setState(replacement)
+        subject.event(Event.OnOAuthResult(OAuthResult.Success(AuthorizationState("stale-browser"), oauth.attemptId)))
+        advanceUntilIdle()
+
+        assertThat(repository.getState()).isEqualTo(replacement)
+        assertThat(subject.state.value.error is Error.UnknownError).isTrue()
+    }
+
+    private fun oauthAccount(settings: ServerSettings, authorization: String?): AccountState =
+        AccountState(
+            emailAddress = "staging@example.invalid",
+            incomingServerSettings = settings.takeIf { isIncomingValidation },
+            outgoingServerSettings = settings.takeUnless { isIncomingValidation },
+            authorizationState = authorization?.let(::AuthorizationState),
+        )
 
     @Test
     fun `mailbox privacy suppresses only validation IMAP identification and preserves editable settings`() = runTest {

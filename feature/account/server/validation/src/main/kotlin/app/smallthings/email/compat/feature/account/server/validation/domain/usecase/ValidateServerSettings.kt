@@ -10,13 +10,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class ValidateServerSettings(
-    private val authStateStorage: AuthStateStorage,
+    private val authStateStorage: AuthStateStorage? = null,
     private val imapValidator: ServerSettingsValidator,
     private val pop3Validator: ServerSettingsValidator,
     private val smtpValidator: ServerSettingsValidator,
     private val coroutineDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ServerValidationDomainContract.UseCase.ValidateServerSettings {
-    override suspend fun execute(settings: ServerSettings): ServerSettingsValidationResult {
+    override suspend fun execute(settings: ServerSettings): ServerSettingsValidationResult =
+        execute(settings, authStateStorage)
+
+    override suspend fun execute(
+        settings: ServerSettings,
+        authStateStorage: AuthStateStorage?,
+    ): ServerSettingsValidationResult {
         return withContext(coroutineDispatcher) {
             when (settings.type) {
                 "imap" -> imapValidator.checkServerSettings(settings, authStateStorage)

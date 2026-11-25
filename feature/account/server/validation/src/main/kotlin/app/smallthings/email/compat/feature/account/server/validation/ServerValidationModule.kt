@@ -26,7 +26,6 @@ val featureAccountServerValidationModule = module {
 
     factory<ServerValidationDomainContract.UseCase.ValidateServerSettings> {
         ValidateServerSettings(
-            authStateStorage = get(),
             imapValidator = ImapServerSettingsValidator(
                 trustedSocketFactory = get(),
                 oAuth2TokenProviderFactory = get(),

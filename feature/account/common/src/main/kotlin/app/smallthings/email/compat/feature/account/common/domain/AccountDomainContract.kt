@@ -6,8 +6,14 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Account
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderSettings
 import app.smallthings.email.legacy.mail.ServerSettings
+import app.smallthings.email.legacy.mail.oauth.AuthStateStorage
 
 interface AccountDomainContract {
+
+    interface ServerOperation : AuthStateStorage {
+        fun isCurrent(): Boolean
+        fun commitAuthorizationState(authorizationState: AuthorizationState): Boolean
+    }
 
     @Suppress("TooManyFunctions")
     interface AccountStateRepository {
@@ -28,6 +34,8 @@ interface AccountDomainContract {
         fun setDisplayOptions(displayOptions: AccountDisplayOptions)
 
         fun setSyncOptions(syncOptions: AccountSyncOptions)
+
+        fun bindServerOperation(expected: AccountState): ServerOperation? = null
 
         fun clear()
     }
