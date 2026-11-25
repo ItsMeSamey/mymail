@@ -35,6 +35,7 @@ import app.smallthings.email.legacy.message.QuotedTextMode
 import app.smallthings.email.legacy.message.SimpleMessageBuilder
 import app.smallthings.email.legacy.message.SimpleMessageFormat
 import app.smallthings.email.legacy.message.html.HtmlConverter
+import app.smallthings.email.legacy.message.quote.HtmlQuoteCreator
 import app.smallthings.email.legacy.message.quote.InsertableHtmlContent
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -337,7 +338,7 @@ class MailMimeCodec(
                 .setQuotedTextMode(source?.quotedMode ?: QuotedTextMode.NONE)
                 .setQuotedText(source?.quotedText.orEmpty())
                 .setQuotedHtmlContent(source?.quotedHtml)
-                .setReplyAfterQuote(account.isReplyAfterQuote)
+                .setReplyAfterQuote(false)
                 .setSignatureBeforeQuotedText(account.isSignatureBeforeQuotedText)
                 .setRequestReadReceipt(
                     original?.let { message -> RECEIPT_HEADERS.any { message.getHeader(it).isNotEmpty() } }
@@ -435,12 +436,10 @@ class MailMimeCodec(
         checkRange(body, offset, length)
         val authored = HtmlConverter.htmlToText(body.substring(offset, offset + length))
         val quoted = body.removeRange(offset, offset + length)
-        val quotedHtml = if (quoted.isNotEmpty()) InsertableHtmlContent().apply {
-            setQuotedContent(StringBuilder(quoted))
-            setHeaderInsertionPoint(offset)
-            val footer = number(IdentityField.FOOTER_OFFSET) ?: offset
-            if (footer > quoted.length) fail("invalid_draft_metadata")
-            setFooterInsertionPoint(footer)
+        val quotedHtml = if (quoted.isNotEmpty()) {
+            val footer = number(IdentityField.FOOTER_OFFSET)
+            if (footer != null && footer > quoted.length) fail("invalid_draft_metadata")
+            HtmlQuoteCreator.restoreDraftQuote(quoted, offset, footer, style)
         } else null
         val plainOffset = number(IdentityField.PLAIN_OFFSET)
         val plainLength = number(IdentityField.PLAIN_LENGTH)
@@ -452,10 +451,13 @@ class MailMimeCodec(
 
     private fun splitPlain(text: String, offset: Int, length: Int): Pair<String, String> {
         checkRange(text, offset, length)
-        // Matches the application's current v1 draft thawing, including bottom-posting's separator.
-        val quoted = if (offset >= 2 && offset + length == text.length && text.substring(offset - 2, offset) == "\r\n") {
-            text.substring(0, offset - 2)
-        } else text.substring(0, offset) + text.substring(offset + length)
+        // The v1 builder adds a separator between the reply and its quote in either placement.
+        val quoted = when {
+            offset == 0 && text.startsWith("\r\n\r\n", length) -> text.substring(length + 4)
+            offset >= 2 && offset + length == text.length && text.startsWith("\r\n", offset - 2) ->
+                text.substring(0, offset - 2)
+            else -> text.substring(0, offset) + text.substring(offset + length)
+        }
         return text.substring(offset, offset + length) to quoted
     }
 

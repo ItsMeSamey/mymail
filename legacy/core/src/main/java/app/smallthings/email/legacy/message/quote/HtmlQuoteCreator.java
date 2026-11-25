@@ -13,10 +13,16 @@ import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.legacy.mail.Message.RecipientType;
 import app.smallthings.email.legacy.message.html.HtmlConverter;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
 
 
 public class HtmlQuoteCreator {
     private static final String TAG = "HtmlQuoteCreator";
+
+    private static final String PREFIX_OPEN = "<div class=\"gmail_quote\">";
+    private static final String PREFIX_CLOSE = "</blockquote></div>";
 
     // Regular expressions to look for various HTML tags. This is no HTML::Parser, but hopefully it's good enough for
     // our purposes.
@@ -37,6 +43,34 @@ public class HtmlQuoteCreator {
     private static final int FIND_INSERTION_POINT_START_OF_STRING = 0;
 
 
+    public static InsertableHtmlContent restoreDraftQuote(String quoted, int bodyOffset, Integer footerOffset,
+            QuoteStyle style) {
+        InsertableHtmlContent content = new InsertableHtmlContent();
+        content.setQuotedContent(new StringBuilder(quoted));
+        int header = bodyOffset;
+        // Legacy bottom-posted PREFIX drafts recorded the reply at the generated wrapper's footer.
+        // Recover only a matching, explicitly closed wrapper. Never serialize or normalize the original HTML.
+        if (style == QuoteStyle.PREFIX && footerOffset != null && bodyOffset == footerOffset &&
+                quoted.startsWith(PREFIX_CLOSE, bodyOffset - PREFIX_CLOSE.length())) {
+            Document document = Parser.htmlParser().setTrackPosition(true).parseInput(quoted, "");
+            for (Element wrapper : document.select("div.gmail_quote")) {
+                Element block = wrapper.lastElementChild();
+                if (wrapper.endSourceRange().endPos() == bodyOffset &&
+                        quoted.startsWith(PREFIX_OPEN, wrapper.sourceRange().startPos()) &&
+                        block != null && block.normalName().equals("blockquote") && block.hasClass("gmail_quote") &&
+                        block.endSourceRange().startPos() == bodyOffset - PREFIX_CLOSE.length() &&
+                        block.endSourceRange().endPos() == wrapper.endSourceRange().startPos() &&
+                        wrapper.endSourceRange().startPos() < bodyOffset) {
+                    header = wrapper.sourceRange().startPos();
+                    break;
+                }
+            }
+        }
+        content.setHeaderInsertionPoint(header);
+        content.setFooterInsertionPoint(footerOffset != null ? footerOffset : bodyOffset);
+        return content;
+    }
+
     /**
      * Add quoting markup to a HTML message.
      * @param originalMessage Metadata for message being quoted.
@@ -53,7 +87,7 @@ public class HtmlQuoteCreator {
         String fromAddress = Address.toString(originalMessage.getFrom());
         if (quoteStyle == QuoteStyle.PREFIX) {
             StringBuilder header = new StringBuilder();
-            header.append("<div class=\"gmail_quote\">");
+            header.append(PREFIX_OPEN);
             if (sentDate.length() != 0) {
                 String replyHeader = resourceProvider.replyHeader(fromAddress, sentDate);
                 header.append(HtmlConverter.textToHtmlFragment(replyHeader));
@@ -64,10 +98,8 @@ public class HtmlQuoteCreator {
             header.append("<blockquote class=\"gmail_quote\" " +
                     "style=\"margin: 0pt 0pt 0pt 0.8ex; border-left: 1px solid rgb(204, 204, 204); padding-left: 1ex;\">\r\n");
 
-            String footer = "</blockquote></div>";
-
             insertable.insertIntoQuotedHeader(header.toString());
-            insertable.insertIntoQuotedFooter(footer);
+            insertable.insertIntoQuotedFooter(PREFIX_CLOSE);
         } else if (quoteStyle == QuoteStyle.HEADER) {
 
             HTMLTag span = HTMLTag.SPAN; //Fixes #9236
