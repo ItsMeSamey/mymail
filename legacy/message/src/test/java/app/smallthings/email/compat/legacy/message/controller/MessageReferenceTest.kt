@@ -48,6 +48,17 @@ class MessageReferenceTest {
     }
 
     @Test
+    fun incompleteIdentityHasNoReference() {
+        assertThat(MessageReference.parse("#")).isNull()
+    }
+
+    @Test
+    fun nonnumericFolderHasNoReference() {
+        val identity = MessageReference(accountId, 2, "uid").toIdentityString()
+        assertThat(MessageReference.parse(identity.replace(":Mg==:", ":eA==:"))).isNull()
+    }
+
+    @Test
     fun parseNullIdentityString() {
         val messageReference = MessageReference.parse(null)
 

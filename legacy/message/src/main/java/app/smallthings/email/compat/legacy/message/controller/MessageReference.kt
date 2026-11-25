@@ -37,7 +37,7 @@ data class MessageReference(
         @Suppress("ReturnCount", "MagicNumber")
         @JvmStatic
         fun parse(identity: String?): MessageReference? {
-            if (identity == null || identity.isEmpty() || identity[0] != IDENTITY_VERSION_2) {
+            if (identity == null || !identity.startsWith("$IDENTITY_VERSION_2$IDENTITY_SEPARATOR")) {
                 return null
             }
 
@@ -48,7 +48,7 @@ data class MessageReference(
 
             val accountId = runCatching { AccountIdFactory.of(Base64.decode(tokens.nextToken())) }
                 .getOrNull() ?: return null
-            val folderId = Base64.decode(tokens.nextToken()).toLong()
+            val folderId = Base64.decode(tokens.nextToken()).toLongOrNull() ?: return null
             val uid = Base64.decode(tokens.nextToken())
             return MessageReference(accountId, folderId, uid)
         }
