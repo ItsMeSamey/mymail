@@ -692,6 +692,8 @@ open class MessageHomeActivity :
         (messageListFragment as? Fragment)?.view?.findViewById<RecyclerView>(R.id.message_list)
 
     private fun canWarmReader(): Boolean {
+        // The inbox may be idle while a retained reader is rendering in the other pane.
+        if (messageViewContainerFragment != null) return false
         val list = drawnWarmupList ?: return false
         return warmupResumed && !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             displayMode != DisplayMode.MESSAGE_VIEW && list === currentWarmupList() && list.isAttachedToWindow &&
