@@ -594,7 +594,7 @@ class SaveMessageOperationsTest : RobolectricTest() {
         saveMessageOperations.saveRemoteMessage(folder, "17", partial)
         val original = sqliteDatabase.readMessages().single()
         sqliteDatabase.execSQL("INSERT INTO compose_draft_revision(draft_id,root,revision) VALUES (?,?,?)",
-            arrayOf(original.id!!, original.messagePartId!!, "before-fetch"))
+            arrayOf<Any>(original.id!!, original.messagePartId!!, "before-fetch"))
         val full = buildMessage { textBody("downloaded") }.apply { uid = "17" }.toSaveMessageData(downloadState = MessageDownloadState.FULL)
         sqliteDatabase.execSQL("UPDATE messages SET read=1, flagged=1, answered=1, forwarded=1, flags='X_DOWNLOADED_PARTIAL,DRAFT'")
 
@@ -618,7 +618,7 @@ class SaveMessageOperationsTest : RobolectricTest() {
         saveMessageOperations.saveRemoteMessage(folder, "17", partial)
         val original = sqliteDatabase.readMessages().single()
         sqliteDatabase.execSQL("INSERT INTO compose_draft_revision(draft_id,root,revision) VALUES (?,?,?)",
-            arrayOf(original.id!!, original.messagePartId!!, "before-fetch"))
+            arrayOf<Any>(original.id!!, original.messagePartId!!, "before-fetch"))
         val full = buildMessage { textBody("downloaded") }.apply { uid = "17" }.toSaveMessageData(downloadState = MessageDownloadState.FULL)
         fun reject(stillCurrent: () -> Boolean) {
             val before = sqliteDatabase.readMessages()
@@ -656,7 +656,7 @@ class SaveMessageOperationsTest : RobolectricTest() {
         val id = original.id!!
         val root = original.messagePartId!!
         fun bind() = sqliteDatabase.execSQL("INSERT INTO compose_draft_revision(draft_id,root,revision) VALUES (?,?,?)",
-            arrayOf(id, root, "before-fetch"))
+            arrayOf<Any>(id, root, "before-fetch"))
         fun assertNoPublication() {
             val current = sqliteDatabase.readMessages().single()
             assertThat(current.id).isEqualTo(id)
