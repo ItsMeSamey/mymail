@@ -1,5 +1,51 @@
 # Current fork status
 
+## Published Candidate 144
+
+Email remains version **0.1.0**, code **4**. Email main contains the
+published C144 application source, `9dcf4eb48ea01a32e05bc200620e32f9aa6c6b76`.
+Its exact SmallThingz pin, `ce14e6dfd6f27579a84b9fd5153f1d5e6bdda7ab`,
+is published on shared main. Both source fast-forwards were verified.
+Two focused C144 host cases passed, and the C144 optimized visual pair
+and unsigned production APK passed host audits.
+
+CM signing-only preparation verified the C144 APK. The last verified
+personal installation on CM remains C51.
+Physical QA still requires access to the
+user 22 package inventory and a compatible successor admission path.
+Full-screen large-text rendering, recipient avatar compositor behavior,
+screen-reader speech and ordinary 1× opening time remain unqualified.
+The donor's effective OAuth registration, client and redirect compatibility
+and any needed fresh private provider consent remain open.
+[C144 verification record](latest-increment.md#candidate-144-source-publication)
+
+## Candidate 143 qualification checkpoint
+
+C143 `47048f02f656a0c6d3a0e4621f6919415a2fe90a` was the local signing
+and qualification producer while Email main remained at Candidate 136,
+`83c57ab4f46524ebbb99f18c2bb0acfaefb30746`.
+
+C143 passed four focused Robolectric cases. They cover the Compose
+encryption control and its accessible states, single body measurement in
+Settings and Account Settings, and the resolved fonts of both toolbar
+headings at the tested scales. A separate NativeChip JVM regression
+recorded two unwanted checkbox glyph inflations on its baseline and none
+on the merged library pin. The exact C143 visual pair passed host package,
+resource and linkage checks. The C143 unsigned production APK passed
+host qualification and CM signing-only preparation completed. Full-screen
+2× rendering, device accessibility and opening-time changes remain open.
+
+The separate C137 NativeUI regression baseline first-install stopped
+before action. The ADB shell could not read required package inventory
+for user 22. C143 had no physical dispatch. Both turns released
+without device mutations. The recorded animation scales were 0/0/0.5,
+outside the ordinary 1× timing conditions. Those device limits also apply
+to C144. The donor's exact
+public OAuth registration and existing session validity remain unverified.
+The original six functional reviewers are unavailable and have no final
+votes on this checkpoint.
+[C143 verification record](latest-increment.md#candidate-143-local-verification)
+
 ## Stabilization on 25 November 2026
 
 Candidate 51 passed 58 focused host tests and eight optimized device scenarios.
@@ -7,9 +53,9 @@ Reviewers inspected 14 screenshots. The report identifies the shipping artifact,
 the two carried SQLite checks and the limits of device coverage.
 [Stabilization report](stabilization-2026-11-25.md)
 
-Candidate 51 is installed on CM with its original signer and existing data directories retained.
-Its source is published to the sole remote branch, `main`. The following
-report and evidence additions change documentation only.
+Candidate 51 was installed on CM with its original signer and existing
+data directories retained. Its source was published to `main`. The report
+and evidence additions for that checkpoint changed documentation only.
 
 ## Historical Candidate 36 delivery
 

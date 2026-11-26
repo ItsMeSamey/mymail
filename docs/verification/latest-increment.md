@@ -1,15 +1,276 @@
 # Current verification increment
 
+## Candidate 144 source publication
+
+Email main contains the published C144 application source,
+`9dcf4eb48ea01a32e05bc200620e32f9aa6c6b76`, tree
+`695b4225d2878b5110965cdaaa62749b8b0f122c`. That revision produces the
+C144 artifacts described below. It updates the shared
+pin from C143 to `ce14e6dfd6f27579a84b9fd5153f1d5e6bdda7ab`, tree
+`b4639e6cb7d2c12c112f7ff59770b1e2b22ad70e`. Parent
+`202700702f1be2b052c60043bac41ae8a8735056` retains the C143 shared
+contribution. Parent `360d776287d688bea19355309c4f62f1c1f3d9fd`
+is the upstream main discovered before the earlier push (notice 32517).
+The pin records 1,145 tracked inputs and SHA-256
+`9bd60c4db0b3f58f7dddfda138f7f1eb36633f5755e97ac236447ecb15d21389`.
+[Source manifest](../../third_party/native-ui/source.json)
+
+Ordinary non-forced fast-forwards advanced shared main from
+`360d776` to `ce14e6d`, then Email main from C136 to `9dcf4eb`.
+Both pushes and both exact remote main readbacks exited 0. The publication
+claim released, and notice 32620 recorded the result. The sanitized
+publication receipt SHA-256 is
+`5ca4d348d8c0ddfe339efd3d44249d3ca462d13f8b29516773829616d7cbd2f2`.
+
+Two directed C144 host cases passed with zero failures, errors or skips.
+They cover accepted choice and retirement in the adaptive Theme dropdown,
+and preservation of an admitted toolbar press's owner. Original session
+`281474976721276` exited 0 (DC 81973). Independent readback DC 82013
+confirmed clean source bookends. The Settings dropdown XML SHA-256 is
+`27f4f207f789ac2aad1b95c5ac977cc6c85aca12b36edb5f9bda20a40c6448e3`.
+The toolbar owner XML SHA-256 is
+`67d5c06485b8f50f404f311fb326f1abebd1fa98cca9d53f1c1069f6dd54c7c5`.
+
+Independent source review found a zero-body space issue in the shared
+opt-in pinned-footer path. C144 Email has no tracked call to
+`setContentWithPinnedActions`. The inspected Email dialogs use ordinary
+scrollable content and the dropdown uses an attached overlay. The shared
+issue remains outside the Email batch. Full-screen responsive rendering
+remains unqualified.
+
+### C144 artifact qualification
+
+The C144 optimized visual pair passed host package, resources and static
+linkage checks. It retained 8,951 resolved cross-APK member sites and
+1,950 target type sites, with two optional SDK sites and five public-SDK
+hidden AndroidX edges carrying their prior limitations. The companion is
+byte-identical to C143's. The C144 qualification seal has SHA-256
+`f6d0201708fe3de20d2da610b5a7cf1e995bd53aa2012123e3739dae5ce47e21`.
+
+| C144 APK | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Optimized visual target | 13,356,238 | `8c215e5d0be117397164c62efffcad6cf028a581ac87c670e13ee0dfd396992c` |
+| Visual companion | 7,720,737 | `4e24a28e9076ca3962f70bc193cad5d242903d6b818416eb8513398a23ca322b` |
+| Optimized unsigned production | 13,516,024 | `b459717571069089f0c3ec1f078838da06c4c1ea2836ee3dcf08bfdd513d5764` |
+
+The production graph, original session `281474976721307`, exited 0
+in 2m 36s (DC 82424). Host qualification passed (DC 82464), including
+16 KiB alignment and equality of all 762 payload entries with the
+compact-build input. Compared with C143, the unsigned production
+payload changed only three DEX entries. Runtime inventory comparison
+matched all 160 archives and 29 packaged notice entries. The shipping
+audit seal has SHA-256
+`d62a9c9ae783cc4f26500003917949bca9593e49be38c8c5f3d90c218ca021f8`.
+The build jobs closed and their claim was released.
+
+### C144 signing preparation and remaining qualification
+
+CM signing-only preparation completed with exit 0 and drained output.
+Initial stage creation returned `INVALID_ARGUMENT` before issuing a
+job. Read-only reconciliation found no C144 stage. A fresh request
+then succeeded. The selected-file helper verified the unsigned APK in
+52 blocks, and the native upload matched its size and hash.
+
+The unchanged helper produced a 13,525,188-byte C144 APK with v2/v3
+signatures under the existing certificate. Signed SHA-256
+`ae7381ca9cba57ac8bb22ee713866bc98b37feb3110808e704135f0e1c512e7b`.
+The helper preserved all 762 entries and verified payload SHA-256
+`88877db0cef4d1c4980ce1effe5167ad5fe3c0ff49d67aea774ddd1228faddee`.
+Existing certificate SHA-256
+`2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987`.
+Unchanged helper SHA-256
+`32b1606ae254648341bdfa9e2e4617f58670b87517b98273c004bfb8a951cbe1`.
+Original signing receipt SHA-256
+`1dc40e4e8d772a1048da48c1160c3fa2b449e47a7f81f3469e9892e1848e0758`
+and sanitized record SHA-256
+`d7f4e9e4de35a0d37b0a320d6f0461b70e334579d891bf9cd595a9865621b153`
+retain producer `9dcf4eb`. Notice 32686 closed signing coordination.
+There was no install or physical dispatch. C51's UID, grants, data
+identities and foreground state remained unchanged. The earlier signed
+APK retains C143 `47048f0` as its producer.
+
+The unchanged successor adapter `438b34c` requires the older `d641d22`
+pin and rejects C144 before a device claim. The C144 host-only binding
+verified the exact APKs and 1,145 pin inputs. Its SHA-256 is
+`0896255abcef3d86d55fb16837c7bb74bb5689f0d50e383c390bab54ab8bd939`.
+The proposed pin adapter patch, SHA-256
+`742291af0d865bdb987aaad001badc4b2b50b7d026ad6318ccb08c5005ba169c`,
+is unapplied. The hypothetical adapter SHA-256
+`430e9087203a881f9e82d4edcd15ad5577713bdc569f166abfeca960533dd6a2`
+carries host-only evidence. User 22 inventory access and successor admission
+remain unresolved. The observed animation scales were 0/0/0.5. An ordinary
+opening comparison needs read-only observation of 1/1/1, and no C144
+opening-time result is recorded. Existing authorization and the donor's
+effective provider registration, client and redirect compatibility remain
+unverified. A fresh grant requires private destination sign-in and
+provider consent if needed. No credentials were copied or real mail sent.
+
+## Candidate 143 local verification
+
+C143 is the prior local qualification and signing checkpoint
+`47048f02f656a0c6d3a0e4621f6919415a2fe90a`, tree
+`8a25109bdc26b43ff5c707ddc78d1d9c9cc550dd`. At this checkpoint,
+published Email main read back as C136
+`83c57ab4f46524ebbb99f18c2bb0acfaefb30746` and C51 remained installed.
+
+The local SmallThingz merge `202700702f1be2b052c60043bac41ae8a8735056`,
+tree `95aa1af6d3aa0327f767ab5fd472b8208f7029b9`, joins the C137 library
+candidate `d641d2264352ac11ac519d005e0d19c7e423ff6b` and published shared
+main `db6c8be6115541010d6d682c2307d0df157fbf4d` (upstream notice 32171).
+Independent source review matched all 1,142 tracked input blobs to the
+pin. Manifest SHA-256
+`dfe06f8580fe0156076085704d71aa89a4775611df232e2a3f07fb560e9f75f7`.
+The C143 authenticated CM remote readback completed with exit 0 and
+drained output. Email main was still C136 and shared main was
+`db6c8be6115541010d6d682c2307d0df157fbf4d`. The shared owner received the
+qualified integration handoff in notice 32402. Both commits were local
+at this checkpoint and later became ancestors of the C144 main tips.
+
+### Focused host outcomes
+
+| Evidence | Observed result | Original receipt |
+| --- | --- | --- |
+| C138 `499fcbb` → C139 `90cb397` | The Compose clickable node failed its AVAILABLE name assertion with null. The repaired node passed the case covering its name, six visible states, hidden transitions and click delegation. | DC 76680/1 and 76838/0 |
+| C140 `e0f45a1` → C141 `a4fb073` | Settings and Account Settings each passed geometry and failed the measurement count. They measured at full and remaining height. C141 passed all three cases, including the unchanged wrap-content control, and measured each screen body once at its remaining height. | DC 77187/1 and 77376/0 |
+| C142 `ae55b53` and C143 `47048f0` | C142 passed all three strengthened Settings cases. C143 passed those three and Compose, with zero failures, errors or skips. Both recorded eight heading witnesses. Resources and measured paragraphs reported scale 1 at 560 dp and scale 2 at 224 dp. In both LTR and RTL, Account Settings resolved from 12 to 24 px and Settings from 22 to 35 px. | DC 77817/0 and 78202/0, C143 session `281474976721047` |
+| NativeChip `88c62fe` → `20270070` | Both positive glyph controls passed. The API 28 JVM baseline observed four total inflations against two expected. The merged candidate passed with zero extra group inflations and preserved style, child identity and checked state. | DC 78595/1 and 78717/0 |
+| C143 upstream consumers | Two directed host cases passed. The adaptive Theme dropdown commits only accepted selections and retires on resize or detach. A fresh toolbar tap uses the replacement owner, and an admitted press stays with its original owner. | DC 79096/0, session `281474976721134` |
+
+| Retained test record | SHA-256 |
+| --- | --- |
+| C138 Compose XML | `31608f3aaa21ce4a2e398938c5b394d7a7d9f25d9e5aa0477d30828b55ad4e82` |
+| C139 Compose XML | `344287280704ea5e117404fe5f1e47cc1bd78f96386323787740d435d829c118` |
+| C140 Settings XML | `882a727e330f358a8405fc887e4c67df903d302b2ca9e97ffa4a1b3bc6c2d527` |
+| C141 Settings XML | `07851952cabf0120ec1c225a4ce16a22f1e5fa19642456c3db6632af4e3880b2` |
+| C142 Settings XML | `15a6c82555f0324b505ccfec4df9c2373b0a7e77aa3da4f86c46a90fca9cfbac` |
+| C143 Settings XML | `a71bd169459ff51c01ec2a3d0ded9d6bc057fa3317c6550d76a17f213f20aede` |
+| C143 Compose XML | `41ac323e354b8a52c8e6bcf9138784964377d055fe0a8781da7fbbe5bc8b60d3` |
+| NativeChip baseline XML | `c4bb73c1f50782fd5a055b66429afe04b12d554383916df5f61437a16994f98b` |
+| NativeChip merged XML | `478c6a34f5f39a95665eba520b223d6acac09f13268f4642d1a3c73c1cdb0443` |
+| C143 Settings dropdown XML | `68eabf22d533d49f2d55d1cb206c6a3040ca9bb8fccea216943c8e17739a470e` |
+| C143 toolbar owner XML | `e3d6fbcc591a2fd67a58184425417a491ab6b0fcaaf8080d45097b0e403639ed` |
+
+The host cases cover the tested nodes, headings, measures and constructor
+path. Full-screen Settings and Compose at 2×, recipient avatar compositor
+rendering, TalkBack speech and focus, and ordinary opening time still need
+device evidence.
+
+### Carried physical checkpoints and current admission
+
+C135 ran all nine cases. Its three performance cases, three appearance
+cases and neutral Light/Dark case passed. Both reader cases captured
+attachment-only and then failed the mixed-state full-row assertion before
+another capture. The fixture had not requested scrolling, and neither
+reached the reopened state. Review also found a square recipient
+monogram. The C136 companion requested the full attachment rectangle from
+the responsible scroll owner and passed both themes on the byte-identical
+C135 target, including mixed and reopened states with the original
+strict geometry. C136 signing reproduced the C135 signed bytes.
+
+C136's separate ART diagnostic sampled 111.404 ms and 115.161 ms direct
+Settings and account first-layout bands and observed a discarded checkbox
+glyph inflation stack. It supplies no time attribution or speedup.
+
+C137's visual pair passed host package and linkage audit. C137 also
+produced a host-qualified unsigned 13,514,828-byte production APK whose
+762 payload entries matched. SHA-256
+`0187957923b3521933de8563bbde3366ecbd0fd9362c88ed5e00b217316e57f0`.
+Those artifacts retain C137 as their producer.
+
+C143's optimized visual build completed in original session
+`281474976721119` (DC 78995/0). The exact staged pair passed host package,
+packaged Settings and Compose resource checks, and static DEX linkage.
+The audit resolved 8,951 cross-APK member sites and checked 1,950 target
+type sites. Two optional SDK sites and five public-SDK-hidden AndroidX
+edges retain their previous limits. The C143 and C137 APK entry-name
+sets and normalized R8 rules match. Static qualification does not
+exercise Android rendering or route reachability.
+
+| C143 visual APK | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Target | 13,356,238 | `00d0a78ebb36d335dda1a780f6be36f7ccc566a1db0dab2e8f700922f5faf5b2` |
+| Companion | 7,720,737 | `4e24a28e9076ca3962f70bc193cad5d242903d6b818416eb8513398a23ca322b` |
+
+The qualification seal has SHA-256
+`4624cbd541bf9a877d69a9fa7e9d10caef53e049368c1e10a98624f99a3fbbcc`
+(DC 79025 and 79053).
+
+The exact C143 optimized unsigned production APK passed host
+qualification in original session `281474976721146` (DC 79262/0,
+79295/0 and 79306/0). It is 13,516,024 bytes, SHA-256
+`b447a24d4956779a0f748bf7f62035dea2b7878529066bf1edf94972d95b2c54`.
+All 762 payload entries matched, 16 KiB alignment passed and the
+artifact carries no signature. The C143 and C137 runtime inventories
+are byte-identical, with matched bytes for 160 runtime archives and
+29 packaged notice entries. Shipping audit seal SHA-256
+`6608dc2307b33f1d07f3b471af0145e60441c827741b8f2c87aa849b505ffac1`.
+
+CM signing-only preparation completed with exit 0 and drained output.
+A native export returned a URI the HTTPS-only local downloader could
+not use, and its assertion stopped before network or file I/O. The
+existing selected-file helper transferred the exact unsigned APK in
+52 blocks. Native upload succeeded and an independent CM hash matched.
+The unchanged signing helper produced a 13,525,188-byte APK with v2/v3
+signatures and preserved all 762 payload entries. Signed SHA-256
+`c2b3827088c8e80afdfa18c0aab851ab743e40a8b3211934332162c55a07447d`.
+Existing certificate SHA-256
+`2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987`.
+Sanitized signing and transfer receipt SHA-256
+`06a0202397eecf52b21cd2e6f7ecafd997c11f3cb512a1bade62544c4e12eb37`
+(DC 79665). C51, its grants and data identities, and foreground focus
+remained unchanged. Installation was not attempted.
+
+The C137 NativeUI regression baseline first-install session
+`281474976720869` refused before action with unresolved package
+inventory. C143 had no physical dispatch. Read-only diagnostic
+session `281474976720964` found that both exact and full user-22 package
+queries exited 0 with empty stdout and reported a permission denial and
+error on stderr. Both turns released, zero mutations were recorded,
+and outstanding device requests were withdrawn in notice 32210. Device
+guard, settings, profile and permissions were left intact. Window,
+transition and animator scales were 0/0/0.5 before and after. An ordinary
+comparison requires read-only observation of 1/1/1. Temporary global
+animation-scale writes are outside this scope.
+
+The unchanged successor adapter, SHA-256
+`438b34cad80c8056305c5f196e85b9838a0287a0a92c27ecb526099cc7fe0b35`,
+requires the earlier `d641d22` pin and would reject the exact C143
+`20270070` pin before claiming the device. The C143 host-only binding
+verified the APKs and all 1,142 pinned inputs. Binding SHA-256
+`4ded26c343884d1ecb87e8755a64f46c6461266d25cf1f22276f572b673cd10f`.
+Runtime admission remains a separate dependency from user 22 inventory
+access.
+
+### Remaining qualification
+
+Physical execution requires package inventory access and a compatible
+admission path in an authorized QA environment. A personal app update
+still depends on physical qualification, fresh admission and a
+preserving install.
+
+The prior public donor code projection establishes its mobile preset
+default for new Google requests when both stored keys are absent. Original
+registration-read receipts and run continuation returned `Unknown request`
+and `Unknown run`. The job was left unreplayed, and no credentials were
+copied. The exact public donor APK was unavailable in the checked offline
+artifact roots. Donor registration equivalence and existing session
+validity remain open. Any fresh authorization depends on private
+destination sign-in and provider consent.
+
+The six original functional reviewers are unavailable. Their preliminary
+findings and the later bounded reviews retain their original scope.
+There are no final whole-task votes on this checkpoint.
+
 ## Candidate 51 stabilization
 
-The current verification covers local draft persistence, send admission,
+This verification covered local draft persistence, send admission,
 selection, drawer counts, avatar editing, theme changes and Special Folders.
 The source evidence includes all 2,779 scoped implementation and support files.
 [Stabilization report](stabilization-2026-11-25.md)
 
-Candidate 51 is installed on CM with its original signer and existing data directories retained.
-Its source is published to the sole remote branch, `main`. The following
-report and evidence additions change documentation only.
+Candidate 51 was installed on CM with its original signer and existing
+data directories retained. Its source was published to `main`. The report
+and evidence additions for that checkpoint changed documentation only.
 
 The following delivery and performance records retain their original candidate attribution.
 
