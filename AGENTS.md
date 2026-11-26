@@ -96,10 +96,14 @@ User instructions take precedence over inherited upstream conventions.
 
 - Read relevant code and docs before editing. Confirm file ownership with other
   active agents; avoid simultaneous edits to shared build, navigation or resources.
-- Edit source in the connected CM/Termux checkout and push committed revisions to Git.
-  Build only on RD in /mnt/downloads/dev/ai/email; keep each running build on its exact
-  checked-out revision. Run Android tests on the physical ADB device attached to RD/DC.
-  Transfer the final APK to CM for signing and installation for user review.
+- Develop and compile in the connected cloud environment under /workspace and push
+  committed revisions to Git. Do not use the connected DC/RD PC for development,
+  compilation or build storage. Keep each running build on its exact checked-out
+  revision. Reuse the installed toolchain and one dependency cache; preserve source,
+  evidence and live jobs when removing obsolete build outputs.
+  Run Android tests only through a currently authorized physical-device connection,
+  respecting the user's stop on DC/RD access and the device's active owner.
+  Transfer the final APK from the cloud environment to CM for signing and installation.
   Keep signing keys on CM. Do not modify Injector or Control. For explicitly
   requested shared UI work, use an isolated library checkout and separately
   reviewed commits, preserve other consumers, and update Email's exact source pin.
@@ -116,13 +120,15 @@ User instructions take precedence over inherited upstream conventions.
 ## Build and verification
 
 - Prioritize frequent builds over broad test suites during the migration.
-- Do not run Gradle builds on CM. On RD use a supported JDK (currently JDK21) and
+- Do not run Gradle builds on CM or the connected DC/RD PC. In the connected cloud
+  environment use a supported JDK (currently JDK21) and
   `./gradlew -PunsignedDebug=true :app-email:assembleFossDebug`. Add
   `-PoptimizeDebug=true` for the optimized debug artifact; ordinary debug remains unminified.
-- Verify APK SHA-256 after RD-to-CM transfer. Sign on CM with the existing key and
+- Verify APK SHA-256 after cloud-to-CM transfer. Sign on CM with the existing key and
   preserve package, certificate, version and user data when updating the installed app.
-  Use the physical ADB device attached to RD/DC for Android runtime/UI testing;
-  reserve CM for the final installation. Do not use emulators.
+  Use a currently authorized physical ADB device for Android runtime/UI testing;
+  reserve CM for the final installation. Do not use emulators or resume stopped
+  DC/RD access without a new user instruction.
 - Use focused tests for changed state transitions, serialization, account data,
   authentication, import/export and lifecycle behavior. Add regressions for real
   bugs; do not spend early cycles mirroring trivial implementation details.
