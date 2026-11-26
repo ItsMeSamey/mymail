@@ -1,5 +1,26 @@
 # Current fork status
 
+## Published Candidate 145
+
+Email remains version **0.1.0**, code **4**. Email main contains C145
+application source `d9b9e7a8463cf2e0e7b6cb32e3b4e7e61d6b7ebe`, pinned
+to SmallThingz `a10ad7493871642d1495bc607459483b38247f31` with 1,149
+tracked inputs. Four focused host tests, the foreground generator audit,
+and the optimized visual and production APK audits passed. CM verified
+the C145 signed APK in signing-only preparation. C51 remains the last
+verified personal installation.
+
+One replacement request with the reviewed QA operator is queued. C145
+physical qualification and personal installation remain open. Avatar
+compositor rendering, full-screen 2× rendering, spoken accessibility
+and ordinary 1× timings remain unqualified.
+
+The exact donor release and Email debug APKs use the same Google issuer
+with different public client IDs and redirect URIs for fresh requests.
+The stored grant remains unverified. Any needed fresh destination
+authorization requires private sign-in and provider consent.
+[C145 verification record](latest-increment.md#candidate-145-verification)
+
 ## Published Candidate 144
 
 Email remains version **0.1.0**, code **4**. Email main contains the

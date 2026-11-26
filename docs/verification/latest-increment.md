@@ -1,5 +1,106 @@
 # Current verification increment
 
+## Candidate 145 verification
+
+Email main contains the published C145 application source,
+`d9b9e7a8463cf2e0e7b6cb32e3b4e7e61d6b7ebe`, tree
+`78215fc5b877380e573362ab55adbbf2f0656891`. This revision produced the
+C145 APKs. The ordinary fast-forward from C144's docs-only
+`b648001afd393445afcd376c74e30ac4ad62a7e5` and exact remote readback
+both exited 0. The publication claim released. Publication receipt
+SHA-256
+`f19d3ef92274fc2d6ca9f219bfe6ee8f7925c4244cbf4ed6d3f062e7922f502c`.
+
+The shared UI pin is `a10ad7493871642d1495bc607459483b38247f31`.
+The manifest has 1,149 inputs and SHA-256
+`e38c105e9b0c9d4ddedf5816ca383d5fc50ae4d0cdc501c15d269edd6711cd2d`.
+[Source manifest](../../third_party/native-ui/source.json)
+
+### Host tests and generated resources
+
+An initial Gradle invocation failed before test execution because
+`:build-plugin` could not resolve `:native-ui`. The corrected exact
+source run passed four cases with zero failures, errors or skips. Its
+independent readback exited 0 (DC 84558). The cases cover adaptive Theme
+dropdown selection and retirement, toolbar press ownership, exporter
+recipe agreement with the default control palette, and preservation of
+custom and Light foreground resolution.
+[Settings test](../../legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/settings/general/NativeSettingsPreferencesTest.kt) ·
+[Toolbar test](../../legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/toolbar/NativeMailToolbarTest.kt)
+
+| Retained JUnit report | SHA-256 |
+| --- | --- |
+| Settings dropdown | `d7d10ab64761553b74a3edce2ab695fe6f174573890fe48698ced6fe32067efa` |
+| Toolbar owner | `174d3fd8de52ff650543a67bbb69c64f8b5524065c3db148da96b5864a3924a5` |
+| Foreground recipe | `85adb2238efb159f8c222fda5ae96a0792df89a8ed82ad5f25409ba525964b9a` |
+
+The foreground generator audit verified its bitmap and both XML
+outputs. All 1,048,576 RGBA pixels matched the 1,024 × 1,024 reference.
+The resource contains fill `#FF0E0E0E`, repeat tiling and grain alpha
+0.5. Generator audit receipt SHA-256
+`07912d6ccf695e6294734d953f22b948b12a432c943d108ed2574adf01aef774`.
+The evidence covers the recipe and emitted resources.
+
+### APK audits and signing preparation
+
+| C145 artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Optimized visual target | 13,356,390 | `cfd40dc04caa64c6a5414e1e28df12ea113d160e1a9e12107ffd3fde6e11dabd` |
+| Visual companion | 8,813,954 | `b52613d862a7ea144e1ae47aa18ed0794295fcf6ac61d341154a5247dad13ae0` |
+| Optimized unsigned production | 13,516,172 | `ad73d886ae9837b8e39313be1809b8f328b9187869b3a795ee7865e586379a60` |
+| CM signed production | 13,525,188 | `95e0cf8f60ab4a39ed904a84ed1853091ec83f65dbfa0a9fd3cbf1235b34f436` |
+
+The visual pair passed the package, resource and static DEX audits.
+The linkage check resolved 8,951 cross-APK member sites and checked 1,950
+target type sites, with zero unresolved cross-APK members. The two optional
+SDK sites and five public-SDK-hidden AndroidX edges retain their prior
+limits. Visual audit seal SHA-256
+`7ed7becbf40f82b36507992d73cd781455d7fb3255db44941b33028f2cf84f23`.
+
+Unsigned production session `281474976721472` and independent audit
+session `281474976721485` exited 0 (DC 84795 and 84821). The compact
+artifact preserved all 762 payload entries. The legal comparison matched
+160 runtime archives and 29 packaged notices. The audit found no compiler
+or exporter classes among 19,928 DEX class definitions. Shipping audit
+seal SHA-256
+`782b842653e1a14e5d6839d8e57cc03dbdf9516355f4a15279a7bd130ea70703`.
+
+The unchanged CM helper preserved all 762 entries and used the existing
+certificate with v2/v3 signatures. Payload SHA-256
+`1085e4cac52c492720368ed92197604ba93b290dda9d0d06ff734d94b8308853`.
+Signing-only receipt SHA-256
+`b3978daa044474a39b6c4e8f69bde8f9007df83ba0bca8cc2d3389cff5bed6e1`.
+Notice 32905 closed signing coordination. C51 and foreground focus remained
+unchanged. No personal installation was attempted.
+
+### Physical qualification and provider boundary
+
+One replacement request with the revised, reviewed operator is queued
+behind active ownership. Its C145 binding SHA-256 is
+`a597007c02d5d52ab15e90a530b14fac53d81ff914f77585d8faa96369aed0c8`.
+The operator checks exact owned QA package state across the affirmative
+user roster and user-0 peer package inventory. The earlier C137
+user-22 peer-inventory denial remains in the historical record. Fresh
+operational admission and C145 device outcomes are pending. There are
+no C145 compositor captures, full-screen 2× or spoken accessibility
+results, or ordinary timing measurements. The previous 0/0/0.5
+animation-scale observation falls outside an ordinary 1× cohort,
+which needs a read-only observation of 1/1/1. Final whole-task review
+votes remain unavailable.
+
+A static, method-bound comparison of the exact installed donor APK and
+the C144 Email debug APK verified the same issuer, `accounts.google.com`,
+with different public client IDs and redirect URIs. The donor release
+uses `net.thunderbird.android:/oauth2redirect` and Email debug uses
+`net.thunderbird.android.debug:/oauth2redirect`. The relevant Email
+configuration source is unchanged in C145. Public proof SHA-256
+`56de14e69aa4b2aab7425733fa8cc641822a1ba9824642dd343c0dfbbad2a395`.
+A storage-format conversion cannot change the client binding of an
+existing OAuth grant. Stored grant binding and validity, and provider
+acceptance, remain unverified. Any needed fresh grant requires private
+destination sign-in and provider consent. No credential transfer,
+registration change or real mail send occurred.
+
 ## Candidate 144 source publication
 
 Email main contains the published C144 application source,
