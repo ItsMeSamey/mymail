@@ -47,7 +47,7 @@ class ReaderLoadFailureRecoveryTest : LegacyMailRobolectricTest() {
         val loader = mock<MessageLoaderHelper>()
         whenever(factory.createForMessageView(any(), any(), any(), any())).thenReturn(loader)
         loadKoinModules(module { single<MessageLoaderHelperFactory> { factory } })
-        Robolectric.buildActivity(Host::class.java).create().use { controller ->
+        Robolectric.buildActivity(Host::class.java).also { it.get().setTheme(R.style.Theme_Legacy_Test) }.create().use { controller ->
             val host = controller.get()
             val account = FakeLegacyAccount.create()
             val reader = MessageViewFragment.newInstance(MessageReference(account.id, 9L, "fixture"), false)
@@ -66,7 +66,7 @@ class ReaderLoadFailureRecoveryTest : LegacyMailRobolectricTest() {
             ReflectionHelpers.setField(top, "containerView", body)
             ReflectionHelpers.setField(top, "viewAnimator", animator)
             ReflectionHelpers.setField(top, "progressBar", progress)
-            ReflectionHelpers.setField(top, "progressText", NativeXmlTextView(host))
+            ReflectionHelpers.setField(top, "progressText", mock<NativeXmlTextView>())
             ReflectionHelpers.setField(top, "downloadRemainderButton", remainder)
             ReflectionHelpers.setField(top, "extraHeaderContainer", View(host))
             ReflectionHelpers.setField(top, "showPicturesButton", View(host))
