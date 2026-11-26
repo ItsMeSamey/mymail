@@ -1,0 +1,151 @@
+{
+  "frames": [
+    {
+      "phase": "before-scroll",
+      "actionAccepted": null,
+      "fontScale": 2,
+      "errorPaintPx": 26,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "visible": "[0,0][320,480]"
+      },
+      "sheetOffset": 0,
+      "sheetCurrent": "EXPANDED",
+      "sheetTarget": "EXPANDED",
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "visible": "[0,41][320,480]"
+      },
+      "scroll": 0,
+      "range": 65,
+      "doneControl": {
+        "bounds": "[186,467][296,521]",
+        "visible": "[186,467][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,475][272,513]",
+        "visible": "[210,475][272,480]"
+      },
+      "doneEnabled": true,
+      "firstRow": {
+        "bounds": "[24,251][296,299]",
+        "visible": "[24,251][296,299]"
+      },
+      "firstRowChecked": true,
+      "error": {
+        "bounds": "[24,145][296,251]",
+        "visible": "[24,145][296,251]"
+      },
+      "sameErrorState": true,
+      "eventCount": 0,
+      "focusClass": null,
+      "focusIdentity": null,
+      "sampledJvmNs": 184424371241289,
+      "deliveredFrameNs": 184427700000000,
+      "pixels": {
+        "x160y20": -2039834,
+        "x160y200": -3235679,
+        "x160y350": -2237213,
+        "x160y450": -2303007
+      }
+    },
+    {
+      "phase": "after-forward",
+      "actionAccepted": true,
+      "fontScale": 2,
+      "errorPaintPx": 26,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "visible": "[0,0][320,480]"
+      },
+      "sheetOffset": 0,
+      "sheetCurrent": "EXPANDED",
+      "sheetTarget": "EXPANDED",
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "visible": "[0,41][320,480]"
+      },
+      "scroll": 65,
+      "range": 65,
+      "doneControl": {
+        "bounds": "[186,402][296,456]",
+        "visible": "[186,402][296,456]"
+      },
+      "doneLabel": {
+        "bounds": "[210,410][272,448]",
+        "visible": "[210,410][272,448]"
+      },
+      "doneEnabled": true,
+      "firstRow": {
+        "bounds": "[24,186][296,234]",
+        "visible": "[24,186][296,234]"
+      },
+      "firstRowChecked": true,
+      "error": {
+        "bounds": "[24,80][296,186]",
+        "visible": "[24,80][296,186]"
+      },
+      "sameErrorState": true,
+      "eventCount": 0,
+      "focusClass": null,
+      "focusIdentity": null,
+      "sampledJvmNs": 184424690092588,
+      "deliveredFrameNs": 184428980000000,
+      "pixels": {
+        "x160y20": -2039834,
+        "x160y200": -13744777,
+        "x160y350": -2237213,
+        "x160y450": -2303007
+      }
+    },
+    {
+      "phase": "after-backward",
+      "actionAccepted": true,
+      "fontScale": 2,
+      "errorPaintPx": 26,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "visible": "[0,0][320,480]"
+      },
+      "sheetOffset": 0,
+      "sheetCurrent": "EXPANDED",
+      "sheetTarget": "EXPANDED",
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "visible": "[0,41][320,480]"
+      },
+      "scroll": 0,
+      "range": 65,
+      "doneControl": {
+        "bounds": "[186,467][296,521]",
+        "visible": "[186,467][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,475][272,513]",
+        "visible": "[210,475][272,480]"
+      },
+      "doneEnabled": true,
+      "firstRow": {
+        "bounds": "[24,251][296,299]",
+        "visible": "[24,251][296,299]"
+      },
+      "firstRowChecked": true,
+      "error": {
+        "bounds": "[24,145][296,251]",
+        "visible": "[24,145][296,251]"
+      },
+      "sameErrorState": true,
+      "eventCount": 0,
+      "focusClass": null,
+      "focusIdentity": null,
+      "sampledJvmNs": 184424836926172,
+      "deliveredFrameNs": 184430260000000,
+      "pixels": {
+        "x160y20": -2039834,
+        "x160y200": -3235679,
+        "x160y350": -2237213,
+        "x160y450": -2303007
+      }
+    }
+  ]
+}
