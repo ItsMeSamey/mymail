@@ -29,7 +29,7 @@ class McpFixtureApplication : Application() {
         check(checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_DENIED)
         check(checkSelfPermission(Manifest.permission.ACCESS_NETWORK_STATE) == PackageManager.PERMISSION_DENIED)
         backend = SyntheticMailBackend()
-        runtime = McpRuntime(this, backend, EmptyAccounts())
+        runtime = McpRuntime(this, backend, EmptyAccounts(), connectedAccountIds = { setOf(SyntheticMailBackend.ACCOUNT_ID) })
         startKoin { modules(module { single<McpEndpoint> { runtime } }) }
     }
 

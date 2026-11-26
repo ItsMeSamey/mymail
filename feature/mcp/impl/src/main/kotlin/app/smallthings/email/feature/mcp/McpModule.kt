@@ -6,6 +6,7 @@ import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.feature.mcp.backend.LegacyMailBackend
 import app.smallthings.email.feature.mcp.backend.MailBackend
 import app.smallthings.email.feature.mcp.backend.MailMimeCodec
+import app.smallthings.email.feature.mcp.runtime.McpApplicationTools
 import app.smallthings.email.feature.mcp.runtime.McpRuntime
 import app.smallthings.email.feature.mcp.ui.DefaultMcpSettingsNavigation
 import app.smallthings.email.feature.mcp.ui.DefaultMcpUiController
@@ -29,6 +30,7 @@ val featureMcpModule = module {
             context = get(),
             backend = get(),
             accounts = get(),
+            appTools = McpApplicationTools(get(), get()),
             // Resolve only after construction, when the runtime reports a local state change.
             notifyLocalChange = { get<McpUiController>().refresh() },
         )

@@ -73,6 +73,10 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
     fun exportPreferences_canonicalizesComposeAndContactColorWithoutChangingStoredChoices() = runTest {
         storageProvider.createStorageEditor()
             .putString("showComposeButtonOnMessageList", "false")
+            .putString("showStarredCount", "false")
+            .putString("messageListStars", "false")
+            .putString("messageViewFixedWidthFont", "true")
+            .putString("messageViewBodyContentType", "TEXT_PLAIN")
             .putString("changeRegisteredNameColor", "true")
             .putString("registeredNameColor", "-65536")
             .commit()
@@ -81,6 +85,10 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
             .associate { it.getAttributeValue("key") to it.text }
 
         assertThat(values["showComposeButtonOnMessageList"]).isEqualTo("true")
+        assertThat(values["showStarredCount"]).isEqualTo("true")
+        assertThat(values["messageListStars"]).isEqualTo("true")
+        assertThat(values["messageViewFixedWidthFont"]).isEqualTo("false")
+        assertThat(values["messageViewBodyContentType"]).isEqualTo("TEXT_HTML")
         assertThat(values["changeRegisteredNameColor"]).isEqualTo("false")
         assertThat(values["registeredNameColor"]).isEqualTo("#ff0000")
         assertThat(storageProvider.storage.getAll()["showComposeButtonOnMessageList"]).isEqualTo("false")

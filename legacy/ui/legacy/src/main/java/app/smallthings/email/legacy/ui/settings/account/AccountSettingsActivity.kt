@@ -173,11 +173,14 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         @JvmStatic
         @JvmOverloads
         fun start(context: Context, accountUuid: String, startScreenKey: String? = null) {
-            val intent = Intent(context, AccountSettingsActivity::class.java).apply {
+            context.startActivity(getIntent(context, accountUuid, startScreenKey))
+        }
+
+        internal fun getIntent(context: Context, accountUuid: String, startScreenKey: String? = null): Intent {
+            return Intent(context, AccountSettingsActivity::class.java).apply {
                 putExtra(ARG_ACCOUNT_UUID, accountUuid)
                 startScreenKey?.let { putExtra(ARG_START_SCREEN_KEY, it) }
             }
-            context.startActivity(intent)
         }
 
         @JvmStatic

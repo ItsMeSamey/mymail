@@ -36,6 +36,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         private set
     private var restoreSearch = false
     private var closingSearch = false
+    private var homeSearchPending = false
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val history by lazy { SettingsSearchHistory(this) }
     private val searchIndex by lazy {
@@ -54,7 +55,9 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             return
         }
         settingsSearchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
-        restoreSearch = savedInstanceState?.getBoolean(KEY_SEARCH_ENABLED) ?: false
+        homeSearchPending = savedInstanceState?.getBoolean(KEY_HOME_SEARCH_PENDING)
+            ?: intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false)
+        restoreSearch = savedInstanceState?.getBoolean(KEY_SEARCH_ENABLED) ?: homeSearchPending
         setLayout(R.layout.general_settings)
         requireNotNull(supportActionBar).setDisplayHomeAsUpEnabled(true)
         onBackPressedDispatcher.addCallback(this, searchBack)
@@ -75,6 +78,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(KEY_SEARCH_QUERY, settingsSearchQuery)
         outState.putBoolean(KEY_SEARCH_ENABLED, searchFragment() != null)
+        outState.putBoolean(KEY_HOME_SEARCH_PENDING, homeSearchPending)
         super.onSaveInstanceState(outState)
     }
 
@@ -139,6 +143,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
                 closingSearch = false
             }
         }
+        if (homeSearchPending) finish()
         return true
     }
 
@@ -161,7 +166,12 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         if (!BuildConfig.DEBUG && (result.screen == DEBUG_ROOT_KEY || result.key in DEBUG_PREFERENCE_KEYS)) return
         if (supportFragmentManager.isStateSaved) return
         history.remember(settingsSearchQuery)
-        if (!searchMenuItem.collapseActionView()) return
+        val replaceHomeSearch = homeSearchPending
+        homeSearchPending = false
+        if (!searchMenuItem.collapseActionView()) {
+            homeSearchPending = replaceHomeSearch
+            return
+        }
         val fragment = GeneralSettingsFragment.create(result.screen)
         val callback = object : FragmentManager.FragmentLifecycleCallbacks() {
             override fun onFragmentViewCreated(manager: FragmentManager, created: Fragment, view: View, state: Bundle?) {
@@ -171,8 +181,12 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             }
         }
         supportFragmentManager.registerFragmentLifecycleCallbacks(callback, false)
-        fragmentTransactionWithBackStack("Search result") {
-            replace(R.id.generalSettingsContainer, fragment)
+        if (replaceHomeSearch) {
+            fragmentTransaction { replace(R.id.generalSettingsContainer, fragment) }
+        } else {
+            fragmentTransactionWithBackStack("Search result") {
+                replace(R.id.generalSettingsContainer, fragment)
+            }
         }
     }
 
@@ -238,10 +252,14 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         private const val SEARCH_TAG = "settings_search"
         private const val KEY_SEARCH_QUERY = "search_query"
         private const val KEY_SEARCH_ENABLED = "search_enabled"
+        private const val KEY_HOME_SEARCH_PENDING = "home_search_pending"
+        private const val EXTRA_OPEN_SEARCH = "open_search"
         private const val EXTRA_ROOT_KEY = "preference_root"
 
         fun getIntent(context: Context, rootKey: String? = null): Intent =
             Intent(context, GeneralSettingsActivity::class.java).putExtra(EXTRA_ROOT_KEY, rootKey)
+
+        fun getSearchIntent(context: Context): Intent = getIntent(context).putExtra(EXTRA_OPEN_SEARCH, true)
 
         fun start(context: Context) { context.startActivity(getIntent(context)) }
     }

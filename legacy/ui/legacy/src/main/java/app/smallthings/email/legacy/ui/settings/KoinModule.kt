@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.settings
 
+import android.content.Context
+import app.smallthings.email.feature.mcp.api.McpAppSettings
 import app.smallthings.email.legacy.helper.NamedThreadFactory
 import app.smallthings.email.legacy.job.LegacyMailJobManager
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsDataStoreFactory
@@ -15,6 +17,14 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val settingsUiModule = module {
+    factory<McpAppSettings> {
+        LegacyMcpAppSettings(
+            general = { get<GeneralSettingsDataStore>() },
+            accounts = get(),
+            factory = get(),
+            resources = get<Context>().resources,
+        )
+    }
     viewModel { SettingsViewModel(accountManager = get(), saveExecutor = get<ExecutorService>(named("SaveSettingsExecutorService"))) }
 
     viewModel {

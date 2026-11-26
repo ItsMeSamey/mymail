@@ -87,7 +87,13 @@ class WindowCaptureTest {
                 "setup-blank" -> await("Blank account email editor did not appear.") {
                     withTargetRoot(capture, activity, activity.window) { root -> descendants(root).any { it.isVisibleToUser && it.isEditable } }
                 }
-                "settings-main" -> awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
+                "settings-main" -> {
+                    awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
+                    if (VisualFixtureAdapter.sourceKind == "fork") {
+                        awaitResource(capture, activity, "settings_theme_label")
+                        awaitResource(capture, activity, "search_action")
+                    }
+                }
                 "import-overview", "import-results" -> {
                     awaitFragment(capture, activity, ".ui.settings.SettingsListFragment")
                     clickResource(capture, activity, "settings_import_title")
@@ -121,13 +127,14 @@ class WindowCaptureTest {
                     val fragment = fragments(activity).filterIsInstance<PreferenceFragmentCompat>()
                         .single { it.isVisible && it.preferenceScreen.key == spec.preferenceRoot }
                     val expected = if (fixture == "settings-display") {
-                        listOf("theme")
+                        listOf("drawerExpandAllFolder")
                     } else {
                         listOf("swipe_action_right", "swipe_action_left", "privacy_incognito_keyboard", "notification_actions_settings")
                     }
                     for (key in expected) check(fragment.findPreference<Preference>(key) != null) {
                         "Missing current settings control: $key"
                     }
+                    if (fixture == "settings-display") check(fragment.findPreference<Preference>("theme") == null)
                     for (key in retiredGlobalKeys) check(fragment.findPreference<Preference>(key) == null) {
                         "Retired global settings control remains: $key"
                     }
@@ -197,6 +204,7 @@ class WindowCaptureTest {
     }
 
     private val retiredGlobalKeys = listOf(
+        "show_starred_count", "messagelist_stars", "messageview_fixedwidth_font", "messageview_body_content_type",
         "privacy_hide_useragent", "privacy_hide_timezone", "client_id_preset_key",
         "quiet_time_enabled", "disable_notifications_during_quiet_time", "quiet_time_starts", "quiet_time_ends",
         "lock_screen_notification_visibility", "notification_summary_delete", "notification_show_contact_picture",

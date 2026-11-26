@@ -57,6 +57,27 @@ object McpToolCodec {
         val a = Arguments(arguments)
         fun canonical(): String = McpJson.encode(mapOf("name" to name, "arguments" to a.normalized), canonical = true)
         when (name) {
+            "settings.list", "settings.get", "settings.set", "navigation.open" -> {
+                val accountId = if ("account_id" in arguments) a.id("account_id") else null
+                val action = when (name) {
+                    "settings.list" -> MailCommand.AppAction.Keys(
+                        a.integer("offset", 0, Int.MAX_VALUE, default = 0), a.integer("limit", 1, 25, default = 25),
+                    )
+                    "settings.get" -> MailCommand.AppAction.Get(a.id("key"))
+                    "settings.set" -> MailCommand.AppAction.Set(a.id("key"), a.header("value", 2048))
+                    else -> {
+                        val screen = a.choice("screen", listOf("home", "settings", "account_settings", "folder",
+                            "message", "reply", "reply_all", "draft"))
+                        val folder = a.decimal("folder_id", optional = true)
+                        val message = a.decimal("message_id", optional = true)
+                        if ((screen !in setOf("home", "settings")) != (accountId != null)) invalid()
+                        if ((screen !in setOf("home", "settings", "account_settings")) != (folder != null)) invalid()
+                        if ((screen in setOf("message", "reply", "reply_all", "draft")) != (message != null)) invalid()
+                        MailCommand.AppAction.Open(screen, folder, message)
+                    }
+                }
+                return MailCommand.Application(token, operation, definition.capability ?: invalid(), accountId, action, canonical())
+            }
             "accounts.list" -> {
                 val offset = a.integer("offset", 0, Int.MAX_VALUE, default = 0)
                 val limit = a.integer("limit", 1, 25, default = 25)

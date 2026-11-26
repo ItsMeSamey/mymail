@@ -28,8 +28,9 @@ User instructions take precedence over inherited upstream conventions.
   separately in the verification ledger.
 - Use the library's retained Email dropdown for single-value choices. Open it
   directly from its field instead of wrapping a dropdown in a dialog. Browsing
-  options must not persist changes; commit an explicit selection through the
-  existing owner and rebind authoritative state. Keep editors, multi-choice
+  stages the choice. Commit it through the existing owner on activation or a
+  completed outside-tap/Back dismissal, matching Reverb; Escape and lifecycle
+  retirement discard it. Rebind authoritative state after committing. Keep editors, multi-choice
   drafts, confirmations and progress in their appropriate sheets.
 - Reusable mail presentation belongs in `smallthingz.ui.email` in the shared
   Kotlin UI library, alongside Common and Reverb. Email owns content, stable
@@ -59,15 +60,26 @@ User instructions take precedence over inherited upstream conventions.
   rather than only hiding controls. Keep existing backup formats and wire keys
   compatible while normalizing unsupported choices.
 
-## MCP connection permissions
+## Latest settings requirements
 
-- Provide configurable permissions per MCP connection for read, draft, edit, send
-  and delete actions. Each action supports allow, ask or deny.
-- Enforce the connection's action permission at execution, not only in the UI.
-  Ask requires approval before the operation proceeds; deny blocks the operation.
-  Keep approvals tied to the connection, final operation payload and relevant
-  account/message revision; revalidate permissions before committing a side effect.
-  Settings import/export must not restore MCP credentials, approvals or grants.
+- Put the application theme selector and search on settings home.
+- Always show message stars and starred counts; remove their switches.
+- Use proportional text and readable side padding for generated plain-text messages.
+  Prefer available HTML while retaining plain-text-only fallback; remove redundant
+  reader-format and fixed-width-font switches. Normalize old preferences and
+  compatible imports so they cannot disable these choices.
+
+## MCP connections and feature access
+
+- The latest user instruction makes agent access always enabled. Show authenticated
+  application connections and revocation, without per-action allow/ask/deny controls.
+  Authenticated connections have full application-feature access. Preserve pairing,
+  caller authentication and revocation; unknown callers are not authorized.
+- Expose background-capable operations through domain APIs and screen, message and
+  reply-draft navigation through the navigation owner. Respect Android background
+  activity-launch requirements and report honest outcomes when opening is unavailable.
+- Revalidate connection identity/revocation and relevant account/message revisions
+  before side effects. Settings import/export must not restore MCP credentials.
 - Do not send real email during this implementation session. Use isolated test
   data and test doubles for send and other destructive-operation verification.
 - Preserve existing authentication fixes, account storage and compatible settings
@@ -106,7 +118,10 @@ User instructions take precedence over inherited upstream conventions.
   JVM defaults. The qualified local builds used a 3 GiB Gradle heap, a 2 GiB Kotlin
   heap and at most two workers, with APK packaging serialized to one worker.
   Run Android tests only through a currently authorized physical-device connection,
-  respecting the user's stop on DC/RD access and the device's active owner.
+  using RD/DC only as an ADB testing connection, never for development or builds.
+  Respect that shared ADB device's active owner. The latest user also authorizes
+  limited isolated QA in a floating window on CM without queue coordination;
+  operate only the test app's own window and preserve every other app and account.
   Transfer the final APK from the cloud environment to CM for signing and installation.
   Keep signing keys on CM. Do not modify Injector or Control. For explicitly
   requested shared UI work, use an isolated library checkout and separately
@@ -131,8 +146,9 @@ User instructions take precedence over inherited upstream conventions.
 - Verify APK SHA-256 after cloud-to-CM transfer. Sign on CM with the existing key and
   preserve package, certificate, version and user data when updating the installed app.
   Use a currently authorized physical ADB device for Android runtime/UI testing;
-  reserve CM for the final installation. Do not use emulators or resume stopped
-  DC/RD access without a new user instruction.
+  prefer the RD/DC ADB device for testing, with user-authorized limited CM floating
+  QA also available without coordination. CM remains the final installation target.
+  Do not use emulators. DC/RD remains prohibited for development and compilation.
 - Use focused tests for changed state transitions, serialization, account data,
   authentication, import/export and lifecycle behavior. Add regressions for real
   bugs; do not spend early cycles mirroring trivial implementation details.

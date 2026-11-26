@@ -24,6 +24,18 @@ sealed class MailCommand(
 ) : McpCommand() {
     val accountIds: Set<String> = java.util.Collections.unmodifiableSet(LinkedHashSet(accountIds))
 
+    sealed interface AppAction {
+        class Keys(val offset: Int, val limit: Int) : AppAction
+        class Get(val key: String) : AppAction
+        class Set(val key: String, val value: String) : AppAction
+        class Open(val screen: String, val folderId: Long?, val messageId: Long?) : AppAction
+    }
+
+    class Application(
+        token: String?, operation: String?, capability: Capability,
+        val accountId: String?, val action: AppAction, canonical: String,
+    ) : MailCommand(token, operation, capability, setOfNotNull(accountId), canonical)
+
     class ListAccounts(
         token: String?, operationId: String?, val offset: Int, val limit: Int, canonical: String,
     ) :

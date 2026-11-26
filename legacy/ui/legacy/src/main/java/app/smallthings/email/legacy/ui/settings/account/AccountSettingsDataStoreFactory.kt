@@ -18,7 +18,7 @@ class AccountSettingsDataStoreFactory(
     private val messagingController: MessagingController,
     private val logger: Logger,
 ) {
-    fun create(account: LegacyAccount): AccountSettingsDataStore {
+    fun create(account: LegacyAccount, saveImmediately: Boolean = false): AccountSettingsDataStore {
         return AccountSettingsDataStore(
             accountManager,
             executorService,
@@ -28,6 +28,7 @@ class AccountSettingsDataStoreFactory(
             notificationController,
             messagingController,
             logger,
+            saveImmediately,
         )
     }
 }

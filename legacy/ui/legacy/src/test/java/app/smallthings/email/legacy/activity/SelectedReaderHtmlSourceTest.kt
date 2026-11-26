@@ -18,7 +18,6 @@ import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.mock
 
 class SelectedReaderHtmlSourceTest {
@@ -108,20 +108,13 @@ class SelectedReaderHtmlSourceTest {
         val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, mock())
         val message = message(body, accountId)
         val preparation = SelectedReaderPreparation()
-        val factoryRequested = AtomicBoolean(false)
-        val read = MessageLoaderHelperFactory.createSelectedReaderRead(
-            generation, preparation, trace = null,
-            factory = {
-                factoryRequested.set(true)
-                factory
-            },
-        ) { message }
-        assertFalse(factoryRequested.get())
+        val reference = MessageReference(accountId, 1L, "selected")
+        val read = MessageLoaderHelperFactory.createSelectedReaderRead(reference, generation, preparation, trace = null) { message }
         val worker = Executors.newSingleThreadExecutor()
         try {
-            val reference = MessageReference(accountId, 1L, "selected")
+            read.run()
+            verifyNoInteractions(accounts)
             val optional = worker.submit {
-                read.run()
                 runBlocking { factory.prepareSelectedReaderHtml(reference, generation, preparation, trace = null) }
             }
 
@@ -138,6 +131,34 @@ class SelectedReaderHtmlSourceTest {
             preparation.close()
             worker.shutdownNow()
         }
+    }
+
+    @Test
+    fun optionalReaderOnlyOpensAnEligibleAccountAndMatchingMessage() {
+        val accountId = AccountIdFactory.create()
+        val reference = MessageReference(accountId, 1L, "selected")
+        val body = object : FileBackedBody(files.newFile(), "7bit") {
+            override fun getSize(): Long = error("Ineligible source must stay unopened")
+        }
+        val account = mock<LegacyAccount> {
+            on { isFinishedSetup } doReturn true
+            on { isOpenPgpProviderConfigured() } doReturn true
+        }
+        val accounts = mock<LegacyAccountManager> { on { findById(accountId) } doReturn account }
+        val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, mock())
+        val selection = SelectedReaderPreparation()
+        val expected = message(body, accountId)
+        val read = MessageLoaderHelperFactory.createSelectedReaderRead(reference, generation, selection, null) { expected }
+        read.run()
+        assertSame(expected, read.get())
+        verifyNoInteractions(accounts)
+        runBlocking { factory.prepareSelectedReaderHtml(reference, generation, selection, null) }
+
+        val other = message(body, AccountIdFactory.create())
+        val wrongAccount = MessageLoaderHelperFactory.createSelectedReaderRead(reference, generation, selection, null) { other }
+        wrongAccount.run()
+        assertSame(other, wrongAccount.get())
+        assertNull(selection.take())
     }
 
     @Test

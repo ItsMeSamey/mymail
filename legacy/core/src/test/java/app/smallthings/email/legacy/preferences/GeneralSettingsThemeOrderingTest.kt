@@ -91,7 +91,7 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
         val fixture = admissionFixture()
         val initial = fixture.manager.getConfig().display.inboxSettings
         val showUnified = !initial.isShowUnifiedInbox
-        val showStars = !initial.isShowStarredCount
+        val threadedView = !initial.isThreadedViewEnabled
 
         fixture.manager.update { current ->
             current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
@@ -100,10 +100,10 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
         }
         fixture.manager.update { current ->
             current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
-                isShowStarredCount = showStars,
+                isThreadedViewEnabled = threadedView,
             )))
         }
-        assertEquals(initial.copy(isShowUnifiedInbox = showUnified, isShowStarredCount = showStars),
+        assertEquals(initial.copy(isShowUnifiedInbox = showUnified, isThreadedViewEnabled = threadedView),
             fixture.manager.getConfig().display.inboxSettings)
 
         fixture.manager.update { current ->
@@ -116,8 +116,8 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
         testScheduler.runCurrent()
 
         assertEquals(initial.isShowUnifiedInbox.toString(), fixture.storage.values["showUnifiedInbox"])
-        assertEquals(showStars.toString(), fixture.storage.values["showStarredCount"])
-        assertEquals(initial.copy(isShowStarredCount = showStars),
+        assertEquals(threadedView.toString(), fixture.storage.values["isThreadedViewEnabled"])
+        assertEquals(initial.copy(isThreadedViewEnabled = threadedView),
             fixture.manager.getConfigFlow().first().display.inboxSettings)
     }
 
@@ -191,19 +191,19 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
         val fixture = admissionFixture()
         val initial = fixture.inbox.getConfig()
         val showUnified = !initial.isShowUnifiedInbox
-        val showStars = !initial.isShowStarredCount
+        val threadedView = !initial.isThreadedViewEnabled
         fixture.inbox.save(initial.copy(isShowUnifiedInbox = showUnified))
 
-        assertTrue(fixture.storage.createStorageEditor().putBoolean("showStarredCount", showStars).commit())
-        fixture.broker.publish(getPreferenceScope("showStarredCount"))
+        assertTrue(fixture.storage.createStorageEditor().putBoolean("isThreadedViewEnabled", threadedView).commit())
+        fixture.broker.publish(getPreferenceScope("isThreadedViewEnabled"))
         assertEquals(
-            initial.copy(isShowUnifiedInbox = showUnified, isShowStarredCount = showStars),
+            initial.copy(isShowUnifiedInbox = showUnified, isThreadedViewEnabled = threadedView),
             fixture.inbox.getConfig(),
         )
 
         testScheduler.runCurrent()
         assertEquals(showUnified.toString(), fixture.storage.values["showUnifiedInbox"])
-        assertEquals(showStars.toString(), fixture.storage.values["showStarredCount"])
+        assertEquals(threadedView.toString(), fixture.storage.values["isThreadedViewEnabled"])
     }
 
     @Test

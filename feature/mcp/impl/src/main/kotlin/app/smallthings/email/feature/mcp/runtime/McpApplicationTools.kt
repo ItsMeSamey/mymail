@@ -1,0 +1,62 @@
+package app.smallthings.email.feature.mcp.runtime
+
+import app.smallthings.email.feature.mcp.api.McpAppNavigation
+import app.smallthings.email.feature.mcp.api.McpAppNavigationException
+import app.smallthings.email.feature.mcp.api.McpPreparedNavigation
+import app.smallthings.email.feature.mcp.api.McpAppSettings
+import app.smallthings.email.feature.mcp.backend.MailBackendException
+import app.smallthings.email.feature.mcp.tools.MailCommand
+import java.security.MessageDigest
+
+/** The owner resolves each typed target. No caller-controlled intents or preference-store access. */
+internal class McpApplicationTools(
+    private val settings: McpAppSettings,
+    private val navigation: McpAppNavigation,
+) {
+    private val budget = MailResultBudget()
+
+    suspend fun prepareNavigation(command: MailCommand.Application): McpPreparedNavigation? {
+        val action = command.action as? MailCommand.AppAction.Open ?: return null
+        return try {
+            navigation.prepare(action.screen, command.accountId, action.folderId, action.messageId)
+        } catch (failure: McpAppNavigationException) {
+            throw MailBackendException(failure.code)
+        }
+    }
+
+    fun fingerprint(command: MailCommand.Application, prepared: McpPreparedNavigation?): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(command.canonicalCommand.toByteArray(Charsets.UTF_8))
+        if (prepared != null) {
+            digest.update(0.toByte())
+            digest.update(prepared.revision.toByteArray(Charsets.UTF_8))
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private inline fun <T> setting(action: () -> T): T = try {
+        action()
+    } catch (_: IllegalArgumentException) {
+        throw MailBackendException("invalid_setting")
+    }
+
+    suspend fun read(command: MailCommand.Application): Map<String, Any?> {
+        val result = when (val action = command.action) {
+            is MailCommand.AppAction.Keys -> {
+                val all = setting { settings.keys(command.accountId) }.distinct().sorted()
+                val page = all.drop(action.offset).take(action.limit)
+                val next = action.offset.toLong() + page.size
+                mapOf("keys" to page, "next_offset" to next.takeIf { it < all.size })
+            }
+            is MailCommand.AppAction.Get -> mapOf("key" to action.key, "value" to setting { settings.read(command.accountId, action.key) })
+            else -> throw MailBackendException("invalid_read")
+        }
+        return budget.requireFits(result)
+    }
+
+    fun write(command: MailCommand.Application, commit: (() -> String) -> String): Map<String, Any?> {
+        val action = command.action as? MailCommand.AppAction.Set ?: throw MailBackendException("invalid_operation")
+        val value = setting { settings.write(command.accountId, action.key, action.value, commit) }
+        return budget.requireFits(mapOf("key" to action.key, "value" to value, "delivery" to "accepted"))
+    }
+}

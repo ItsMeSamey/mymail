@@ -107,6 +107,19 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun selectedReaderRejectsMovedOrDeletedTombstoneBeforeActionsOrDownload() {
+        val deleted = partial()
+        whenever(deleted.isSet(Flag.DELETED)).thenReturn(true)
+        helper.startSelectedReader(reference, null, null)
+        deliverLocal(deleted)
+
+        verify(callbacks).onMessageDataLoadFailed()
+        verify(callbacks, never()).onMessageDataLoadFinished(any())
+        verify(controller, never()).loadMessageRemotePartial(any(), any(), any(), any())
+        assertEquals(0, decoderStarts)
+    }
+
+    @Test
     fun draftEditorCannotReuseAnOrdinaryReadOfTheSameReference() {
         val raw = complete()
         val edited = complete()

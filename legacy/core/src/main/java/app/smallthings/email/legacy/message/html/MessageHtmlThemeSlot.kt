@@ -13,6 +13,11 @@ object MessageHtmlThemeSlot {
     const val HEAD_PREFIX_HTML = START + END
     const val STATUS_COLOR_VARIABLE = "--smallthings-email-generated-status-color"
 
+    fun isGeneratedReaderDocument(html: String): Boolean {
+        val head = headContentStart(html) ?: return false
+        return html.startsWith(HEAD_PREFIX_HTML, skipWhitespace(html, head))
+    }
+
     fun project(html: String, trustedCss: String): String {
         var start = headContentStart(html) ?: return html
         while (start < html.length && html[start].isWhitespace()) start++

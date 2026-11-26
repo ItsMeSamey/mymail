@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.settings
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.navigation.NavController
@@ -36,8 +37,9 @@ class SettingsActivity : BaseActivity() {
     companion object {
         @JvmStatic
         fun launch(activity: Activity) {
-            val intent = Intent(activity, SettingsActivity::class.java)
-            activity.startActivity(intent)
+            activity.startActivity(getIntent(activity))
         }
+
+        internal fun getIntent(context: Context): Intent = Intent(context, SettingsActivity::class.java)
     }
 }

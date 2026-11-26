@@ -72,7 +72,7 @@ internal class McpVisualController(withPreview: Boolean) : McpUiController {
         broker = McpUiBroker("Control", "example.test.control"),
         policy = McpUiPolicy(setOf("visual-personal"), McpUiCapability.entries.associateWith {
             when (it) {
-                McpUiCapability.READ, McpUiCapability.DRAFT_WRITE, McpUiCapability.MESSAGE_MODIFY -> McpUiDecision.ALLOW
+                McpUiCapability.APPLICATION, McpUiCapability.READ, McpUiCapability.DRAFT_WRITE, McpUiCapability.MESSAGE_MODIFY -> McpUiDecision.ALLOW
                 McpUiCapability.TRASH, McpUiCapability.SEND -> McpUiDecision.ASK
                 McpUiCapability.PERMANENT_DELETE -> McpUiDecision.DENY
             }

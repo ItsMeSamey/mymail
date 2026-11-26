@@ -33,6 +33,7 @@ class AccountSettingsDataStore(
     private val notificationController: NotificationController,
     private val messagingController: MessagingController,
     private val logger: Logger,
+    private val saveImmediately: Boolean = false,
 ) : PreferenceDataStore() {
     private val accountId = account.id
 
@@ -292,6 +293,14 @@ class AccountSettingsDataStore(
     }
 
     fun saveSettingsInBackground() {
+        if (saveImmediately) {
+            try {
+                runFollowUpActions(saveSettings())
+            } finally {
+                isApplyingChannelChanges = false
+            }
+            return
+        }
         executorService.execute {
             @Suppress("TooGenericExceptionCaught")
             try {

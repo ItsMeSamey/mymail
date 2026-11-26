@@ -924,7 +924,7 @@ open class LegacyMessageListFragment :
             return MessageListAppearance(
                 fontSizes = LegacyMail.fontSizes,
                 previewLines = settings.previewLines,
-                stars = !isOutbox && display.inboxSettings.isShowMessageListStars,
+                stars = display.inboxSettings.isShowMessageListStars,
                 senderAboveSubject = display.inboxSettings.isMessageListSenderAboveSubject,
                 showContactPicture = settings.isShowContactPicture,
                 showingThreadedList = showingThreadedList,

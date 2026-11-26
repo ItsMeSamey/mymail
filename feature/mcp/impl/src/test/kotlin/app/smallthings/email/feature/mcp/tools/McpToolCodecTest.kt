@@ -167,8 +167,27 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun applicationCommandsPreserveTypedTargetsAndRejectUnexpectedRoutingFields() {
+        val reply = parse("navigation.open", base + ("screen" to "reply")) as MailCommand.Application
+        val replay = McpToolCodec.restoreMail(reply.canonicalCommand) as MailCommand.Application
+        assertNull(replay.connectionToken)
+        val target = replay.action as MailCommand.AppAction.Open
+        assertEquals("reply", target.screen)
+        assertEquals(Long.MAX_VALUE, target.messageId)
+        rejects("navigation.open", base + ("screen" to "settings"))
+        rejects("navigation.open", base - "message_id" + ("screen" to "reply"))
+        rejects("navigation.open", base + ("screen" to "intent"))
+        val authority = mapOf("connection_token" to token, "operation_id" to "change-setting")
+        val app = parse("settings.set", authority + mapOf("key" to "theme", "value" to "dark")) as MailCommand.Application
+        assertEquals(emptySet<String>(), app.accountIds)
+        assertEquals(Capability.APPLICATION, app.capability)
+        rejects("settings.set", authority - "operation_id" + mapOf("key" to "theme", "value" to "dark"))
+        rejects("settings.get", authority + mapOf("key" to "theme", "value" to "dark"))
+    }
+
+    @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(16, McpToolCatalog.entries.size)
+        assertEquals(20, McpToolCatalog.entries.size)
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })
         for (entry in McpToolCatalog.entries) {

@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mcp.runtime
 
+import app.smallthings.email.feature.mcp.api.McpAppNavigationException
 import app.smallthings.email.feature.mcp.backend.*
 import app.smallthings.email.feature.mcp.policy.*
 import app.smallthings.email.feature.mcp.protocol.McpJson
@@ -16,6 +17,7 @@ internal class McpOperationRunner(
     private val backend: MailBackend,
     private val executor: MailToolExecutor,
     private val mailSlots: Semaphore,
+    private val appTools: McpApplicationTools? = null,
     private val notifyLocalChange: suspend () -> Unit = {},
 ) {
     suspend fun run(operationId: String) {
@@ -29,7 +31,9 @@ internal class McpOperationRunner(
                 // Invalid persisted commands fail before admission to any backend side effect.
                 val command = restore(record)
                 val access = MailAccess(admitted.allowedAccountIds)
-                val result = if (command is MailCommand.Mutate) {
+                val result = if (command is MailCommand.Application) {
+                    runApplication(command, admitted)
+                } else if (command is MailCommand.Mutate) {
                     val prepared = executor.prepare(command, access)
                     backend.execute(access, prepared, MailCommitGate { fingerprint, write ->
                         engine.withCommitPermit(admitted, fingerprint, write)
@@ -62,6 +66,35 @@ internal class McpOperationRunner(
     }
 
 
+    private suspend fun runApplication(command: MailCommand.Application, permit: DispatchPermit): Map<String, Any?> {
+        val tools = appTools ?: throw MailBackendException("feature_unavailable")
+        val navigation = tools.prepareNavigation(command)
+        val fingerprint = tools.fingerprint(command, navigation)
+        if (navigation == null) {
+            return tools.write(command) { action -> engine.withCommitPermit(permit, fingerprint, action) }
+        }
+        val guard = engine.prepareNavigationDispatch(permit, fingerprint)
+        var enteredDispatch = false
+        val delivery = try {
+            navigation.launch { launch ->
+                guard {
+                    enteredDispatch = true
+                    launch()
+                }
+            }
+        } catch (failure: Exception) {
+            if (!enteredDispatch || failure is McpAppNavigationException) {
+                engine.failUndeliveredNavigation(permit, safeFailure(failure))
+            }
+            throw failure
+        }
+        if (!enteredDispatch) {
+            engine.failUndeliveredNavigation(permit, "navigation_unavailable")
+            throw MailBackendException("navigation_unavailable")
+        }
+        return mapOf("screen" to (command.action as MailCommand.AppAction.Open).screen, "delivery" to delivery)
+    }
+
     private fun restore(record: OperationRecord): MailCommand {
         val canonical = record.canonicalCommand ?: throw McpPolicyException(PolicyError.CONFLICT)
         val command = McpToolCodec.restoreMail(canonical)
@@ -74,6 +107,7 @@ internal class McpOperationRunner(
 
     private fun safeFailure(failure: Exception): String = when (failure) {
         is McpPolicyException -> failure.code.name.lowercase()
+        is McpAppNavigationException -> failure.code
         is MailBackendException -> failure.code
         is McpToolInputException -> failure.code
         is CancellationException -> "cancelled"

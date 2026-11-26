@@ -34,6 +34,7 @@ import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.base.loader.LOADING_INDICATOR_DELAY
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import smallthingz.ui.components.NativeBackdropBinding
 import smallthingz.ui.components.NativeDeterminateLinearProgress
 import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.components.NativeTextRole
@@ -71,6 +72,7 @@ class MessageTopView(
     private lateinit var progressSlot: FrameLayout
     private lateinit var progressText: NativeXmlTextView
     private lateinit var progressEnvironment: ReverbUiEnvironment
+    private var pageBackdrop: NativeBackdropBinding? = null
     private var numericProgress: NativeDeterminateLinearProgress? = null
     private var numericFraction = 0f
 
@@ -150,7 +152,12 @@ class MessageTopView(
 
     private fun bindNativePalette() {
         val ui = context.reverbUiEnvironment()
-        background = ui.appearance.backdrops.pageBackground(ui.colors)
+        val retained = pageBackdrop
+        if (retained == null) {
+            pageBackdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
+        } else {
+            ui.appearance.backdrops.bindPage(retained, ui.colors)
+        }
         if (!::progressSlot.isInitialized) return
         progressEnvironment = ui
         numericProgress?.let { NativeForeground.bindProgress(it, ui.colors.pageControls) }

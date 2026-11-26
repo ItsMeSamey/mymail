@@ -83,9 +83,10 @@ For a short set of peer choices use
 `appearance.settingsSelectors.createSegmentedControl`, stable typed IDs and
 authoritative selection rebinding. Dropdowns use the library's retained
 `EmailDropdownGroup` and its same-window anchored overlay directly from the
-field. Do not place a dropdown inside a separate choice dialog. Scrolling,
-keyboard browsing, Back and outside dismissal preserve the original value;
-only explicit activation requests a new typed selection. Revalidate that
+field. Do not place a dropdown inside a separate choice dialog. Scrolling and keyboard browsing stage a choice. Tapping the option, tapping
+outside, pressing Back or using accessibility dismissal commits the staged
+choice. Escape and lifecycle dismissal discard it. Closing an untouched
+field preserves its value. Revalidate that
 selection in its current owner and rebind the authoritative value. Retained
 values that are no longer among the choices remain visible until the user
 explicitly chooses a valid replacement. Localized labels are never persistence

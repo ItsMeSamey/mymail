@@ -21,11 +21,11 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
         val fixture = admissionFixture()
         val initial = fixture.inbox.getConfig()
         fixture.inbox.update {
-            it.copy(isShowUnifiedInbox = !it.isShowUnifiedInbox, isShowStarredCount = !it.isShowStarredCount)
+            it.copy(isShowUnifiedInbox = !it.isShowUnifiedInbox, isThreadedViewEnabled = !it.isThreadedViewEnabled)
         }
 
         assertTrue(fixture.importer().write(mapOf("showUnifiedInbox" to initial.isShowUnifiedInbox)))
-        val expected = initial.copy(isShowStarredCount = !initial.isShowStarredCount)
+        val expected = initial.copy(isThreadedViewEnabled = !initial.isThreadedViewEnabled)
         assertEquals(expected, fixture.inbox.getConfig())
 
         testScheduler.runCurrent()
@@ -44,13 +44,13 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
             check(allowCommit.await(10, TimeUnit.SECONDS)) { "Import commit was never released" }
         }
         val importResult = async(Dispatchers.Default) {
-            fixture.importer().write(mapOf("showStarredCount" to initial.isShowStarredCount))
+            fixture.importer().write(mapOf("threadedView" to initial.isThreadedViewEnabled))
         }
 
-        val expected = initial.copy(isShowStarredCount = !initial.isShowStarredCount)
+        val expected = initial.copy(isThreadedViewEnabled = !initial.isThreadedViewEnabled)
         try {
             assertTrue(commitStarted.await(10, TimeUnit.SECONDS))
-            fixture.inbox.update { it.copy(isShowStarredCount = expected.isShowStarredCount) }
+            fixture.inbox.update { it.copy(isThreadedViewEnabled = expected.isThreadedViewEnabled) }
             assertEquals(expected, fixture.inbox.getConfig())
             assertEquals(1L, allowCommit.count)
         } finally {
@@ -60,8 +60,8 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
         fixture.storage.beforeCommit = null
         // Awaiting the import can also let the queued test-dispatcher flush run.
         assertEquals(
-            initial.isShowStarredCount.toString(),
-            fixture.storage.committedBatches.first()["showStarredCount"],
+            initial.isThreadedViewEnabled.toString(),
+            fixture.storage.committedBatches.first()["isThreadedViewEnabled"],
         )
         assertEquals(expected, fixture.inbox.getConfig())
 
@@ -75,7 +75,7 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
         val initial = fixture.inbox.getConfig()
 
         fixture.manager.update { snapshot ->
-            assertTrue(fixture.importer().write(mapOf("showStarredCount" to !initial.isShowStarredCount)))
+            assertTrue(fixture.importer().write(mapOf("threadedView" to !initial.isThreadedViewEnabled)))
             snapshot.copy(display = snapshot.display.copy(inboxSettings = snapshot.display.inboxSettings.copy(
                 isShowUnifiedInbox = !initial.isShowUnifiedInbox,
             )))
@@ -83,7 +83,7 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
 
         val expected = initial.copy(
             isShowUnifiedInbox = !initial.isShowUnifiedInbox,
-            isShowStarredCount = !initial.isShowStarredCount,
+            isThreadedViewEnabled = !initial.isThreadedViewEnabled,
         )
         assertEquals(expected, fixture.manager.getConfig().display.inboxSettings)
         testScheduler.runCurrent()
@@ -96,13 +96,13 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
         val initial = fixture.inbox.getConfig()
 
         fixture.inbox.update { snapshot ->
-            assertTrue(fixture.importer().write(mapOf("showStarredCount" to !initial.isShowStarredCount)))
+            assertTrue(fixture.importer().write(mapOf("threadedView" to !initial.isThreadedViewEnabled)))
             snapshot.copy(isShowUnifiedInbox = !snapshot.isShowUnifiedInbox)
         }
 
         val expected = initial.copy(
             isShowUnifiedInbox = !initial.isShowUnifiedInbox,
-            isShowStarredCount = !initial.isShowStarredCount,
+            isThreadedViewEnabled = !initial.isThreadedViewEnabled,
         )
         assertEquals(expected, fixture.inbox.getConfig())
         testScheduler.runCurrent()

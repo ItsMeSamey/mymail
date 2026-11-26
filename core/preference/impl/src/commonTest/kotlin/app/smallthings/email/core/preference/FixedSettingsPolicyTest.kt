@@ -9,6 +9,7 @@ import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSet
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.inboxSettings.DefaultDisplayInboxSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
+import app.smallthings.email.core.preference.display.visualSettings.DefaultDisplayVisualSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DefaultMessageListPreferencesManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
@@ -35,22 +36,59 @@ import net.thunderbird.components.core.logging.testing.TestLogger
 
 class FixedSettingsPolicyTest {
     @Test
-    fun `compose remains available after old storage direct saves and preference reload`() = runTest {
-        val provider = TestStorageProvider(mapOf("showComposeButtonOnMessageList" to "false"))
+    fun `compose and stars remain visible after old storage direct saves and preference reload`() = runTest {
+        val disabled = mapOf(
+            "showComposeButtonOnMessageList" to "false",
+            "showStarredCount" to "false",
+            "messageListStars" to "false",
+        )
+        val provider = TestStorageProvider(disabled)
         val manager = DefaultDisplayInboxSettingsPreferenceManager(
             TestLogger(), provider, StandardTestDispatcher(testScheduler), this, DefaultPreferenceChangeBroker(),
         )
-        assertTrue(manager.getConfig().isShowComposeButtonOnMessageList)
+        assertEquals(DisplayInboxSettings(), manager.getConfig())
 
-        manager.save(DisplayInboxSettings(isShowComposeButtonOnMessageList = false, isThreadedViewEnabled = false))
+        manager.save(DisplayInboxSettings(
+            isShowComposeButtonOnMessageList = false,
+            isShowStarredCount = false,
+            isShowMessageListStars = false,
+            isThreadedViewEnabled = false,
+        ))
         testScheduler.runCurrent()
-        assertEquals("true", provider.values["showComposeButtonOnMessageList"])
-        assertTrue(manager.getConfig().isShowComposeButtonOnMessageList)
-        assertFalse(manager.getConfig().isThreadedViewEnabled)
+        disabled.keys.forEach { assertEquals("true", provider.values[it]) }
+        val expected = DisplayInboxSettings(isThreadedViewEnabled = false)
+        assertEquals(expected, manager.getConfig())
 
-        provider.values["showComposeButtonOnMessageList"] = "false"
+        provider.values.putAll(disabled)
         manager.receive(PreferenceScope.DISPLAY_INBOX)
-        assertTrue(manager.getConfig().isShowComposeButtonOnMessageList)
+        assertEquals(expected, manager.getConfig())
+    }
+
+    @Test
+    fun `reader keeps proportional fonts and prefers HTML despite old settings`() = runTest {
+        val provider = TestStorageProvider(
+            mapOf("messageViewFixedWidthFont" to "true", "messageViewBodyContentType" to "TEXT_PLAIN"),
+        )
+        val logger = TestLogger()
+        val broker = DefaultPreferenceChangeBroker()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val list = DefaultMessageListPreferencesManager(logger, provider, broker, dispatcher, backgroundScope)
+        val manager = DefaultDisplayVisualSettingsPreferenceManager(
+            logger, provider, list, dispatcher, backgroundScope, broker,
+        )
+        val config = manager.getConfig()
+        assertFalse(config.isUseMessageViewFixedWidthFont)
+        assertEquals(BodyContentType.TEXT_HTML, config.bodyContentType)
+
+        manager.saveVisualSettings(config.copy(
+            isUseMessageViewFixedWidthFont = true,
+            bodyContentType = BodyContentType.TEXT_PLAIN,
+            drawerExpandAllFolder = true,
+        ))
+        testScheduler.runCurrent()
+        assertEquals("false", provider.values["messageViewFixedWidthFont"])
+        assertEquals("TEXT_HTML", provider.values["messageViewBodyContentType"])
+        assertEquals(config.copy(drawerExpandAllFolder = true), manager.getConfig())
     }
 
     @Test

@@ -146,6 +146,37 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun swipePreparationLeavesSelectedReadAuthoritativeAfterStarDeleteAndMove() {
+        val sourceFolder = remoteDrafts()
+        val destination = localStore.createLocalFolder("Synthetic destination", FolderType.REGULAR)
+        val folder = localStore.getFolder(sourceFolder)
+        for (change in listOf("star", "delete", "move")) {
+            val message = mail("Synthetic swipe target").apply { setHeader("Content-Type", "text/html; charset=utf-8") }
+            store.saveRemoteMessage(sourceFolder, change, saveData.createSaveMessageData(message, MessageDownloadState.FULL, change))
+            val advisory = requireNotNull(folder.getSmallCachedHtmlForReader(change))
+            assertNotNull(advisory.body)
+            assertFalse(advisory.isSet(Flag.SEEN))
+            assertFalse(advisory.isSet(Flag.FLAGGED))
+            when (change) {
+                "star" -> store.setFlag(listOf(advisory.databaseId), Flag.FLAGGED, true)
+                "delete" -> requireNotNull(folder.getMessage(change)).delete()
+                "move" -> store.moveMessage(advisory.databaseId, destination)
+            }
+
+            val selected = controller.loadMessage(accountId, sourceFolder, change)
+            assertNotSame(advisory, selected)
+            if (change == "star") {
+                assertTrue(selected.isSet(Flag.FLAGGED))
+                assertFalse(selected.isSet(Flag.SEEN))
+            } else {
+                assertTrue(selected.isSet(Flag.DELETED))
+                assertNull(selected.body)
+            }
+        }
+        assertNoTransport()
+    }
+
+    @Test
     fun ordinaryComposerSaveCannotChangeDraftBetweenValidationAndOutboxCommit() {
         val draftId = saveDraft("Approved")
         val ordinarySave = AtomicReference<java.util.concurrent.Future<Long>>()

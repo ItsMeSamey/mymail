@@ -28,15 +28,19 @@ internal class BrokerAccessStore(
         now,
     )
 
-    private var grants: Map<String, BrokerGrant>? = null
+    @Volatile private var grants: Map<String, BrokerGrant>? = null
     private var generation = 0L
     private val pending = linkedMapOf<String, BrokerConsentTicket>()
-    private var unavailable = false
+    @Volatile private var unavailable = false
 
     @Synchronized
     fun allowed(caller: CallerIdentity): Boolean = records()[key(caller)]?.let {
         it.allowed && it.caller == caller
     } == true
+
+    /** No loading, hashing or storage lock on the main-thread navigation gate. */
+    fun hasCachedGrant(caller: CallerIdentity): Boolean =
+        !unavailable && grants?.values?.any { it.allowed && it.caller == caller } == true
 
     @Synchronized
     fun grantsForLocalUi(): List<BrokerGrant> = records().values.toList()

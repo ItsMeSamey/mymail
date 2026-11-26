@@ -45,7 +45,12 @@ class MessageViewContainerFragment : Fragment() {
         set(value) {
             field = value
             setMenuVisibility(value)
-            if (value) messageViewFragment?.onReaderSelected() else retireSelectedPreparation()
+            if (value) {
+                messageViewFragment?.onReaderSelected()
+            } else {
+                documentPreparation.clear()
+                retireSelectedPreparation()
+            }
             (requireActivity() as MenuHost).invalidateMenu()
         }
 
@@ -55,6 +60,11 @@ class MessageViewContainerFragment : Fragment() {
         private set
 
     private var initialRead: Pair<MessageReference, InitialRead>? = null
+    private val documentPreparation = ReaderPagePreparation { reference ->
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            loaderFactory.prepareLocalReaderDocument(reference)
+        }
+    }
     private var tracedSelection: Pair<MessageReference, ReaderOpenQaTrace.Trace>? = null
 
     internal fun traceFor(reference: MessageReference): ReaderOpenQaTrace.Trace? =
@@ -72,7 +82,7 @@ class MessageViewContainerFragment : Fragment() {
         tracedSelection = trace?.let { reference to it }
         val generation = ReaderHtmlCache.shared.currentGeneration()
         val read = MessageLoaderHelperFactory.createSelectedReaderRead(
-            generation, preparation, trace, factory = { loaderFactory },
+            reference, generation, preparation, trace,
         ) {
             MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
         }
@@ -116,11 +126,10 @@ class MessageViewContainerFragment : Fragment() {
         return pending.second
     }
 
-    internal fun nextInFolder(reference: MessageReference): MessageReference? {
-        if (!isActive || messageReference != reference) return null
-        return adapter.getMessageReference(viewPager.currentItem + 1)?.takeIf {
-            it.accountId == reference.accountId && it.folderId == reference.folderId
-        }
+    internal fun prepareNextInFolder(reference: MessageReference) {
+        if (!isActive || messageReference != reference || viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE) return
+        val next = adapter.getMessageReference(viewPager.currentItem + 1) ?: return
+        if (next.accountId == reference.accountId && next.folderId == reference.folderId) documentPreparation.prepare(next)
     }
 
     override fun onDestroy() {
@@ -212,10 +221,20 @@ class MessageViewContainerFragment : Fragment() {
         }
 
         override fun onPageSelected(position: Int) {
-            if (viewStateRestored && !replacingPages && position == viewPager.currentItem &&
-                viewPager.scrollState == ViewPager2.SCROLL_STATE_IDLE
-            ) {
-                setActiveMessage(position)
+            if (!viewStateRestored || replacingPages || position != viewPager.currentItem) return
+            when (viewPager.scrollState) {
+                ViewPager2.SCROLL_STATE_IDLE -> setActiveMessage(position)
+                ViewPager2.SCROLL_STATE_SETTLING -> {
+                    val page = adapter.mailbox.pages.getOrNull(position) ?: return
+                    val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment
+                    if (isActive && page.reference != messageReference && child?.readerLoadStarted != true &&
+                        page.reference.accountId == messageReference.accountId && page.reference.folderId == messageReference.folderId
+                    ) {
+                        documentPreparation.prepare(page.reference)
+                    } else {
+                        documentPreparation.clear()
+                    }
+                }
             }
         }
     }
@@ -236,11 +255,13 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     override fun onStop() {
+        documentPreparation.clear()
         retireSelectedPreparation()
         super.onStop()
     }
 
     override fun onDestroyView() {
+        documentPreparation.clear()
         retireSelectedPreparation()
         if (viewStateRestored) pager.close()
         viewStateRestored = false
@@ -293,6 +314,7 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun setActiveMessage(position: Int) {
         val newMessageReference = adapter.getMessageReference(position) ?: return
+        documentPreparation.keepOnly(newMessageReference)
         if (newMessageReference == activeMessageReference) {
             // If the position of current message changes (e.g. because messages were added or removed from the list),
             // we ignore the event.
@@ -411,6 +433,26 @@ class MessageViewContainerFragment : Fragment() {
                 putBoolean(ARG_SHOW_ACCOUNT_INDICATOR, isShowAccountIndicator)
             }
         }
+    }
+}
+
+/** Both lookahead and swipe settling may request the same optional sanitized HTML. */
+internal class ReaderPagePreparation(private val start: (MessageReference) -> Job) {
+    private var pending: Pair<MessageReference, Job>? = null
+
+    fun prepare(reference: MessageReference) {
+        if (pending?.first == reference) return
+        clear()
+        pending = reference to start(reference)
+    }
+
+    fun keepOnly(reference: MessageReference) {
+        if (pending?.first != reference) clear()
+    }
+
+    fun clear() {
+        pending?.second?.cancel()
+        pending = null
     }
 }
 

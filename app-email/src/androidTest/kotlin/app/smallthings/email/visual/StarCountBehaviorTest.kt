@@ -10,8 +10,6 @@ import androidx.core.view.GravityCompat
 import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.drawerlayout.widget.DrawerLayout
-import androidx.preference.PreferenceGroup.PreferencePositionCallback
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.smallthings.email.compat.legacy.message.controller.MessageCountsProvider
@@ -21,8 +19,6 @@ import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigat
 import app.smallthings.email.core.preference.update
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
-import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
-import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
 import org.junit.Test
@@ -33,14 +29,12 @@ import smallthingz.ui.components.NativeTopBarAction
 @RunWith(AndroidJUnit4::class)
 class StarCountBehaviorTest {
     @Test
-    fun drawerCountsTrackPreferenceAndMessageMutationsAcrossAccounts() = MailBehaviorFixture.run("drawer-star-count-behavior") {
+    fun drawerCountsTrackMessageMutationsAcrossAccountsWithStarsAlwaysEnabled() = MailBehaviorFixture.run("drawer-star-count-behavior") {
         val koin = GlobalContext.get()
         val settings = koin.get<GeneralSettingsManager>()
-        val original = settings.getConfig().display.inboxSettings.isShowStarredCount
         val originalNavigation = settings.getConfig().interaction.messageViewPostMarkAsUnreadNavigation
-        fun configure(showStars: Boolean, navigation: PostMarkAsUnreadNavigation) = settings.update { s ->
-            s.copy(display = s.display.copy(inboxSettings = s.display.inboxSettings.copy(isShowStarredCount = showStars)),
-                interaction = s.interaction.copy(messageViewPostMarkAsUnreadNavigation = navigation))
+        fun configure(navigation: PostMarkAsUnreadNavigation) = settings.update { s ->
+            s.copy(interaction = s.interaction.copy(messageViewPostMarkAsUnreadNavigation = navigation))
         }
         val counts = koin.get<MessageCountsProvider>()
         val folder = koin.get<LocalStoreProvider>().getInstance(first.accountId).getFolder("inbox").also { it.open() }
@@ -65,7 +59,12 @@ class StarCountBehaviorTest {
             }
         }
         try {
-            configure(false, PostMarkAsUnreadNavigation.ReturnToMessageList)
+            configure(PostMarkAsUnreadNavigation.ReturnToMessageList)
+            settings.update { s ->
+                val inbox = s.display.inboxSettings.copy(isShowStarredCount = false, isShowMessageListStars = false)
+                s.copy(display = s.display.copy(inboxSettings = inbox))
+            }
+            check(settings.getConfig().display.inboxSettings.let { it.isShowStarredCount && it.isShowMessageListStars })
             var home = launch(homeIntent) as MessageHomeActivity
             fun decor() = home.window.decorView as ViewGroup
             fun drawer() = home.findViewById<DrawerLayout>(res("navigation_drawer_layout"))
@@ -113,35 +112,12 @@ class StarCountBehaviorTest {
                 badge("Inbox", count, unread)
                 setDrawer(false)
             }
-            fun toggleSetting(value: Boolean) {
-                val prefs = launch(GeneralSettingsActivity.getIntent(context, "display_preferences")) as GeneralSettingsActivity
-                until("visible starred-count preference") {
-                    capture.onMain {
-                        val f = prefs.supportFragmentManager.fragments.filterIsInstance<GeneralSettingsFragment>()
-                            .singleOrNull { it.isVisible && it.view != null } ?: return@onMain false
-                        val recycler = f.listView
-                        val position = (recycler.adapter as? PreferencePositionCallback)?.getPreferenceAdapterPosition("show_starred_count") ?: -1
-                        if (position < 0) return@onMain false
-                        val v = recycler.findViewHolderForAdapterPosition(position)?.itemView
-                        if (v != null && visible(v)) true else {
-                            (recycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position, 0)
-                            false
-                        }
-                    }
-                }
-                click(prefs, prefs.window.decorView, string("show_starred_count_title"))
-                until("persisted show starred count=" + value) { settings.getConfig().display.inboxSettings.isShowStarredCount == value }
-                finish(prefs)
-                until("return to same home activity") { capture.onMain { decor().hasWindowFocus() } }
-            }
             fun listStar(title: String) = tap(home, decor()) {
                 val list = home.findViewById<RecyclerView>(res("message_list"))
                 list.children.singleOrNull { it.findViewById<View>(res("message_list_first_line"))?.let(::text) == title }
                     ?.findViewById(res("message_list_star"))
             }
             assertStore(setOf(firstUid))
-            checkDrawer(0)
-            toggleSetting(true)
             checkDrawer(1)
             listStar(nextTitle)
             assertStore(setOf(firstUid, nextUid))
@@ -280,16 +256,14 @@ class StarCountBehaviorTest {
             tap(home, decor()) { row("Visual Mail")?.let { label(it, "Visual Mail") } }
             until("first account selected") { capture.onMain { !drawer().isDrawerVisible(GravityCompat.START) } }
             checkDrawer(2)
-            toggleSetting(false)
-            checkDrawer(0)
             finish(home)
             home = launch(homeIntent) as MessageHomeActivity
-            checkDrawer(0)
+            checkDrawer(2)
             assertStore(setOf("03-thread-1", "04-thread-2"))
         } finally {
-            configure(original, originalNavigation)
+            configure(originalNavigation)
             until("original isolated preference restored") { settings.getConfig().let {
-                it.display.inboxSettings.isShowStarredCount == original && it.interaction.messageViewPostMarkAsUnreadNavigation == originalNavigation
+                it.interaction.messageViewPostMarkAsUnreadNavigation == originalNavigation
             } }
         }
     }

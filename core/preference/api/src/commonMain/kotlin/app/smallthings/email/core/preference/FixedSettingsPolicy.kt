@@ -23,11 +23,16 @@ object FixedSettingsPolicy {
 
     fun normalize(settings: DisplayVisualSettings): DisplayVisualSettings = settings.copy(
         animationPreference = AnimationPreference.FOLLOW_SYSTEM,
+        isUseMessageViewFixedWidthFont = false,
+        bodyContentType = BodyContentType.TEXT_HTML,
         messageListSettings = normalize(settings.messageListSettings),
     )
 
-    fun normalize(settings: DisplayInboxSettings): DisplayInboxSettings =
-        settings.copy(isShowComposeButtonOnMessageList = true)
+    fun normalize(settings: DisplayInboxSettings): DisplayInboxSettings = settings.copy(
+        isShowComposeButtonOnMessageList = true,
+        isShowStarredCount = true,
+        isShowMessageListStars = true,
+    )
 
     fun normalize(settings: DisplayMessageListSettings): DisplayMessageListSettings =
         settings.copy(uiDensity = UiDensity.Compact, isChangeContactNameColor = false)
@@ -59,6 +64,10 @@ object FixedSettingsPolicy {
         put("animations", AnimationPreference.FOLLOW_SYSTEM.name)
         put("messageListDensity", UiDensity.Compact.name)
         put("showComposeButtonOnMessageList", "true")
+        put("showStarredCount", "true")
+        put("messageListStars", "true")
+        put("messageViewFixedWidthFont", "false")
+        put("messageViewBodyContentType", BodyContentType.TEXT_HTML.name)
         put("changeRegisteredNameColor", "false")
         put("backgroundOperations", BackgroundOps.ALWAYS.name)
         put("useVolumeKeysForNavigation", "false")

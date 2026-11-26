@@ -87,6 +87,7 @@ public class MessageLoaderHelper {
 
     // transient state
     private boolean onlyLoadMetadata;
+    private boolean selectedReader;
     private boolean includePlainText = true;
     private boolean requireCompleteMessage;
     private boolean completeMessageDownloadRequested;
@@ -126,6 +127,7 @@ public class MessageLoaderHelper {
     @UiThread
     public void startSelectedReader(MessageReference reference, @Nullable LocalMessageLoader.InitialRead initialRead,
             @Nullable ReaderOpenQaTrace.Trace trace) {
+        selectedReader = true;
         initialReaderRead = initialRead;
         readerQaTrace = trace;
         try {
@@ -392,7 +394,7 @@ public class MessageLoaderHelper {
                 throw new IllegalStateException("loader id must be message loader id");
             }
 
-            if (message == null) {
+            if (message == null || (selectedReader && message.isSet(Flag.DELETED))) {
                 localMessage = null;
                 onLoadMessageFromDatabaseFailed();
                 return;

@@ -69,20 +69,20 @@ class MessageLoaderHelperFactory(
         return account.isFinishedSetup && !account.isOpenPgpProviderConfigured()
     }
 
-    /** Called only after the active page has drawn, for one adjacent reference in its own folder. */
+    /** Optional HTML for one adjacent or settling page, always in the currently selected folder. */
     suspend fun prepareLocalReaderDocument(reference: MessageReference) {
         val sourceGeneration = ReaderHtmlCache.shared.currentGeneration()
         withContext(readerPreparation) {
             val job = currentCoroutineContext().job
             try {
-                if (accountManager.findById(reference.accountId) == null) return@withContext
+                if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext
                 val store = localStoreProvider.existingInstance(reference.accountId) ?: return@withContext
                 val message = store.getFolder(reference.folderId).getSmallCachedHtmlForReader(reference.uid)
                     ?: return@withContext
                 job.ensureActive()
                 val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create()).forReader()
                 val owner = extractor.beginReaderDocument(message, sourceGeneration) ?: return@withContext
-                if (accountManager.findById(reference.accountId) != null) {
+                if (canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) {
                     extractor.prepareReaderDocument(message, owner) { job.isActive }
                 }
             } catch (cancelled: CancellationException) {
@@ -131,10 +131,10 @@ class MessageLoaderHelperFactory(
 
     internal companion object {
         fun createSelectedReaderRead(
+            reference: MessageReference,
             generation: Long,
             preparation: SelectedReaderPreparation,
             trace: ReaderOpenQaTrace.Trace?,
-            factory: () -> MessageLoaderHelperFactory,
             load: () -> LocalMessage,
         ): InitialRead = InitialRead(generation, trace) {
             trace?.mark("local-read-start")
@@ -142,8 +142,9 @@ class MessageLoaderHelperFactory(
             trace?.mark("local-read-complete")
             if (preparation.isCurrent) {
                 try {
-                    val accountId = message.accountId
-                    if (accountId != null && factory().canPrepareSelectedReaderHtml(accountId, generation)) {
+                    if (message.accountId == reference.accountId && message.uid == reference.uid &&
+                        message.folder.databaseId == reference.folderId
+                    ) {
                         SelectedReaderHtmlSource.capture(message, generation)?.let(preparation::offer)
                     }
                 } catch (_: Exception) {
