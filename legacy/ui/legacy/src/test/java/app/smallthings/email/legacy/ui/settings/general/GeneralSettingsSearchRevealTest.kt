@@ -50,6 +50,7 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
             GeneralSettingsActivity::class.java,
             GeneralSettingsActivity.getIntent(context, "interaction_preferences"),
         )
+        var primaryFailure: Throwable? = null
         try {
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
             ShadowChoreographer.setPaused(false)
@@ -86,9 +87,15 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
             val holder = checkNotNull(list.findViewHolderForAdapterPosition(position))
             val action = (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>().single()
             assertTrue("The exact offscreen preference must receive the reveal highlight", action.isSelected)
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            throw failure
         } finally {
             try {
-                controller.pause().stop().destroy()
+                controller.close()
+            } catch (cleanupFailure: Throwable) {
+                val primary = primaryFailure ?: throw cleanupFailure
+                if (primary !== cleanupFailure) primary.addSuppressed(cleanupFailure)
             } finally {
                 ShadowChoreographer.setPaused(previousPause)
                 ShadowChoreographer.setFrameDelay(previousDelay)
