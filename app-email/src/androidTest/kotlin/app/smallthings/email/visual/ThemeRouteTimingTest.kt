@@ -21,6 +21,7 @@ import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSet
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
 import app.smallthings.email.legacy.view.MessageWebView
 import org.json.JSONArray
@@ -30,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
 import smallthingz.ui.components.NativeSegmentedChoice
+import smallthingz.ui.text.view.ParagraphView
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -104,6 +106,7 @@ class ThemeRouteTimingTest {
                             capture.captureActivity(restored, "settings-theme-" + choice(mode).lowercase())
                             captureReader(session, capture, mode)
                             if (ThemeMailSurfaces.requested) ThemeMailSurfaces.accountSheet(session, capture, mode)
+                            if (args.getString("visualThemeSettingsHome") == "true") captureSettingsHome(capture, mode)
                             await<GeneralSettingsActivity>("returned to theme controls", capture) { active()?.takeIf { control(it)?.selectedId == choice(mode) } }
                         }
                     }
@@ -116,6 +119,36 @@ class ThemeRouteTimingTest {
             }
             check(current() == original)
             session.close()
+        }
+    }
+
+    private fun captureSettingsHome(capture: WindowCapture, mode: AppTheme) {
+        val context = instrumentation.targetContext
+        val home = IsolatedVisualDisplay.startActivity(
+            Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as SettingsActivity
+        try {
+            val expectedNight = if (mode == AppTheme.DARK) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            await("focused settings home with theme and search", capture) {
+                IsolatedVisualDisplay.checkActivity(home)
+                val decor = home.window.decorView as ViewGroup
+                val actualNight = home.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                val themeLabel = home.getString(R.string.settings_theme_label)
+                val searchLabel = home.getString(R.string.search_action)
+                val themeShown = decor.descendants.any { view ->
+                    view.isShown && (view.contentDescription?.toString() == themeLabel ||
+                        view is ParagraphView && view.getText().toString() == themeLabel ||
+                        view is TextView && view.text.toString() == themeLabel)
+                }
+                val searchShown = decor.descendants.any { view ->
+                    view.isShown && view.contentDescription?.toString() == searchLabel
+                }
+                true.takeIf { decor.hasWindowFocus() && actualNight == expectedNight && themeShown && searchShown }
+            }
+            capture.captureActivity(home, "settings-home-theme-${mode.name.lowercase()}")
+        } finally {
+            capture.onMain { IsolatedVisualDisplay.checkActivity(home); home.finish() }
+            await("settings home destruction", capture) { true.takeIf { home.isDestroyed } }
         }
     }
 
