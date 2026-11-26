@@ -110,23 +110,33 @@ class DefaultSpecialFolderUpdater(
         type: FolderType,
         folders: List<RemoteFolder>,
     ): LegacyAccount {
+        val selection = getSpecialFolderSelection(account, type)
+        val manualRoles = listOf(FolderType.ARCHIVE, FolderType.DRAFTS, FolderType.SENT, FolderType.SPAM, FolderType.TRASH)
+            .filter { it != type && getSpecialFolderSelection(account, it) == SpecialFolderSelection.MANUAL }
+        val reservedIds = manualRoles.mapNotNull { getSpecialFolderId(account, it) }
+        val reservedServerIds = manualRoles.mapNotNull { getImportedSpecialFolderServerId(account, it) }
+        fun availableForAutomatic(folder: RemoteFolder) = folder.id !in reservedIds && folder.serverId !in reservedServerIds
+
         val importedServerId = getImportedSpecialFolderServerId(account, type)
         if (importedServerId != null) {
-            val folderId = folders.firstOrNull { it.serverId == importedServerId }?.id
-            if (folderId != null) {
-                return setSpecialFolderSynchronous(account, type, folderId, getSpecialFolderSelection(account, type))
+            val folder = folders.firstOrNull { it.serverId == importedServerId }
+            if (folder != null && (selection == SpecialFolderSelection.MANUAL || availableForAutomatic(folder))) {
+                return setSpecialFolderSynchronous(account, type, folder.id, selection)
             }
         }
 
-        return when (getSpecialFolderSelection(account, type)) {
+        fun automaticFolder() = specialFolderSelectionStrategy.selectSpecialFolder(folders.filter(::availableForAutomatic), type)
+
+        return when (selection) {
             SpecialFolderSelection.AUTOMATIC -> {
-                val specialFolder = specialFolderSelectionStrategy.selectSpecialFolder(folders, type)
+                val specialFolder = automaticFolder()
                 setSpecialFolderSynchronous(account, type, specialFolder?.id, SpecialFolderSelection.AUTOMATIC)
             }
 
             SpecialFolderSelection.MANUAL -> {
-                if (folders.none { it.id == getSpecialFolderId(account, type) }) {
-                    val specialFolder = specialFolderSelectionStrategy.selectSpecialFolder(folders, type)
+                val selectedId = getSpecialFolderId(account, type)
+                if (selectedId != null && folders.none { it.id == selectedId }) {
+                    val specialFolder = automaticFolder()
                     setSpecialFolderSynchronous(account, type, specialFolder?.id, SpecialFolderSelection.AUTOMATIC)
                 } else {
                     account

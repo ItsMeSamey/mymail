@@ -41,10 +41,15 @@ class AccountAutoDiscoveryGoogleEntryTest {
     @BeforeTest fun setUp() = main.setUp()
     @AfterTest fun tearDown() = main.tearDown()
 
-    @Test fun `Google choice supports hosted domains and launches once across owner replacement`() = runTest {
+    @Test fun `Next discovers a hosted Google domain and only explicit OAuth sign in launches once across owner replacement`() = runTest {
         val fixture = fixture()
         fixture.setup.event(Event.EmailAddressChanged("person@company.example"))
-        fixture.setup.event(Event.OnGoogleSignInClicked)
+        fixture.setup.event(Event.OnNextClicked)
+        runCurrent()
+        assertThat(fixture.setup.state.value.configStep).isEqualTo(AccountAutoDiscoveryContract.ConfigStep.OAUTH)
+        assertThat(fixture.oauth.state.value.isGoogleSignIn).isEqualTo(true)
+        assertThat(fixture.requests).isEqualTo(emptyList<String>())
+        fixture.oauth.event(OAuth.Event.SignInClicked)
         runCurrent()
         assertThat(fixture.requests).isEqualTo(listOf("imap.gmail.com:person@company.example"))
         val delivered = mutableListOf<OAuth.Effect>()
@@ -61,29 +66,24 @@ class AccountAutoDiscoveryGoogleEntryTest {
         assertThat(fixture.repository.getState().authorizationState).isEqualTo(null)
     }
 
-    @Test fun `Google choice never auto authorizes another provider or untrusted configuration`() = runTest {
+    @Test fun `Next leaves other providers and untrusted Google configurations awaiting authorization`() = runTest {
         for (configuration in listOf(settings(google = false), settings(trusted = false))) {
             val fixture = fixture { configuration }
             fixture.setup.event(Event.EmailAddressChanged("person@company.example"))
-            fixture.setup.event(Event.OnGoogleSignInClicked)
+            fixture.setup.event(Event.OnNextClicked)
             runCurrent()
             assertThat(fixture.requests).isEqualTo(emptyList<String>())
             assertThat(fixture.repository.getState().authorizationState).isEqualTo(null)
         }
-        val normal = fixture()
-        normal.setup.event(Event.EmailAddressChanged("person@company.example"))
-        normal.setup.event(Event.OnNextClicked)
-        runCurrent()
-        assertThat(normal.requests).isEqualTo(emptyList<String>())
     }
 
-    @Test fun `edited email cancels pending Google intent even if discovery ignores cancellation`() = runTest {
+    @Test fun `edited email supersedes Google discovery even if discovery ignores cancellation`() = runTest {
         lateinit var pending: Continuation<AutoDiscoveryResult>
         val fixture = fixture { email ->
             if (email == "old@company.example") suspendCoroutine { pending = it } else settings()
         }
         fixture.setup.event(Event.EmailAddressChanged("old@company.example"))
-        fixture.setup.event(Event.OnGoogleSignInClicked)
+        fixture.setup.event(Event.OnNextClicked)
         runCurrent()
         fixture.setup.event(Event.EmailAddressChanged("new@company.example"))
         fixture.setup.event(Event.OnNextClicked)
@@ -96,7 +96,9 @@ class AccountAutoDiscoveryGoogleEntryTest {
     @Test fun `Back invalidates queued Google launch without replay on new setup`() = runTest {
         val fixture = fixture()
         fixture.setup.event(Event.EmailAddressChanged("person@company.example"))
-        fixture.setup.event(Event.OnGoogleSignInClicked)
+        fixture.setup.event(Event.OnNextClicked)
+        runCurrent()
+        fixture.oauth.event(OAuth.Event.SignInClicked)
         runCurrent()
         fixture.setup.event(Event.OnBackClicked)
         fixture.setup.event(Event.OnNextClicked)
@@ -117,7 +119,9 @@ class AccountAutoDiscoveryGoogleEntryTest {
             fixture.oauth.collectEffects { delivered += it }
         }
         fixture.setup.event(Event.EmailAddressChanged("person@company.example"))
-        fixture.setup.event(Event.OnGoogleSignInClicked)
+        fixture.setup.event(Event.OnNextClicked)
+        runCurrent()
+        fixture.oauth.event(OAuth.Event.SignInClicked)
         runCurrent()
         fixture.oauth.event(OAuth.Event.OnOAuthResult(Activity.RESULT_CANCELED, null, fixture.oauth.attemptId))
         runCurrent()

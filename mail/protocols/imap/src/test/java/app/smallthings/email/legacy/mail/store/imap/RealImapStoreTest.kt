@@ -89,6 +89,36 @@ class RealImapStoreTest {
     }
 
     @Test
+    fun `Outlook fallback uses unique full server names only when no advertised role exists`() {
+        fun folderTypes(host: String): Map<String, FolderType> {
+            val store = createTestImapStore(host = host)
+            val rows = listOf(
+                """* LIST (\HasNoChildren) "/" "Deleted Items"""",
+                """* LIST () "/" "Projects/Deleted Items"""",
+                """* LIST () "/" "Sent Items"""",
+                """* LIST (\Sent) "/" "Gesendet"""",
+                """* LIST () "/" "Junk Email"""",
+                """* LIST () "/" "Junk E-Mail"""",
+                """* LIST (\Flagged) "/" "Archive"""",
+                """* LIST (\NoSelect) "/" "Drafts"""",
+                "5 OK Success",
+            ).map { createImapResponse(it) }
+            val connection = createMockConnection().stub { on { executeSimpleCommand(anyString()) } doReturn rows }
+            store.enqueueImapConnection(connection)
+            return store.getFolders().associate { it.serverId to it.type }
+        }
+        val outlook = folderTypes("OUTLOOK.office365.com")
+        org.junit.Assert.assertEquals(FolderType.TRASH, outlook["Deleted Items"])
+        org.junit.Assert.assertEquals(FolderType.REGULAR, outlook["Projects/Deleted Items"])
+        org.junit.Assert.assertEquals(FolderType.SENT, outlook["Gesendet"])
+        for (name in listOf("Sent Items", "Junk Email", "Junk E-Mail", "Archive")) {
+            org.junit.Assert.assertEquals(FolderType.REGULAR, outlook[name])
+        }
+        org.junit.Assert.assertFalse("Drafts" in outlook)
+        org.junit.Assert.assertEquals(FolderType.REGULAR, folderTypes("imap.example.org")["Deleted Items"])
+    }
+
+    @Test
     fun `getFolders() without SPECIAL-USE capability should use simple LIST command`() {
         val imapConnection = createMockConnection().stub {
             on { hasCapability(Capabilities.LIST_EXTENDED) } doReturn true
@@ -426,10 +456,10 @@ class RealImapStoreTest {
         }
     }
 
-    private fun createServerSettings(): ServerSettings {
+    private fun createServerSettings(host: String = "imap.example.org"): ServerSettings {
         return ServerSettings(
             type = "imap",
-            host = "imap.example.org",
+            host = host,
             port = 143,
             connectionSecurity = ConnectionSecurity.NONE,
             authenticationType = AuthType.PLAIN,
@@ -447,9 +477,10 @@ class RealImapStoreTest {
 
     private fun createTestImapStore(
         isSubscribedFoldersOnly: Boolean = false,
+        host: String = "imap.example.org",
     ): TestImapStore {
         return TestImapStore(
-            serverSettings = createServerSettings(),
+            serverSettings = createServerSettings(host),
             config = createImapStoreConfig(isSubscribedFoldersOnly),
             trustedSocketFactory = mock(),
             oauth2TokenProvider = null,

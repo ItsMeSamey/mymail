@@ -246,6 +246,51 @@ class DefaultSpecialFolderUpdaterTest {
     }
 
     @Test
+    fun `explicit none and an existing custom trash folder survive refresh with a provider default`() = runTest {
+        val providerTrash = createRemoteFolder(id = 2, type = FolderType.TRASH, serverId = "Deleted Items")
+        val custom = createRemoteFolder(id = 3, type = FolderType.REGULAR, serverId = "Recovery")
+        remoteFolderQueryRepository.remoteFolders = listOf(providerTrash, custom)
+        for (selection in listOf(null, custom.id)) {
+            accountManager.updateSync(accountId) { it.copy(trashFolderId = selection, trashFolderSelection = SpecialFolderSelection.MANUAL) }
+            subject.updateSpecialFoldersSync()
+            val saved = checkNotNull(accountManager.findById(accountId))
+            assertThat(saved.trashFolderId).isEqualTo(selection)
+            assertThat(saved.trashFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+        }
+    }
+
+    @Test
+    fun `automatic trash cannot take a mailbox manually selected for archiving`() = runTest {
+        val folder = createRemoteFolder(id = 2, type = FolderType.TRASH, serverId = "Deleted Items")
+        remoteFolderQueryRepository.remoteFolders = listOf(folder)
+        accountManager.updateSync(accountId) {
+            it.copy(archiveFolderId = folder.id, archiveFolderSelection = SpecialFolderSelection.MANUAL,
+                trashFolderSelection = SpecialFolderSelection.AUTOMATIC)
+        }
+        subject.updateSpecialFoldersSync()
+        val saved = checkNotNull(accountManager.findById(accountId))
+        assertThat(saved.archiveFolderId).isEqualTo(folder.id)
+        assertThat(saved.trashFolderId).isNull()
+    }
+
+    @Test
+    fun `automatic archive respects imported manual trash before its local ID is resolved`() = runTest {
+        val folder = createRemoteFolder(id = 2, type = FolderType.ARCHIVE, serverId = "Archive")
+        remoteFolderQueryRepository.remoteFolders = listOf(folder)
+        accountManager.updateSync(accountId) {
+            it.copy(archiveFolderSelection = SpecialFolderSelection.AUTOMATIC, importedArchiveFolder = folder.serverId,
+                importedTrashFolder = folder.serverId, trashFolderId = null,
+                trashFolderSelection = SpecialFolderSelection.MANUAL)
+        }
+        subject.updateSpecialFoldersSync()
+        val saved = checkNotNull(accountManager.findById(accountId))
+        assertThat(saved.archiveFolderId).isNull()
+        assertThat(saved.trashFolderId).isEqualTo(folder.id)
+        assertThat(saved.trashFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+        assertThat(saved.importedTrashFolder).isNull()
+    }
+
+    @Test
     fun `updateSpecialFoldersSync should fallback to automatic selection if manual folder missing`() = runTest {
         // Arrange
         val accountWithManual = account.copy(

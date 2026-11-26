@@ -31,15 +31,15 @@ internal object RetainedWindowPrivacy {
     private fun fixture(): String? = InstrumentationRegistry.getArguments().getString("visualFixture")
     private fun isolatedFork(): Boolean = IsolatedVisualDisplay.isActive() && VisualFixtureAdapter.sourceKind == "fork"
     fun appliesToSettings(): Boolean = isolatedFork() && fixture() in setOf("settings-display", "settings-interaction")
-    fun appliesToGoogle(): Boolean = isolatedFork() && fixture() in setOf("oauth-google-signin", "google-signin-entry")
+    fun appliesToAccountSetup(): Boolean = isolatedFork() && fixture() in setOf("oauth-google-signin", "setup-email-entry")
 
     fun inspect(capture: WindowCapture, owner: Activity, window: Window): State = capture.onMain {
-        check(appliesToSettings() || appliesToGoogle())
+        check(appliesToSettings() || appliesToAccountSetup())
         val id = checkNotNull(fixture())
-        val google = appliesToGoogle()
-        val entry = id == "google-signin-entry"
+        val accountSetup = appliesToAccountSetup()
+        val entry = id == "setup-email-entry"
         val args = InstrumentationRegistry.getArguments()
-        check(args.getString("visualFixtureScope") == if (google) "synthetic-renderer" else "empty-visual-install")
+        check(args.getString("visualFixtureScope") == if (accountSetup) "synthetic-renderer" else "empty-visual-install")
         val expected = VisualFixtureAdapter.expectedPackage
         check(window === owner.window && owner.packageName == expected && owner.applicationInfo.uid == Process.myUid())
         check(!owner.isFinishing && !owner.isDestroyed)
@@ -55,11 +55,14 @@ internal object RetainedWindowPrivacy {
         check(windowId >= 0)
         val token = checkNotNull(decor.windowToken)
         val displayId = checkNotNull(decor.display).displayId
-        val permitted = if (google && !entry) ServerVisualFixtures.permittedEditableValues else emptySet()
-        val googleLabel = if (google) owner.getString(
+        val permitted = if (accountSetup && !entry) ServerVisualFixtures.permittedEditableValues else emptySet()
+        val googleLabel = if (accountSetup) owner.getString(
             app.smallthings.email.compat.feature.account.oauth.R.string.account_oauth_sign_in_with_google_button,
         ) else null
-        var googleLabelVisible = !google
+        val expectedButton = if (entry) owner.getString(
+            app.smallthings.email.compat.feature.account.common.R.string.account_common_button_next,
+        ) else googleLabel
+        var buttonVisible = !accountSetup
         var emailEditorVisible = !entry
         var editableCount = 0
         for (view in views(decor).filter { it.isShown }) {
@@ -83,21 +86,20 @@ internal object RetainedWindowPrivacy {
                         textView.inputType and InputType.TYPE_MASK_VARIATION == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                     ) emailEditorVisible = true
                 }
-                if (google && fullyVisible(view)) {
+                if (accountSetup) {
                     val text = when (view) {
                         is TextView -> view.text?.toString()
                         is ParagraphView -> view.getText()
                         else -> null
                     }
-                    if (text == googleLabel || node?.text?.toString() == googleLabel ||
-                        node?.contentDescription?.toString() == googleLabel
-                    ) {
+                    val labels = listOf(text, node?.text?.toString(), node?.contentDescription?.toString())
+                    if (entry && googleLabel in labels) return@onMain State("unexpected-google-entry-action", editableCount)
+                    if (fullyVisible(view) && expectedButton in labels) {
                         var candidate: View? = view
                         while (candidate != null && candidate !== decor) {
                             if (candidate is NativeMaterialButtonView &&
-                                (!entry || candidate.tag == "GoogleSignInEntry") &&
                                 candidate.isEnabled && fullyVisible(candidate)
-                            ) googleLabelVisible = true
+                            ) buttonVisible = true
                             candidate = candidate.parent as? View
                         }
                     }
@@ -111,14 +113,14 @@ internal object RetainedWindowPrivacy {
         }
         check(ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(owner) == Stage.RESUMED)
         checkRoute(owner, decor, id)
-        State(if (!googleLabelVisible) "google-label-not-ready" else if (!emailEditorVisible)
+        State(if (!buttonVisible) "account-action-not-ready" else if (!emailEditorVisible)
             "email-editor-not-ready" else "ready", editableCount)
     }
 
     private fun checkRoute(owner: Activity, decor: View, id: String) {
-        if (id == "oauth-google-signin" || id == "google-signin-entry") {
+        if (id == "oauth-google-signin" || id == "setup-email-entry") {
             check(owner.javaClass.name == "app.smallthings.email.visual.VisualFixtureActivity")
-            val tag = if (id == "google-signin-entry") "GoogleSignInEntry" else "AccountOAuthContent"
+            val tag = if (id == "setup-email-entry") "SetupEmailEntryFixture" else "AccountOAuthContent"
             check(views(decor).any { it.isShown && it.tag == tag })
             return
         }

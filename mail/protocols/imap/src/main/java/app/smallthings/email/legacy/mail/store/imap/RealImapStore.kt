@@ -23,6 +23,18 @@ import app.smallthings.email.legacy.logging.Log
 
 private const val TAG = "RealImapStore"
 
+private val OUTLOOK_FOLDER_ALIASES = mapOf(
+    "deleted items" to FolderType.TRASH,
+    "sent items" to FolderType.SENT,
+    "junk email" to FolderType.SPAM,
+    "junk e-mail" to FolderType.SPAM,
+    "drafts" to FolderType.DRAFTS,
+    "archive" to FolderType.ARCHIVE,
+)
+private val STRUCTURAL_LIST_ATTRIBUTES = setOf(
+    "\\haschildren", "\\hasnochildren", "\\noinferiors", "\\marked", "\\unmarked", "\\subscribed",
+)
+
 private const val LAST_ASCII_CODE = 127
 
 internal open class RealImapStore(
@@ -194,9 +206,29 @@ internal open class RealImapStore(
             }
         }
 
+        if (!subscribedOnly && (host.equals("outlook.office365.com", ignoreCase = true) ||
+                host.equals("imap-mail.outlook.com", ignoreCase = true))) {
+            applyOutlookFallbacks(folderMap, listResponses)
+        }
+
         return buildList {
             add(FolderListItem(RealImapFolder.INBOX, RealImapFolder.INBOX, FolderType.INBOX, pathDelimiter))
             addAll(folderMap.values)
+        }
+    }
+
+    private fun applyOutlookFallbacks(folders: MutableMap<String, FolderListItem>, responses: List<ListResponse>) {
+        val declaredTypes = folders.values.map { it.type }.toSet()
+        // Match the full wire ID, never a display name or a nested folder's last component.
+        val candidates = folders.values.filter { it.type == FolderType.REGULAR && it.serverId.lowercase() in OUTLOOK_FOLDER_ALIASES }
+        for ((role, matches) in candidates.groupBy { OUTLOOK_FOLDER_ALIASES.getValue(it.serverId.lowercase()) }) {
+            val folder = matches.singleOrNull() ?: continue
+            if (role in declaredTypes) continue
+            // Respect unhandled special-use attributes such as Flagged, including duplicate LIST records.
+            val structuralOnly = responses.filter { it.name == folder.serverId }.all { row ->
+                row.attributes.all { it.lowercase() in STRUCTURAL_LIST_ATTRIBUTES }
+            }
+            if (structuralOnly) folders[folder.serverId] = folder.copy(type = role)
         }
     }
 

@@ -17,6 +17,22 @@ import smallthingz.ui.components.NativeColorScheme
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeMessageHtmlThemeTest {
     @Test
+    fun readerCanvasPreservesLeadingZeroesHighBitsAndAlphaInCssByteOrder() {
+        val cases = mapOf(
+            0x00000000 to "#00000000",
+            0xff000001.toInt() to "#000001ff",
+            0x0080f00a to "#80f00a00",
+            0x7fffffff to "#ffffff7f",
+            0x80000000.toInt() to "#00000080",
+        )
+        for ((argb, expected) in cases) {
+            val colors = NativeColorScheme.fallback(false).copy(onSurface = argb)
+            val canvas = NativeMessageHtmlTheme.readerCanvas(colors)
+            assertTrue(canvas.contains("color: $expected;"))
+        }
+    }
+
+    @Test
     fun generatedPlainTextGetsReaderGuttersWithoutChangingAuthoredOrPreviewContent() {
         val colors = NativeColorScheme.fallback(false)
         val canvas = NativeMessageHtmlTheme.readerCanvas(colors)
