@@ -115,6 +115,29 @@ class NativeMailToolbarTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     }
 
+    @Test fun readerSenderUsesTheCurrentPaintThroughoutLiveThemeChanges() {
+        val sender = app.smallthings.email.legacy.view.ReaderSenderHeading(activity) {}
+        toolbar.setHeadingView(sender)
+        val backdrop = toolbar.background as smallthingz.ui.graphics.NoiseDrawable
+        for (dark in listOf(true, false)) {
+            activity.setTheme(if (dark) androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
+                else androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+            val ui = activity.reverbUiEnvironment()
+            assertEquals(dark, ui.darkTheme)
+            toolbar.rebindEnvironment()
+            val target = ui.appearance.toolbars.contentColor(ui.colors)
+            val paints = mutableSetOf<Long>()
+            repeat(64) {
+                val surface = backdrop.paintedTextSurface
+                paints.add(surface)
+                assertEquals(smallthingz.ui.controls.textSurfaceForeground(surface, target), sender.sender.currentTextColor)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            }
+            assertTrue("Attached toolbar must exercise a live palette transition", paints.size > 2)
+            assertSame(backdrop, toolbar.background)
+        }
+    }
+
     private fun descendants(view: View): Sequence<View> = sequence {
         yield(view)
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))

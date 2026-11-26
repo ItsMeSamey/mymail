@@ -165,48 +165,48 @@
       "source_license_url": "https://raw.githubusercontent.com/qos-ch/slf4j/v_1.7.36/LICENSE.txt"
     },
     {
-      "component": "com.github.bumptech.glide:glide:4.16.0",
-      "artifact_sha256": "89811c63dd266a4851fd1b79c6fc0c982996ece435f5ff483fb830ca6cb53cd4",
+      "component": "com.github.bumptech.glide:glide:5.0.10",
+      "artifact_sha256": "70dfb5d66978267e8eca1fc501814108419cae89bfb6274eafe7c2ed9d5ec1c8",
       "text_sha256": "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa",
       "asset": "legal/dependencies/com.github.bumptech.glide/4.16.0/LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "publisher 5.0.10 runtime artifact SHA-256; packaged license bytes identical to 4.16.0 source",
         "publisher source notice absent from selected binary artifact"
       ],
-      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v4.16.0/LICENSE"
+      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v5.0.10/LICENSE"
     },
     {
-      "component": "com.github.bumptech.glide:annotations:4.16.0",
-      "artifact_sha256": "c59e39b1b31b4d5592277cd90012149d740b569d4338f56443cac82c3fbda3d1",
+      "component": "com.github.bumptech.glide:annotations:5.0.10",
+      "artifact_sha256": "dfea200e7481a7a1c4e77a8f6286a6b5a6acbc7b86ae4d3d4ab48f4c5f259893",
       "text_sha256": "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa",
       "asset": "legal/dependencies/com.github.bumptech.glide/4.16.0/LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "publisher 5.0.10 runtime artifact SHA-256; packaged license bytes identical to 4.16.0 source",
         "publisher source notice absent from selected binary artifact"
       ],
-      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v4.16.0/LICENSE"
+      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v5.0.10/LICENSE"
     },
     {
-      "component": "com.github.bumptech.glide:disklrucache:4.16.0",
-      "artifact_sha256": "a227f6559c104aa5a5c88b0a70e9c7e3db6859e30b4774f3829121df9e627374",
+      "component": "com.github.bumptech.glide:disklrucache:5.0.10",
+      "artifact_sha256": "636940cc285a4548dc35c3f349f7b669677ea07f4c8f8f1d8a631ee687c88f92",
       "text_sha256": "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa",
       "asset": "legal/dependencies/com.github.bumptech.glide/4.16.0/LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "publisher 5.0.10 runtime artifact SHA-256; packaged license bytes identical to 4.16.0 source",
         "publisher source notice absent from selected binary artifact"
       ],
-      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v4.16.0/LICENSE"
+      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v5.0.10/LICENSE"
     },
     {
-      "component": "com.github.bumptech.glide:gifdecoder:4.16.0",
-      "artifact_sha256": "955f872af4d2a321fea2a346fc472225a2b99524acc46781491712e39b6a214f",
+      "component": "com.github.bumptech.glide:gifdecoder:5.0.10",
+      "artifact_sha256": "04b8d8df82d429c18f35854ab42f3d00b93435d3d933813f68ea06b74f8891a8",
       "text_sha256": "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa",
       "asset": "legal/dependencies/com.github.bumptech.glide/4.16.0/LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "publisher 5.0.10 runtime artifact SHA-256; packaged license bytes identical to 4.16.0 source",
         "publisher source notice absent from selected binary artifact"
       ],
-      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v4.16.0/LICENSE"
+      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v5.0.10/LICENSE"
     },
     {
       "component": "com.beetstra.jutf7:jutf7:1.0.0",
@@ -262,12 +262,12 @@
       "source_archive_sha256": "e1d6f1fc2913d9be9c70e342fb87b7b4adfd4b30b69966a6df722631c353b040"
     },
     {
-      "component": "androidx.camera:camera-core:1.6.1",
-      "artifact_sha256": "a36f1c323851b51215ba476640e1eb4153882b0c368c0376e9fb905e689df84a",
+      "component": "androidx.camera:camera-core:1.7.0",
+      "artifact_sha256": "049523079931c0e65438f8ce91fa29de0c2736ef80e76f624afbcba50738b159",
       "text_sha256": "2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f",
       "asset": "legal/dependencies/androidx.camera/camera-core/1.6.1/libyuv-LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "Google Maven camera-core 1.7.0 AAR SHA-256",
         "publisher source notice absent from selected binary artifact"
       ],
       "source_license_url": "https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/LICENSE?format=TEXT",

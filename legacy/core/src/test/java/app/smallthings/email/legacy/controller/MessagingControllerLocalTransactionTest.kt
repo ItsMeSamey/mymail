@@ -53,11 +53,13 @@ import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.internet.AddressHeaderBuilder
 import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody
+import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
 import app.smallthings.email.legacy.mail.internet.TextBody
+import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
 import app.smallthings.email.legacy.mailstore.LocalStore
 import app.smallthings.email.legacy.mailstore.OutboxDeliveryException
 import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
@@ -249,8 +251,9 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             store.saveRemoteMessage(sourceFolder, change, saveData.createSaveMessageData(message, MessageDownloadState.FULL, change))
             val advisory = kotlin.requireNotNull(folder.getSmallCachedHtmlForReader(change))
             assertNotNull(advisory.body)
-            assertFalse(advisory.isSet(Flag.SEEN))
-            assertFalse(advisory.isSet(Flag.FLAGGED))
+            val stored = kotlin.requireNotNull(folder.getMessage(change))
+            assertFalse(stored.isSet(Flag.SEEN))
+            assertFalse(stored.isSet(Flag.FLAGGED))
             when (change) {
                 "star" -> store.setFlag(listOf(advisory.databaseId), Flag.FLAGGED, true)
                 "delete" -> kotlin.requireNotNull(folder.getMessage(change)).delete()
@@ -267,6 +270,52 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
                 assertNull(selected.body)
             }
         }
+        assertNoTransport()
+    }
+
+    @Test
+    fun htmlLookaheadSkipsOversizedRootHeaderAndDoesNotLoadDisplayEnvelope() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        val uid = "synthetic-bounded-lookahead"
+        val message = mail("Résumé").apply { setHeader("Content-Type", "text/html; charset=utf-8") }
+        store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL, uid))
+        val initial = kotlin.requireNotNull(folder.getSmallCachedHtmlForReader(uid))
+        val decoded = app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(initial)
+        assertTrue(decoded.contains("Résumé"))
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE messages SET preview = zeroblob(2097152), cc_list = zeroblob(2097152) WHERE id = ?",
+                arrayOf(initial.databaseId))
+        }
+        val advisory = kotlin.requireNotNull(folder.getSmallCachedHtmlForReader(uid))
+        assertEquals(initial.databaseId, advisory.databaseId)
+        assertEquals(decoded, app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(advisory))
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE message_parts SET header = zeroblob(32769) " +
+                "WHERE id = (SELECT message_part_id FROM messages WHERE id = ?)", arrayOf(initial.databaseId))
+        }
+        assertNull(folder.getSmallCachedHtmlForReader(uid))
+        assertNoTransport()
+    }
+
+    @Test
+    fun htmlLookaheadDecodesWindows1252QuotedPrintableLikeNormalMessage() {
+        val folderId = remoteDrafts()
+        val uid = "synthetic-html-charset"
+        val encoded = "<p>Caf=E9: =\r\n=80 5</p>".toByteArray(Charsets.US_ASCII)
+        val message = mail("Synthetic currency").apply {
+            setHeader("Content-Type", "text/html; charset=windows-1252")
+            setHeader("Content-Transfer-Encoding", "quoted-printable")
+            body = BinaryMemoryBody(encoded, "quoted-printable")
+        }
+        store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL, uid))
+
+        val advisory = kotlin.requireNotNull(localStore.getFolder(folderId).getSmallCachedHtmlForReader(uid))
+        val selected = controller.loadMessage(accountId, folderId, uid)
+        val selectedHtml = MessageExtractor.getTextFromPart(selected)
+        assertEquals("<p>Café: € 5</p>", selectedHtml)
+        assertEquals(selectedHtml, MessageExtractor.getTextFromPart(advisory))
+        assertEquals(selected.databaseId, advisory.databaseId)
         assertNoTransport()
     }
 

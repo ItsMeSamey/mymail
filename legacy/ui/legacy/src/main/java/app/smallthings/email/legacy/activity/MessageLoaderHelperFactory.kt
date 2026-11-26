@@ -80,8 +80,10 @@ class MessageLoaderHelperFactory(
                 val message = store.getFolder(reference.folderId).getSmallCachedHtmlForReader(reference.uid)
                     ?: return@withContext
                 job.ensureActive()
-                val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create()).forReader()
-                val owner = extractor.beginReaderDocument(message, sourceGeneration) ?: return@withContext
+                val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+                val owner = ReaderHtmlCache.shared.messageAtGeneration(
+                    sourceGeneration, reference.accountId.toString(), reference.folderId, message.databaseId, reference.uid,
+                ) ?: return@withContext
                 if (canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) {
                     extractor.prepareReaderDocument(message, owner) { job.isActive }
                 }

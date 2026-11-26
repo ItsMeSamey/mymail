@@ -95,7 +95,7 @@ public class MessageViewInfoExtractor {
 
     /** Prepare only the stored single HTML part; never decrypt, resolve attachments or start a download. */
     @WorkerThread
-    public void prepareReaderDocument(LocalMessage message, ReaderHtmlCache.Message owner,
+    public void prepareReaderDocument(Part message, ReaderHtmlCache.Message owner,
             Function0<Boolean> isStillEligible) throws MessagingException {
         if (!isStillEligible.invoke()) return;
         List<Part> extra = new ArrayList<>();
