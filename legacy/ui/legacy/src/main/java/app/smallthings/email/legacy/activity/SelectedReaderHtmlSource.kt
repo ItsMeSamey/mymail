@@ -12,7 +12,6 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.FileInputStream
-import java.io.IOException
 import java.io.InputStream
 
 /** Owns an advisory source separate from the selected loader's mutable message. */
@@ -39,8 +38,26 @@ internal class SelectedReaderHtmlSource(
 
     override fun close() = input.close()
 
+    internal class Candidate(val owner: ReaderHtmlCache.Message, private val body: RawDataBody) {
+        fun open(): SelectedReaderHtmlSource? {
+            val size = (body as SizeAware).size
+            if (size !in 1L..ReaderHtmlCache.MAX_INPUT_CHARS.toLong()) return null
+
+            // The authoritative extractor hashes its own source even if storage replaced the file.
+            val input = body.inputStream
+            var leased = false
+            try {
+                if (input is FileInputStream && input.channel.size() != size) return null
+                return SelectedReaderHtmlSource(owner, input, size.toInt()).also { leased = true }
+            } finally {
+                if (!leased) input.close()
+            }
+        }
+    }
+
     companion object {
-        fun open(message: LocalMessage, generation: Long): SelectedReaderHtmlSource? {
+        /** Capture metadata and the body reference before delivering the mutable LocalMessage. */
+        fun capture(message: LocalMessage, generation: Long): Candidate? {
             val accountId = message.accountId ?: return null
             if (!message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
                 message.hasAttachments() || !message.isMimeType("text/html") ||
@@ -53,22 +70,10 @@ internal class SelectedReaderHtmlSource(
                 else -> return null
             }
             if (!identityEncodings.any { it.equals(body.encoding, ignoreCase = true) }) return null
-            val size = (body as SizeAware).size
-            if (size !in 1L..ReaderHtmlCache.MAX_INPUT_CHARS.toLong()) return null
             val owner = ReaderHtmlCache.shared.messageAtGeneration(
                 generation, accountId.toString(), message.folder.databaseId, message.databaseId, message.uid,
             ) ?: return null
-
-            // The authoritative extractor hashes its own full source, including if storage
-            // replaced the file before this advisory descriptor opened.
-            val input = body.inputStream
-            var leased = false
-            try {
-                if (input is FileInputStream && input.channel.size() != size) return null
-                return SelectedReaderHtmlSource(owner, input, size.toInt()).also { leased = true }
-            } finally {
-                if (!leased) input.close()
-            }
+            return Candidate(owner, body)
         }
 
         private val identityEncodings = listOf("7bit", "8bit", "binary")
@@ -79,36 +84,19 @@ internal class SelectedReaderHtmlSource(
 internal class SelectedReaderPreparation : Closeable {
     @Volatile private var closed = false
     val isCurrent: Boolean get() = !closed
-    private var pending: SelectedReaderHtmlSource? = null
+    private var pending: SelectedReaderHtmlSource.Candidate? = null
 
-    fun offer(source: SelectedReaderHtmlSource) {
-        val accepted = synchronized(this) {
-            if (closed || pending != null) {
-                false
-            } else {
-                pending = source
-                true
-            }
-        }
-        if (!accepted) closeQuietly(source)
+    @Synchronized
+    fun offer(candidate: SelectedReaderHtmlSource.Candidate) {
+        if (!closed && pending == null) pending = candidate
     }
 
     @Synchronized
-    fun take(): SelectedReaderHtmlSource? = pending.also { pending = null }
+    fun take(): SelectedReaderHtmlSource.Candidate? = pending.also { pending = null }
 
+    @Synchronized
     override fun close() {
-        val source = synchronized(this) {
-            closed = true
-            pending.also { pending = null }
-        }
-        source?.let(::closeQuietly)
-    }
-
-    private fun closeQuietly(source: SelectedReaderHtmlSource) {
-        try {
-            source.close()
-        } catch (_: IOException) {
-            // Advisory cleanup cannot alter selected-message delivery.
-        }
+        closed = true
+        pending = null
     }
 }

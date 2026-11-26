@@ -1,6 +1,9 @@
 package app.smallthings.email.legacy.activity
 
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -10,8 +13,13 @@ import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
 import app.smallthings.email.legacy.mailstore.FileBackedBody
 import app.smallthings.email.legacy.mailstore.LocalFolder
 import app.smallthings.email.legacy.mailstore.LocalMessage
-import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
 import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,60 +63,97 @@ class SelectedReaderHtmlSourceTest {
     fun opensBoundedFileBodyAndRejectsLargerOrTransferEncodedBodies() {
         val bytes = ByteArray(160 * 1024) { 'a'.code.toByte() }
         val file = files.newFile().apply { writeBytes(bytes) }
-        checkNotNull(SelectedReaderHtmlSource.open(message(FileBackedBody(file, "7bit")), generation)).use {
+        checkNotNull(SelectedReaderHtmlSource.capture(message(FileBackedBody(file, "7bit")), generation)?.open()).use {
             assertEquals(bytes.size, it.readHtml()?.length)
         }
-        assertNull(SelectedReaderHtmlSource.open(message(FileBackedBody(file, "base64")), generation))
+        assertNull(SelectedReaderHtmlSource.capture(message(FileBackedBody(file, "base64")), generation))
 
         file.writeBytes(ByteArray(ReaderHtmlCache.MAX_INPUT_CHARS + 1))
-        assertNull(SelectedReaderHtmlSource.open(message(FileBackedBody(file, "7bit")), generation))
+        assertNull(SelectedReaderHtmlSource.capture(message(FileBackedBody(file, "7bit")), generation)?.open())
     }
 
     @Test
     fun rejectsBodyWithoutAnAccountOwner() {
         val file = files.newFile().apply { writeText("<p>Local HTML</p>") }
         val message = message(FileBackedBody(file, "7bit"), accountId = null)
-        assertNull(SelectedReaderHtmlSource.open(message, generation))
+        assertNull(SelectedReaderHtmlSource.capture(message, generation))
     }
 
     @Test
-    fun localReadCompletesWithoutConsumingTheDetachedStream() {
-        val data = RecordingInput("html")
-        val preparation = SelectedReaderPreparation()
-        val message = mock<LocalMessage>()
-        val read = InitialRead(generation) {
-            preparation.offer(SelectedReaderHtmlSource(owner, data, 4))
-            message
+    fun authoritativeReadCompletesWhileTheOptionalFileSizeCheckIsBlocked() =
+        readWhileOptionalStatIsBlocked(retireWhileOpening = false)
+
+    @Test
+    fun retiringDuringTheOptionalFileSizeCheckStillClosesTheStreamWithoutReadingIt() =
+        readWhileOptionalStatIsBlocked(retireWhileOpening = true)
+
+    private fun readWhileOptionalStatIsBlocked(retireWhileOpening: Boolean) {
+        val sizeStarted = CountDownLatch(1)
+        val finishStat = CountDownLatch(1)
+        val input = RecordingInput("html")
+        val file = files.newFile()
+        val body = object : FileBackedBody(file, "7bit") {
+            override fun getSize(): Long {
+                sizeStarted.countDown()
+                check(finishStat.await(5, TimeUnit.SECONDS))
+                // Make the advisory read reject this length before creating an extractor.
+                return 3
+            }
+
+            override fun getInputStream(): InputStream = input
         }
+        val accountId = AccountIdFactory.create()
+        val account = mock<LegacyAccount> { on { isFinishedSetup } doReturn true }
+        val accounts = mock<LegacyAccountManager> { on { findById(accountId) } doReturn account }
+        val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, mock())
+        val message = message(body, accountId)
+        val preparation = SelectedReaderPreparation()
+        val factoryRequested = AtomicBoolean(false)
+        val read = MessageLoaderHelperFactory.createSelectedReaderRead(
+            generation, preparation, trace = null,
+            factory = {
+                factoryRequested.set(true)
+                factory
+            },
+        ) { message }
+        assertFalse(factoryRequested.get())
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            val reference = MessageReference(accountId, 1L, "selected")
+            val optional = worker.submit {
+                read.run()
+                runBlocking { factory.prepareSelectedReaderHtml(reference, generation, preparation, trace = null) }
+            }
 
-        read.run()
-
-        assertSame(message, read.get())
-        assertEquals(4, data.available())
-        checkNotNull(preparation.take()).use { assertEquals("html", it.readHtml()) }
-        assertTrue(data.closed)
+            assertTrue(sizeStarted.await(5, TimeUnit.SECONDS))
+            assertSame(message, read.get(0, TimeUnit.SECONDS))
+            assertFalse(optional.isDone)
+            if (retireWhileOpening) preparation.close()
+            finishStat.countDown()
+            optional.get(5, TimeUnit.SECONDS)
+            assertTrue(input.closed)
+            assertEquals(if (retireWhileOpening) 4 else 0, input.available())
+        } finally {
+            finishStat.countDown()
+            preparation.close()
+            worker.shutdownNow()
+        }
     }
 
     @Test
-    fun retiringAnIssuanceClosesUnclaimedAndLateLeases() {
-        val oldSelection = SelectedReaderPreparation()
-        val nextSelection = SelectedReaderPreparation()
-        val pending = RecordingInput("old")
-        val late = RecordingInput("late")
-        val next = RecordingInput("new")
+    fun retiringAnIssuanceDropsUnclaimedAndLateCandidatesWithoutOpeningThem() {
+        val selection = SelectedReaderPreparation()
+        val body = object : FileBackedBody(files.newFile(), "7bit") {
+            override fun getSize(): Long = error("The optional file must stay unopened")
+        }
+        val candidate = checkNotNull(SelectedReaderHtmlSource.capture(message(body), generation))
 
-        oldSelection.offer(SelectedReaderHtmlSource(owner, pending, 3))
-        oldSelection.close()
-        oldSelection.offer(SelectedReaderHtmlSource(owner, late, 4))
-        nextSelection.offer(SelectedReaderHtmlSource(owner, next, 3))
+        selection.offer(candidate)
+        selection.close()
+        selection.offer(candidate)
 
-        assertFalse(oldSelection.isCurrent)
-        assertTrue(pending.closed)
-        assertTrue(late.closed)
-        assertNull(oldSelection.take())
-        assertFalse(next.closed)
-        checkNotNull(nextSelection.take()).use { assertEquals("new", it.readHtml()) }
-        assertTrue(next.closed)
+        assertFalse(selection.isCurrent)
+        assertNull(selection.take())
     }
 
     private fun message(source: FileBackedBody, accountId: AccountId? = AccountIdFactory.create()): LocalMessage {
