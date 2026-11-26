@@ -1,0 +1,62 @@
+{
+  "menu-cancel-baseline": {
+    "source": "f1659d15c5dbf6b7b4c60b9a181bf08519ea61d1",
+    "tree": "7dbd0a3a474db8c2dedacdbb02c2edcf3631920c",
+    "origin": "menu-cancel-baseline.O2G2zzIl",
+    "original_seal_sha256": "9724c4b5ffe3d3a0404d4d1e136ce27ce61623bb69cce25f18d79a4bf27cb7e6",
+    "build_log_sha256": "9e190db000fb74620f690fcb15aac5f66f66f8c5ec5d4472183e75777c38c456",
+    "exit": 1,
+    "suites": [
+      {
+        "file": "selected.xml",
+        "name": "app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest",
+        "tests": 1,
+        "failures": 1,
+        "errors": 0,
+        "skipped": 0
+      }
+    ]
+  },
+  "menu-cancel-candidate": {
+    "source": "df945c0048f651f2010d750aca126090add4ec96",
+    "tree": "5ae14bc476a98c5be6cffa515ca777888b9751a0",
+    "origin": "menu-cancel-candidate.97dhIYrz",
+    "original_seal_sha256": "6fe0877acc064efeca841b0eac1b375b8cac8e03c60b56ec6b37059503e0328e",
+    "build_log_sha256": "d7bfadff2187f6f440d3ea1176ab591860e210a9b47411e68340e5259e0fd092",
+    "exit": 0,
+    "suites": [
+      {
+        "file": "TEST-app.-RCDSRKNDHO4VC.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetBackwardAccessibilityHostTest.xml",
+        "name": "app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetBackwardAccessibilityHostTest",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest.xml",
+        "name": "app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest",
+        "tests": 3,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-app.smallthings.email.legacy.ui.toolbar.NativeMenuApiContractTest.xml",
+        "name": "app.smallthings.email.legacy.ui.toolbar.NativeMenuApiContractTest",
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-smallthingz.ui.scroll.NativeViewportParentClipHostTest.xml",
+        "name": "smallthingz.ui.scroll.NativeViewportParentClipHostTest",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    ]
+  }
+}

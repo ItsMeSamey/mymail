@@ -1,0 +1,38 @@
+{
+  "pin": "f9d29bdbaadedd56f0f228141fd78707e5433c4a",
+  "inputs": 1183,
+  "added": [
+    "src/androidTest/java/smallthingz/ui/components/NativeMenuContentBindingIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/components/ReverbAppChoiceMenuAppearanceIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/components/ReverbBrowserToolbarIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/reverb/ReverbConfirmationDestructiveActionIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/reverb/ReverbPermissionSheetIntegrationTest.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativePermissionPresentation.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserPanelReorder.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbPermissionSheet.kt",
+    "src/main/res/values/strings.xml"
+  ],
+  "changed": [
+    "src/androidTest/java/smallthingz/ui/components/NativeBottomActionDockGrainIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/components/NativeMergedActionLayoutIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/components/NativePermissionDialogIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/components/ReverbBottomActionDockLayoutIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/components/ReverbPermissionNoticesAccessibilityIntegrationTest.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativeActionSheet.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativeActionSheetAccessibility.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativeBottomActionDock.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativeMenuContent.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativePermissionDialog.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbAppChoice.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBottomActionDock.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserChrome.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserChromeContent.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserPanelSwipe.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserPanelTabs.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbConfirmationSheet.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbRequestPermissionDialog.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/settings/ReverbSettingsStorageSection.kt"
+  ],
+  "deleted": [],
+  "manifest_sha256": "53b1332498255efb2af267814a55979abf4c846f7e80087e5fdba8c53fa702ab"
+}

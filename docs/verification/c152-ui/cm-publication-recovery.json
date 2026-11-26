@@ -1,0 +1,21 @@
+{
+  "initial_process_start_failure": "worker_handshake_unavailable",
+  "stale_context_errors": [
+    "INVALID_ARGUMENT",
+    "INVALID_ARGUMENT"
+  ],
+  "reconciled_state": {
+    "head": "e7888512e70258c065da01bd76dd647544702d1c",
+    "dirty": false,
+    "remote_main": "e7888512e70258c065da01bd76dd647544702d1c"
+  },
+  "recovered_publication": {
+    "published": "2adbd191c76cb14af56607c686ecda44c121991d",
+    "tree": "2f7e941016192d7828746d4b6aeb57fc349fd6fa",
+    "delivery_source": "e7888512e70258c065da01bd76dd647544702d1c",
+    "normal_push": true,
+    "docs_only": true,
+    "prior_start_failure_reconciled": true
+  },
+  "fresh_context_verified": true
+}

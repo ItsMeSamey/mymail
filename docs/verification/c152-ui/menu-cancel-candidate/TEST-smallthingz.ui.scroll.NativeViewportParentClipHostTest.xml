@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="smallthingz.ui.scroll.NativeViewportParentClipHostTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T10:34:29.223Z" hostname="63da7a34de92" time="4.554">
+  <properties/>
+  <testcase name="parentDrawClipsScrolledContentVerticallyAndPreservesHorizontalInflation" classname="smallthingz.ui.scroll.NativeViewportParentClipHostTest" time="3.544"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

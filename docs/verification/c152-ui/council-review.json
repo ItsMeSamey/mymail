@@ -1,0 +1,19 @@
+{
+  "source_commit": "df945c0048f651f2010d750aca126090add4ec96",
+  "shared_ui": "f9d29bdbaadedd56f0f228141fd78707e5433c4a",
+  "reviewers": [
+    "native_c137_astra",
+    "ui_remaining_c137_astra"
+  ],
+  "source_scope": "Only pin manifest and toolbar cancellation regression differ from published C151 evidence commit 2adbd191.",
+  "result": "No concrete blocker found within reviewed scope.",
+  "baseline": "Same menu fixture on 811bebc dispatches once after cancelled Enter; expected zero.",
+  "candidate": "Seven selected host checks passed, no skips/errors.",
+  "visual_review": "Three light 2x Archive V6 frames inspected; byte-identical to prior corrected e788 frames. Scroll 0 to 65 to 0; sheet expanded at offset zero; clear handle and reachable Done.",
+  "limits": [
+    "No new physical keyboard or spoken accessibility qualification",
+    "Current three frames are light theme; prior two-theme V7 images remain C151 evidence",
+    "No measured device reader or scroll latency",
+    "Other shared consumers and unrelated permission/dock surfaces not qualified"
+  ]
+}
