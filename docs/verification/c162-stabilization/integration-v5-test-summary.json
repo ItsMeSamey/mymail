@@ -1,0 +1,73 @@
+{
+  "totals": {
+    "tests": 143,
+    "failures": 6,
+    "errors": 0,
+    "skipped": 0
+  },
+  "reports": [
+    {
+      "path": "legacy/core/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.legacy.preferences.SettingsExporterTest.xml",
+      "tests": 14,
+      "failures": 2,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "legacy/core/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.legacy.preferences.SettingsImporterTest.xml",
+      "tests": 22,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "legacy/core/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.legacy.notification.NotificationActionServiceTest.xml",
+      "tests": 3,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "legacy/core/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.legacy.preferences.PendingPreferenceImportTest.xml",
+      "tests": 5,
+      "failures": 4,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "legacy/core/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.legacy.preferences.GeneralSettingsThemeOrderingTest.xml",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "legacy/core/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorTest.xml",
+      "tests": 24,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "legacy/ui/legacy/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.legacy.activity.LegacyMcpAppNavigationTest.xml",
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "feature/mcp/impl/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.feature.mcp.backend.MailMimeCodecTest.xml",
+      "tests": 25,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "path": "feature/mcp/impl/build/test-results/testDebugUnitTest/TEST-app.smallthings.email.feature.mcp.backend.LegacyMailBackendTest.xml",
+      "tests": 34,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ]
+}
