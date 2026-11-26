@@ -10,6 +10,7 @@ import android.view.Choreographer
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -362,6 +363,81 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun fullBodyLeavesConditionalReaderActionsUninflated() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody())
+        assertNull(top.findViewById<View>(R.id.download_remainder))
+        assertNull(top.findViewById<View>(R.id.show_pictures))
+    }
+
+    @Test
+    fun partialBodyPublishesRetainedDownloadActionWithCurrentListener() = exercise(focusWindow = true) {
+        var earlyClicks = 0
+        var currentClicks = 0
+        top.setOnDownloadButtonClickListener { earlyClicks++ }
+        top.setOnDownloadButtonClickListener { currentClicks++ }
+        assertNull(top.findViewById<View>(R.id.download_remainder))
+        openPartialHtml()
+        val download = top.findViewById<NativeXmlButton>(R.id.download_remainder)
+        prepareAction(download)
+        assertEquals(host.getString(R.string.message_view_download_remainder), download.text.toString())
+        assertTrue(download.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        assertEquals(0, earlyClicks)
+        assertEquals(1, currentClicks)
+
+        top.disableDownloadButton()
+        assertFalse(download.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        callbacks.onMessageViewInfoLoadFinished(decodedBody())
+        assertFalse(download.isShown)
+        assertFalse(download.mergedRowAccessibility.isNodePresent())
+        top.setOnDownloadButtonClickListener { earlyClicks++ }
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(incomplete = true))
+        assertSame(download, top.findViewById<View>(R.id.download_remainder))
+        prepareAction(download)
+        assertTrue(download.isEnabled)
+        assertTrue(download.performClick())
+        assertEquals(1, earlyClicks)
+        assertEquals(1, currentClicks)
+    }
+
+    @Test
+    fun blockedImagePublishesActionOnDemandAndRetainsConsentAcrossBodyRebind() = exercise(focusWindow = true) {
+        startReader()
+        top.renderPlainFormat = false
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody())
+        assertNull(top.findViewById<View>(R.id.show_pictures))
+        val remote = decodedBody(html = "<img src=\"https://example.invalid/image.png\">")
+        callbacks.onMessageViewInfoLoadFinished(remote)
+        val pictures = top.findViewById<NativeXmlButton>(R.id.show_pictures)
+        prepareAction(pictures)
+        assertEquals(host.getString(R.string.message_view_show_remote_images_action), pictures.text.toString())
+        verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
+        assertTrue(pictures.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        verify(currentBodyRenderer()).setReaderNetworkAllowed(true)
+        assertFalse(pictures.isShown)
+        assertFalse(pictures.mergedRowAccessibility.isNodePresent())
+
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src=\"https://example.invalid/second.png\">"))
+        assertSame(pictures, top.findViewById<View>(R.id.show_pictures))
+        verify(currentBodyRenderer()).setReaderNetworkAllowed(true)
+        assertFalse(pictures.isShown)
+        assertNull(top.findViewById<View>(R.id.download_remainder))
+    }
+
+    private fun Session.prepareAction(button: NativeXmlButton) {
+        host.window.decorView.apply {
+            measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
+            layout(0, 0, measuredWidth, measuredHeight)
+        }
+        assertTrue(button.isShown && button.hasWindowFocus())
+        assertTrue(button.requestFocus())
+        assertTrue(button.mergedRowAccessibility.isNodePresent())
+    }
+
+    @Test
     fun partialPlainTextFailureKeepsReadableHtmlAndDownloadAvailable() = exercise {
         val readable = openPartialHtml()
         val download = top.findViewById<View>(R.id.download_remainder)
@@ -598,7 +674,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         verifySingleReaderStart()
     }
 
-    private fun exercise(testBody: Session.() -> Unit) {
+    private fun exercise(focusWindow: Boolean = false, testBody: Session.() -> Unit) {
         val loader = mock<MessageLoaderHelper>()
         val factory = mock<MessageLoaderHelperFactory>()
         val accounts = mock<LegacyAccountManager>()
@@ -625,6 +701,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
             Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
+                if (focusWindow) controller.windowFocusChanged(true)
                 val host = controller.get()
                 val reader = MessageViewFragment.newInstance(reference, false)
                 host.supportFragmentManager.beginTransaction()
@@ -740,8 +817,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         fun currentBodyRenderer() = boundRenderer
 
-        fun decodedBody(incomplete: Boolean = false, plain: String? = null) = MessageViewInfo(
-            localMessage, incomplete, null, "Synthetic reader subject", false, "<p>Body</p>", plain, emptyList(),
+        fun decodedBody(incomplete: Boolean = false, plain: String? = null, html: String = "<p>Body</p>") = MessageViewInfo(
+            localMessage, incomplete, null, "Synthetic reader subject", false, html, plain, emptyList(),
             null, null, null, emptyList(), null,
         )
 
