@@ -1,0 +1,255 @@
+package app.smallthings.email.visual
+
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import app.smallthings.email.backend.api.BackendStorageFactory
+import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.ui.nativeui.NativeXmlButton
+import app.smallthings.email.legacy.activity.MessageHomeActivity
+import app.smallthings.email.legacy.mail.MessageDownloadState
+import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.messageview.TouchInterceptView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+
+@RunWith(AndroidJUnit4::class)
+class CompactReaderBehaviorTest {
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val nextSubject = "Compact reader next message"
+    private val nextSender = "neighbor@example.invalid"
+    private val nextUid = "qa-compact-neighbor"
+
+    @Test fun compactReaderAndPendingSwipe() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualCapture") == "true")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(args.getString("visualFixtureScope") == "isolated-demo-compact-reader")
+        val id = checkNotNull(args.getString("visualFixture"))
+        check(id in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
+        check(args.getString("visualSourceRevision")?.matches(Regex("[0-9a-f]{40}")) == true)
+        val context = ins.targetContext
+        fun noActivity() = ins.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            check(Stage.values().filter { it != Stage.DESTROYED }.none { stage ->
+                monitor.getActivitiesInStage(stage).any { it.packageName == context.packageName }
+            })
+        }
+        VisualFixtureAdapter.assertEmptyFixture(context)
+        noActivity()
+        val session = HomeOverviewVisualFixtures.seed(context, populateInbox = false)
+        try {
+            PerfMail.BLOCKEDIMAGE.seed(session)
+            val folder = GlobalContext.get().get<BackendStorageFactory>().createBackendStorage(session.accountId).getFolder("inbox")
+            session.assertOwnedAccountsOnly()
+            check(folder.getMessageServerIds().toSet() == setOf(PerfMail.BLOCKEDIMAGE.uid))
+            val raw = listOf("From: $nextSender", "To: reader@example.invalid", "Subject: $nextSubject",
+                "Date: Tue, 1 Jan 2030 11:00:00 +0000", "Message-ID: <compact-neighbor@example.invalid>",
+                "MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "", "Compact neighbor offline body.")
+                .joinToString("\r\n")
+            val msg = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { uid = nextUid }
+            runBlocking { folder.saveMessage(msg, MessageDownloadState.FULL) }
+            val store = GlobalContext.get().get<LocalStoreProvider>().getInstance(session.accountId).getFolder("inbox")
+            fun seen(uid: String) = checkNotNull(store.getMessage(uid)).isSet(Flag.SEEN)
+            check(!seen(nextUid) && !seen(PerfMail.BLOCKEDIMAGE.uid))
+            IsolatedVisualDisplay.runIfRequested {
+                check(IsolatedVisualDisplay.isActive())
+                val c = WindowCapture(ins, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
+                val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
+                val decor = home.window.decorView as ViewGroup
+                val rtl = id != "reader-compact-ltr"
+                val direction = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                val prior = c.onMain {
+                    IsolatedVisualDisplay.beforeLocalInput(home, decor)
+                    if (id.endsWith("-2x")) check(home.resources.configuration.fontScale == 2f)
+                    decor.layoutDirection.also { decor.layoutDirection = direction }
+                }
+                try {
+                    session.assertOwnedAccountsOnly()
+                    val list = await(c) { home.findViewById<ViewGroup>(R.id.message_list)?.takeIf(::visible) }
+                    val row = await(c) {
+                        (0 until list.childCount).map(list::getChildAt).filterIsInstance<ViewGroup>().firstOrNull { row ->
+                            row.descendants.filterIsInstance<TextView>().any { visible(it) && it.text.toString().contains(PerfMail.BLOCKEDIMAGE.subject) }
+                        }?.getChildAt(0)?.takeIf { visible(it) && it.isClickable }
+                    }
+                    c.onMain { IsolatedVisualDisplay.beforeLocalInput(home, decor); check(row.performClick()) }
+                    fun pageWith(id: Int, text: String): ViewGroup? = decor.descendants.filterIsInstance<ViewGroup>().singleOrNull {
+                        it.id == R.id.message_view && it.findViewById<TextView>(id)?.let { label ->
+                            visible(label) && label.text.toString() == text
+                        } == true
+                    }
+                    fun heading(sender: String): View? = home.findViewById<ViewGroup>(R.id.toolbar)?.descendants?.singleOrNull {
+                        visible(it) && it.isClickable && it.contentDescription?.toString() == sender
+                    }
+                    val first = await(c) {
+                        pageWith(R.id.subject, PerfMail.BLOCKEDIMAGE.subject)?.takeIf {
+                            val web = it.findViewById<WebView>(R.id.message_content)
+                            val consent = it.findViewById<NativeXmlButton>(R.id.show_pictures)
+                            web != null && visible(web) && web.progress == 100 && web.settings.blockNetworkImage && web.settings.blockNetworkLoads &&
+                                consent != null && visible(consent) && consent.isClickable && consent.isEnabled &&
+                                consent.text.toString() == home.getString(R.string.message_view_show_remote_images_action) &&
+                                heading("fixture@example.invalid") != null
+                        }
+                    }
+                    c.onMain {
+                        val toolbar = home.findViewById<ViewGroup>(R.id.toolbar)
+                        check(toolbar.layoutDirection == direction)
+                        check(visible(checkNotNull(toolbar.findViewById<View>(R.id.delete))))
+                        val overflow = home.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description)
+                        check(toolbar.descendants.any { visible(it) && it.contentDescription == overflow && it.isEnabled })
+                        check(visible(checkNotNull(first.findViewById<View>(R.id.flagged))))
+                        check(!visible(first.findViewById(R.id.menu_primary_action)) && !visible(first.findViewById(R.id.menu_overflow)))
+                        val header = first.findViewById<ViewGroup>(R.id.header_container)
+                        check(header.findViewById<View>(R.id.show_pictures) === first.findViewById<View>(R.id.show_pictures))
+                    }
+                    verifyBody(c, home, first, PerfMail.BLOCKEDIMAGE.text)
+                    c.captureActivity(home, "$id-header")
+                    val pager = c.onMain { checkNotNull(home.findViewById<ViewGroup>(R.id.message_viewpager)) }
+                    val destinationIsNext = c.onMain {
+                        val pages = pager.descendants.filterIsInstance<RecyclerView>().first()
+                        val current = checkNotNull(pages.findChildViewUnder(pages.width / 2f, pages.height / 2f))
+                        when (pages.getChildAdapterPosition(current)) {
+                            0 -> true
+                            1 -> false
+                            else -> error("Expected one of the two seeded pages")
+                        }
+                    }
+                    val pagerBounds = Rect()
+                    val track = c.onMain {
+                        IsolatedVisualDisplay.beforeLocalInput(home, decor)
+                        check(pager.parent is TouchInterceptView && pager.rootView === decor)
+                        check(pager.getGlobalVisibleRect(pagerBounds))
+                        val web = checkNotNull(first.findViewById<WebView>(R.id.message_content))
+                        check(generateSequence(web.parent) { it.parent }.any { it === pager })
+                        Rect().also {
+                            check(web.getGlobalVisibleRect(it) && it.intersect(pagerBounds))
+                            check(it.width() >= pagerBounds.width() * .85f && it.height() > 0)
+                        }
+                    }
+                    val down = SystemClock.uptimeMillis()
+                    fun touch(action: Int, fraction: Float) = c.onMain {
+                        IsolatedVisualDisplay.beforeLocalInput(home, decor)
+                        check(pager.isAttachedToWindow && pager.layoutDirection == direction &&
+                            pager.rootView === decor && pager.windowToken === decor.windowToken &&
+                            pager.parent is TouchInterceptView)
+                        check(Rect().also { check(pager.getGlobalVisibleRect(it)) } == pagerBounds)
+                        val reverse = if (destinationIsNext) rtl else !rtl
+                        val x = track.left + (if (reverse) 1f - fraction else fraction) * track.width()
+                        val y = track.exactCenterY()
+                        check(pagerBounds.contains(x.toInt(), y.toInt()))
+                        if (action == MotionEvent.ACTION_DOWN) {
+                            val web = checkNotNull(first.findViewById<WebView>(R.id.message_content))
+                            check(Rect().also { check(web.getGlobalVisibleRect(it)) }.contains(x.toInt(), y.toInt()))
+                        }
+                        // Global visible rectangles are in decor coordinates. Preserve screen-space rawX/rawY
+                        // for TouchInterceptView while dispatching the same event in the decor's local space.
+                        val origin = IntArray(2).also(decor::getLocationOnScreen)
+                        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                            x + origin[0], y + origin[1], 0)
+                        try {
+                            e.offsetLocation(-origin[0].toFloat(), -origin[1].toFloat())
+                            e.source = InputDevice.SOURCE_TOUCHSCREEN
+                            check(decor.dispatchTouchEvent(e))
+                        } finally { e.recycle() }
+                    }
+                    touch(MotionEvent.ACTION_DOWN, .9f)
+                    var released = false
+                    try {
+                        for (n in 1..12) {
+                            SystemClock.sleep(16)
+                            touch(MotionEvent.ACTION_MOVE, .9f - n * .063f)
+                        }
+                        val pending = await(c) {
+                            pageWith(R.id.reader_page_loading_subject, nextSubject)?.takeIf {
+                                it.findViewById<TextView>(R.id.reader_page_loading_correspondent)?.let { label ->
+                                    visible(label) && label.text.toString() == nextSender
+                                } == true && it.findViewById<View>(R.id.message_content) == null &&
+                                    !visible(it.findViewById(R.id.header_container)) && heading("fixture@example.invalid") != null
+                            }
+                        }
+                        check(!seen(nextUid))
+                        c.captureActivity(home, "$id-loading-shell")
+                        c.onMain { check(pageWith(R.id.reader_page_loading_subject, nextSubject) === pending) }
+                        check(!seen(nextUid))
+                        touch(MotionEvent.ACTION_UP, .144f)
+                        released = true
+                    } finally {
+                        if (!released) touch(MotionEvent.ACTION_CANCEL, .144f)
+                    }
+                    val next = await(c) { pageWith(R.id.subject, nextSubject)?.takeIf {
+                        val web = it.findViewById<WebView>(R.id.message_content)
+                        web != null && visible(web) && web.progress == 100 && web.contentHeight > 0 &&
+                            !visible(it.findViewById(R.id.reader_page_loading_header)) && heading(nextSender) != null
+                    } }
+                    verifyBody(c, home, next, "Compact neighbor offline body.")
+                    val deadline = SystemClock.uptimeMillis() + 3_000
+                    while (!seen(nextUid) && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20)
+                    check(seen(nextUid))
+                    c.onMain { IsolatedVisualDisplay.beforeLocalInput(home, decor); home.onBackPressedDispatcher.onBackPressed() }
+                    await(c) { home.findViewById<ViewGroup>(R.id.message_list)?.takeIf {
+                        visible(it) && heading(nextSender) == null && decor.hasWindowFocus() &&
+                            it.descendants.filterIsInstance<TextView>().any { v -> visible(v) && v.text.toString().contains(nextSubject) }
+                    } }
+                    ins.sendStatus(0, Bundle().apply {
+                        putString("compactReader", "selector=$id header=true pendingUnread=true settled=true back=true")
+                    })
+                } finally { c.onMain { decor.layoutDirection = prior } }
+            }
+        } finally {
+            try { noActivity() } finally { session.close() }
+        }
+    }
+
+    private fun verifyBody(c: WindowCapture, home: MessageHomeActivity, page: View, marker: String) {
+        val done = CountDownLatch(1)
+        var matches = 0
+        val (web, document) = c.onMain {
+            IsolatedVisualDisplay.checkActivity(home)
+            val web = checkNotNull(page.findViewById<WebView>(R.id.message_content))
+            val document = checkNotNull(web.url).also { check(it.startsWith("about:blank?email-reader=")) }
+            web.setFindListener { _, count, finished ->
+                if (finished) { matches = count; done.countDown() }
+            }
+            web.findAllAsync(marker)
+            web to document
+        }
+        try {
+            check(done.await(5, TimeUnit.SECONDS) && matches > 0)
+            c.onMain {
+                IsolatedVisualDisplay.checkActivity(home)
+                check(home.window.decorView.hasWindowFocus() && visible(web) && web.url == document &&
+                    page.findViewById<WebView>(R.id.message_content) === web)
+            }
+        } finally { c.onMain { web.setFindListener(null); web.clearMatches() } }
+    }
+
+    private fun visible(view: View?) = view != null && view.isShown && view.isAttachedToWindow && view.getGlobalVisibleRect(Rect())
+
+    private fun <T : Any> await(c: WindowCapture, read: () -> T?): T {
+        val end = SystemClock.uptimeMillis() + 10_000
+        do {
+            c.onMain(read)?.let { return it }
+            SystemClock.sleep(20)
+        } while (SystemClock.uptimeMillis() < end)
+        error("Compact reader fixture condition did not settle")
+    }
+}

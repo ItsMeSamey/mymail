@@ -42,6 +42,29 @@ class NativeDrawerHeaderConsumerTest {
     private val second = account("Second")
     private val initial = DrawerContract.State(accounts = persistentListOf(first, second), selectedAccountId = first.id)
 
+    @Test fun `drawer retains outgoing textured background until the account selector settles`() = withClock {
+        withDrawer { drawer, _ ->
+            fun activePane() = drawer.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list).parent as ViewGroup
+            val old = activePane()
+            val host = old.parent as ViewGroup
+            val outgoing = old.background
+            assertTrue(outgoing is smallthingz.ui.graphics.NoiseDrawable)
+            assertTrue(drawer.background is smallthingz.ui.graphics.NoiseDrawable)
+            drawer.render(initial.copy(showAccountSelection = true))
+            val current = activePane()
+            assertNotSame(old, current)
+            assertSame(host, old.parent)
+            assertSame(host, current.parent)
+            assertSame(outgoing, old.background)
+            assertTrue(current.background is smallthingz.ui.graphics.NoiseDrawable)
+            assertNotSame(outgoing, current.background)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, old.importantForAccessibility)
+            idle(2000)
+            assertNull(old.parent)
+            assertSame(current, activePane())
+        }
+    }
+
     @Test fun `narrow drawer with large type shows the account heading address and compact actions`() = withClock {
         val config = Configuration().apply { fontScale = 2f; screenWidthDp = 210 }
         withDrawer(width = 210, config = config) { drawer, _ ->

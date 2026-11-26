@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.setup.ui
 
+import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.content.Context
 import android.content.res.Configuration
 import android.view.Choreographer
@@ -89,9 +90,10 @@ internal class NativeSetupScreen(
         }
         val header = NativeCenteredTopBarLayout(context, environment.textDensity.density,
             Space(context), heading, Space(context), appearance.toolbars)
+        val toolbarBackdrop = ImmediateToolbarBackdrop(header)
         onEnvironmentChanged { ui ->
             ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-            header.setBackgroundColor(ui.appearance.toolbars.backgroundColor(ui.colors))
+            toolbarBackdrop.bind(ui)
             header.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
             heading.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
                 ui.textDensity, ui.fontResolver)

@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.activity.setup
 
+import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -62,6 +63,7 @@ class AccountSetupComposition : BaseActivity() {
         }
         val toolbar = NativeCenteredTopBarLayout(this, ui.textDensity.density, backButton, title,
             NativeButtonTouchTarget(saveButton), appearance.toolbars)
+        val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
         root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val section = appearance.settingsSelectors.recordingSection
         val content = LinearLayout(this).apply {
@@ -94,7 +96,7 @@ class AccountSetupComposition : BaseActivity() {
             ui.appearance.backdrops.bindPage(backdrop, ui.colors)
             addresses.bindPalette(ui.colors)
             toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
-            toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
+            toolbarBackdrop.bind(ui)
             title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
             title.setTextColor(appearance.toolbars.contentColor(ui.colors))
             backButton.bind(ui) { viewModel.event(Event.BackPressed) }

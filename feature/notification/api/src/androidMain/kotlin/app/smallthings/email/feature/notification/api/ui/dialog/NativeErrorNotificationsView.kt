@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.notification.api.ui.dialog
 
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
@@ -31,7 +32,8 @@ class NativeErrorNotificationsView(
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
     init {
         orientation = VERTICAL
-        setBackgroundColor(resolveBackground())
+        val ui = context.reverbUiEnvironment()
+        background = ui.appearance.backdrops.pageBackground(ui.colors)
         val toolbar = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = cards.dp(64)
@@ -61,6 +63,5 @@ class NativeErrorNotificationsView(
         }
     }
 
-    private fun resolveBackground(): Int = context.nativeColorScheme().surface
     private fun resolveForeground(): Int = context.nativeColorScheme().onSurface
 }

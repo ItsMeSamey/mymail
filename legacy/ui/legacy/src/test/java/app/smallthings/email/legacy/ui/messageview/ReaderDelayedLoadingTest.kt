@@ -189,7 +189,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
         toolbar.navigationContentDescription = "Back"
         val menu = toolbar.menu
-        menu.add("Delete").setIcon(R.drawable.ic_delete).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add("Delete").setIcon(app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons.Outlined.Delete)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add("More").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         toolbar.bindMenu(menu)
         host.setContentView(content)

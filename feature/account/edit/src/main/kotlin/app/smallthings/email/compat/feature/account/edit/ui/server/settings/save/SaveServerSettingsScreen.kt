@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 
+import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
@@ -63,6 +64,7 @@ private class NativeSaveServerSettingsScreen(
     }
     private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
         navigationButton, titleView, Space(context), appearance.toolbars)
+    private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val footer = LinearLayout(context).apply {
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -148,7 +150,7 @@ private class NativeSaveServerSettingsScreen(
         ui = context.reverbUiEnvironment()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
-        toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
+        toolbarBackdrop.bind(ui)
         titleView.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         titleView.setTextColor(appearance.toolbars.contentColor(ui.colors))
         backButton.bindTypography(ui.textDensity, ui.fontResolver)

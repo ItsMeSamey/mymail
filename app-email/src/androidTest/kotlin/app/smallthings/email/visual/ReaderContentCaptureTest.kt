@@ -312,7 +312,13 @@ class ReaderContentCaptureTest {
         check(body.settings.textZoom == 2 * LegacyMail.fontSizes.messageViewContentAsPercent)
         check(!body.canScrollHorizontally(-1) && !body.canScrollHorizontally(1) && body.scrollX == 0)
         val star = fixture.view.findViewById<View>(R.id.flagged)
-        fullyVisibleBounds(star) { "Reader's header star at fontScale 2.0" }
+        val starBounds = fullyVisibleBounds(star) { "Reader's header star at fontScale 2.0" }
+        val subject = fixture.view.findViewById<android.widget.TextView>(R.id.subject)
+        val subjectBounds = fullyVisibleBounds(subject) { "Reader subject at fontScale 2.0" }
+        check(subject.text.toString() == "Project update" && !Rect.intersects(subjectBounds, starBounds))
+        val sender = fixture.view.findViewById<android.widget.TextView>(R.id.from)
+        fullyVisibleBounds(sender) { "Reader correspondent at fontScale 2.0" }
+        check(sender.text.isNotBlank())
         check(star.isEnabled && star.isClickable)
         IsolatedVisualDisplay.beforeLocalInput(activity, activity.window.decorView)
         check(star.performClick() && fixture.flagClicks == 1)

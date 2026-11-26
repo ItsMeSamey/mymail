@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
+import smallthingz.ui.components.NativeForeground
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.InsetDrawable
@@ -145,7 +146,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         }
         init {
             orientation = VERTICAL
-            setBackgroundColor(palette.surface)
+            background = NativeForeground.foregroundBackground(palette, palette.surface)
             addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
             addView(divider())
             addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -190,7 +191,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
     init {
         id = DrawerApiR.id.navigation_drawer_native_content
         orientation = VERTICAL
-        setBackgroundColor(palette.surface)
+        background = NativeForeground.foregroundBackground(palette, palette.surface)
         header.minimumHeight = dp(80)
         header.addView(headerBody, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         header.addView(expandIcon, LayoutParams(dp(24), dp(24)))
