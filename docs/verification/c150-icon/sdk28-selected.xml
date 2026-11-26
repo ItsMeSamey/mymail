@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.android.LauncherIconHostPreviewTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T09:32:50.325Z" hostname="63da7a34de92" time="4.002">
+  <properties/>
+  <testcase name="rendersThePackagedAdaptiveIconAndMonochromeLayer" classname="app.smallthings.email.android.LauncherIconHostPreviewTest" time="3.26"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
