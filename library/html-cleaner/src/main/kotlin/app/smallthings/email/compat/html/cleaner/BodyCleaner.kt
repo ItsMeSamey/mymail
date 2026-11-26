@@ -160,7 +160,23 @@ internal class BodyCleaner {
                 if (depth == protectedDepth) protectedDepth = Int.MAX_VALUE
             }
         }, body)
-        if (simpleProse) body.attr("data-email-reader-prose", "")
+        if (simpleProse) {
+            body.attr("data-email-reader-prose", "")
+            val style = body.attr("style")
+            if (style.contains("padding", ignoreCase = true)) {
+                // Inline resets win the cascade. Keep zero as the fallback for non-reader
+                // consumers and opt only their horizontal sides into the reader gutter.
+                body.attr("style", style.split(';').joinToString(";") { declaration ->
+                    val property = zeroPaddingProperty(declaration.trim())
+                    when (property) {
+                        "padding" -> "padding: 0 $READER_GUTTER"
+                        "padding-left", "padding-right", "padding-inline", "padding-inline-start", "padding-inline-end" ->
+                            "$property: $READER_GUTTER"
+                        else -> declaration
+                    }
+                })
+            }
+        }
     }
 
     // Legacy HTML margin attributes use non-negative integer pixels.
@@ -171,8 +187,15 @@ internal class BodyCleaner {
         style.length <= 256 && style.split(';').all {
             val declaration = it.trim()
             declaration.isEmpty() || TEXT_STYLE.matches(declaration) ||
-                FONT_FAMILY.matches(declaration) || LINE_HEIGHT.matches(declaration) || ZERO_MARGIN.matches(declaration)
+                FONT_FAMILY.matches(declaration) || LINE_HEIGHT.matches(declaration) ||
+                ZERO_MARGIN.matches(declaration) || zeroPaddingProperty(declaration) != null
         }
+
+    private fun zeroPaddingProperty(declaration: String): String? {
+        if (!declaration.startsWith("padding", ignoreCase = true)) return null
+        if (!ZERO_PADDING.matches(declaration)) return null
+        return declaration.substringBefore(':').trimEnd().lowercase()
+    }
 
     private fun contrastInk(value: String): String? {
         val hex = when (value.lowercase()) {
@@ -214,6 +237,13 @@ internal class BodyCleaner {
         const val ZERO_LENGTH = """(?:0+(?:\.0+)?|\.0+)(?:px|em|rem|%)?"""
         val ZERO_MARGIN = Regex(
             """margin(?:-left|-right|-top|-bottom|-inline(?:-start|-end)?|-block(?:-start|-end)?)?\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH){0,3}""",
+            RegexOption.IGNORE_CASE,
+        )
+        const val READER_GUTTER = "var(--smallthings-email-reader-prose-gutter, 0px)"
+        val ZERO_PADDING = Regex(
+            """(?:padding\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH){0,3}""" +
+                """|padding-(?:inline|block)\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH)?""" +
+                """|padding-(?:left|right|top|bottom|(?:inline|block)-(?:start|end))\s*:\s*$ZERO_LENGTH)""",
             RegexOption.IGNORE_CASE,
         )
         const val MAX_LAYOUT_STYLESHEETS = 16

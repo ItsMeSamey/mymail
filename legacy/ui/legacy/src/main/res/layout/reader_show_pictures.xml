@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="start"
         android:text="@string/message_view_show_remote_images_action"
-        android:drawableStart="@drawable/ic_image"
+        android:maxLines="2"
         />
 
 </FrameLayout>

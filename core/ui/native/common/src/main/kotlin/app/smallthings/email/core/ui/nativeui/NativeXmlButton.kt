@@ -16,6 +16,7 @@ import smallthingz.ui.components.NativeButtonRecipe
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.controls.ControlPalette
 import smallthingz.ui.controls.ControlStyle
+import smallthingz.ui.text.style.TextOverflow
 import kotlin.math.roundToInt
 
 /**
@@ -87,6 +88,8 @@ class NativeXmlButton private constructor(
             }
             contentDescription = values.getText(R.styleable.core_ui_common_NativeXmlButton_android_contentDescription)
             value = values.getText(R.styleable.core_ui_common_NativeXmlButton_android_text) ?: ""
+            val maxLines = values.getInt(R.styleable.core_ui_common_NativeXmlButton_android_maxLines, 0)
+            if (maxLines > 0) label.setTextLayout(maxLines = maxLines, overflow = TextOverflow.Ellipsis)
             val leadingIcon = values.getDrawable(R.styleable.core_ui_common_NativeXmlButton_android_drawableStart)
                 ?: values.getDrawable(R.styleable.core_ui_common_NativeXmlButton_android_drawableLeft)
             setLeadingIcon(leadingIcon?.mutate())

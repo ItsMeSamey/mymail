@@ -1,11 +1,13 @@
 package app.smallthings.email.legacy.ui.toolbar
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuInflater
@@ -115,10 +117,12 @@ class NativeMailToolbarTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     }
 
-    @Test fun readerSenderUsesTheCurrentPaintThroughoutLiveThemeChanges() {
+    @Test fun readerSenderUsesTheCurrentPaintThroughoutLiveThemeChanges() = withEnabledAnimations {
         val sender = app.smallthings.email.legacy.view.ReaderSenderHeading(activity) {}
         toolbar.setHeadingView(sender)
         val backdrop = toolbar.background as smallthingz.ui.graphics.NoiseDrawable
+        val binding = ReflectionHelpers.getField<smallthingz.ui.components.NativeToolbarBackground>(toolbar, "backdrop")
+        val motion = ReflectionHelpers.getField<ViewColorTransition>(binding, "motion")
         for (dark in listOf(true, false)) {
             activity.setTheme(if (dark) androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
                 else androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
@@ -127,14 +131,44 @@ class NativeMailToolbarTest {
             toolbar.rebindEnvironment()
             val target = ui.appearance.toolbars.contentColor(ui.colors)
             val paints = mutableSetOf<Long>()
-            repeat(64) {
+            // Retarget uses System.nanoTime(). Supply frames from that exact epoch to the retained owner.
+            val state = ReflectionHelpers.getField<smallthingz.ui.animation.ColorTransition>(motion, "state")
+            val start = requireNotNull(ReflectionHelpers.getField<Long?>(state, "lastFrame")) {
+                "Attached toolbar must start a live palette transition"
+            }
+            var intermediate = false
+            for (frame in 0..16) {
+                android.view.Choreographer.getInstance().removeFrameCallback(motion)
+                motion.doFrame(start + frame * 16_000_000L)
+                intermediate = intermediate || motion.isInterpolating
                 val surface = backdrop.paintedTextSurface
                 paints.add(surface)
                 assertEquals(smallthingz.ui.controls.textSurfaceForeground(surface, target), sender.sender.currentTextColor)
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
             }
+            assertTrue("Must sample an interpolated frame", intermediate)
+            assertFalse("Transition must settle", motion.isInterpolating)
             assertTrue("Attached toolbar must exercise a live palette transition", paints.size > 2)
             assertSame(backdrop, toolbar.background)
+        }
+    }
+
+    private fun withEnabledAnimations(block: () -> Unit) {
+        val resolver = activity.contentResolver
+        val key = Settings.Global.ANIMATOR_DURATION_SCALE
+        val originalSetting = Settings.Global.getString(resolver, key)
+        val originalScale = ValueAnimator.getDurationScale()
+        val setter = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE)
+        try {
+            Settings.Global.putFloat(resolver, key, 1f)
+            setter.invoke(null, 1f)
+            resolver.notifyChange(Settings.Global.getUriFor(key), null)
+            shadowOf(Looper.getMainLooper()).idle()
+            block()
+        } finally {
+            Settings.Global.putString(resolver, key, originalSetting)
+            setter.invoke(null, originalScale)
+            resolver.notifyChange(Settings.Global.getUriFor(key), null)
+            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
