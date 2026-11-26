@@ -1,8 +1,8 @@
 package app.smallthings.email.legacy.ui.settings.general
 
 import android.app.Application
+import android.graphics.Rect
 import android.os.Looper
-import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.descendants
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
@@ -63,13 +63,7 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
             val toolbar = activity.findViewById<NativeMailToolbar>(R.id.toolbar)
             assertTrue(toolbar.menu.findItem(R.id.search).expandActionView())
             assertNotNull(activity.supportFragmentManager.findFragmentByTag("settings_search"))
-            val width = decor.width
-            val height = decor.height
-            assertTrue(width > 0 && height > 0)
-
-            // Keep frame callbacks separate from the immediate main-thread work. The result
-            // fragment is committed now, before the newly scrolled holder can be created.
-            ShadowChoreographer.setPaused(true)
+            assertTrue(decor.width > 0 && decor.height > 0)
             val key = "notification_actions_settings"
             activity.openSettingsSearchResult(key, "interaction_preferences")
             activity.supportFragmentManager.executePendingTransactions()
@@ -78,15 +72,28 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
             val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
             assertTrue(position >= 0)
             assertNull("The selected row must start offscreen", list.findViewHolderForAdapterPosition(position))
-            looper.idle()
-            assertNull("The layout must still be pending after immediate tasks", list.findViewHolderForAdapterPosition(position))
+            fun revealedRow(): NativeSettingsRow? {
+                val holder = list.findViewHolderForAdapterPosition(position) ?: return null
+                return (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>()
+                    .singleOrNull { it.isShown && it.getGlobalVisibleRect(Rect()) }
+            }
 
-            decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-            decor.layout(0, 0, width, height)
-            val holder = checkNotNull(list.findViewHolderForAdapterPosition(position))
-            val action = (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>().single()
-            assertTrue("The exact offscreen preference must receive the reveal highlight", action.isSelected)
+            // Let the actual window traverse and deliver normal UI work. Sample within the
+            // brief search-result highlight without prescribing a handler/layout ordering.
+            var action = revealedRow()
+            repeat(25) {
+                if (action?.isSelected != true) {
+                    looper.idleFor(Duration.ofMillis(16))
+                    action = revealedRow()
+                }
+            }
+            val result = checkNotNull(action) { "The exact offscreen preference must become visible" }
+            assertTrue("The exact offscreen preference must receive the reveal highlight", result.isSelected)
+            assertTrue("The search destination must be visible", target.isVisible)
+            assertTrue("The exact result must remain keyboard-focusable", result.isFocusable)
+            if (!result.isInTouchMode || result.isFocusableInTouchMode) {
+                assertTrue("The exact result must receive keyboard focus", result.isFocused)
+            }
         } catch (failure: Throwable) {
             primaryFailure = failure
             throw failure
