@@ -25,6 +25,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
@@ -34,6 +36,7 @@ import app.smallthings.email.visual.VisualLargeTextComponentFactory.Companion.LA
 import app.smallthings.email.visual.VisualLargeTextComponentFactory.Companion.MODE_EXTRA
 import app.smallthings.email.visual.VisualLargeTextComponentFactory.Companion.NONCE_EXTRA
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import app.smallthings.email.visual.ReaderContentVisualFixtures.AttachmentPhase
 import java.util.concurrent.CountDownLatch
@@ -69,12 +72,16 @@ class ReaderContentCaptureTest {
             }
         }
         val appScale = instrumentation.targetContext.applicationContext.resources.configuration.fontScale
-        val theme = if (recovery) {
-            check(IsolatedVisualDisplay.isActive())
-            checkNotNull(args.getString("visualTheme")).also { check(it == "light" || it == "dark") }
-        } else {
-            "light".takeIf { largeText }
+        val theme = when {
+            recovery -> {
+                check(IsolatedVisualDisplay.isActive())
+                checkNotNull(args.getString("visualTheme"))
+            }
+            largeText -> args.getString("visualTheme") ?: "light"
+            else -> null
         }
+        check(theme == null || theme == "light" || theme == "dark")
+        if (largeText) assertInkOracleControls()
         VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
         var fixture: ReaderContentVisualFixtures.Session? = null
         var attachmentRecovery: ReaderContentVisualFixtures.AttachmentRecovery? = null
@@ -140,6 +147,7 @@ class ReaderContentCaptureTest {
                 }
                 instrumentation.waitForIdleSync()
                 val captureId = when {
+                    largeText && theme == "dark" -> "$id-font-scale-2-dark"
                     largeText -> "$id-font-scale-2"
                     phase == null -> id
                     else -> "reader-attachment-${phase.suffix}-$theme"
@@ -165,7 +173,7 @@ class ReaderContentCaptureTest {
                 var largeTextWitness: JSONObject? = null
                 val bodyBounds: Rect? = if (largeText) {
                     val ready = checkNotNull(fixture)
-                    largeTextWitness = capture.onMain { assertLargeTextReader(activity, ready) }
+                    largeTextWitness = capture.onMain { assertLargeTextReader(activity, ready, checkNotNull(theme)) }
                     val settled = CountDownLatch(1)
                     capture.onMain {
                         val body = ready.view.findViewById<MessageWebView>(R.id.message_content)
@@ -179,7 +187,12 @@ class ReaderContentCaptureTest {
                 }
                 val png = capture.captureActivity(activity, captureId)
                 if (bodyBounds != null) {
-                    val gutters = measureInkGutters(png, bodyBounds)
+                    val palette = capture.onMain {
+                        val reader = checkNotNull(fixture).view
+                        val body = reader.findViewById<MessageWebView>(R.id.message_content)
+                        InkPalette(reader.context.nativeColorScheme().surface, body.context.nativeColorScheme().onSurface)
+                    }
+                    val gutters = measureInkGutters(png, bodyBounds, palette)
                     val density = capture.onMain { activity.resources.displayMetrics.density }
                     if (id == "reader-content-plain") {
                         val minimum = (8 * density).roundToInt()
@@ -244,10 +257,15 @@ class ReaderContentCaptureTest {
     private fun assertLargeTextReader(
         activity: FragmentActivity,
         fixture: ReaderContentVisualFixtures.Session,
+        requestedTheme: String,
     ): JSONObject {
+        val dark = requestedTheme == "dark"
+        val nightMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         check(activity.resources.configuration.fontScale == 2f)
+        check(activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == nightMode)
         val body = fixture.view.findViewById<MessageWebView>(R.id.message_content)
         check(body.resources.configuration.fontScale == 2f)
+        check(fixture.view.context.nativeThemeIsDark() == dark && body.context.nativeThemeIsDark() == dark)
         check(body.settings.textZoom == 2 * LegacyMail.fontSizes.messageViewContentAsPercent)
         check(!body.canScrollHorizontally(-1) && !body.canScrollHorizontally(1) && body.scrollX == 0)
         val star = fixture.view.findViewById<View>(R.id.flagged)
@@ -261,6 +279,7 @@ class ReaderContentCaptureTest {
             .put("horizontalOverflow", false)
             .put("headerStarVisibleAndListenerInvoked", true)
             .put("bodyWidthPx", body.width)
+            .put("readerTheme", requestedTheme)
     }
 
     private fun readerBodyBounds(
@@ -276,27 +295,58 @@ class ReaderContentCaptureTest {
         return bounds
     }
 
-    private fun measureInkGutters(file: File, bounds: Rect): Pair<Int, Int> {
+    private data class InkPalette(val background: Int, val foreground: Int)
+
+    private fun measureInkGutters(file: File, bounds: Rect, palette: InkPalette): Pair<Int, Int> {
         val frame = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))
         try {
             check(Rect(0, 0, frame.width, frame.height).contains(bounds))
             val pixels = IntArray(bounds.width() * bounds.height())
             frame.getPixels(pixels, 0, bounds.width(), bounds.left, bounds.top, bounds.width(), bounds.height())
-            var left = bounds.width()
-            var right = -1
-            var count = 0
-            val width = bounds.width()
-            for ((index, color) in pixels.withIndex()) {
-                if (maxOf(Color.red(color), Color.green(color), Color.blue(color)) >= 96) continue
-                val x = index % width
-                left = minOf(left, x)
-                right = maxOf(right, x)
-                count++
-            }
-            check(count >= 32) { "No readable light-theme body ink in $bounds" }
-            return left to (width - right - 1)
+            return checkNotNull(inkGutters(pixels, bounds.width(), palette)) { "No readable body ink in $bounds" }
         } finally {
             frame.recycle()
+        }
+    }
+
+    private fun inkGutters(pixels: IntArray, width: Int, palette: InkPalette): Pair<Int, Int>? {
+        // Native grain shifts each channel by at most 17. Require ink to exceed that range
+        // and be closer to the reader's actual foreground than to its backdrop fill.
+        var left = width
+        var right = -1
+        var count = 0
+        for ((index, color) in pixels.withIndex()) {
+            val fromBackground = colorDistance(color, palette.background)
+            if (fromBackground <= 17 || colorDistance(color, palette.foreground) >= fromBackground) continue
+            val x = index % width
+            left = minOf(left, x)
+            right = maxOf(right, x)
+            count++
+        }
+        return if (count >= 32) left to (width - right - 1) else null
+    }
+
+    private fun colorDistance(first: Int, second: Int): Int = maxOf(
+        abs(Color.red(first) - Color.red(second)),
+        abs(Color.green(first) - Color.green(second)),
+        abs(Color.blue(first) - Color.blue(second)),
+    )
+
+    private fun assertInkOracleControls() {
+        val width = 64
+        for (dark in listOf(false, true)) {
+            val background = if (dark) 15 else 240
+            val foreground = if (dark) Color.WHITE else Color.BLACK
+            val palette = InkPalette(Color.rgb(background, background, background), foreground)
+            val contrast = if (dark) 17 else -17
+            val grain = background + contrast
+            val pixels = IntArray(width * 4) { Color.rgb(grain, grain, grain) }
+            check(inkGutters(pixels, width, palette) == null)
+            for (x in 16 until 48) pixels[width + x] = foreground
+            check(inkGutters(pixels, width, palette) == (16 to 16))
+            pixels[width] = foreground
+            pixels[2 * width - 1] = foreground
+            check(inkGutters(pixels, width, palette) == (0 to 0))
         }
     }
 

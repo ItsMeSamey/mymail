@@ -24,7 +24,17 @@ class VisualLargeTextComponentFactory : CoreComponentFactory() {
         }
         if (intent.getStringExtra(NONCE_EXTRA)?.let(NONCE::matches) == true) {
             // ActivityThread has not attached this Activity or requested its resources yet.
-            owner.applyOverrideConfiguration(Configuration().apply { fontScale = scale })
+            val configuration = Configuration().apply {
+                fontScale = scale
+                if (className == NATIVE_THEME_FIXTURE) {
+                    uiMode = when (intent.getStringExtra("visualTheme")) {
+                        "light" -> Configuration.UI_MODE_NIGHT_NO
+                        "dark" -> Configuration.UI_MODE_NIGHT_YES
+                        else -> error("A themed reader fixture requires an explicit palette")
+                    }
+                }
+            }
+            owner.applyOverrideConfiguration(configuration)
         }
         return owner
     }
@@ -36,6 +46,7 @@ class VisualLargeTextComponentFactory : CoreComponentFactory() {
 
         const val REGULAR_TEXT_CONTROL = "font-scale-1-control"
 
+        private const val NATIVE_THEME_FIXTURE = "app.smallthings.email.visual.NativeThemeFixtureActivity"
         private const val COMPOSER = "app.smallthings.email.legacy.activity.MessageCompose"
         private val PACKAGE = app.smallthings.email.android.BuildConfig.APPLICATION_ID.also {
             require(it.matches(Regex("""app\.smallthings\.email\.visual(?:\.[a-z][a-z0-9]{0,23})?""")))
@@ -45,7 +56,7 @@ class VisualLargeTextComponentFactory : CoreComponentFactory() {
         private val ACTIVITIES = setOf(
             "app.smallthings.email.legacy.ui.settings.SettingsActivity",
             "app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity",
-            "app.smallthings.email.visual.NativeThemeFixtureActivity",
+            NATIVE_THEME_FIXTURE,
             COMPOSER,
         )
     }
