@@ -86,7 +86,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var displayedMessage: MessageViewInfo? = null
     private var attachmentReaderViewModel: MessageReaderViewContract.ViewModel<Part>? = null
     private var attachmentOwnerLifecycle: Lifecycle? = null
-    private val attachments = mutableMapOf<Uri, AttachmentViewInfo>()
     private val readerAttachments = mutableListOf<AttachmentViewInfo>()
     private var readerAttachmentsByKey = emptyMap<AttachmentMatchKey, AttachmentViewInfo>()
     private var attachmentCallback: AttachmentViewCallback? = null
@@ -464,7 +463,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private fun resolveCidImage(uri: Uri): AttachmentViewInfo? {
         val cid = uri.schemeSpecificPart ?: return null
         val internalUri = currentAttachmentResolver?.getAttachmentUriForContentId(cid) ?: return null
-        return attachments[internalUri]?.takeIf { it.hasReaderActions }
+        return readerAttachments.lastOrNull { it.internalUri == internalUri && it.hasReaderActions }
     }
 
     private fun startActivityIfAvailable(context: Context, intent: Intent) {
@@ -510,10 +509,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
         readerAttachments += messageViewInfo.attachments.orEmpty()
         readerAttachments += messageViewInfo.extraAttachments.orEmpty()
-        // Only addressable attachments belong in the URI-only CID lookup.
-        for (attachment in readerAttachments) {
-            if (attachment.hasReaderActions) attachments[attachment.internalUri] = attachment
-        }
 
         if (!renderPlainFormat && messageViewInfo.hasExternalImages) {
             if (allowRemotePictures()) {
@@ -715,7 +710,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         contextActions = null
         attachmentReaderViewModel = null
         attachmentOwnerLifecycle = null
-        attachments.clear()
         readerAttachments.clear()
         readerAttachmentsByKey = emptyMap()
         retireAttachmentChildren(attachmentsContainer)
