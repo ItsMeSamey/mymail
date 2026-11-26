@@ -124,6 +124,19 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun remoteSearchMatchModeIsOptionalAndSurvivesJournalReplay() {
+        val args = (base - "message_id") + ("query" to "body only")
+        fun command(extra: Map<String, Any?>) = parse("messages.search_remote", args + extra) as MailCommand.Mutate
+        val baseline = command(emptyMap())
+        assertEquals(baseline.canonicalCommand, command(mapOf("include_matches" to false)).canonicalCommand)
+        assertFalse(baseline.canonicalCommand.contains("include_matches"))
+        val expanded = command(mapOf("include_matches" to true))
+        val replay = McpToolCodec.restoreMail(expanded.canonicalCommand) as MailCommand.Mutate
+        assertTrue((replay.mutation as MailMutation.SearchRemote).includeMatches)
+        rejects("messages.search_remote", args + ("include_matches" to "true"))
+    }
+
+    @Test
     fun folderControllerRequestsAreScopedDurableMutations() {
         val scoped = base - "message_id"
         val cases = listOf(

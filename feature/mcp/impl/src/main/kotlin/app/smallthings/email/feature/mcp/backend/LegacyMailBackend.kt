@@ -2,6 +2,7 @@ package app.smallthings.email.feature.mcp.backend
 
 import app.smallthings.email.backend.api.folder.RegularFolderCreation
 import app.smallthings.email.backend.api.folder.RemoteFolderCreator
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.legacy.mail.folders.FolderServerId
 import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
@@ -252,6 +253,9 @@ class LegacyMailBackend(
                 }
             }
         }
+        if (mutation is MailMutation.SearchRemote && mutation.includeMatches) {
+            return@io searchRemoteMatches(access, prepared, mutation, commitGate)
+        }
         if (mutation is MailMutation.ControllerRequest) {
             return@io controller.runLocalMessageTransaction(initialAccount.id) {
                 val validated = accountForCommit(access, prepared)
@@ -356,6 +360,50 @@ class LegacyMailBackend(
             }
         }
         receipt
+    }
+
+    private fun searchRemoteMatches(
+        access: MailAccess, prepared: PreparedMailOperation, mutation: MailMutation.SearchRemote, gate: MailCommitGate,
+    ): MailMutationReceipt {
+        val account = account(access, mutation.accountId)
+        val store = stores.getMessageStore(account.id)
+        val database = localStores.getInstance(account.id).database
+        val provider = controller.getBackend(account.id)
+        val (folderServerId, fullText) = database.execute(true) {
+            val current = accountForCommit(access, prepared)
+            val serverId = store.getFolder(mutation.folderId) { it.serverId } ?: fail("folder_unavailable")
+            if (controller.getBackend(account.id) !== provider) fail("configuration_changed")
+            gate.commit(prepared.fingerprint) { MailMutationReceipt("admitted") }
+            serverId to current.isRemoteSearchFullText
+        }
+
+        // No policy or SQLite lock is held during the provider call.
+        val result = try {
+            provider.searchWithGeneration(folderServerId, mutation.query, fullText)
+        } catch (_: MessagingException) {
+            return MailMutationReceipt("search_failed")
+        }
+        val distinct = result.serverIds.distinct()
+        val slice = distinct.take(50)
+        val resolved = database.execute(true) {
+            accountForCommit(access, prepared)
+            if (controller.getBackend(account.id) !== provider) fail("configuration_changed")
+            val generation = store.getFolderExtraNumber(mutation.folderId, app.smallthings.email.legacy.backend.api.IMAP_UID_VALIDITY)
+            if (slice.isEmpty() || generation == null || generation <= 0 || generation != result.uidValidity) {
+                return@execute emptyList<Long>()
+            }
+            val placeholders = slice.joinToString(",") { "?" }
+            val matches = store.getMessages(
+                "messages.folder_id = ? AND messages.uid IN ($placeholders)",
+                (listOf(mutation.folderId.toString()) + slice).toTypedArray(), "messages.id",
+            ) { row -> row.messageServerId to row.id }.groupBy({ it.first }, { it.second })
+            slice.mapNotNull { matches[it]?.singleOrNull() }
+        }
+        val matches = MailSearchMatches(
+            mutation.accountId, mutation.folderId, resolved, distinct.size, slice.size - resolved.size,
+            truncated = distinct.size > slice.size,
+        )
+        return MailMutationReceipt(if (matches.unresolvedInSlice == 0) "searched" else "partial", matches = matches)
     }
 
     private suspend fun createFolder(
@@ -684,10 +732,14 @@ class LegacyMailBackend(
             } ?: fail("folder_unavailable")
         }
         return if (mutation is MailMutation.SearchRemote) {
-            digest(
+            val version = digest(
                 *folderVersions.toTypedArray(),
                 account.isRemoteSearchFullText.toString(), account.remoteSearchNumResults.toString(),
             )
+            if (mutation.includeMatches) {
+                digest(version, account.folderPathDelimiter, account.incomingServerSettings.extra["autoDetectNamespace"],
+                    account.incomingServerSettings.extra["pathPrefix"])
+            } else version
         } else {
             digest(*folderVersions.toTypedArray())
         }
@@ -760,7 +812,11 @@ class LegacyMailBackend(
             is MailMutation.CreateFolder -> digest(mutation.accountId, mutation.name)
             is MailMutation.DownloadComplete -> digest(*common, mutation.downloadVersion)
             is MailMutation.SyncFolder -> digest(mutation.folderId.toString())
-            is MailMutation.SearchRemote -> digest(mutation.folderId.toString(), mutation.query)
+            is MailMutation.SearchRemote -> if (mutation.includeMatches) {
+            digest(mutation.folderId.toString(), mutation.query, "include_matches")
+        } else {
+            digest(mutation.folderId.toString(), mutation.query)
+        }
             is MailMutation.SaveDraft -> digest(
                 *common, mutation.expectedVersion, mutation.identityIndex.toString(), mutation.subject,
                 addressDigest(mutation.to), addressDigest(mutation.cc), addressDigest(mutation.bcc),
