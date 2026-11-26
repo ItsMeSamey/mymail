@@ -142,6 +142,7 @@
                     android:layout_width="36dp"
                     android:layout_height="32dp"
                     android:id="@+id/crypto_status"
+                    android:contentDescription="@string/openpgp_encryption"
                     android:visibility="gone"
                     tools:visibility="visible"
                     android:inAnimation="@anim/fade_in"
