@@ -130,7 +130,7 @@ class LegacyMailBackendTest {
         whenever(codec.configurationVersion(any())).thenAnswer {
             configurationVersionFor(it.getArgument<LegacyAccount>(0))
         }
-        whenever(codec.readBody(message)).thenReturn(MailBodyFormat.PLAIN to "A😀B")
+        whenever(codec.readBody(eq(message), any())).thenReturn(MailBodyFormat.PLAIN to "A😀B")
         whenever(codec.attachments(message)).thenReturn(emptyList())
         whenever(codec.snapshot(message)).thenReturn(sourceBytes)
         whenever(codec.parse(sourceBytes)).thenReturn(sourceMime)
@@ -194,6 +194,75 @@ class LegacyMailBackendTest {
         failure("invalid_folder_name") { subject.prepare(access, MailMutation.CreateFolder(id, "parent.child")) }
         account = account.copy(incomingServerSettings = account.incomingServerSettings.copy(type = "pop3"))
         failure("folder_create_not_supported") { subject.prepare(access, mutation) }
+    }
+
+    @Test
+    fun completeDownloadUsesBoundUidFolderAndEpochAndRejectsChangedQueueTargets(): Unit = runBlocking {
+        currentUid = "17"
+        fullyDownloaded = false
+        whenever(controller.messageSourceGeneration(eq(accountId), eq(INBOX), eq(message), any())).thenReturn("generation-1")
+        whenever(controller.isRemoteDownloadUid("17")).thenReturn(true)
+        whenever(store.getFolderExtraNumber(INBOX, "imapUidValidity")).thenReturn(5L)
+        val mutation = MailMutation.DownloadComplete(key, requireNotNull(subject.read(access, key).downloadVersion))
+        val prepared = subject.prepare(access, mutation)
+        failure("revoked") {
+            subject.execute(access, prepared, MailCommitGate { _, _ -> throw MailBackendException("revoked") })
+        }
+        verify(controller, never()).enqueueBoundMessageDownload(any(), any(), any(), any(), any(), any(), any(), anyOrNull(), any())
+        assertEquals("accepted", subject.execute(access, prepared, allow).status)
+        val checkTarget = argumentCaptor<() -> Boolean>()
+        verify(controller).enqueueBoundMessageDownload(eq(accountId), eq(INBOX), eq(MESSAGE), eq(messagePart), eq("generation-1"), eq("synthetic-$INBOX"), eq("17"), eq(5L), checkTarget.capture())
+        assertTrue(checkTarget.firstValue())
+        serverIds[INBOX] = "replacement"
+        failure("download_target_changed") { checkTarget.firstValue(); Unit }
+        serverIds.clear()
+        whenever(store.getFolderExtraNumber(INBOX, "imapUidValidity")).thenReturn(9L)
+        failure("download_target_changed") { checkTarget.firstValue(); Unit }
+        whenever(store.getFolderExtraNumber(INBOX, "imapUidValidity")).thenReturn(5L)
+        currentUid = "18"
+        whenever(controller.isRemoteDownloadUid("18")).thenReturn(true)
+        failure("download_target_changed") {
+            subject.execute(access, prepared, MailCommitGate { _, _ -> error("stale UID reached admission") })
+        }
+        currentUid = "local-only"
+        failure("download_unavailable") { subject.prepare(access, mutation) }
+    }
+
+    @Test
+    fun downloadVersionBindsTransportAlreadyAtReadWithoutCreatingALease(): Unit = runBlocking {
+        currentUid = "17"
+        fullyDownloaded = false
+        whenever(controller.isRemoteDownloadUid(any())).thenReturn(true)
+        whenever(store.getFolderExtraNumber(INBOX, "imapUidValidity")).thenReturn(5L)
+        val original = subject.read(access, key)
+        val oldDownload = MailMutation.DownloadComplete(key, requireNotNull(original.downloadVersion))
+        failure("download_target_changed") { subject.prepare(access, MailMutation.DownloadComplete(key, original.version)) }
+        suspend fun assertStale() {
+            val replacement = subject.read(access, key)
+            assertEquals(original.version, replacement.version)
+            assertNotEquals(original.downloadVersion, replacement.downloadVersion)
+            failure("download_target_changed") { subject.prepare(access, oldDownload) }
+        }
+        currentUid = "18"
+        assertStale()
+        currentUid = "17"
+        serverIds[INBOX] = "new-mailbox"
+        assertStale()
+        serverIds.clear()
+        whenever(store.getFolderExtraNumber(INBOX, "imapUidValidity")).thenReturn(6L)
+        assertStale()
+        verify(controller, never()).messageSourceGeneration(any(), any(), any(), any())
+    }
+
+    @Test
+    fun alreadyCompleteDownloadNeedsNoQueueEntry(): Unit = runBlocking {
+        currentUid = "17"
+        whenever(controller.isRemoteDownloadUid("17")).thenReturn(true)
+        val version = requireNotNull(subject.read(access, key).downloadVersion)
+        val prepared = subject.prepare(access, MailMutation.DownloadComplete(key, version))
+        assertEquals("already_complete", subject.execute(access, prepared, allow).status)
+        verify(controller, never()).enqueueBoundMessageDownload(any(), any(), any(), any(), any(), any(), any(), anyOrNull(), any())
+        failure("download_target_changed") { subject.prepare(access, MailMutation.DownloadComplete(key, "0".repeat(64))) }
     }
 
     @Test

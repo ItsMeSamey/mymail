@@ -1269,6 +1269,27 @@ class MessagingController internal constructor(
         ) { loadMessageRemoteSynchronous(accountId, folderId, uid, listener, true) }
     }
 
+    fun isRemoteDownloadUid(uid: String): Boolean = uid.isNotBlank() && !uid.startsWith(localMessageUidPrefixProvider.get())
+
+    /** Queue a fixed remote target. Recheck the local binding after dequeue and before provider I/O. */
+    fun enqueueBoundMessageDownload(
+        accountId: AccountId, folderId: Long, messageId: Long, rootId: Long, generation: String, folderServerId: String, uid: String,
+        imapUidValidity: Long?, stillCurrent: () -> Boolean,
+    ) {
+        require(isRemoteDownloadUid(uid))
+        putBackground("downloadCompleteMessage", null) {
+            val backend = getBackend(accountId)
+            if (stillCurrent()) runBlocking(Dispatchers.IO) {
+                backend.fetchBoundCompleteMessage(folderServerId, uid, imapUidValidity) { message ->
+                    check(message.uid == uid)
+                    val data = saveMessageDataCreator.createSaveMessageData(message, MessageDownloadState.FULL)
+                    messageStoreManager.getMessageStore(accountId)
+                        .replaceDownloadedMessage(folderId, uid, messageId, rootId, generation, data, stillCurrent)
+                }
+            }
+        }
+    }
+
     //TODO: Fix the callback mess. See GH-782
     fun loadMessageRemote(accountId: AccountId, folderId: Long, uid: String, listener: MessagingListener?) {
         put(
@@ -1316,13 +1337,21 @@ class MessagingController internal constructor(
         if (accountManager.findById(accountId)?.draftsFolderId != folderId) return loadMessage(accountId, folderId, uid)
 
         val localStore = localStoreProvider.getInstance(accountId)
-        return localStore.database.execute(true) { db ->
+        return localStore.database.execute(true) {
             val message = loadMessage(localStore, folderId, uid)
             if (!message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
                 MessageExtractor.hasMissingParts(message)
             ) return@execute message
 
-            val args = arrayOf(message.databaseId.toString(), message.messagePartId.toString(), folderId.toString(), uid)
+            message.loadedDraftRevision = messageSourceGeneration(accountId, folderId, message, create = true)
+            message
+        }
+    }
+
+    /** Account-local token invalidated by database triggers before a message or MIME row can be reused. */
+    fun messageSourceGeneration(accountId: AccountId, folderId: Long, message: LocalMessage, create: Boolean): String? =
+        localStoreProvider.getInstance(accountId).database.execute(create) { db ->
+            val args = arrayOf(message.databaseId.toString(), message.messagePartId.toString(), folderId.toString(), message.uid)
             val query = """
                 SELECT r.revision FROM messages m
                 LEFT JOIN compose_draft_revision r ON r.draft_id = m.id AND r.root = m.message_part_id
@@ -1330,19 +1359,18 @@ class MessagingController internal constructor(
                   AND m.deleted = 0 AND m.empty = 0
             """.trimIndent()
             val existing = db.rawQuery(query, args).use {
-                if (!it.moveToFirst()) return@execute message
+                if (!it.moveToFirst()) return@execute null
                 it.getString(0)
             }
             // Two readers of the same revision share the token. MIME mutations invalidate it in SQLite.
-            message.loadedDraftRevision = existing ?: java.util.UUID.randomUUID().toString().also { revision ->
+            if (existing != null || !create) return@execute existing
+            java.util.UUID.randomUUID().toString().also { revision ->
                 db.execSQL(
                     "INSERT INTO compose_draft_revision(draft_id, root, revision) VALUES (?, ?, ?)",
                     arrayOf<Any>(message.databaseId, message.messagePartId, revision),
                 )
             }
-            message
         }
-    }
 
     @Throws(MessagingException::class)
     fun loadMessage(accountId: AccountId, folderId: Long, uid: String?): LocalMessage {

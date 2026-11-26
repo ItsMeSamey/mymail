@@ -85,6 +85,7 @@ data class MailContent(
     val attachments: List<MailAttachment>,
     /** Private disclosure binding; absent revisions fail closed for Ask. Never included in tool JSON. */
     val readRevision: String? = null,
+    val downloadVersion: String? = null,
 )
 data class MailDraftContent(
     val key: MailKey,
@@ -123,6 +124,9 @@ sealed class MailMutation {
     sealed class ControllerRequest : MailMutation()
     class CreateFolder(override val accountId: String, val name: String) : MailMutation()
     class RefreshFolders(override val accountId: String) : ControllerRequest()
+    class DownloadComplete(val key: MailKey, val downloadVersion: String) : ControllerRequest() {
+        override val accountId = key.accountId
+    }
     class SyncFolder(override val accountId: String, val folderId: Long) : ControllerRequest()
     class SearchRemote(
         override val accountId: String,

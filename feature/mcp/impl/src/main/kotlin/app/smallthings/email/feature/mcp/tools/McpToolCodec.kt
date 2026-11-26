@@ -136,6 +136,7 @@ object McpToolCodec {
             "folders.create" -> MailMutation.CreateFolder(a.id("account_id"), a.header("name", 255, empty = false))
             "folders.refresh" -> MailMutation.RefreshFolders(a.id("account_id"))
             "folders.sync" -> MailMutation.SyncFolder(a.id("account_id"), a.decimal("folder_id")!!)
+            "messages.download_complete" -> MailMutation.DownloadComplete(a.key(), a.id("download_version"))
             "messages.search_remote" -> MailMutation.SearchRemote(
                 a.id("account_id"), a.decimal("folder_id")!!, a.header("query", 512, empty = false),
             )

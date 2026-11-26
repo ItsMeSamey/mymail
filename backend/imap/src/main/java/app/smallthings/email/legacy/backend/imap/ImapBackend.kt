@@ -77,6 +77,12 @@ class ImapBackend(
             commandDownloadMessage.downloadCompleteMessage(folderServerId, messageServerId)
         }
 
+    override suspend fun fetchBoundCompleteMessage(
+        folderServerId: String, messageServerId: String, imapUidValidity: Long?, publish: (Message) -> Unit,
+    ) = withContext(ioDispatcher) {
+        commandDownloadMessage.downloadCompleteMessage(folderServerId, messageServerId, requireNotNull(imapUidValidity), publish)
+    }
+
     override fun setFlag(folderServerId: String, messageServerIds: List<String>, flag: Flag, newState: Boolean) {
         commandSetFlag.setFlag(folderServerId, messageServerIds, flag, newState)
     }

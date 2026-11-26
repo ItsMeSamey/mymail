@@ -32,6 +32,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.ConscryptMode
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mcp.backend.LegacyMailBackend
+import app.smallthings.email.feature.mcp.backend.MailAccess
+import app.smallthings.email.feature.mcp.backend.MailBackendException
+import app.smallthings.email.feature.mcp.backend.MailCommitGate
+import app.smallthings.email.feature.mcp.backend.MailKey
+import app.smallthings.email.feature.mcp.backend.MailMimeCodec
+import app.smallthings.email.feature.mcp.backend.MailMutation
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.LocalDeleteOperationDecider
 import app.smallthings.email.legacy.FakeLegacyAccount
@@ -143,6 +150,93 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         check(workers.awaitTermination(10, TimeUnit.SECONDS)) { "Synthetic editor did not stop" }
         if (::controller.isInitialized) controller.stop()
         autoClose()
+    }
+
+    private enum class DownloadChange { NONE, FLAG, MOVE, DELETE }
+
+    @Test fun mcpQueuedDownloadPublishesCompleteBodyOnce() = checkBoundDownload(DownloadChange.NONE)
+    @Test fun mcpQueuedDownloadPreservesFlagsEditedDuringFetch() = checkBoundDownload(DownloadChange.FLAG)
+    @Test fun mcpQueuedDownloadDiscardsBodyAfterMove() = checkBoundDownload(DownloadChange.MOVE)
+    @Test fun mcpQueuedDownloadDiscardsBodyAfterDelete() = checkBoundDownload(DownloadChange.DELETE)
+
+    private fun checkBoundDownload(change: DownloadChange): Unit = runBlocking {
+        val folder = remoteDrafts()
+        val destination = localStore.createLocalFolder("Synthetic transfer", FolderType.REGULAR)
+        val uid = "17"
+        store.setFolderExtraNumber(folder, "imapUidValidity", 5L)
+        val partial = mail("Cached portion").apply { this.uid = uid }
+        store.saveRemoteMessage(folder, uid, saveData.createSaveMessageData(partial, MessageDownloadState.PARTIAL))
+        val key = MailKey(accountId.toString(), folder, localStore.getFolder(folder).getMessage(uid)!!.databaseId)
+        val access = MailAccess(setOf(key.accountId))
+        val mcp = LegacyMailBackend(accounts, stores, localStores, controller, MailMimeCodec(userAgent = { null }), Dispatchers.IO)
+        val before = mcp.read(access, key)
+        assertFalse(before.complete)
+        assertTrue(before.body.contains("Cached portion"))
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val barrier = CountDownLatch(1)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val changes = java.util.concurrent.atomic.AtomicInteger()
+        val callbackFailure = AtomicReference<Throwable?>()
+        val listener = MessageListChangedListener { changes.incrementAndGet() }
+        whenever(backend.fetchBoundCompleteMessage(eq(DRAFT_SERVER_FOLDER), eq(uid), eq(5L), any())).thenAnswer { call ->
+            calls.incrementAndGet()
+            entered.countDown()
+            try {
+                check(resume.await(10, TimeUnit.SECONDS)) { "Timed out waiting for synthetic message change" }
+                call.getArgument<(Message) -> Unit>(3)(mail("Complete downloaded body").apply { this.uid = uid })
+            } catch (failure: Throwable) {
+                callbackFailure.set(failure)
+                throw failure
+            }
+            Unit
+        }
+        val admit = MailCommitGate { _, write -> write() }
+        messageLists.addListener(accountId, listener)
+        try {
+            val operation = mcp.prepare(access, MailMutation.DownloadComplete(key, checkNotNull(before.downloadVersion)))
+            assertEquals("accepted", mcp.execute(access, operation, admit).status)
+            check(entered.await(10, TimeUnit.SECONDS)) { "Controller did not dequeue the explicit download" }
+            val movedId = when (change) {
+                DownloadChange.NONE -> null
+                DownloadChange.FLAG -> { store.setFlag(listOf(key.messageId), Flag.FLAGGED, true); null }
+                DownloadChange.DELETE -> { store.destroyMessages(folder, listOf(uid)); null }
+                DownloadChange.MOVE -> store.moveMessage(key.messageId, destination)
+            }
+            val beforePublication = changes.get()
+            resume.countDown()
+            controller.putBackground("synthetic publication barrier", null) { barrier.countDown() }
+            check(barrier.await(10, TimeUnit.SECONDS)) { "Controller did not finish processing the download" }
+            callbackFailure.get()?.let { throw it }
+            assertEquals(1, calls.get())
+            if (change == DownloadChange.NONE || change == DownloadChange.FLAG) {
+                val after = mcp.read(access, key)
+                assertTrue(after.complete)
+                assertTrue(after.body.contains("Complete downloaded body"))
+                assertEquals(change == DownloadChange.FLAG, after.message.starred)
+                assertEquals(beforePublication + 1, changes.get())
+                val repeated = mcp.prepare(access, MailMutation.DownloadComplete(key, checkNotNull(after.downloadVersion)))
+                assertEquals("already_complete", mcp.execute(access, repeated, admit).status)
+                val repeatBarrier = CountDownLatch(1)
+                controller.putBackground("synthetic repeat barrier", null) { repeatBarrier.countDown() }
+                check(repeatBarrier.await(10, TimeUnit.SECONDS))
+                assertEquals(1, calls.get())
+                assertEquals(beforePublication + 1, changes.get())
+            } else {
+                val error = runCatching { mcp.read(access, key) }.exceptionOrNull()
+                assertEquals("message_not_found", (error as? MailBackendException)?.code)
+                assertEquals(beforePublication, changes.get())
+                if (movedId != null) {
+                    val moved = mcp.read(access, key.copy(folderId = destination, messageId = movedId))
+                    assertFalse(moved.complete)
+                    assertTrue(moved.body.contains("Cached portion"))
+                }
+            }
+            assertNoTransport()
+        } finally {
+            resume.countDown()
+            messageLists.removeListener(listener)
+        }
     }
 
     @Test

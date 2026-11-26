@@ -13,6 +13,12 @@ class NotifierMessageStore(
     private val localStore: LocalStore,
 ) : MessageStore by messageStore {
 
+    override fun replaceDownloadedMessage(
+        folderId: Long, uid: String, messageId: Long, rootId: Long, generation: String, data: SaveMessageData, stillCurrent: () -> Boolean,
+    ): Boolean = messageStore.replaceDownloadedMessage(folderId, uid, messageId, rootId, generation, data, stillCurrent).also {
+        if (it) notifyChange()
+    }
+
     override fun saveRemoteMessage(folderId: Long, messageServerId: String, messageData: SaveMessageData) {
         messageStore.saveRemoteMessage(folderId, messageServerId, messageData)
         notifyChange()

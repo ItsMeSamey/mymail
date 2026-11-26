@@ -484,6 +484,15 @@ class MailMimeCodecTest : RobolectricTest() {
         expectCode("cross_account_draft_reference") { codec.readDraft(account, original) }
     }
 
+    @Test fun `read of a partial message returns the available text and permits an empty envelope`() {
+        val envelope = MimeMessage().apply { setHeader("Content-Type", "text/plain") }
+        assertEquals(MailBodyFormat.PLAIN to "", codec.readBody(envelope, cachedPartsOnly = true))
+        val partial = MimeMessage().apply {
+            app.smallthings.email.legacy.mail.internet.MimeMessageHelper.setBody(this, app.smallthings.email.legacy.mail.internet.TextBody("Cached portion"))
+        }
+        assertEquals(MailBodyFormat.PLAIN to "Cached portion", codec.readBody(partial, cachedPartsOnly = true))
+    }
+
     @Test fun `multipart body rejects aggregate UTF8 overflow before reading later parts`() {
         val multipart = app.smallthings.email.legacy.mail.internet.MimeMultipart("multipart/mixed", "aggregate")
         // Each part is individually valid at 2 MiB. Together their separator exceeds 4 MiB.

@@ -56,6 +56,13 @@ class Pop3Backend(
         commandDownloadMessage.downloadCompleteMessage(folderServerId, messageServerId)
     }
 
+    override suspend fun fetchBoundCompleteMessage(
+        folderServerId: String, messageServerId: String, imapUidValidity: Long?, publish: (Message) -> Unit,
+    ) {
+        require(imapUidValidity == null)
+        commandDownloadMessage.downloadCompleteMessage(folderServerId, messageServerId, publish)
+    }
+
     override fun setFlag(folderServerId: String, messageServerIds: List<String>, flag: Flag, newState: Boolean) {
         commandSetFlag.setFlag(folderServerId, messageServerIds, flag, newState)
     }

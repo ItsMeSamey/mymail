@@ -4,6 +4,7 @@ import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.legacy.backend.api.BackendStorage
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncListener
+import app.smallthings.email.legacy.backend.pop3.CommandDownloadMessage
 import app.smallthings.email.legacy.backend.pop3.Pop3Sync
 import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.mail.MessageDownloadState
@@ -40,6 +41,39 @@ class Pop3SyncDownloadStateTest {
     @Test
     fun boundedTopPersistsPartialMessage() {
         syncLargeMessage(true, MessageDownloadState.PARTIAL)
+    }
+
+    @Test
+    fun guardedDownloadRetrievesOnlyTheBoundUidAndDisposesADeclinedBody(): Unit = runBlocking {
+        val folderName = Pop3Folder.INBOX
+        val uid = "fixture-uid"
+        val wire = "Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n\r\nEQ==\r\n.\r\n"
+        val connection = mock<Pop3Connection>()
+        whenever(connection.isOpen).thenReturn(true)
+        whenever(connection.executeSimpleCommand("STAT")).thenReturn("+OK 2 200")
+        whenever(connection.readLine()).thenReturn("1 other-uid", "2 $uid", ".")
+        whenever(connection.inputStream).thenReturn(wire.byteInputStream())
+        val store = mock<Pop3Store> { on { createConnection() } doReturn connection }
+        val remote = Pop3Folder(store, folderName)
+        whenever(store.getFolder(folderName)).thenReturn(remote)
+        val storage = mock<BackendStorage>()
+        lateinit var owned: File
+        var callbacks = 0
+
+        CommandDownloadMessage(storage, store).downloadCompleteMessage(folderName, uid) { message ->
+            callbacks++
+            org.junit.Assert.assertEquals(uid, message.uid)
+            owned = (message.body as BinaryTempFileBody).file
+            org.junit.Assert.assertTrue(owned.isFile)
+            // The publication owner can decline when the original message has changed.
+        }
+
+        org.junit.Assert.assertEquals(1, callbacks)
+        org.junit.Assert.assertFalse(owned.exists())
+        verify(connection).executeSimpleCommand("RETR 2")
+        verify(connection, never()).executeSimpleCommand("RETR 1")
+        verify(connection).close()
+        verify(storage, never()).getFolder(any())
     }
 
     private fun syncLargeMessage(supportsTop: Boolean, expected: MessageDownloadState) = runBlocking {

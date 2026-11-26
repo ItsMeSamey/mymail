@@ -26,6 +26,19 @@ class MailToolExecutorTest {
         command(if (draft) "drafts.read" else "messages.read", arguments + extra) as MailCommand.Read
 
     @Test
+    fun storedMessageExposesSeparateDownloadVersionAndDraftKeepsItsAuthoringVersion(): Unit = runBlocking {
+        val backend = FakeBackend()
+        val executor = MailToolExecutor(backend)
+        backend.downloadVersion = "e".repeat(64)
+        val row = executor.read(read(), access)
+        assertEquals("version", row["version"])
+        assertEquals(backend.downloadVersion, row["download_version"])
+        backend.downloadVersion = null
+        assertNull(executor.read(read(), access)["download_version"])
+        assertFalse(executor.read(read(draft = true), access).containsKey("download_version"))
+    }
+
+    @Test
     fun accountsAreSortedAndBytePaginationNeverSkipsRecords() = runBlocking {
         val backend = FakeBackend()
         backend.accounts = (1..7).reversed().map {
@@ -388,6 +401,7 @@ class MailToolExecutorTest {
             MailAccount("account", "Main account", "a@example.invalid", emptyList()),
             MailAccount("other", "Other account", "other@example.invalid", emptyList()),
         )
+        var downloadVersion: String? = null
         var body = ""
         var readRevision: String? = "a".repeat(64)
         var format = MailBodyFormat.PLAIN
@@ -421,7 +435,7 @@ class MailToolExecutorTest {
         override suspend fun read(access: MailAccess, key: MailKey, offset: Int, limit: Int): MailContent {
             totalCalls++; messageReads++
             val (text, next) = page(offset, limit)
-            return MailContent(summary(key), emptyList(), emptyList(), text, format, offset, next, true, "version", attachments, readRevision)
+            return MailContent(summary(key), emptyList(), emptyList(), text, format, offset, next, true, "version", attachments, readRevision, downloadVersion)
         }
         override suspend fun readDraft(access: MailAccess, key: MailKey, offset: Int, limit: Int): MailDraftContent {
             totalCalls++; draftReads++

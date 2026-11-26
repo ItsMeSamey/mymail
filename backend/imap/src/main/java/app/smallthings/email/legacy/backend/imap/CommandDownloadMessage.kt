@@ -8,6 +8,7 @@ import app.smallthings.email.legacy.mail.FetchProfile.Item.BODY
 import app.smallthings.email.legacy.mail.FetchProfile.Item.ENVELOPE
 import app.smallthings.email.legacy.mail.FetchProfile.Item.FLAGS
 import app.smallthings.email.legacy.mail.FetchProfile.Item.STRUCTURE
+import app.smallthings.email.legacy.mail.fetchedBodyFiles
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.helper.fetchProfileOf
 import app.smallthings.email.legacy.mail.store.imap.ImapFolder
@@ -35,16 +36,25 @@ internal class CommandDownloadMessage(private val backendStorage: BackendStorage
         }
     }
 
-    suspend fun downloadCompleteMessage(folderServerId: String, messageServerId: String) {
+    suspend fun downloadCompleteMessage(folderServerId: String, messageServerId: String, expectedUidValidity: Long? = null, publish: ((app.smallthings.email.legacy.mail.Message) -> Unit)? = null) {
         val folder = imapStore.getFolder(folderServerId)
         try {
             folder.open(OpenMode.READ_ONLY)
 
             val message = folder.getMessage(messageServerId)
-            fetchMessage(folder, message, fetchProfileOf(FLAGS, BODY))
+            val ownedFiles = if (publish != null) message.fetchedBodyFiles() else null
+            ownedFiles.use {
+                if (expectedUidValidity != null && folder.getUidValidity() != expectedUidValidity) {
+                    throw MessagingException("Mailbox identity changed")
+                }
+                fetchMessage(folder, message, fetchProfileOf(FLAGS, BODY))
 
-            val backendFolder = backendStorage.getFolder(folderServerId)
-            backendFolder.saveMessage(message, MessageDownloadState.FULL)
+                if (publish != null) {
+                    publish(message)
+                } else {
+                    backendStorage.getFolder(folderServerId).saveMessage(message, MessageDownloadState.FULL)
+                }
+            }
         } finally {
             folder.close()
         }

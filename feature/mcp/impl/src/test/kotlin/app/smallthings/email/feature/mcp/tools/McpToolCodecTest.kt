@@ -127,6 +127,7 @@ class McpToolCodecTest {
     fun folderControllerRequestsAreScopedDurableMutations() {
         val scoped = base - "message_id"
         val cases = listOf(
+            "messages.download_complete" to (base + ("download_version" to "a".repeat(64))),
             "folders.refresh" to (scoped - "folder_id"),
             "folders.sync" to scoped,
             "messages.search_remote" to (scoped + ("query" to "subject")),
@@ -292,7 +293,7 @@ class McpToolCodecTest {
 
     @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(30, McpToolCatalog.entries.size)
+        assertEquals(31, McpToolCatalog.entries.size)
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })
         for (entry in McpToolCatalog.entries) {
