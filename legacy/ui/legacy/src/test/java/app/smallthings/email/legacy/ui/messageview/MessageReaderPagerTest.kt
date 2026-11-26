@@ -2,6 +2,10 @@ package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
+import app.smallthings.email.legacy.ui.messagelist.MessageListItem
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import java.util.ArrayDeque
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -20,6 +24,44 @@ class MessageReaderPagerTest {
     private val account = AccountIdFactory.create()
     private fun page(id: Long, uid: String = id.toString()) = MessageReaderPage(MessageReference(account, 12, uid), id)
     private fun mailbox(vararg pages: MessageReaderPage) = MessageReaderMailbox(pages.toList())
+
+    @Test
+    fun dragLooksAheadOnlyToTheVisibleNeighborOfTheSelectedPage() {
+        assertEquals(2, readerDragTarget(selected = 1, lowerVisible = 1))
+        assertEquals(0, readerDragTarget(selected = 1, lowerVisible = 0))
+        assertNull(readerDragTarget(selected = -1, lowerVisible = 0))
+        assertNull(readerDragTarget(selected = 3, lowerVisible = 0))
+        assertNull(readerDragTarget(selected = 0, lowerVisible = -1))
+    }
+
+    @Test
+    fun loadingHeaderFollowsIdentityAcrossReorderAndDropsDepartedOrAggregateRows() {
+        val a = page(11)
+        val b = page(12)
+        fun row(page: MessageReaderPage, name: String, subject: String? = null, count: Int = 1) = mock<MessageListItem>().also {
+            whenever(it.messageReference).thenReturn(page.reference)
+            whenever(it.uniqueId).thenReturn(page.itemId)
+            whenever(it.threadCount).thenReturn(count)
+            whenever(it.displayName).thenReturn(name)
+            whenever(it.subject).thenReturn(subject)
+        }
+        fun info(vararg rows: MessageListItem) = MessageListInfo(rows.toList(), false, false, false, false)
+
+        val alice = row(a, "Alice", "Old subject")
+        val ben = row(b, "Ben", "New subject")
+        val expected = ReaderLoadingHeader("New subject", "Ben")
+        assertEquals(expected, info(alice, ben).loadingHeader(b.reference))
+        assertEquals(expected, info(ben, alice).loadingHeader(b.reference))
+        assertNull(info(alice).loadingHeader(b.reference))
+        val sameUidOtherAccount = MessageReference(AccountIdFactory.create(), b.reference.folderId, b.reference.uid)
+        assertNull(info(ben).loadingHeader(sameUidOtherAccount))
+        assertNull(info(ben).loadingHeader(MessageReference(account, 13, b.reference.uid)))
+        assertEquals(ReaderLoadingHeader("Subject without sender", ""),
+            info(row(b, "", "Subject without sender")).loadingHeader(b.reference))
+        assertEquals(ReaderLoadingHeader(null, "Ben"), info(row(b, "Ben")).loadingHeader(b.reference))
+        assertNull(info(row(b, "District", "Aggregate subject", count = 3)).loadingHeader(b.reference))
+        assertNull(info(row(b, " ")).loadingHeader(b.reference))
+    }
 
     @Test
     fun settlingPageSharesLookaheadAndAReversedSwipeOnlyRetiresOptionalWork() {

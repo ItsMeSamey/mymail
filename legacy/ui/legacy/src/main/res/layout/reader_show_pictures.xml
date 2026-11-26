@@ -3,14 +3,16 @@
     android:id="@+id/extra_header_container"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingVertical="4dp"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="8dp"
     >
 
     <app.smallthings.email.core.ui.nativeui.NativeXmlButton
         android:id="@+id/show_pictures"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
+        android:layout_gravity="start"
         android:text="@string/message_view_show_remote_images_action"
         android:drawableStart="@drawable/ic_image"
         />

@@ -1,0 +1,84 @@
+package app.smallthings.email.legacy.view
+
+import android.content.Context
+import android.content.res.Configuration
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View.OnClickListener
+import android.widget.LinearLayout
+import androidx.core.view.ViewCompat
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.legacy.ui.NativeContactAvatarView
+import smallthingz.ui.components.NativeText
+import smallthingz.ui.components.NativeTextStyle
+import smallthingz.ui.controls.ControlStyle
+import smallthingz.ui.text.NativeTypographyRole
+import kotlin.math.roundToInt
+
+/** Sender presentation for the selected full-screen reader's existing navigation toolbar. */
+internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener) : LinearLayout(context) {
+    private var showAvatar = false
+    val avatar = NativeContactAvatarView(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+    val sender = NativeText(context, context.reverbUiEnvironment().colors.pageControls).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(48)
+        setPaddingRelative(dp(4), 0, dp(4), 0)
+        addView(avatar, LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(8) })
+        addView(sender, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        setOnClickListener(onDetails)
+        isFocusable = true
+        ViewCompat.setAccessibilityHeading(this, true)
+        bindAppearance()
+    }
+
+    fun showAvatar(value: Boolean) {
+        if (showAvatar == value) return
+        showAvatar = value
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val hasRoom = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED ||
+            MeasureSpec.getSize(widthMeasureSpec) >= dp(80)
+        avatar.visibility = if (showAvatar && hasRoom) VISIBLE else GONE
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    fun bindSender(value: CharSequence) {
+        sender.text = value
+        contentDescription = value
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        bindAppearance()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        bindAppearance()
+    }
+
+    private fun bindAppearance() {
+        val ui = context.reverbUiEnvironment()
+        val style = ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM]
+        sender.applyPalette(ui.colors.pageControls)
+        sender.applyStyle(NativeTextStyle(
+            sizeSp = style.fontSize.value,
+            lineHeightSp = style.lineHeight.value,
+            weight = style.fontWeight?.weight ?: 500,
+        ))
+        foreground = ControlStyle(context, ui.colors.pageControls).background()
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+}

@@ -41,14 +41,15 @@ class NativeMessageHtmlThemeTest {
         fun reader(prefix: String, content: String) = MessageHtmlThemeSlot.projectReader(
             "<html><head>$prefix</head><body>$content</body></html>", canvas,
         ) { generated }
-        val gutter = "padding: 0 16px;"
+        val gutter = "padding-inline: 16px;"
         val plain = reader(MessageHtmlThemeSlot.HEAD_PREFIX_HTML, pre)
         assertTrue(plain.contains(gutter))
         assertTrue(plain.contains("font-family: sans-serif;"))
-        assertTrue(plain.contains("pre { font-family: inherit; }"))
+        assertTrue(plain.contains("pre { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }"))
         assertTrue(plain.endsWith("<body>$pre</body></html>"))
         val authored = reader("", pre)
-        assertFalse(authored.contains(gutter))
+        assertFalse(authored.contains("pre { font-family: inherit;"))
+        assertTrue(canvas.contains(":where(body[data-email-reader-prose])"))
         assertTrue(authored.endsWith("<body>$pre</body></html>"))
         assertFalse(NativeMessageHtmlTheme.css(colors, "--quote").contains(gutter))
     }

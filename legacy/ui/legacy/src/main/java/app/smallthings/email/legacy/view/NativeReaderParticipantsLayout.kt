@@ -21,6 +21,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     private lateinit var date: TextView
     private lateinit var avatar: View
     private lateinit var reply: View
+    private lateinit var overflow: View
     private var avatarWidth = 0
     private var fixedInlineWidth = 0
     private var isCompact = false
@@ -33,7 +34,8 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
         val avatarParams = avatar.layoutParams as LayoutParams
         avatarWidth = avatarParams.width + avatarParams.marginStart
         val fromParams = findViewById<View>(R.id.from).layoutParams as LayoutParams
-        val overflowWidth = findViewById<View>(R.id.menu_overflow).layoutParams.width
+        overflow = findViewById(R.id.menu_overflow)
+        val overflowWidth = overflow.layoutParams.width
         fixedInlineWidth = fromParams.marginStart + fromParams.marginEnd + overflowWidth
     }
 
@@ -62,7 +64,8 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
             val leadingWidth = if (avatar.visibility == GONE) 0 else avatarWidth
             val replyWidth = if (reply.visibility == GONE) 0 else reply.layoutParams.width
             val minMetadataWidth = maxOf(dp(96), measuredDate)
-            val useCompact = contentWidth < leadingWidth + fixedInlineWidth + replyWidth + minMetadataWidth
+            val useCompact = overflow.visibility != GONE &&
+                contentWidth < leadingWidth + fixedInlineWidth + replyWidth + minMetadataWidth
             if (isCompact != useCompact) {
                 isCompact = useCompact
                 if (!::regular.isInitialized) preparePaneConstraints()

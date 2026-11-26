@@ -157,6 +157,10 @@ class NativeMailToolbar @JvmOverloads constructor(
         requestLayout()
     }
 
+    fun clearHeadingView(owner: View) {
+        if (callerHeading === owner) setHeadingView(null)
+    }
+
     fun setHeading(title: CharSequence?, subtitle: CharSequence? = null) {
         hasCustomHeading = true
         customTitle = title

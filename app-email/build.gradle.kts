@@ -281,6 +281,8 @@ androidComponents {
     }
     onVariants(selector().withBuildType("delivery")) { variant ->
         variant.packaging.dex.useLegacyPackaging.set(true)
+        // R8 removes Apache's unused PSL loader. OkHttp uses its own packaged list.
+        variant.packaging.resources.excludes.add("org/publicsuffix/list/effective_tld_names.dat")
     }
     onVariants(selector().withBuildType("release")) { variant ->
         // Compress standalone release APK code; app-bundle delivery is configured separately.
@@ -295,6 +297,7 @@ androidComponents {
 
 dependencies {
     implementation(projects.appCommon)
+    implementation(project(":native-ui"))
     implementation(projects.core.ui.legacy.theme2.email)
     implementation(projects.feature.launcher)
 

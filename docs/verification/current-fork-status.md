@@ -1,5 +1,19 @@
 # Current fork status
 
+## C163 local onboarding and folder candidate
+
+Email `2df7791` removes the redundant initial Google shortcut, preserves manual and
+imported folder choices, and recognizes unambiguous Outlook folder aliases. Fifty-three
+focused host checks and exact optimized delivery/isolated QA builds passed. The delivery
+APK is 8,073,033 bytes and passed independent static review. It is not installed;
+the verified personal installation remains `5337d0e` below. Private Thunderbird staging
+is incomplete and no destination account or cache has been replaced. [Exact artifacts,
+original failures and migration limits](c163-onboarding-migration/README.md)
+
+The subsequent compact-reader, gutter, texture and swipe-loading changes are a separate
+working candidate. Their rendered, runtime and delivery results must be recorded before
+they can supersede the installed status.
+
 ## Installed C162 reader, settings and MCP follow-up
 
 CM has Email `5337d0e` with shared UI `342a6913`, version `0.1.0` and code `4`. Independent readback confirmed the signed APK and preserved package, certificate, app ID, first-install time, data-container identities and permission state. [Build, QA and delivery evidence](c162-reader-settings-mcp/README.md)

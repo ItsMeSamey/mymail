@@ -15,6 +15,7 @@ internal class BodyCleaner {
     private val allowedBodyAttributes = setOf(
         "id", "class", "dir", "lang", "style",
         "alink", "background", "bgcolor", "link", "text", "vlink",
+        "marginwidth", "leftmargin", "rightmargin",
     )
 
     init {
@@ -71,7 +72,7 @@ internal class BodyCleaner {
         cleaner = Cleaner(allowList)
     }
 
-    fun clean(dirtyDocument: Document): Document {
+    fun clean(dirtyDocument: Document, identifyReaderProse: Boolean = false): Document {
         val cleanedDocument = cleaner.clean(dirtyDocument)
         copyDocumentType(dirtyDocument, cleanedDocument)
         copyBodyAttributes(dirtyDocument, cleanedDocument)
@@ -82,7 +83,9 @@ internal class BodyCleaner {
         // Sender CSS can change both paint and inherited ink. Only add implicit ink when we
         // can establish that every stylesheet contains layout declarations alone.
         if (areLayoutOnlyStylesheets(stylesheets)) {
-            markSolidBackgrounds(cleanedDocument.body())
+            val checkProse = identifyReaderProse && stylesheets.isEmpty() &&
+                BODY_MARGIN_ATTRIBUTES.none(cleanedDocument.body()::hasAttr)
+            markSolidBackgrounds(cleanedDocument.body(), checkProse)
             ReaderWhitePaper.mark(dirtyDocument, cleanedDocument.body())
         }
         return cleanedDocument
@@ -118,11 +121,19 @@ internal class BodyCleaner {
         }
     }
 
-    private fun markSolidBackgrounds(body: Element) {
+    private fun markSolidBackgrounds(body: Element, identifyReaderProse: Boolean) {
+        var simpleProse = identifyReaderProse
         var protectedDepth = Int.MAX_VALUE
         NodeTraversor.traverse(object : NodeVisitor {
             override fun head(node: Node, depth: Int) {
-                if (node !is Element || depth >= protectedDepth) return
+                if (node !is Element) return
+                // Check layout during the existing sanitizer traversal, including descendants
+                // of links. Stop checking as soon as we encounter sender layout.
+                if (simpleProse) {
+                    simpleProse = node.tagName() in PROSE_TAGS && !node.hasAttr("background") &&
+                        !node.hasAttr("bgcolor") && (!node.hasAttr("style") || isTextStyle(node.attr("style")))
+                }
+                if (depth >= protectedDepth) return
                 val style = node.attr("style")
                 // Complex CSS, explicit text color, and native link ink belong to the sender.
                 if (node.hasAttr("text") || node.hasAttr("color") || node.tagName() == "a" ||
@@ -147,7 +158,11 @@ internal class BodyCleaner {
                 if (depth == protectedDepth) protectedDepth = Int.MAX_VALUE
             }
         }, body)
+        if (simpleProse) body.attr("data-email-reader-prose", "")
     }
+
+    private fun isTextStyle(style: String): Boolean =
+        style.length <= 256 && style.split(';').all { it.isBlank() || TEXT_STYLE.matches(it.trim()) }
 
     private fun contrastInk(value: String): String? {
         val hex = when (value.lowercase()) {
@@ -170,6 +185,16 @@ internal class BodyCleaner {
     }
 
     private companion object {
+        val BODY_MARGIN_ATTRIBUTES = setOf("marginwidth", "leftmargin", "rightmargin")
+        val PROSE_TAGS = setOf(
+            "body", "div", "p", "span", "br", "b", "strong", "i", "em", "u", "s", "del", "ins",
+            "a", "font", "pre", "code", "blockquote", "ul", "ol", "li", "sup", "sub", "small",
+            "h1", "h2", "h3", "h4", "h5", "h6",
+        )
+        val TEXT_STYLE = Regex(
+            """(?:color|font-size|font-style|font-weight|text-align|text-decoration)\s*:\s*[#a-zA-Z0-9.% -]+""",
+            RegexOption.IGNORE_CASE,
+        )
         const val MAX_LAYOUT_STYLESHEETS = 16
         const val MAX_LAYOUT_CSS_CHARS = 8_192
         const val LAYOUT_LENGTH = """(?:auto|[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)?)"""

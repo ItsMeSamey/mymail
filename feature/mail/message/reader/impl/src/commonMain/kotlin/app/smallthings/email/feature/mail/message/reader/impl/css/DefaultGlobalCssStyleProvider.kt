@@ -27,10 +27,10 @@ internal class DefaultGlobalCssStyleProvider private constructor(
         |  }
         |  .${cssClassNameProvider.rootClassName}.${cssClassNameProvider.mainContentClassName} {
         |    box-sizing: border-box;
-        |    width: 100%;
         |    overflow-wrap: break-word;
         |  }
         |  :where(html:not([data-email-reader])) .${cssClassNameProvider.rootClassName}.${cssClassNameProvider.mainContentClassName} {
+        |    width: 100%;
         |    padding: 0 8px;
         |  }
         |  .${cssClassNameProvider.rootClassName}.${cssClassNameProvider.mainContentClassName} pre {

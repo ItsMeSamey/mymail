@@ -6,6 +6,7 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.components.NativeGroupLayout
 import app.smallthings.email.legacy.ui.R
 
@@ -45,6 +46,7 @@ class RecipientTokenLayout(context: Context, attrs: AttributeSet?) : ViewGroup(c
         paintedSelected = isSelected
         val colors = chrome.ui.colors
         val recipe = chrome.ui.appearance.groupSurfaces.settingsChoices
+        NativeForeground.bindGroup(background, colors.pageControls)
         background.setPaletteImmediately(
             if (isSelected) colors.surfaceContainerHighest else recipe.fillColor(colors),
             if (isSelected) chrome.accent else recipe.borderColor(colors),

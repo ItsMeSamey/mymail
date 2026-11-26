@@ -62,7 +62,7 @@ class NativeComposerAttachmentGroup @JvmOverloads constructor(
         val surface = group ?: return
         val ui = context.reverbUiEnvironment()
         val recipe = ui.appearance.groupSurfaces.settingsGroup
-        surface.setPaletteImmediately(recipe.fillColor(ui.colors), recipe.borderColor(ui.colors))
+        recipe.bindImmediately(surface, ui.colors)
         fun text(id: Int, role: NativeTypographyRole, color: Int) {
             val view = findViewById<TextView>(id)
             val style = ui.appearance.typography[role]

@@ -13,6 +13,7 @@ import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.widget.ImageView
 import android.widget.TextView
 import android.view.accessibility.AccessibilityNodeInfo
@@ -41,10 +42,16 @@ import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
+import app.smallthings.email.legacy.view.NativeReaderAccountBadge
+import app.smallthings.email.legacy.view.ReaderSenderHeading
 import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.ToolableViewAnimator
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.nio.file.StandardOpenOption
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,8 +109,11 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val header = top.findViewById<MessageHeader>(R.id.header_container)
         val participants = header.findViewById<View>(R.id.participants_container)
         val rows = participants.parent as ViewGroup
-        val index = rows.indexOfChild(participants) + 1
-        val params = rows.getChildAt(index).layoutParams
+        val stub = header.findViewById<View>(R.id.reader_attachment_summary_stub)
+        val index = rows.indexOfChild(stub)
+        val params = stub.layoutParams
+        assertEquals(R.id.account_name, rows.getChildAt(rows.indexOfChild(participants) + 1).id)
+        assertEquals(R.id.reader_show_pictures_stub, rows.getChildAt(index - 1).id)
         header.visibility = View.VISIBLE
         header.context.setTheme(ThemeR.style.Theme2_Main_Dark)
         val dark = header.context.reverbUiEnvironment()
@@ -153,6 +163,92 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertTrue(row.performClick())
         verify(nextListener).onViewAllAttachmentsClick()
         verify(firstListener, times(1)).onViewAllAttachmentsClick()
+    }
+
+    @Test
+    fun compactHeaderRendersInLightAndDarkWithNarrowRtlGeometry() = exercise {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        val subject = header.findViewById<TextView>(R.id.subject)
+        val star = header.findViewById<View>(R.id.flagged)
+        val from = header.findViewById<TextView>(R.id.from)
+        val badge = header.findViewById<NativeReaderAccountBadge>(R.id.account_name)
+        from.text = "Correspondent"
+        header.setSubject("A synthetic message with a subject")
+        header.findViewById<TextView>(R.id.date).text = "26 November"
+        header.findViewById<RecipientNamesView>(R.id.recipients).setRecipients(listOf("Recipient"), 1)
+        badge.text = "Receiving account"
+        badge.setAccountColor(Color.rgb(86, 115, 150))
+        star.isSelected = true
+        val pictures = header.findViewById<ViewStub>(R.id.reader_show_pictures_stub).inflate()
+        header.visibility = View.VISIBLE
+        val content = LinearLayout(header.context).apply { orientation = LinearLayout.VERTICAL }
+        (header.parent as ViewGroup).removeView(header)
+        val toolbar = NativeMailToolbar(header.context)
+        content.addView(toolbar)
+        content.addView(header)
+        toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
+        toolbar.navigationContentDescription = "Back"
+        val menu = toolbar.menu
+        menu.add("Delete").setIcon(R.drawable.ic_delete).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add("More").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        toolbar.bindMenu(menu)
+        host.setContentView(content)
+        advance(32)
+
+        fun layoutAt(width: Int) {
+            content.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            content.layout(0, 0, width, content.measuredHeight)
+        }
+
+        for ((mode, theme) in listOf("light" to ThemeR.style.Theme2_Main_Light, "dark" to ThemeR.style.Theme2_Main_Dark)) {
+            header.context.setTheme(theme)
+            header.dispatchConfigurationChanged(header.resources.configuration)
+            toolbar.rebindEnvironment()
+            advance(32)
+            content.setBackgroundColor(header.context.reverbUiEnvironment().colors.background)
+            header.setSenderInToolbar(false)
+            toolbar.setHeadingView(null)
+            layoutAt(344)
+            assertEquals(View.VISIBLE, from.visibility)
+            recordCompactHeader(content, "inline", mode)
+
+            header.setSenderInToolbar(true)
+            val heading = header.senderHeading() as ReaderSenderHeading
+            heading.showAvatar(true)
+            heading.avatar.setImageResource(android.R.drawable.ic_menu_myplaces)
+            toolbar.setHeadingView(heading)
+            heading.dispatchConfigurationChanged(header.resources.configuration)
+            layoutAt(344)
+            assertEquals(View.GONE, from.visibility)
+            assertEquals(View.GONE, header.findViewById<View>(R.id.menu_overflow).visibility)
+            assertEquals("Correspondent", heading.contentDescription)
+            assertTrue(heading.width > 0 && heading.sender.width > 0)
+            assertTrue(subject.width > star.width && star.width >= 48)
+            assertTrue(badge.bottom <= pictures.top)
+            recordCompactHeader(content, "compact", mode)
+        }
+        content.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        layoutAt(168)
+        assertTrue(subject.width > 0 && badge.width > 0)
+        assertTrue(subject.left >= star.right)
+        assertTrue(badge.right <= header.width)
+    }
+
+    private fun recordCompactHeader(view: View, layout: String, mode: String) {
+        val configured = System.getProperty("emailGraphicsEvidenceDir") ?: return
+        val target = Paths.get(configured)
+        require(target.isAbsolute && Files.isDirectory(target))
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        try {
+            view.draw(Canvas(bitmap))
+            Files.newOutputStream(target.toRealPath().resolve("reader-header-$layout-$mode.png"),
+                StandardOpenOption.CREATE_NEW).use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     @Test
@@ -483,10 +579,13 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         callbacks.onMessageDataLoadFinished(localMessage)
         callbacks.onMessageViewInfoLoadFinished(decodedBody())
         assertNull(top.findViewById<View>(R.id.show_pictures))
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        header.visibility = View.VISIBLE
         val remote = decodedBody(html = "<img src=\"https://example.invalid/image.png\">")
         callbacks.onMessageViewInfoLoadFinished(remote)
         val pictures = top.findViewById<NativeXmlButton>(R.id.show_pictures)
         prepareAction(pictures)
+        assertSame(header.findViewById<View>(R.id.extra_header_container), pictures.parent)
         assertEquals(host.getString(R.string.message_view_show_remote_images_action), pictures.text.toString())
         verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
         assertTrue(pictures.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))

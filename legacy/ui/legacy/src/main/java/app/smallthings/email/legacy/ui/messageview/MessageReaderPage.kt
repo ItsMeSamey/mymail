@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
 
 // Mailbox IDs combine account bits with a positive database ID. Reserve zero for a direct reader page.
 internal const val STANDALONE_MESSAGE_PAGE_ID = 0L
@@ -77,4 +78,23 @@ internal fun readerPagesFor(
             else -> page
         }
     }
+}
+
+internal data class ReaderLoadingHeader(val subject: String?, val correspondent: String)
+
+/** The exact single-message row supplies both labels. No body or thread summary is exposed. */
+internal fun MessageListInfo.loadingHeader(reference: MessageReference): ReaderLoadingHeader? {
+    val row = messageListItems.getOrNull(readerMailbox.positionOf(reference)) ?: return null
+    if (row.messageReference != reference || row.threadCount > 1) return null
+    val correspondent = row.displayName.toString()
+    if (row.subject.isNullOrEmpty() && correspondent.isBlank()) return null
+    return ReaderLoadingHeader(row.subject, correspondent)
+}
+
+/** ViewPager2 supplies the lower of the two partially visible positions, independent of layout direction. */
+internal fun readerDragTarget(selected: Int, lowerVisible: Int): Int? = when {
+    selected < 0 || lowerVisible < 0 -> null
+    lowerVisible == selected -> selected + 1
+    lowerVisible == selected - 1 -> lowerVisible
+    else -> null
 }

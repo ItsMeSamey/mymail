@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons as LegacyIcons
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.controls.ControlStyle
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
@@ -214,7 +215,7 @@ private class NotificationActionsSettingsView(
                 }, LayoutParams(0, dp(1), 1f).apply { marginStart = gap })
             } else {
                 row.minimumHeight = dp(48)
-                row.setBackgroundColor(ui.colors.surface)
+                row.background = NativeForeground.foregroundBackground(palette, ui.colors.surface)
                 val handle = ImageView(context).apply {
                     setImageResource(LegacyIcons.Outlined.DragHandle)
                     scaleType = ImageView.ScaleType.CENTER_INSIDE

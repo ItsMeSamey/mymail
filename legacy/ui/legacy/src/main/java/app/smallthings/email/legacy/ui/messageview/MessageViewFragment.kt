@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
 import app.smallthings.email.legacy.ui.messagelist.performOutboxDeleteIfAvailable
 import app.smallthings.email.legacy.ui.messagelist.showOutboxDeliveryActions
 import android.app.Dialog
@@ -22,6 +24,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -58,6 +61,8 @@ import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.provider.RawMessageProvider
+import app.smallthings.email.legacy.activity.MessageHomeActivity
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity
@@ -130,6 +135,7 @@ class MessageViewFragment :
     private val messageReaderBottomSheet: MessageReaderBottomSheet by inject()
     private var readerDialog: Dialog? = null
     private var readToggleIcons: ReaderToggleIcons? = null
+    private var mountedSenderHeading: View? = null
     private val logger: Logger by inject()
     private val replyAllStrategy: ReplyActionStrategy<LegacyAccount, Message> by inject()
 
@@ -275,6 +281,7 @@ class MessageViewFragment :
         super.onViewCreated(view, savedInstanceState)
         val parent = parentFragment as? MessageViewContainerFragment
         parent?.traceFor(messageReference)?.mark("selected-view-created")
+        refreshLoadingHeader(parent?.currentMessageList)
         observeReaderSheets()
         completePendingDocument()
 
@@ -284,6 +291,7 @@ class MessageViewFragment :
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
                     if (!isActive) return
                     menuInflater.inflate(R.menu.message_view_option_menu, menu)
+                    if (usesFullscreenReaderToolbar()) addFullscreenReaderCommands(menu)
                 }
 
                 override fun onPrepareMenu(menu: Menu) {
@@ -292,7 +300,7 @@ class MessageViewFragment :
                 }
 
                 override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
-                    if (!isActive) return false
+                    if (!isActive || (usesFullscreenReaderToolbar() && !messageTopView.isSelectedReader())) return false
                     return selectMenuItem(menuItem)
                 }
             },
@@ -302,6 +310,30 @@ class MessageViewFragment :
 
         messageLoaderHelper.setIncludePlainText(messageTopView.renderPlainFormat)
         if (parent?.messageReference == messageReference) startReaderLoad()
+    }
+
+    internal fun refreshLoadingHeader(info: MessageListInfo?) {
+        val root = view ?: return
+        if (messageTopView.messageHeaderView.visibility == View.VISIBLE || attachmentMetadataLoadFailed) return
+        val header = info?.loadingHeader(messageReference)
+        val existing = root.findViewById<View>(R.id.reader_page_loading_header)
+        if (header == null) {
+            existing?.visibility = View.GONE
+            return
+        }
+        val shell = existing ?: root.findViewById<ViewStub>(R.id.reader_page_loading_header_stub).inflate()
+        shell.findViewById<NativeXmlTextView>(R.id.reader_page_loading_subject).setText(
+            header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject),
+        )
+        shell.findViewById<NativeXmlTextView>(R.id.reader_page_loading_correspondent).apply {
+            setText(header.correspondent)
+            visibility = if (header.correspondent.isBlank()) View.GONE else View.VISIBLE
+        }
+        shell.visibility = View.VISIBLE
+    }
+
+    private fun hideLoadingHeader() {
+        view?.findViewById<View>(R.id.reader_page_loading_header)?.visibility = View.GONE
     }
 
     private fun observeReaderSheets() {
@@ -377,6 +409,7 @@ class MessageViewFragment :
     }
 
     override fun onDestroyView() {
+        clearSenderHeading()
         readToggleIcons = null
         dismissReaderDialog()
         readerLoadStarted = false
@@ -436,6 +469,7 @@ class MessageViewFragment :
             // When the menu is hidden, the message associated with this fragment is no longer active. If the user
             // returns to it, we want to mark the message as opened again.
             wasMessageMarkedAsOpened = false
+            clearSenderHeading()
             if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
         }
     }
@@ -447,6 +481,7 @@ class MessageViewFragment :
     }
 
     override fun onPause() {
+        clearSenderHeading()
         if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
         super.onPause()
     }
@@ -461,10 +496,43 @@ class MessageViewFragment :
         }
     }
 
+    private fun usesFullscreenReaderToolbar() =
+        (activity as? MessageHomeActivity)?.usesFullscreenReaderToolbar() == true
+
+    private fun bindSenderHeading() {
+        if (view == null) return
+        val fullscreen = usesFullscreenReaderToolbar()
+        messageTopView.messageHeaderView.setSenderInToolbar(fullscreen)
+        if (!fullscreen || message == null || !messageTopView.isSelectedReader()) {
+            clearSenderHeading()
+            return
+        }
+        val heading = messageTopView.messageHeaderView.senderHeading()
+        activity?.findViewById<NativeMailToolbar>(R.id.toolbar)?.setHeadingView(heading)
+        mountedSenderHeading = heading
+    }
+
+    private fun clearSenderHeading() {
+        val heading = mountedSenderHeading ?: return
+        activity?.findViewById<NativeMailToolbar>(R.id.toolbar)?.clearHeadingView(heading)
+        mountedSenderHeading = null
+    }
+
+    private fun addFullscreenReaderCommands(menu: Menu) {
+        for (entry in NativeReaderMenu.messageEntries(requireView(), ReplyAction.entries)) {
+            menu.add(Menu.NONE, entry.id, Menu.NONE, entry.label).apply {
+                setIcon(entry.icon)
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+            }
+        }
+        menu.findItem(R.id.toggle_unread).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.findItem(R.id.view_compose).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+    }
+
     @Suppress("LongMethod")
     private fun prepareMenu(menu: Menu) {
         menu.findItem(R.id.delete).apply {
-            isVisible = generalSettingsManager.getConfig()
+            isVisible = usesFullscreenReaderToolbar() || generalSettingsManager.getConfig()
                 .display.visualSettings.isMessageViewDeleteActionVisible
             isEnabled = message != null && !isDeleteMenuItemDisabled
         }
@@ -539,7 +607,18 @@ class MessageViewFragment :
         menu.findItem(R.id.print)?.isVisible = true
         menu.findItem(R.id.view_compose).isVisible = true
 
-
+        if (usesFullscreenReaderToolbar()) {
+            for (id in listOf(R.id.move, R.id.archive, R.id.spam, R.id.copy)) {
+                // These commands already live in the overflow's Refile submenu.
+                menu.findItem(id).isVisible = false
+            }
+            val replyActions = messageTopView.messageHeaderView.readerReplyActions()
+            menu.findItem(R.id.reply)?.isVisible = message != null && ReplyAction.REPLY in replyActions
+            menu.findItem(R.id.reply_all)?.isVisible = message != null && ReplyAction.REPLY_ALL in replyActions
+            for (id in listOf(R.id.forward, R.id.forward_as_attachment, R.id.edit_as_new_message, R.id.share)) {
+                menu.findItem(id)?.isVisible = message != null
+            }
+        }
     }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
@@ -635,8 +714,11 @@ class MessageViewFragment :
     }
 
     private fun displayHeaderForLoadingMessage(message: LocalMessage) {
+        hideLoadingHeader()
         val showStar = !isOutbox
+        messageTopView.messageHeaderView.setSenderInToolbar(usesFullscreenReaderToolbar())
         messageTopView.setHeaders(message, account, showStar)
+        bindSenderHeading()
 
         if (account.isOpenPgpProviderConfigured()) {
             messageTopView.messageHeaderView.setCryptoStatusLoading()
@@ -653,6 +735,7 @@ class MessageViewFragment :
 
     private val messageHeaderClickListener = object : MessageHeaderClickListener {
         override fun onParticipantsContainerClick() {
+            if (usesFullscreenReaderToolbar() && !messageTopView.isSelectedReader()) return
             val messageDetailsFragment = MessageDetailsFragment.create(messageReference)
             messageDetailsFragment.cryptoResult = messageCryptoPresenter.cryptoResultAnnotation
             messageDetailsFragment.show(parentFragmentManager, "message_details")
@@ -1240,6 +1323,7 @@ class MessageViewFragment :
         if (parent.messageReference != messageReference) return
         startReaderLoad()
         if (view != null) messageTopView.resumeReaderPresentation()
+        bindSenderHeading()
         markMessageAsOpened()
     }
 
@@ -1286,12 +1370,14 @@ class MessageViewFragment :
     }
 
     private fun showReaderLoadFailure(reason: Int) {
+        hideLoadingHeader()
         val owner = view ?: return
         val reference = messageReference
         remainderFailureReason = null
         replacementHeader = null
         remainderDownloadPending = false
         message = null
+        clearSenderHeading()
         pendingPlainTextBody = null
         mMessageViewInfo = null
         preferredUnsubscribeUri = null
@@ -1301,6 +1387,7 @@ class MessageViewFragment :
             if (view === owner && messageReference == reference) {
                 attachmentMetadataLoadFailed = false
                 messageTopView.setToLoadingState()
+                refreshLoadingHeader((parentFragment as? MessageViewContainerFragment)?.currentMessageList)
                 val refreshed = accountManager.findById(reference.accountId)
                 if (refreshed != null) account = refreshed
                 messageLoaderHelper.retryReaderLoad(refreshed)

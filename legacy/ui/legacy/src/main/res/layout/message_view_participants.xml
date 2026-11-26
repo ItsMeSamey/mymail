@@ -38,6 +38,7 @@
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceBodyLarge"
         app:layout_constraintEnd_toStartOf="@+id/menu_primary_action"
+        app:layout_goneMarginEnd="16dp"
         app:layout_constraintStart_toEndOf="@id/contact_picture"
         app:layout_constraintTop_toTopOf="parent"
         tools:text="Sender name"
@@ -53,8 +54,11 @@
         android:textAppearance="@style/TextAppearance.Email.Caption"
         android:textColor="?attr/colorSecondary"
         app:layout_constraintEnd_toStartOf="@+id/menu_primary_action"
+        app:layout_goneMarginEnd="16dp"
         app:layout_constraintStart_toStartOf="@id/from"
         app:layout_constraintTop_toBottomOf="@id/from"
+        app:layout_goneMarginStart="16dp"
+        app:layout_goneMarginTop="4dp"
         tools:text="Sep 19"
         />
 
@@ -80,6 +84,7 @@
         android:layout_marginBottom="16dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@+id/menu_primary_action"
+        app:layout_goneMarginEnd="16dp"
         app:layout_constraintStart_toEndOf="@id/crypto_status_icon"
         app:layout_constraintTop_toBottomOf="@+id/date"
         app:layout_constraintVertical_bias="0.0"

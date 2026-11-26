@@ -108,7 +108,7 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
         dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         val recipe = ui.appearance.groupSurfaces.settingsGroup
         // Android labels publish ink immediately, so the native surface changes in that same frame.
-        group.setPaletteImmediately(recipe.fillColor(ui.colors), recipe.borderColor(ui.colors))
+        recipe.bindImmediately(group, ui.colors)
         content.findViewById<NativeIndeterminateProgressView>(R.id.message_details_progress).setProgressColor(ui.colors.primary)
         bindRow(content.findViewById(R.id.message_details_error), ui)
         for (index in 0 until recyclerView.childCount) bindRow(recyclerView.getChildAt(index), ui)

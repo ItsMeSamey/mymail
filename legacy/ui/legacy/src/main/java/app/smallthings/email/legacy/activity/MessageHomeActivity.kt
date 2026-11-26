@@ -1513,6 +1513,8 @@ open class MessageHomeActivity :
         }
     }
 
+    internal fun usesFullscreenReaderToolbar() = displayMode == DisplayMode.MESSAGE_VIEW
+
     private fun showMessageTitleView() {
         setActionBarTitle("")
     }

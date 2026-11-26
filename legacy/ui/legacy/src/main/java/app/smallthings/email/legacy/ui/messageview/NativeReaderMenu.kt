@@ -40,8 +40,12 @@ class NativeReaderMenu(
     companion object {
         @JvmStatic
         fun messageActions(anchor: View, additional: List<ReplyAction>, action: Action): NativeReaderMenu {
+            return NativeReaderMenu(anchor, messageEntries(anchor, additional), action)
+        }
+
+        internal fun messageEntries(anchor: View, additional: List<ReplyAction>): List<Entry> {
             val context = anchor.context
-            val entries = buildList {
+            return buildList {
                 if (ReplyAction.REPLY in additional) {
                     add(Entry(R.id.reply, context.getString(R.string.reply_action), Icons.Outlined.Reply))
                 }
@@ -61,7 +65,6 @@ class NativeReaderMenu(
                 ))
                 add(Entry(R.id.share, context.getString(R.string.send_alternate_action), R.drawable.ic_share))
             }
-            return NativeReaderMenu(anchor, entries, action)
         }
     }
 }

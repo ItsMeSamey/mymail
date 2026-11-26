@@ -147,7 +147,15 @@ class MessageViewContainerFragment : Fragment() {
     private var viewStateRestored = false
     private var listViewModel: MessageListViewModel? = null
     private lateinit var pager: MessageReaderPager
-    private val messageListObserver = Observer<MessageListInfo> { pager.submit(it.readerMailbox) }
+    private val messageListObserver = Observer<MessageListInfo> { info ->
+        pager.submit(info.readerMailbox)
+        childFragmentManager.fragments.filterIsInstance<MessageViewFragment>().forEach { child ->
+            if (child.view != null) child.refreshLoadingHeader(info)
+        }
+    }
+
+    internal val currentMessageList: MessageListInfo?
+        get() = listViewModel?.getMessageListLiveData()?.value
 
     private lateinit var fragmentListener: MessageViewContainerListener
     private lateinit var viewPager: ViewPager2
@@ -214,29 +222,44 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
+        private var lastDragTarget = RecyclerView.NO_POSITION
+
         override fun onPageScrollStateChanged(state: Int) {
+            lastDragTarget = RecyclerView.NO_POSITION
             if (replacingPages || !viewStateRestored) return
             if (state == ViewPager2.SCROLL_STATE_IDLE) setActiveMessage(viewPager.currentItem)
             pager.setScrolling(state != ViewPager2.SCROLL_STATE_IDLE)
+        }
+
+        override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+            if (!isActive || replacingPages || !viewStateRestored || positionOffsetPixels <= 0 ||
+                viewPager.scrollState != ViewPager2.SCROLL_STATE_DRAGGING) return
+            val selected = adapter.mailbox.positionOf(messageReference)
+            val target = readerDragTarget(selected, position) ?: return
+            if (target == lastDragTarget) return
+            lastDragTarget = target
+            prepareSwipeTarget(target)
         }
 
         override fun onPageSelected(position: Int) {
             if (!viewStateRestored || replacingPages || position != viewPager.currentItem) return
             when (viewPager.scrollState) {
                 ViewPager2.SCROLL_STATE_IDLE -> setActiveMessage(position)
-                ViewPager2.SCROLL_STATE_SETTLING -> {
-                    val page = adapter.mailbox.pages.getOrNull(position) ?: return
-                    val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment
-                    if (isActive && page.reference != messageReference && child?.readerLoadStarted != true &&
-                        page.reference.accountId == messageReference.accountId && page.reference.folderId == messageReference.folderId
-                    ) {
-                        documentPreparation.prepare(page.reference)
-                    } else {
-                        documentPreparation.clear()
-                    }
-                }
+                ViewPager2.SCROLL_STATE_SETTLING -> prepareSwipeTarget(position)
             }
         }
+    }
+
+    private fun prepareSwipeTarget(position: Int) {
+        val page = adapter.mailbox.pages.getOrNull(position) ?: return
+        if (!isActive || page.reference == messageReference ||
+            page.reference.accountId != messageReference.accountId || page.reference.folderId != messageReference.folderId
+        ) {
+            documentPreparation.clear()
+            return
+        }
+        val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment
+        if (child?.readerLoadStarted == true) documentPreparation.clear() else documentPreparation.prepare(page.reference)
     }
 
     override fun onViewStateRestored(savedInstanceState: Bundle?) {
