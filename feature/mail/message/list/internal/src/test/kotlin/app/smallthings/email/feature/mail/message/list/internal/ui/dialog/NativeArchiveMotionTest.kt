@@ -5,6 +5,25 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.descendants
+import app.smallthings.email.core.common.resources.StringsResourceManager
+import app.smallthings.email.core.preference.GeneralSettings
+import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.mail.message.list.domain.AccountFolderError
+import app.smallthings.email.feature.mail.message.list.domain.DomainContract
+import app.smallthings.email.feature.mail.message.list.domain.SetAccountFolderOutcome
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import net.thunderbird.components.core.outcome.Outcome
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +52,137 @@ import java.time.Duration
 @Config(sdk = [35])
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeArchiveMotionTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun lookupFailureShowsLocalizedHeadingEvenWithoutExceptionDetail() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            DialogHarness().use { h ->
+                val heading = h.activity.getString(R.string.setup_archive_folder_dialog_error_retrieve_folders)
+                for (detail in listOf(null, "   ", "Folder list unavailable")) {
+                    val model = h.archiveModel({ Outcome.failure(AccountFolderError(Exception(detail))) })
+                    model.event(Event.MoveNext)
+                    runCurrent()
+                    h.show(model.state.value)
+                    assertTrue("The lookup failure must remain visible for detail '$detail'", heading in h.visibleLabels())
+                    val detailLabel = h.activity.getString(
+                        R.string.setup_archive_folder_dialog_error_retrieve_folders_detailed_message, detail,
+                    )
+                    assertEquals(!detail.isNullOrBlank(), detailLabel in h.visibleLabels())
+                    assertFalse(h.action(1).isEnabled)
+                }
+                val empty = h.archiveModel({ Outcome.success(emptyList()) })
+                empty.event(Event.MoveNext)
+                runCurrent()
+                h.show(empty.state.value)
+                assertFalse(heading in h.visibleLabels())
+                assertFalse(h.action(1).isEnabled)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun saveFailureKeepsLoadedChoicesAndAllowsSavingADifferentFolder() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            lateinit var model: SetupArchiveFolderDialogViewModel
+            DialogHarness { model.event(it) }.use { h ->
+                val folders = listOf(
+                    RemoteFolder(1L, "a", "First", FolderType.INBOX),
+                    RemoteFolder(2L, "b", "Second", FolderType.INBOX),
+                )
+                val attempts = mutableListOf<RemoteFolder>()
+                model = h.archiveModel({ Outcome.success(folders) }, { _, folder ->
+                    attempts += folder
+                    if (attempts.size == 1) Outcome.failure(SetAccountFolderOutcome.Error.UnhandledError(Exception("Save failed")))
+                    else Outcome.success(SetAccountFolderOutcome.Success)
+                })
+                model.event(Event.MoveNext)
+                runCurrent()
+                h.show(model.state.value)
+                val originalRow = h.view.findViewWithTag<View>(folders.last())
+                assertNotNull(originalRow)
+                assertTrue(h.action(1).performClick())
+                runCurrent()
+                h.show(model.state.value)
+                val heading = h.activity.getString(R.string.setup_archive_folder_dialog_error_retrieve_folders)
+                val saveError = h.activity.getString(R.string.setup_archive_folder_unhandled_error, "Save failed")
+                assertFalse("The folder lookup succeeded", heading in h.visibleLabels())
+                assertTrue(saveError in h.visibleLabels())
+                assertSame(originalRow, h.view.findViewWithTag<View>(folders.last()))
+                assertTrue(originalRow.performClick())
+                assertEquals(folders.last(), (model.state.value as State.ChooseArchiveFolder).selectedFolder)
+                h.show(model.state.value)
+                assertFalse(saveError in h.visibleLabels())
+                assertTrue(h.action(1).performClick())
+                runCurrent()
+                assertEquals(folders, attempts)
+                assertTrue(model.state.value is State.Closed)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun pendingSaveRunsOnceAndLateFailureCannotReopenDismissedChooser() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            DialogHarness().use { h ->
+                val folder = RemoteFolder(1L, "a", "First", FolderType.INBOX)
+                val release = CompletableDeferred<Unit>()
+                var attempts = 0
+                val model = h.archiveModel({ Outcome.success(listOf(folder)) }, { _, _ ->
+                    attempts++
+                    release.await()
+                    Outcome.failure(SetAccountFolderOutcome.Error.UnhandledError(Exception("Late failure")))
+                })
+                AutoCloseable {
+                    release.complete(Unit)
+                    runCurrent()
+                }.use {
+                    model.event(Event.MoveNext)
+                    runCurrent()
+                    model.event(Event.OnDoneClicked)
+                    model.event(Event.OnDoneClicked)
+                    runCurrent()
+                    h.show(model.state.value)
+                    assertEquals(1, attempts)
+                    assertFalse(h.action(0).isEnabled)
+                    assertFalse(h.action(1).isEnabled)
+                    model.event(Event.OnDismissClicked)
+                    runCurrent()
+                    assertTrue(model.state.value is State.Closed)
+                }
+                assertTrue(model.state.value is State.Closed)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun DialogHarness.visibleLabels() = view.descendants.filterIsInstance<TextView>()
+        .filter { it.isShown }.map { it.text.toString() }.toList()
+
+    private fun DialogHarness.archiveModel(
+        lookup: DomainContract.UseCase.GetAccountFolders,
+        save: DomainContract.UseCase.SetArchiveFolder = DomainContract.UseCase.SetArchiveFolder { _, _ -> error("Unexpected save") },
+    ): SetupArchiveFolderDialogViewModel {
+        val settings = GeneralSettings(platformConfigProvider = mock())
+        val manager = mock<GeneralSettingsManager> { on { getConfig() } doReturn settings }
+        val strings = object : StringsResourceManager {
+            override fun stringResource(resourceId: Int): String = activity.getString(resourceId)
+            override fun stringResource(resourceId: Int, vararg formatArgs: Any?): String =
+                activity.resources.getString(resourceId, *formatArgs)
+        }
+        return SetupArchiveFolderDialogViewModel(
+            accountId = AccountIdFactory.create(), logger = mock(), getAccountFolders = lookup,
+            createArchiveFolder = mock(), setArchiveFolder = save, resourceManager = strings,
+            generalSettingsManager = manager,
+        )
+    }
+
     @Test fun `same class syncing and error updates retain attached editor and selection`() {
         DialogHarness().use { h ->
             h.show(State.CreateArchiveFolder("Archive"))
@@ -306,9 +456,12 @@ class NativeArchiveMotionTest {
         }
     }
 
-    private class DialogHarness : Harness(1f) {
+    private class DialogHarness(onEvent: (Event) -> Unit = {}) : Harness(1f) {
         val events = mutableListOf<Event>()
-        val view = NativeArchiveFolderDialogView(activity, scope, events::add)
+        val view = NativeArchiveFolderDialogView(activity, scope, { event ->
+            events += event
+            onEvent(event)
+        })
         init {
             activity.setContentView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
