@@ -152,6 +152,36 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun explicitReaderRetryFetchesFreshLocalResultAfterFailure() {
+        val recovered = complete()
+        whenever(controller.loadMessage(accountId, reference.folderId, reference.uid))
+            .thenThrow(MessagingException("Fixture local read failure"))
+            .thenReturn(recovered)
+        helper.startSelectedReader(reference, null, null)
+        fun currentLocalLoader() =
+            (localCallbacks.onCreateLoader(1, null) as app.smallthings.email.legacy.ui.message.LocalMessageLoader)
+                .apply { registerListener(1) { _, _ -> } }
+
+        val failed = currentLocalLoader()
+        val failure = failed.loadInBackground()
+        assertNull(failure)
+        localCallbacks.onLoadFinished(failed, failure)
+        verify(callbacks).onMessageDataLoadFailed()
+
+        verify(loaders).restartLoader<LocalMessage?>(eq(1), isNull<Bundle>(), same(localCallbacks))
+        helper.retryReaderLoad(account)
+        verify(loaders, times(2)).restartLoader<LocalMessage?>(eq(1), isNull<Bundle>(), same(localCallbacks))
+        val fresh = currentLocalLoader()
+        org.junit.Assert.assertNotSame(failed, fresh)
+        val result = fresh.loadInBackground()
+        assertSame(recovered, result)
+        localCallbacks.onLoadFinished(fresh, result)
+        verify(controller, times(2)).loadMessage(accountId, reference.folderId, reference.uid)
+        verify(callbacks).onMessageDataLoadFinished(same(recovered))
+        assertEquals(1, decoderStarts)
+    }
+
+    @Test
     fun ordinaryReaderRetainsPartialDecodeBehavior() {
         helper.asyncStartOrResumeLoadingMessage(reference, null)
         deliverLocal(partial())
