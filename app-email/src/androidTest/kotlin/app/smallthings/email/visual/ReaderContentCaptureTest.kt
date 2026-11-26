@@ -3,6 +3,8 @@ package app.smallthings.email.visual
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
@@ -22,9 +24,16 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
+import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.visual.VisualLargeTextComponentFactory.Companion.LARGE_TEXT_MODE
+import app.smallthings.email.visual.VisualLargeTextComponentFactory.Companion.MODE_EXTRA
+import app.smallthings.email.visual.VisualLargeTextComponentFactory.Companion.NONCE_EXTRA
+import java.io.File
+import kotlin.math.roundToInt
 import app.smallthings.email.visual.ReaderContentVisualFixtures.AttachmentPhase
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -50,11 +59,14 @@ class ReaderContentCaptureTest {
         val id = checkNotNull(args.getString("visualFixture"))
         check(id in ReaderContentVisualFixtures.ids)
         val recovery = id == ReaderContentVisualFixtures.attachmentRecoveryId
+        val largeText = args.getString("visualReaderLargeText") == "true"
+        if (largeText) check(IsolatedVisualDisplay.isActive() && !recovery)
+        val appScale = instrumentation.targetContext.applicationContext.resources.configuration.fontScale
         val theme = if (recovery) {
             check(IsolatedVisualDisplay.isActive())
             checkNotNull(args.getString("visualTheme")).also { check(it == "light" || it == "dark") }
         } else {
-            null
+            "light".takeIf { largeText }
         }
         VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
         var fixture: ReaderContentVisualFixtures.Session? = null
@@ -70,11 +82,15 @@ class ReaderContentCaptureTest {
             }
         }
         val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
-            val host = if (recovery) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
+            val host = if (recovery || largeText) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
             component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.$host")
             if (theme != null) {
                 putExtra("visualCapture", true)
                 putExtra("visualTheme", theme)
+            }
+            if (largeText) {
+                putExtra(MODE_EXTRA, LARGE_TEXT_MODE)
+                putExtra(NONCE_EXTRA, checkNotNull(args.getString("visualRouteNonce")))
             }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }) as FragmentActivity
@@ -101,7 +117,9 @@ class ReaderContentCaptureTest {
                 val info = phase?.let { checkNotNull(attachmentRecovery).extract(it) }
                 val expectedRows = info?.attachments.orEmpty().count { !it.inlineAttachment }
                 capture.onMain {
-                    val created = ReaderContentVisualFixtures.create(activity, id, info)
+                    val created = ReaderContentVisualFixtures.create(
+                        activity, id, info, stressPlainWrapping = largeText && id == "reader-content-plain",
+                    )
                     fixture = created
                     mountFixture(activity, created.view)
                 }
@@ -114,7 +132,11 @@ class ReaderContentCaptureTest {
                     SystemClock.sleep(100)
                 }
                 instrumentation.waitForIdleSync()
-                val captureId = if (phase == null) id else "reader-attachment-${phase.suffix}-$theme"
+                val captureId = when {
+                    largeText -> "$id-font-scale-2"
+                    phase == null -> id
+                    else -> "reader-attachment-${phase.suffix}-$theme"
+                }
                 val witness = if (info == null || phase == null) null else {
                     val settled = CountDownLatch(1)
                     val initialScrollY = capture.onMain {
@@ -133,7 +155,38 @@ class ReaderContentCaptureTest {
                         assertAttachmentWitness(activity, checkNotNull(fixture), info, phase, checkNotNull(theme), initialScrollY)
                     }
                 }
+                var largeTextWitness: JSONObject? = null
+                val bodyBounds: Rect? = if (largeText) {
+                    val ready = checkNotNull(fixture)
+                    largeTextWitness = capture.onMain { assertLargeTextReader(activity, ready) }
+                    val settled = CountDownLatch(1)
+                    capture.onMain {
+                        val body = ready.view.findViewById<MessageWebView>(R.id.message_content)
+                        body.requestRectangleOnScreen(Rect(0, 0, body.width, minOf(body.height, 100)), true)
+                        body.postOnAnimation { body.postOnAnimation { settled.countDown() } }
+                    }
+                    check(settled.await(5, TimeUnit.SECONDS))
+                    capture.onMain { readerBodyBounds(activity, ready) }
+                } else {
+                    null
+                }
                 val png = capture.captureActivity(activity, captureId)
+                if (bodyBounds != null) {
+                    val gutters = measureInkGutters(png, bodyBounds)
+                    val density = capture.onMain { activity.resources.displayMetrics.density }
+                    if (id == "reader-content-plain") {
+                        val minimum = (8 * density).roundToInt()
+                        check(gutters.first >= minimum && gutters.second >= minimum) {
+                            "Plain-text ink gutters ${gutters.first}px / ${gutters.second}px, expected at least ${minimum}px"
+                        }
+                    }
+                    instrumentation.sendStatus(0, Bundle().apply {
+                        putString("readerLargeTextWitness", checkNotNull(largeTextWitness)
+                            .put("capture", png.name)
+                            .put("leftInkGutterPx", gutters.first)
+                            .put("rightInkGutterPx", gutters.second).toString())
+                    })
+                }
                 if (witness != null) {
                     instrumentation.sendStatus(0, Bundle().apply {
                         putString("readerAttachmentWitness", witness.put("capture", png.name).toString())
@@ -171,6 +224,70 @@ class ReaderContentCaptureTest {
         }
         if (recovery) {
             instrumentation.sendStatus(0, Bundle().apply { putString("readerAttachmentCleanup", theme) })
+        }
+        if (largeText) {
+            val context = instrumentation.targetContext
+            check(context.applicationContext.resources.configuration.fontScale == appScale)
+            VisualFixtureAdapter.assertEmptyFixture(context)
+        }
+    }
+
+    private fun assertLargeTextReader(
+        activity: FragmentActivity,
+        fixture: ReaderContentVisualFixtures.Session,
+    ): JSONObject {
+        check(activity.resources.configuration.fontScale == 2f)
+        val body = fixture.view.findViewById<MessageWebView>(R.id.message_content)
+        check(body.resources.configuration.fontScale == 2f)
+        check(body.settings.textZoom == 2 * LegacyMail.fontSizes.messageViewContentAsPercent)
+        check(!body.canScrollHorizontally(-1) && !body.canScrollHorizontally(1) && body.scrollX == 0)
+        val star = fixture.view.findViewById<View>(R.id.flagged)
+        fullyVisibleBounds(star) { "Reader's header star at fontScale 2.0" }
+        check(star.isEnabled && star.isClickable)
+        IsolatedVisualDisplay.beforeLocalInput(activity, activity.window.decorView)
+        check(star.performClick() && fixture.flagClicks == 1)
+        return JSONObject()
+            .put("fontScale", body.resources.configuration.fontScale.toDouble())
+            .put("textZoom", body.settings.textZoom)
+            .put("horizontalOverflow", false)
+            .put("headerStarReachable", true)
+            .put("bodyWidthPx", body.width)
+    }
+
+    private fun readerBodyBounds(
+        activity: FragmentActivity,
+        fixture: ReaderContentVisualFixtures.Session,
+    ): Rect {
+        val body = fixture.view.findViewById<MessageWebView>(R.id.message_content)
+        val bounds = Rect()
+        check(body.getLocalVisibleRect(bounds) && bounds.width() == body.width)
+        val location = IntArray(2).also(body::getLocationInWindow)
+        val decor = IntArray(2).also(activity.window.decorView::getLocationInWindow)
+        bounds.offset(location[0] - decor[0], location[1] - decor[1])
+        return bounds
+    }
+
+    private fun measureInkGutters(file: File, bounds: Rect): Pair<Int, Int> {
+        val frame = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))
+        try {
+            check(Rect(0, 0, frame.width, frame.height).contains(bounds))
+            val pixels = IntArray(bounds.width() * bounds.height())
+            frame.getPixels(pixels, 0, bounds.width(), bounds.left, bounds.top, bounds.width(), bounds.height())
+            var left = bounds.width()
+            var right = -1
+            var count = 0
+            val width = bounds.width()
+            for ((index, color) in pixels.withIndex()) {
+                if (maxOf(Color.red(color), Color.green(color), Color.blue(color)) >= 96) continue
+                val x = index % width
+                left = minOf(left, x)
+                right = maxOf(right, x)
+                count++
+            }
+            check(count >= 32) { "No readable light-theme body ink in $bounds" }
+            return left to (width - right - 1)
+        } finally {
+            frame.recycle()
         }
     }
 

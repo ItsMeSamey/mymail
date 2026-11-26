@@ -45,6 +45,7 @@ class VisualLargeTextComponentFactory : CoreComponentFactory() {
         private val ACTIVITIES = setOf(
             "app.smallthings.email.legacy.ui.settings.SettingsActivity",
             "app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity",
+            "app.smallthings.email.visual.NativeThemeFixtureActivity",
             COMPOSER,
         )
     }

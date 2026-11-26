@@ -81,10 +81,15 @@ object ReaderContentVisualFixtures {
     const val attachmentRecoveryId = "reader-content-attachment-recovery"
     val ids: Set<String> = setOf("reader-content-plain", "reader-content-html", attachmentRecoveryId)
 
-    fun create(host: FragmentActivity, id: String, attachmentInfo: MessageViewInfo? = null): Session {
+    fun create(
+        host: FragmentActivity,
+        id: String,
+        attachmentInfo: MessageViewInfo? = null,
+        stressPlainWrapping: Boolean = false,
+    ): Session {
         requireMainThread()
         require(id in ids && (id == attachmentRecoveryId) == (attachmentInfo != null))
-        val session = Session(host, id, attachmentInfo)
+        val session = Session(host, id, attachmentInfo, stressPlainWrapping)
         try {
             session.start()
             return session
@@ -102,9 +107,12 @@ object ReaderContentVisualFixtures {
         private val host: FragmentActivity,
         private val id: String,
         private val attachmentInfo: MessageViewInfo?,
+        private val stressPlainWrapping: Boolean,
     ) : AutoCloseable {
         internal val openClicks = mutableListOf<AttachmentViewInfo>()
         internal val saveClicks = mutableListOf<AttachmentViewInfo>()
+        internal var flagClicks = 0
+            private set
         private val koin = GlobalContext.get()
         private val originalPreferences = koin.get<MessageListPreferencesManager>()
         private val originalHelper = koin.get<MessageHelper>()
@@ -157,10 +165,15 @@ object ReaderContentVisualFixtures {
                 override fun onViewAllAttachmentsClick() = Unit
             })
             root.setOnDownloadButtonClickListener { }
-            root.setOnToggleFlagClickListener { }
+            root.setOnToggleFlagClickListener { flagClicks++ }
             root.setShowAccountIndicator(true)
             root.renderPlainFormat = id == "reader-content-plain"
-            val info = attachmentInfo ?: readerInfo(readerMessage(id == "reader-content-html"), koin.get(named("MessageView")))
+            val plainBody = if (stressPlainWrapping) "$PLAIN_BODY\n\n${"Wrap".repeat(48)}" else PLAIN_BODY
+            val info = attachmentInfo ?: readerInfo(
+                readerMessage(id == "reader-content-html", plainBody),
+                koin.get(named("MessageView")),
+                plainBody,
+            )
             val account = readerAccount()
             root.setHeaders(info.message, account, true)
             root.setSubject(SUBJECT)
@@ -413,7 +426,7 @@ object ReaderContentVisualFixtures {
         }
     }
 
-    private fun readerMessage(html: Boolean) = MimeMessage().apply {
+    private fun readerMessage(html: Boolean, plainBody: String = PLAIN_BODY) = MimeMessage().apply {
         subject = SUBJECT
         setFrom(Address("alex@example.invalid", "Alex Example"))
         val recipient = Address(EMAIL, "Preview User")
@@ -421,15 +434,15 @@ object ReaderContentVisualFixtures {
         check(getRecipients(Message.RecipientType.TO).single().toEncodedString() == recipient.toEncodedString())
         setSentDate(Date(1577880000000L), true)
         setMessageId("<visual-reader-content@example.invalid>")
-        body = TextBody(if (html) HTML_BODY else PLAIN_BODY)
+        body = TextBody(if (html) HTML_BODY else plainBody)
         setHeader("Content-Type", if (html) "text/html; charset=utf-8" else "text/plain; charset=utf-8")
     }
 
-    private fun readerInfo(message: MimeMessage, html: DisplayHtml): MessageViewInfo {
+    private fun readerInfo(message: MimeMessage, html: DisplayHtml, plainBody: String): MessageViewInfo {
         check(message.contentId == null && message.body is TextBody)
         // The public resolver walks this sole in-memory part, whose null Content-ID skips extraction.
         val resolver = AttachmentResolver.createFromPart(message)
-        val formattedPlain = HtmlConverter.textToHtml(PLAIN_BODY)
+        val formattedPlain = HtmlConverter.textToHtml(plainBody)
         val renderedHtml = html.wrapMessageContent(HTML_BODY)
         // CSS produced by the real wrapper must remain self-contained, too.
         val trustedClearfix = """
