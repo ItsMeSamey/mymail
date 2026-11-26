@@ -46,7 +46,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
     private val actionRows = linkedMapOf<LinearLayout, MutableList<NativeMaterialButtonView>>()
     val dialog = reverbActionSheet(
         anchor,
-        environment.appearance.modals.actionSheetStyle(environment.textDensity, environment.fontResolver, environment.colors),
+        environment.appearance.actionSheetStyle(environment.textDensity, environment.fontResolver, environment.colors),
         title,
         { if (!closed) onDismiss() },
         anchor.context.nativeSheetCloseIcon(anchor.context.getString(R.string.mcp_close)),
@@ -107,7 +107,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
     fun rebindAppearance() {
         if (closed) return
         environment = context.reverbUiEnvironment()
-        dialog.updateStyle(environment.appearance.modals.actionSheetStyle(
+        dialog.updateStyle(environment.appearance.actionSheetStyle(
             environment.textDensity, environment.fontResolver, environment.colors))
         paragraphs.forEach { (view, role) ->
             view.setTypography(environment.appearance.typography[role], environment.textDensity, environment.fontResolver)

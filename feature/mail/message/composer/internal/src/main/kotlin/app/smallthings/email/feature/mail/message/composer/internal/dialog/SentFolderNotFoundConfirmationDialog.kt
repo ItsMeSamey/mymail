@@ -42,7 +42,7 @@ internal class SentFolderNotFoundConfirmationDialog(
     private var ownedSheet: NativeActionSheet? = null
     val dialog = reverbActionSheet(
         anchor,
-        ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+        ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         anchor.context.getString(R.string.sent_folder_not_found_dialog_title),
         ::requestAdmittedDismissal,
         closeIcon,
@@ -100,7 +100,7 @@ internal class SentFolderNotFoundConfirmationDialog(
     fun rebindEnvironment() {
         if (closed) return
         ui = anchor.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         message.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
             ui.textDensity, ui.fontResolver)
         message.animateTextColor(ui.colors.onSurfaceVariant)

@@ -50,7 +50,7 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val anchor = requireActivity().window.decorView
         val ui = anchor.context.reverbUiEnvironment()
-        val dialog = reverbActionSheet(anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+        val dialog = reverbActionSheet(anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             "", ::requestDismissal, anchor.context.nativeSheetCloseIcon())
         sheet = dialog
         dialog.setDismissalAdmission { canDismiss() }
@@ -111,7 +111,7 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val ui = requireContext().reverbUiEnvironment()
-        sheet?.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        sheet?.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         content?.refreshAppearance()
     }
 

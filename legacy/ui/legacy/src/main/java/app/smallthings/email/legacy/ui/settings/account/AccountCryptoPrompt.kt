@@ -46,7 +46,7 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
     private var built = false
     val dialog = reverbActionSheet(
         anchor,
-        initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
+        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title,
         onDismiss = { if (!closed) onDismiss.run() },
         closeIcon = anchor.context.nativeSheetCloseIcon(),
@@ -194,7 +194,7 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
     private fun bindAppearance() {
         if (closed) return
         val ui = dialog.context.reverbUiEnvironment()
-        dialog.updateStyle(initial.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         groupRecipe.bind(group, ui.colors)
         messages.forEach {
             it.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)

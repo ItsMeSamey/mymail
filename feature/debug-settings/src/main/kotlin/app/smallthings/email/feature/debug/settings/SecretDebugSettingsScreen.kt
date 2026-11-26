@@ -447,7 +447,7 @@ private class NativeDebugSettingsScreen(
             return
         }
         showDialog(context.getString(R.string.debug_settings_feature_flag_unsaved_changes)) { content, dismiss ->
-            val recipe = ui.appearance.modals.floating
+            val recipe = ui.appearance.floatingWindowRecipe
             val message = context.getString(R.string.debug_settings_feature_flag_unsaved_changes_content_text)
             content.addView(ParagraphView(content.context, ui.appearance.typography[recipe.summaryRole],
                 ui.textDensity, ui.fontResolver, ui.colors.onSurfaceVariant).apply {
@@ -496,7 +496,7 @@ private class NativeDebugSettingsScreen(
             window.dismiss()
             dialog = null
         }) { dialogContext, _, dismiss ->
-            val recipe = ui.appearance.modals.floating
+            val recipe = ui.appearance.floatingWindowRecipe
             val content = LinearLayout(dialogContext).apply { orientation = LinearLayout.VERTICAL }
             content.addView(ParagraphView(dialogContext, ui.appearance.typography[recipe.headlineRole],
                 ui.textDensity, ui.fontResolver, ui.colors.onSurface).apply {

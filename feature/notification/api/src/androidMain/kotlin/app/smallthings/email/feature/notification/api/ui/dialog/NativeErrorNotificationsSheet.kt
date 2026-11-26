@@ -48,7 +48,7 @@ class NativeErrorNotificationsSheet(
     }
     private val sheet = reverbActionSheet(
         anchor,
-        initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
+        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         anchor.context.getString(R.string.email_notification_errors_title),
         onDismiss = ::requestOwnerDismissal,
         closeIcon = NativeActionSheetIcon(
@@ -108,7 +108,7 @@ class NativeErrorNotificationsSheet(
     fun bindAppearance() {
         if (closed) return
         val ui = sheet.context.reverbUiEnvironment()
-        sheet.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        sheet.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         sheet.bind(sheet.context.getString(R.string.email_notification_errors_title), ::requestOwnerDismissal)
         cards.values.forEach { it.bind(ui) }
     }

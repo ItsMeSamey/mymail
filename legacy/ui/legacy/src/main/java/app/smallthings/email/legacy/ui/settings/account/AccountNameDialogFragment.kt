@@ -45,7 +45,7 @@ class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
             if (current === this.dialog && current.isShowing) current.dismiss()
         }
         val dialog = reverbActionSheet(
-            anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+            anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             title, onDismiss = ::closeOwnedDialog, closeIcon = anchor.context.nativeSheetCloseIcon(cancelLabel),
         ).also { ownedDialog = it }
         val context = dialog.context
@@ -87,7 +87,7 @@ class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
         }
         fun bindAppearance() {
             ui = anchor.context.reverbUiEnvironment()
-            dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+            dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
             group.bindPalette(ui.colors)
             cancel.bindTypography(ui.textDensity, ui.fontResolver)
             accept.bindTypography(ui.textDensity, ui.fontResolver)

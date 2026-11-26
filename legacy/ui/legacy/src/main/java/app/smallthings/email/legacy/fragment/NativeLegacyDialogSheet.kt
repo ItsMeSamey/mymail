@@ -55,7 +55,7 @@ class NativeLegacyDialogSheet private constructor(
     private val closeGlyph = closeIcon.view
     private var ownedSheet: NativeActionSheet? = null
     val dialog = reverbActionSheet(
-        anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+        anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         title.orEmpty(), { finishDismissal(null) }, closeIcon,
     ).also { ownedSheet = it }
     private val context = dialog.context
@@ -146,7 +146,7 @@ class NativeLegacyDialogSheet private constructor(
     fun rebindEnvironment() {
         if (closed) return
         ui = anchor.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         paragraph.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
             ui.textDensity, ui.fontResolver)
         paragraph.animateTextColor(ui.colors.onSurfaceVariant)

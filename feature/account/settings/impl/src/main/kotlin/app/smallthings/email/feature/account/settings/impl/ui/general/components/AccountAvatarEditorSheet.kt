@@ -59,7 +59,7 @@ internal class AccountAvatarEditorSheet(
     private var ui = anchor.context.reverbUiEnvironment()
     private val dialog = reverbActionSheet(
         anchor,
-        ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+        ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         anchor.context.getString(
             if (draft is AvatarEditorDraft.Color) R.string.account_settings_general_color_title
             else LegacyR.string.account_settings_avatar,
@@ -132,7 +132,7 @@ internal class AccountAvatarEditorSheet(
     fun bindAppearance() {
         if (closed) return
         ui = context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         cancel.bindTypography(ui.textDensity, ui.fontResolver)
         save.bindTypography(ui.textDensity, ui.fontResolver)
         bindDraft()

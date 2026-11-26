@@ -53,7 +53,7 @@ internal class ReverbPreferenceSheet(
     private var timePicker: NativeSettingsTimeEditor? = null
     private val sheet = reverbActionSheet(
         anchor,
-        initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
+        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         preference.dialogTitleText(),
         onDismiss = { close() },
         closeIcon = anchor.context.nativeSheetCloseIcon(),
@@ -167,7 +167,7 @@ internal class ReverbPreferenceSheet(
     private fun bindAppearance() {
         if (closed) return
         val ui = sheet.context.reverbUiEnvironment()
-        sheet.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        sheet.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
         timePicker?.apply { bindEnabled(preference.isEnabled); bindAppearance() }
         toggleLabels.forEach { it.setTextColor(ui.colors.ink) }

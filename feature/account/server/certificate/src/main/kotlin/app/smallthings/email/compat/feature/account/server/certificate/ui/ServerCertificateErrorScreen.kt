@@ -109,7 +109,7 @@ private class CertificateScreen(
         private val leases = mutableListOf<AutoCloseable>()
         private val dismiss = { if (!closed) viewModel.event(Event.OnBackClicked) }
         val dialog = reverbActionSheet(this@CertificateScreen,
-            ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+            ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             context.getString(R.string.account_server_certificate_warning_title), dismiss,
             context.nativeSheetCloseIcon())
         private val window = dialog.contentContext
@@ -191,7 +191,7 @@ private class CertificateScreen(
             if (closed) return
             ui = context.reverbUiEnvironment()
             ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-            dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+            dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
             dialog.bind(context.getString(R.string.account_server_certificate_warning_title), dismiss)
             body.bind(state)
             for (button in listOf(returnButton, advancedButton, acceptButton)) {
