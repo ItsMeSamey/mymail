@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewStub;
 import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.widget.ImageView;
@@ -70,7 +72,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private RecipientNamesView recipientNamesView;
     private TextView dateView;
     private ImageView menuPrimaryActionView;
-    private View attachmentSummaryContainer;
+    private ViewGroup attachmentSummaryContainer;
     private TextView attachmentSummaryText;
     private TextView viewAllAttachmentsButton;
 
@@ -128,11 +130,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
         findViewById(R.id.participants_container).setOnClickListener(this);
 
-        attachmentSummaryContainer = findViewById(R.id.attachment_summary_container);
-        attachmentSummaryContainer.setOnClickListener(this);
-        attachmentSummaryText = findViewById(R.id.attachment_summary_text);
-        viewAllAttachmentsButton = findViewById(R.id.view_all_attachments);
-        viewAllAttachmentsButton.setOnClickListener(this);
         reverbChrome = new MessageHeaderChrome(this, fontSizes);
     }
 
@@ -411,12 +408,21 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     }
 
     public void setAttachmentSummary(@NonNull String summaryText, @NonNull String viewButtonText) {
+        if (attachmentSummaryContainer == null) {
+            ViewStub stub = findViewById(R.id.reader_attachment_summary_stub);
+            attachmentSummaryContainer = (ViewGroup) stub.inflate();
+            attachmentSummaryContainer.setOnClickListener(this);
+            attachmentSummaryText = attachmentSummaryContainer.findViewById(R.id.attachment_summary_text);
+            viewAllAttachmentsButton = attachmentSummaryContainer.findViewById(R.id.view_all_attachments);
+            viewAllAttachmentsButton.setOnClickListener(this);
+            reverbChrome.bindAttachmentSummary(attachmentSummaryContainer);
+        }
         attachmentSummaryText.setText(summaryText);
         viewAllAttachmentsButton.setText(viewButtonText);
         attachmentSummaryContainer.setVisibility(View.VISIBLE);
     }
 
     public void hideAttachmentSummary() {
-        attachmentSummaryContainer.setVisibility(View.GONE);
+        if (attachmentSummaryContainer != null) attachmentSummaryContainer.setVisibility(View.GONE);
     }
 }
