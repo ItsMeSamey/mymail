@@ -21,6 +21,16 @@ val unsignedDebug = providers.gradleProperty("unsignedDebug")
     .orElse(false)
     .get()
 
+// Upgrade-compatible production APK for the existing installed Email package.
+val buildOptimizedDelivery = providers.gradleProperty("buildOptimizedDelivery")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+    .get()
+
+require(!buildOptimizedDelivery || !(testCoverageEnabled || unsignedDebug || optimizeDebug)) {
+    "buildOptimizedDelivery uses its own unsigned release pipeline"
+}
+
 require(!optimizeDebug || !testCoverageEnabled) {
     "optimizeDebug cannot be combined with testCoverageEnabled"
 }
@@ -130,6 +140,21 @@ android {
 
         }
 
+        create("delivery") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+
+            // This name is the installed package identity, not the debugging policy.
+            applicationIdSuffix = ".debug"
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android.debug\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android.debug"
+
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = null
+        }
+
         create("beta") {
             initWith(getByName("release"))
 
@@ -200,6 +225,15 @@ android {
         }
     }
 
+    sourceSets.named("delivery") {
+        // Retain the exact existing Email OAuth registrations and launcher/widget overlay.
+        // Select release development configuration rather than debug-only overrides and demo backends.
+        kotlin.srcDir("src/debug/kotlin/app/smallthings/email/android/auth")
+        kotlin.srcDir("src/release/kotlin/app/smallthings/email/android/dev")
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+        res.srcDir("src/debug/res")
+    }
+
     flavorDimensions += listOf("app")
     productFlavors {
         create("foss") {
@@ -240,6 +274,9 @@ androidComponents {
         onVariants(selector().withBuildType("debug")) { variant ->
             variant.packaging.dex.useLegacyPackaging.set(true)
         }
+    }
+    onVariants(selector().withBuildType("delivery")) { variant ->
+        variant.packaging.dex.useLegacyPackaging.set(true)
     }
     onVariants(selector().withBuildType("release")) { variant ->
         // Compress standalone release APK code; app-bundle delivery is configured separately.
@@ -288,6 +325,7 @@ dependencies {
 
     // TODO remove once OAuth ids have been moved from TBD to TBA
     releaseImplementation(libs.appauth)
+    "deliveryImplementation"(libs.appauth)
 
     // Required for DependencyInjectionTest
     testImplementation(projects.core.ui.native.common)
@@ -384,6 +422,11 @@ androidComponents {
         val isolated = builder.buildType == "visual" &&
             builder.productFlavors.any { it.first == "app" && it.second == "foss" }
         if (builder.buildType == "visual" && !isolated) builder.enable = false
+        if (builder.buildType == "delivery" &&
+            (!buildOptimizedDelivery || builder.productFlavors.none { it.first == "app" && it.second == "foss" })
+        ) {
+            builder.enable = false
+        }
         builder.enableAndroidTest = isolated
         // JVM host tests must retain coverage of the real debug application graph.
         if (builder.buildType == "debug") {
