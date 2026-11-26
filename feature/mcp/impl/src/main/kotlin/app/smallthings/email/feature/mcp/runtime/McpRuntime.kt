@@ -291,10 +291,13 @@ internal class McpRuntime(
 
     private fun operationKind(command: MailCommand): McpUiOperationKind = when (command) {
         is MailCommand.Mutate -> when (val mutation = command.mutation) {
+            is MailMutation.CreateFromMessage -> McpUiOperationKind.CREATE_DRAFT
             is MailMutation.SaveDraft -> if (mutation.existing == null) McpUiOperationKind.CREATE_DRAFT else McpUiOperationKind.UPDATE_DRAFT
             is MailMutation.SendDraft -> McpUiOperationKind.SEND
+            is MailMutation.EditDraftAttachment -> McpUiOperationKind.UPDATE_DRAFT
             is MailMutation.SetFlag -> McpUiOperationKind.EDIT_MESSAGES
-            is MailMutation.Move -> McpUiOperationKind.MOVE
+            is MailMutation.Move, is MailMutation.Spam -> McpUiOperationKind.MOVE
+            is MailMutation.Copy, is MailMutation.ControllerRequest -> McpUiOperationKind.EDIT_MESSAGES
             is MailMutation.Archive -> McpUiOperationKind.ARCHIVE
             is MailMutation.Trash -> McpUiOperationKind.TRASH
             is MailMutation.PermanentDelete -> McpUiOperationKind.PERMANENT_DELETE

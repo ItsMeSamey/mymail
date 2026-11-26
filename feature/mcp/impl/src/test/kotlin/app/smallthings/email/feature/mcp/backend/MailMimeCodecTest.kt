@@ -16,16 +16,21 @@ import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.mail.AuthType
+import app.smallthings.email.legacy.mail.Multipart
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.MimeUtility
+import app.smallthings.email.legacy.mailstore.FileBackedBody
 import app.smallthings.email.legacy.message.IdentityField
 import app.smallthings.email.legacy.message.IdentityHeaderParser
 import app.smallthings.email.legacy.message.html.HtmlConverter
 import app.smallthings.email.legacy.message.mcpBuilderFixture
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.Date
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +63,11 @@ class MailMimeCodecTest : RobolectricTest() {
     private var beforeBuilder: () -> Unit = {}
     private val codec = MailMimeCodec(
         builderFactory = { beforeBuilder(); mcpBuilderFixture(settings, resources) },
+        textQuoteCreator = {
+            app.smallthings.email.legacy.message.quote.TextQuoteCreator(
+                app.smallthings.email.legacy.message.quote.QuoteDateFormatter(), resources,
+            )
+        },
         now = { Date(1_000_000) }, userAgent = { candidate ->
             candidate.incomingServerSettings.extra["clientIdCustomName"] ?: "Email test"
         })
@@ -71,6 +81,58 @@ class MailMimeCodecTest : RobolectricTest() {
     @After fun cleanup() {
         Dispatchers.resetMain()
         Log.logger = TestLogger()
+    }
+
+    @Test fun `quote strips both alternatives and keeps both source signatures for forwarding`() {
+        val source = quoteFixture("alternative")
+        val (plain, html) = codec.quoteBodies(source, stripSignature = true)
+        assertTrue(plain.contains("Plain body"))
+        assertTrue(requireNotNull(html).contains("HTML body"))
+        assertFalse(plain.contains("Plain signature"))
+        assertFalse(requireNotNull(html).contains("HTML signature"))
+        val (forwardPlain, forwardHtml) = codec.quoteBodies(source, stripSignature = false)
+        assertTrue(forwardPlain.contains("Plain signature"))
+        assertTrue(requireNotNull(forwardHtml).contains("HTML signature"))
+    }
+
+    @Test fun `independent mixed inline bodies require the editor`() {
+        val error = assertThrows(MailBackendException::class.java) {
+            codec.quoteBodies(quoteFixture("mixed"), stripSignature = false)
+        }
+        assertEquals("multipart_quote_requires_editor", error.code)
+    }
+
+    private fun quoteFixture(type: String) = full(listOf(
+        "MIME-Version: 1.0", "Content-Type: multipart/$type; boundary=q", "",
+        "--q", "Content-Type: text/plain; charset=utf-8", "", "Plain body", "-- ", "Plain signature",
+        "--q", "Content-Type: text/html; charset=utf-8", "", "HTML body<br>-- <br>HTML signature",
+        "--q--", "",
+    ).joinToString("\r\n").toByteArray())
+
+    @Test fun `reply all and forward derive distinct thread chains recipients and attachments`() {
+        val owner = account.copy(messageFormat = app.smallthings.email.core.android.account.MessageFormat.TEXT)
+        val original = full(fixture()).apply {
+            uid = "synthetic-uid"
+            setHeader("References", "<older@example.org>")
+            setHeader("Cc", "another@example.org")
+        }
+        fun draft(mode: MailComposeMode): MimeMessage {
+            val mutation = MailMutation.CreateFromMessage(MailKey(account.id.toString(), 1, 2), "v", mode, "hello")
+            return full(build { codec.buildFromMessage(owner, mutation, original, codec.configurationVersion(owner)) })
+        }
+        val reply = draft(MailComposeMode.REPLY_ALL)
+        assertEquals("Re: Subject", reply.subject)
+        assertEquals("<one@example.org>", reply.getHeader("In-Reply-To").single())
+        assertTrue(reply.references.joinToString("").contains("<older@example.org>"))
+        assertEquals(listOf("another@example.org"), codec.readDraft(account, reply).cc.map { it.email })
+        assertEquals(listOf("audit@example.org"), codec.readDraft(account, reply).bcc.map { it.email })
+        assertTrue(codec.attachments(reply).isEmpty())
+        assertTrue(codec.readDraft(account, draft(MailComposeMode.REPLY)).cc.isEmpty())
+        val forward = draft(MailComposeMode.FORWARD)
+        assertEquals("Fwd: Subject", forward.subject)
+        assertEquals("<one@example.org>", forward.references.joinToString("").trim())
+        assertTrue(codec.readDraft(account, forward).to.isEmpty())
+        assertEquals("data.bin", codec.attachments(forward).single().name)
     }
 
     @Test fun `fingerprint ignores generated fields but binds envelope body and attachments`() {
@@ -106,6 +168,91 @@ class MailMimeCodecTest : RobolectricTest() {
         assertEquals(1, Regex("Signature marker").findAll(preview.body).count())
         assertTrue(preview.body.startsWith("Hello world"))
         assertTrue(codec.parse(sent).getHeader(LegacyMail.IDENTITY_HEADER).isEmpty())
+    }
+
+    @Test fun `binary attachment pages retain full digest and exact byte offsets`() {
+        val message = full(fixture())
+        val first = codec.attachmentBytes(message, index = 0, offset = 0, limit = 2)
+        val last = codec.attachmentBytes(message, index = 0, offset = 2, limit = 2)
+        assertArrayEquals("ab".toByteArray(), first.bytes)
+        assertArrayEquals("c".toByteArray(), last.bytes)
+        assertEquals(2, first.nextOffset)
+        assertNull(last.nextOffset)
+        assertEquals(sha256("abc"), first.attachment.sha256)
+        assertEquals(first.attachment, last.attachment)
+        val eof = codec.attachmentBytes(message, index = 0, offset = 3, limit = 2)
+        assertArrayEquals(byteArrayOf(), eof.bytes)
+        assertNull(eof.nextOffset)
+        assertEquals("invalid_attachment_offset", assertThrows(MailBackendException::class.java) {
+            codec.attachmentBytes(message, index = 0, offset = 4, limit = 2)
+        }.code)
+    }
+
+    @Test fun `cached disk attachment decodes once across pages and invalidates on source replacement`() {
+        val original = ByteArray(9000) { it.toByte() }
+        val replacement = ByteArray(original.size) { (it + 1).toByte() }
+        val file = Files.createTempFile("mcp-synthetic-attachment", ".bin")
+        val staged = Files.createTempFile("mcp-synthetic-replacement", ".bin")
+        try {
+            Files.write(file, Base64.getEncoder().encode(original))
+            val message = full(fixture())
+            val part = (message.body as Multipart).getBodyPart(1)
+            var streamOpens = 0
+            part.body = object : FileBackedBody(file.toFile(), "base64") {
+                override fun getInputStream(): java.io.InputStream {
+                    streamOpens++
+                    return super.getInputStream()
+                }
+            }
+            val locator = AttachmentSnapshotLocator(MailKey("owner", 1, 2), "a".repeat(64), 0)
+            val first = codec.attachmentBytes(message, 0, 0, 4096, locator)
+            val second = codec.attachmentBytes(message, 0, 4096, 4096, locator)
+            val last = codec.attachmentBytes(message, 0, 8192, 4096, locator)
+            assertArrayEquals(original, first.bytes + second.bytes + last.bytes)
+            assertEquals(first.attachment.sha256, last.attachment.sha256)
+            assertEquals(1, streamOpens)
+
+            // Native storage replaces the numeric part file atomically. The size and message version can stay the same.
+            Files.write(staged, Base64.getEncoder().encode(replacement))
+            Files.move(staged, file, StandardCopyOption.REPLACE_EXISTING)
+            val reread = codec.attachmentBytes(message, 0, 0, 4096, locator)
+            assertEquals(2, streamOpens)
+            assertNotEquals(first.attachment.sha256, reread.attachment.sha256)
+            assertArrayEquals(replacement.copyOfRange(0, 4096), reread.bytes)
+
+            Files.delete(file)
+            assertEquals("attachment_not_downloaded", assertThrows(MailBackendException::class.java) {
+                codec.attachmentBytes(message, 0, 4096, 4096, locator)
+            }.code)
+            assertEquals(2, streamOpens)
+        } finally {
+            Files.deleteIfExists(staged)
+            Files.deleteIfExists(file)
+        }
+    }
+
+    @Test fun `add and remove attachments preserve native draft authoring and unrelated files`() {
+        val original = full(build { codec.buildDraft(account, command("Draft & body", MailBodyFormat.HTML), null) })
+        val authoring = codec.readDraft(account, original)
+        val first = codec.editDraftAttachment(account, original,
+            MailAttachmentEdit.Add("Synthetic 📎.bin", "application/octet-stream", byteArrayOf(0, 1, -1)))
+        val second = codec.editDraftAttachment(account, full(first.payload),
+            MailAttachmentEdit.Add("Keep.bin", "application/octet-stream", byteArrayOf(23)))
+        val both = full(second.payload)
+        val content = codec.readDraft(account, both)
+        assertEquals(authoring.body, content.body)
+        assertEquals(authoring.format, content.format)
+        assertEquals(authoring.to, content.to)
+        assertEquals(authoring.bcc, content.bcc)
+        assertEquals(authoring.identityIndex, content.identityIndex)
+        assertEquals(listOf("Synthetic 📎.bin", "Keep.bin"), content.attachments.map { it.name })
+        assertArrayEquals(byteArrayOf(0, 1, -1), codec.attachmentBytes(both, 0, 0, 3).bytes)
+        val removed = codec.editDraftAttachment(account, both, MailAttachmentEdit.Remove(0))
+        assertEquals(first.changedAttachment, removed.changedAttachment)
+        val updated = full(removed.payload)
+        assertEquals(authoring.body, codec.readDraft(account, updated).body)
+        assertEquals(listOf("Keep.bin"), codec.attachments(updated).map { it.name })
+        assertEquals(listOf("Keep.bin"), codec.preview(build { codec.buildSendDraft(account, updated) }).attachments.map { it.name })
     }
 
     @Test fun `attachment content survives draft editing and final send`() {

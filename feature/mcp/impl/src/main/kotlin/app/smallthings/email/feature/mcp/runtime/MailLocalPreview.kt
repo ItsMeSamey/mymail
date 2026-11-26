@@ -1,7 +1,9 @@
 package app.smallthings.email.feature.mcp.runtime
 
 import app.smallthings.email.feature.mcp.backend.MailAddress
+import app.smallthings.email.feature.mcp.backend.MailAttachmentEdit
 import app.smallthings.email.feature.mcp.backend.MailBackendException
+import app.smallthings.email.feature.mcp.backend.MailKey
 import app.smallthings.email.feature.mcp.backend.MailMutation
 import app.smallthings.email.feature.mcp.backend.PreparedMailOperation
 import app.smallthings.email.feature.mcp.policy.Capability
@@ -17,12 +19,19 @@ internal class MailPreviewLabels(
     folders: Map<Long, String> = emptyMap(),
     val targetSubject: String? = null,
     val targetReadFingerprint: String? = null,
+    val attachmentName: String? = null,
 ) {
     val accounts = accounts.toMap()
     private val folders = folders.toMap()
     fun account(id: String): String = accounts[id] ?: throw MailBackendException("account_not_found")
     fun folder(id: Long): String = folders[id] ?: throw MailBackendException("folder_not_found")
     override fun toString(): String = "MailPreviewLabels(<private local metadata>)"
+}
+
+internal fun MailCommand.targetKey(): MailKey? = when (this) {
+    is MailCommand.Read -> key
+    is MailCommand.ReadAttachment -> key
+    else -> null
 }
 
 /** Local-only approval content. It is never returned by operations.status or any MCP tool. */
@@ -34,16 +43,16 @@ internal object MailLocalPreview {
         targetResult: Map<String, Any?>? = null,
     ): String {
         requireRead(command, allowedAccountIds)
-        if (command is MailCommand.Read) {
+        if (command.targetKey() != null) {
             if (targetReadRevision?.matches(Regex("[0-9a-f]{64}")) != true || targetResult == null) invalid()
         } else if (targetReadRevision != null || targetResult != null) invalid()
         // List/search approval authorizes this bounded query over current authorized accounts.
         // A targeted read authorizes the exact account/message snapshot instead.
         val value = McpJson.encode(mapOf(
-            "domain" to if (command is MailCommand.Read) "email-mcp-target-read-v2" else "email-mcp-read-v1",
+            "domain" to if (command.targetKey() != null) "email-mcp-target-read-v2" else "email-mcp-read-v1",
             "command" to command.canonicalCommand,
             "account_ids" to allowedAccountIds.sorted(),
-        ) + if (command is MailCommand.Read) mapOf(
+        ) + if (command.targetKey() != null) mapOf(
             "target_revision" to targetReadRevision, "target_result" to targetResult,
         ) else emptyMap(),
             canonical = true)
@@ -67,7 +76,7 @@ internal object MailLocalPreview {
         if (command !is MailCommand.Mutate) {
             if (prepared != null) invalid()
             requireRead(command, allowedAccountIds)
-            val fingerprint = if (command is MailCommand.Read) {
+            val fingerprint = if (command.targetKey() != null) {
                 labels.targetReadFingerprint?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: invalid()
             } else readFingerprint(command, allowedAccountIds)
             return McpLocalPreview(
@@ -96,6 +105,11 @@ internal object MailLocalPreview {
                 add(destinationFolder)
             }
             val mutation = command.mutation
+            if (mutation is MailMutation.EditDraftAttachment) {
+                val changed = summary.changedAttachment ?: invalid()
+                val action = if (mutation.edit is MailAttachmentEdit.Add) "Add attachment: " else "Remove attachment: "
+                add(action + (changed.name ?: changed.contentType))
+            }
             if (mutation is MailMutation.SetFlag) {
                 add(when (mutation.flag) {
                     app.smallthings.email.feature.mcp.backend.MailFlag.READ ->
@@ -108,10 +122,13 @@ internal object MailLocalPreview {
         return McpLocalPreview(
             fingerprint = snapshot.fingerprint,
             kind = when (val mutation = command.mutation) {
+                is MailMutation.CreateFromMessage -> McpUiOperationKind.CREATE_DRAFT
                 is MailMutation.SaveDraft -> if (mutation.existing == null) McpUiOperationKind.CREATE_DRAFT else McpUiOperationKind.UPDATE_DRAFT
                 is MailMutation.SendDraft -> McpUiOperationKind.SEND
+                is MailMutation.EditDraftAttachment -> McpUiOperationKind.UPDATE_DRAFT
                 is MailMutation.SetFlag -> McpUiOperationKind.EDIT_MESSAGES
-                is MailMutation.Move -> McpUiOperationKind.MOVE
+                is MailMutation.Move, is MailMutation.Spam -> McpUiOperationKind.MOVE
+                is MailMutation.Copy, is MailMutation.ControllerRequest -> McpUiOperationKind.EDIT_MESSAGES
                 is MailMutation.Archive -> McpUiOperationKind.ARCHIVE
                 is MailMutation.Trash -> McpUiOperationKind.TRASH
                 is MailMutation.PermanentDelete -> McpUiOperationKind.PERMANENT_DELETE
@@ -158,6 +175,11 @@ internal object MailLocalPreview {
                 add((if (command.draft) "Read draft in " else "Read message in ") + labels.folder(command.key.folderId))
                 add("Up to " + command.limit + " characters")
                 add("Attachment details")
+            }
+            is MailCommand.ReadAttachment -> {
+                add("Read attachment in " + labels.folder(command.key.folderId))
+                add(labels.attachmentName ?: invalid())
+                add("Up to " + command.limit + " bytes from byte offset " + command.offset)
             }
             is MailCommand.Application, is MailCommand.Mutate -> invalid()
         }

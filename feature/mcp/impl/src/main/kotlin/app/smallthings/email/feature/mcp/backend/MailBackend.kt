@@ -26,6 +26,52 @@ data class MailSummary(
 )
 data class MailPage(val messages: List<MailSummary>, val nextBeforeId: Long?)
 data class MailAttachment(val name: String?, val contentType: String, val size: Long?, val sha256: String? = null)
+class MailAttachmentPage(
+    val key: MailKey,
+    val version: String,
+    val index: Int,
+    val attachment: MailAttachment,
+    val offset: Int,
+    val nextOffset: Int?,
+    bytes: ByteArray,
+    val subject: String,
+    val readRevision: String?,
+) {
+    private val bytes = bytes.copyOf()
+    fun bytesCopy(): ByteArray = bytes.copyOf()
+}
+
+object MailAttachmentLimits {
+    const val MAX_INDEX = 1023
+    const val MAX_CHUNK_BYTES = 4096
+    const val MAX_BASE64_CHARS = 5464
+    const val MAX_READ_BYTES = 8 * 1024 * 1024
+    const val MAX_NAME_BYTES = 255
+    const val MAX_CONTENT_TYPE_BYTES = 127
+
+    private val mimeType = Regex("[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
+
+    private val hiddenAttachmentTypes = setOf("application/pgp-signature", "text/rfc822-headers")
+
+    fun validContentType(value: String): Boolean =
+        value.length <= MAX_CONTENT_TYPE_BYTES && mimeType.matches(value) &&
+            !value.startsWith("multipart/") && !value.startsWith("message/") && value !in hiddenAttachmentTypes
+
+    fun validName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." &&
+            value.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES &&
+            value.none { it == '/' || it == '\\' || it.isISOControl() }
+}
+
+sealed interface MailAttachmentEdit {
+    class Add(val name: String, val contentType: String, bytes: ByteArray) : MailAttachmentEdit {
+        private val bytes = bytes.copyOf()
+        fun bytesCopy(): ByteArray = bytes.copyOf()
+    }
+
+    class Remove(val index: Int) : MailAttachmentEdit
+}
+
 data class MailContent(
     val message: MailSummary,
     val cc: List<MailAddress>,
@@ -58,6 +104,7 @@ data class MailDraftContent(
 )
 enum class MailBodyFormat { PLAIN, HTML }
 enum class MailBodyMode { REPLACE, APPEND }
+enum class MailComposeMode { REPLY, REPLY_ALL, FORWARD }
 enum class MailFlag { READ, STARRED }
 
 /** Content-bearing commands deliberately do not generate a data-class toString(). */
@@ -69,9 +116,27 @@ sealed class MailMutation {
     class Move(val key: MailKey, val destinationFolderId: Long) : MailMutation() {
         override val accountId = key.accountId
     }
+    class Copy(val key: MailKey, val destinationFolderId: Long) : MailMutation() {
+        override val accountId = key.accountId
+    }
+    class Spam(val key: MailKey) : MailMutation() { override val accountId = key.accountId }
+    sealed class ControllerRequest : MailMutation()
+    class RefreshFolders(override val accountId: String) : ControllerRequest()
+    class SyncFolder(override val accountId: String, val folderId: Long) : ControllerRequest()
+    class SearchRemote(
+        override val accountId: String,
+        val folderId: Long,
+        val query: String,
+    ) : ControllerRequest()
     class Archive(val key: MailKey) : MailMutation() { override val accountId = key.accountId }
     class Trash(val key: MailKey) : MailMutation() { override val accountId = key.accountId }
     class PermanentDelete(val key: MailKey) : MailMutation() { override val accountId = key.accountId }
+    class CreateFromMessage(
+        val key: MailKey,
+        val expectedVersion: String,
+        val mode: MailComposeMode,
+        val body: String,
+    ) : MailMutation() { override val accountId = key.accountId }
     class SaveDraft(
         override val accountId: String,
         val existing: MailKey?,
@@ -88,6 +153,13 @@ sealed class MailMutation {
         val to = to.toList()
         val cc = cc.toList()
         val bcc = bcc.toList()
+    }
+    class EditDraftAttachment(
+        val key: MailKey,
+        val expectedVersion: String,
+        val edit: MailAttachmentEdit,
+    ) : MailMutation() {
+        override val accountId = key.accountId
     }
     class SendDraft(val key: MailKey, val expectedVersion: String) : MailMutation() {
         override val accountId = key.accountId
@@ -107,6 +179,7 @@ data class MailOperationSummary(
     val bcc: List<MailAddress> = emptyList(),
     val body: String? = null,
     val attachments: List<MailAttachment> = emptyList(),
+    val changedAttachment: MailAttachment? = null,
 )
 
 /** Opaque, process-local preparation. Approval is not represented by this object. */
@@ -118,6 +191,7 @@ class PreparedMailOperation internal constructor(
     internal val sourceDigest: String?,
     internal val accountVersion: String,
     payload: ByteArray?,
+    internal val targetVersion: String? = null,
 ) {
     private val payload = payload?.copyOf()
     internal fun payloadCopy(): ByteArray? = payload?.copyOf()
@@ -140,12 +214,15 @@ interface MailBackend {
     suspend fun search(access: MailAccess, accountId: String, query: MailQuery): MailPage
     suspend fun read(access: MailAccess, key: MailKey, offset: Int = 0, limit: Int = 2048): MailContent
     suspend fun readDraft(access: MailAccess, key: MailKey, offset: Int = 0, limit: Int = 2048): MailDraftContent
+    suspend fun readAttachment(
+        access: MailAccess, key: MailKey, version: String, index: Int, offset: Int, limit: Int,
+    ): MailAttachmentPage = throw MailBackendException("attachment_unavailable")
     suspend fun prepare(access: MailAccess, mutation: MailMutation): PreparedMailOperation
     /** Caller must revalidate its live connection policy and one-time approval at this commit boundary. */
     suspend fun execute(access: MailAccess, prepared: PreparedMailOperation, commitGate: MailCommitGate): MailMutationReceipt
 }
 
-/** Synchronous policy check and admission around the actual local write; never around an async enqueue. */
+/** Synchronous admission around the local write or submission of a controller request. */
 fun interface MailCommitGate {
     fun commit(fingerprint: String, write: () -> MailMutationReceipt): MailMutationReceipt
 }

@@ -73,7 +73,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
     private val settingsSearchMenu = object : MenuProvider {
         override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
             menu.add(Menu.NONE, R.id.search, Menu.NONE, R.string.search_action)
-                .setIcon(R.drawable.ic_search)
+                .setIcon(Icons.Outlined.Search)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         }
 

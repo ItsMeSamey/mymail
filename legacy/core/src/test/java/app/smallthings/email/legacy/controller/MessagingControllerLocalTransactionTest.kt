@@ -153,13 +153,13 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         for (change in listOf("star", "delete", "move")) {
             val message = mail("Synthetic swipe target").apply { setHeader("Content-Type", "text/html; charset=utf-8") }
             store.saveRemoteMessage(sourceFolder, change, saveData.createSaveMessageData(message, MessageDownloadState.FULL, change))
-            val advisory = requireNotNull(folder.getSmallCachedHtmlForReader(change))
+            val advisory = kotlin.requireNotNull(folder.getSmallCachedHtmlForReader(change))
             assertNotNull(advisory.body)
             assertFalse(advisory.isSet(Flag.SEEN))
             assertFalse(advisory.isSet(Flag.FLAGGED))
             when (change) {
                 "star" -> store.setFlag(listOf(advisory.databaseId), Flag.FLAGGED, true)
-                "delete" -> requireNotNull(folder.getMessage(change)).delete()
+                "delete" -> kotlin.requireNotNull(folder.getMessage(change)).delete()
                 "move" -> store.moveMessage(advisory.databaseId, destination)
             }
 
