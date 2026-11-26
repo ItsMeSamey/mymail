@@ -1,5 +1,19 @@
 # Current verification increment
 
+## C165 cloud reader and launcher candidate
+
+Email producer `6f09862` with shared UI `31d5ecc1` fixes the demonstrated authored
+newsletter root-class loss and adds the redesigned folded-envelope launcher mark.
+It retains C164's compact reader, shared grain, text gutters and bounded loading.
+The optimized unsigned APK is 8,032,326 bytes; delivery and matching isolated QA
+packages passed cloud static qualification. Original failed host lanes and their
+scoped recoveries remain recorded. [C165 qualification](c165-reader/README.md)
+
+This is an uninstalled candidate. The last verified CM source remains `5337d0e`.
+Physical rendering, open/swipe latency and OEM launcher behavior remain unqualified.
+Prior CM upload denial and unavailable cloud Git authentication still block delivery
+and publication; no alternate transfer or credential access was attempted.
+
 ## Installed C162 reader, settings and MCP follow-up
 
 Email `5337d0e` with shared UI `342a6913` was published on main, installed on CM and independently read back. It defers split-reader warmup and the attachment summary, and adds revision-bound folder settings and MCP navigation. The preserving update matched the existing certificate, app identity, data containers and permission state. [Exact artifact, scoped checks and delivery evidence](c162-reader-settings-mcp/README.md)
