@@ -3,6 +3,7 @@ package app.smallthings.email.visual
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
@@ -60,7 +61,13 @@ class ReaderContentCaptureTest {
         check(id in ReaderContentVisualFixtures.ids)
         val recovery = id == ReaderContentVisualFixtures.attachmentRecoveryId
         val largeText = args.getString("visualReaderLargeText") == "true"
-        if (largeText) check(IsolatedVisualDisplay.isActive() && !recovery)
+        val systemScale = Resources.getSystem().configuration.fontScale
+        if (largeText) {
+            check(IsolatedVisualDisplay.isActive() && !recovery)
+            check(systemScale != 2f) {
+                "The reader font-scale regression needs an existing system scale distinct from its 2.0 Activity override."
+            }
+        }
         val appScale = instrumentation.targetContext.applicationContext.resources.configuration.fontScale
         val theme = if (recovery) {
             check(IsolatedVisualDisplay.isActive())
@@ -183,6 +190,7 @@ class ReaderContentCaptureTest {
                     instrumentation.sendStatus(0, Bundle().apply {
                         putString("readerLargeTextWitness", checkNotNull(largeTextWitness)
                             .put("capture", png.name)
+                            .put("systemFontScale", systemScale.toDouble())
                             .put("leftInkGutterPx", gutters.first)
                             .put("rightInkGutterPx", gutters.second).toString())
                     })
@@ -228,6 +236,7 @@ class ReaderContentCaptureTest {
         if (largeText) {
             val context = instrumentation.targetContext
             check(context.applicationContext.resources.configuration.fontScale == appScale)
+            check(Resources.getSystem().configuration.fontScale == systemScale)
             VisualFixtureAdapter.assertEmptyFixture(context)
         }
     }
@@ -250,7 +259,7 @@ class ReaderContentCaptureTest {
             .put("fontScale", body.resources.configuration.fontScale.toDouble())
             .put("textZoom", body.settings.textZoom)
             .put("horizontalOverflow", false)
-            .put("headerStarReachable", true)
+            .put("headerStarVisibleAndListenerInvoked", true)
             .put("bodyWidthPx", body.width)
     }
 
@@ -260,7 +269,7 @@ class ReaderContentCaptureTest {
     ): Rect {
         val body = fixture.view.findViewById<MessageWebView>(R.id.message_content)
         val bounds = Rect()
-        check(body.getLocalVisibleRect(bounds) && bounds.width() == body.width)
+        check(body.getLocalVisibleRect(bounds) && bounds.width() == body.width && bounds.top == 0)
         val location = IntArray(2).also(body::getLocationInWindow)
         val decor = IntArray(2).also(activity.window.decorView::getLocationInWindow)
         bounds.offset(location[0] - decor[0], location[1] - decor[1])
