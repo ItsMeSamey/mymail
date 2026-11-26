@@ -14,6 +14,7 @@ import androidx.fragment.app.FragmentManager
 import androidx.loader.app.LoaderManager
 import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCallbacks
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
+import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
@@ -29,29 +30,33 @@ class MessageLoaderHelperFactory(
 ) {
     private val readerPreparation = Dispatchers.IO.limitedParallelism(1)
 
-    internal fun openSelectedReaderHtml(message: LocalMessage, generation: Long): SelectedReaderHtmlSource? {
-        val accountId = message.accountId ?: return null
-        if (!canPrepareSelectedReaderHtml(accountId, generation)) return null
-        return SelectedReaderHtmlSource.open(message, generation)
-    }
-
     internal suspend fun prepareSelectedReaderHtml(
         reference: MessageReference,
         generation: Long,
         preparation: SelectedReaderPreparation,
         trace: ReaderOpenQaTrace.Trace?,
     ) = withContext(readerPreparation) {
-        val source = preparation.take() ?: return@withContext
+        val candidate = preparation.take() ?: return@withContext
+        fun isEligible() = preparation.isCurrent && canPrepareSelectedReaderHtml(reference.accountId, generation)
+        if (!isEligible()) return@withContext
+        currentCoroutineContext().ensureActive()
+        trace?.mark("optional-source-start")
+        val source = try {
+            candidate.open()?.also { trace?.mark("optional-source-opened") }
+        } finally {
+            trace?.mark("optional-source-complete")
+        } ?: return@withContext
         trace?.mark("optional-extract-start")
         try {
-            fun isEligible() = preparation.isCurrent && canPrepareSelectedReaderHtml(reference.accountId, generation)
             val html = source.use {
+                currentCoroutineContext().ensureActive()
                 if (!isEligible()) return@withContext
                 it.readHtml()
             } ?: return@withContext
+            currentCoroutineContext().ensureActive()
             if (!isEligible()) return@withContext
             val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
-            if (isEligible()) extractor.prepareSelectedReaderHtml(html, source.owner) { preparation.isCurrent }
+            if (isEligible()) extractor.prepareSelectedReaderHtml(html, candidate.owner) { preparation.isCurrent }
         } finally {
             trace?.mark("optional-extract-end")
         }
@@ -118,5 +123,30 @@ class MessageLoaderHelperFactory(
             messageViewInfoExtractor,
             accountManager,
         )
+    }
+
+    internal companion object {
+        fun createSelectedReaderRead(
+            generation: Long,
+            preparation: SelectedReaderPreparation,
+            trace: ReaderOpenQaTrace.Trace?,
+            factory: () -> MessageLoaderHelperFactory,
+            load: () -> LocalMessage,
+        ): InitialRead = InitialRead(generation, trace) {
+            trace?.mark("local-read-start")
+            val message = load()
+            trace?.mark("local-read-complete")
+            if (preparation.isCurrent) {
+                try {
+                    val accountId = message.accountId
+                    if (accountId != null && factory().canPrepareSelectedReaderHtml(accountId, generation)) {
+                        SelectedReaderHtmlSource.capture(message, generation)?.let(preparation::offer)
+                    }
+                } catch (_: Exception) {
+                    // Optional source metadata must preserve the successful local read.
+                }
+            }
+            message
+        }
     }
 }

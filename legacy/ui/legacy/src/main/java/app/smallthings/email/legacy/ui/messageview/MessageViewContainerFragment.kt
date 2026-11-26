@@ -71,23 +71,10 @@ class MessageViewContainerFragment : Fragment() {
         val trace = ReaderOpenQaTrace.takeSelection()
         tracedSelection = trace?.let { reference to it }
         val generation = ReaderHtmlCache.shared.currentGeneration()
-        val read = InitialRead(generation, trace) {
-            trace?.mark("local-read-start")
-            val message = MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
-            trace?.mark("local-read-complete")
-            if (preparation.isCurrent) {
-                trace?.mark("optional-source-start")
-                try {
-                    loaderFactory.openSelectedReaderHtml(message, generation)?.let {
-                        trace?.mark("optional-source-opened")
-                        preparation.offer(it)
-                    }
-                } catch (_: Exception) {
-                    // Optional source acquisition must preserve the successful local read.
-                }
-                trace?.mark("optional-source-complete")
-            }
-            message
+        val read = MessageLoaderHelperFactory.createSelectedReaderRead(
+            generation, preparation, trace, factory = { loaderFactory },
+        ) {
+            MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
         }
         initialRead = reference to read
         selectedPreparationJob = lifecycleScope.launch(Dispatchers.IO) {
