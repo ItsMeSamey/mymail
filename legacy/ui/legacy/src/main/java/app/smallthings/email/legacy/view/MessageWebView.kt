@@ -68,7 +68,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
 
             loadWithOverviewMode = config.autoFitWidth
 
-            disableDisplayZoomControls()
+            displayZoomControls = !supportsMultiTouch
 
             javaScriptEnabled = false
             loadsImagesAutomatically = true
@@ -98,12 +98,10 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         }
     }
 
-    private fun disableDisplayZoomControls() {
+    private val supportsMultiTouch by lazy(LazyThreadSafetyMode.NONE) {
         val packageManager = context.packageManager
-        val supportsMultiTouch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN_MULTITOUCH) ||
+        packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN_MULTITOUCH) ||
             packageManager.hasSystemFeature(PackageManager.FEATURE_FAKETOUCH_MULTITOUCH_DISTINCT)
-
-        settings.displayZoomControls = !supportsMultiTouch
     }
 
     fun displayHtmlContentWithInlineAttachments(
