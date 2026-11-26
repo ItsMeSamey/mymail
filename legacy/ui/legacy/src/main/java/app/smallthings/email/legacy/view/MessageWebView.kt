@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.view
 import android.content.Context
 import android.graphics.Color
 import android.content.pm.PackageManager
-import android.content.res.Resources
 import android.util.AttributeSet
 import android.webkit.WebView
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
@@ -79,7 +78,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             textZoom = config.textZoom
 
             // Values range from smaller than default (1.0) to double size: 0.85, 1.0, 1.15, 1.3, 1.5, 1.8, 2.0
-            val fontScale = Resources.getSystem().configuration.fontScale
+            val fontScale = resources.configuration.fontScale
             settings.textZoom = (settings.textZoom * fontScale).roundToInt()
         }
 

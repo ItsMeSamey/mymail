@@ -7,6 +7,7 @@ import app.smallthings.email.compat.legacy.di.DI
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.controller.ControllerExtension
 import app.smallthings.email.legacy.crypto.EncryptionExtractor
+import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody
 import app.smallthings.email.legacy.notification.NotificationActionCreator
 import app.smallthings.email.legacy.notification.NotificationResourceProvider
 import app.smallthings.email.legacy.notification.NotificationStrategy
@@ -34,6 +35,7 @@ import app.smallthings.email.legacy.core.FakeAccountDefaultsProvider
 import app.smallthings.email.legacy.core.mailstore.folder.FakeLocalMessageUidPrefixProvider
 import app.smallthings.email.legacy.core.mailstore.folder.FakeOutboxFolderManager
 import app.smallthings.email.legacy.logging.Log
+import kotlinx.coroutines.flow.flowOf
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.mockito.kotlin.doReturn
@@ -54,7 +56,10 @@ class TestApp : Application() {
         )
 
         LegacyMail.init()
-        Core.init(this)
+        // Each test owns its Koin lifetime. Initialize local mail storage and components here
+        // without starting the process-lifetime notification restore job.
+        BinaryTempFileBody.setTempDirectory(cacheDir)
+        Core.setServicesEnabled(this)
     }
 
     companion object {
@@ -80,7 +85,11 @@ val testModule = module {
     single<AccountDefaultsProvider> { FakeAccountDefaultsProvider() }
     single { mock<WorkManager>() }
     single<OutboxFolderManager> { FakeOutboxFolderManager() }
-    single<LegacyAccountManager> { mock() }
+    single<LegacyAccountManager> {
+        mock {
+            whenever(it.observeAll()).doReturn(flowOf(emptyList()))
+        }
+    }
     single<AvatarImageRepository> { mock() }
     single<NotificationIconResourceProvider> { TestNotificationIconResourceProvider() }
     single<PlatformConfigProvider> { FakePlatformConfigProvider() }
