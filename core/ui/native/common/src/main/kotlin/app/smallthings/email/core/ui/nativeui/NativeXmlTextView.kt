@@ -59,6 +59,7 @@ open class NativeXmlTextView private constructor(
         isEnabled = source.isEnabled
         isDuplicateParentStateEnabled = source.isDuplicateParentStateEnabled
         importantForAccessibility = source.importantForAccessibility
+        accessibilityLiveRegion = source.accessibilityLiveRegion
         contentDescription = source.contentDescription
         labelFor = source.labelFor
         tooltipText = source.tooltipText

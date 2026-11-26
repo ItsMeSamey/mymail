@@ -41,6 +41,25 @@ class NativeXmlTextViewTest {
     )
 
     @Test
+    fun preservesXmlLiveRegionsWhenStatusTextChanges() {
+        assertEquals(View.ACCESSIBILITY_LIVE_REGION_NONE, NativeXmlTextView(context()).accessibilityLiveRegion)
+        for ((value, expected) in listOf(
+            "polite" to View.ACCESSIBILITY_LIVE_REGION_POLITE,
+            "assertive" to View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE,
+        )) {
+            val attrs = Robolectric.buildAttributeSet()
+                .addAttribute(android.R.attr.accessibilityLiveRegion, value)
+                .build()
+            assertEquals(expected, TextView(context(), attrs).accessibilityLiveRegion)
+            val status = NativeXmlTextView(context(), attrs)
+            assertEquals(expected, status.accessibilityLiveRegion)
+            status.text = "Connection error"
+            status.bindNativeTextRole(NativeTextRole.CONTENT)
+            assertEquals(expected, status.accessibilityLiveRegion)
+        }
+    }
+
+    @Test
     fun drawsReaderTextWithAbsentAndExplicitlyNonfadingScrollbars() {
         val attrs = Robolectric.buildAttributeSet()
             .addAttribute(android.R.attr.scrollbars, "vertical")
