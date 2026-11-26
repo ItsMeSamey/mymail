@@ -12,23 +12,32 @@ import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
+import java.lang.ref.WeakReference
 import java.util.concurrent.ForkJoinPool
 
-private var providerStartupRequested = false
-private var providerReady = false
-private var pendingReady: (() -> Unit)? = null
+private val providerStartup = ReaderProviderStartup()
 
-/** Prepare the provider at inbox idle, or on reader attachment for a direct open. No WebView or page is retained. */
+/** Prepare the provider at inbox idle, or on reader attachment for a direct open. */
 @MainThread
 fun prepareWebViewProvider(context: Context, onReady: (() -> Unit)? = null) {
-    if (providerReady) {
-        ReaderOpenQaTrace.markContext("provider-already-ready")
-        onReady?.invoke()
-        return
-    }
-    if (onReady != null) pendingReady = onReady
-    if (providerStartupRequested) return
-    providerStartupRequested = true
+    requestProvider(context, onReady?.let { ready -> { success -> if (success) ready() } })
+}
+
+/** The listener must use the owner argument rather than capture the activity. Cancel on main. */
+@MainThread
+fun <T : Any> observeReaderWebViewProvider(
+    context: Context,
+    owner: T,
+    onComplete: (T, Boolean) -> Unit,
+): () -> Unit = requestProvider(context, weakProviderListener(WeakReference(owner), onComplete))
+
+private fun requestProvider(context: Context, callback: ((Boolean) -> Unit)?): () -> Unit {
+    if (providerStartup.ready) ReaderOpenQaTrace.markContext("provider-already-ready")
+    val application = context.applicationContext
+    return providerStartup.request(callback) { finish -> startProvider(application, finish) }
+}
+
+private fun startProvider(context: Context, finish: (Boolean) -> Unit) {
     val trace = ReaderOpenQaTrace.contextTrace()
     trace?.mark("provider-start")
     val config = WebViewStartUpConfig.Builder(ForkJoinPool.commonPool())
@@ -40,19 +49,15 @@ fun prepareWebViewProvider(context: Context, onReady: (() -> Unit)? = null) {
         object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
             override fun onResult(result: WebViewStartUpResult) {
                 Handler(Looper.getMainLooper()).post {
-                    providerReady = true
                     trace?.mark("provider-ready")
-                    val callback = pendingReady
-                    pendingReady = null
-                    callback?.invoke()
+                    finish(true)
                 }
             }
 
             override fun onError(error: WebViewStartupException) {
                 Handler(Looper.getMainLooper()).post {
-                    providerStartupRequested = false
                     trace?.mark("provider-error")
-                    pendingReady = null
+                    finish(false)
                 }
             }
         },
