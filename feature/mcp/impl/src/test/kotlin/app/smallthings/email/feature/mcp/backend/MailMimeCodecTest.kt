@@ -83,6 +83,27 @@ class MailMimeCodecTest : RobolectricTest() {
         Log.logger = TestLogger()
     }
 
+    @Test fun `HTML replies with cached CID resources require editor even when quote initially hidden`() {
+        val source = full(listOf(
+            "From: sender@example.org", "To: recipient@example.org", "Subject: Diagram",
+            "MIME-Version: 1.0", "Content-Type: multipart/related; boundary=resource", "",
+            "--resource", "Content-Type: text/html; charset=utf-8", "", """<img src="cid:figure@example.org">""",
+            "--resource", "Content-Type: image/png", "Content-ID: <figure@example.org>",
+            "Content-Disposition: inline", "Content-Transfer-Encoding: base64", "", "YWJj", "--resource--", "",
+        ).joinToString("\r\n").toByteArray()).apply { uid = "synthetic-source" }
+        beforeBuilder = { error("must reject before creating a lossy draft") }
+        for (mode in listOf(MailComposeMode.REPLY, MailComposeMode.REPLY_ALL)) {
+            for (shown in listOf(true, false)) {
+                val owner = account.copy(messageFormat = app.smallthings.email.core.android.account.MessageFormat.HTML, isDefaultQuotedTextShown = shown)
+                val command = MailMutation.CreateFromMessage(MailKey(owner.id.toString(), 1, 2), "v", mode, "reply")
+                val error = assertThrows(MailBackendException::class.java) {
+                    build { codec.buildFromMessage(owner, command, source, codec.configurationVersion(owner)) }
+                }
+                assertEquals("inline_quote_requires_editor", error.code)
+            }
+        }
+    }
+
     @Test fun `quote strips both alternatives and keeps both source signatures for forwarding`() {
         val source = quoteFixture("alternative")
         val (plain, html) = codec.quoteBodies(source, stripSignature = true)

@@ -147,7 +147,7 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun threadedCreationRechecksSourceUidBeforeSavingOrEnteringTheGate() = runBlocking {
+    fun threadedCreationRechecksSourceUidBeforeSavingOrEnteringTheGate(): Unit = runBlocking {
         val version = subject.read(access, key).version
         val mutation = MailMutation.CreateFromMessage(key, version, MailComposeMode.REPLY, "answer")
         whenever(codec.buildFromMessage(any(), any(), any(), any())).thenReturn(finalBytes)
@@ -498,7 +498,7 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun attachmentEditUpdatesTheOriginalDraftDatabaseId() = runBlocking {
+    fun attachmentEditUpdatesTheOriginalDraftDatabaseId(): Unit = runBlocking {
         currentFolder = DRAFTS
         val edit = MailAttachmentEdit.Remove(0)
         val mutation = MailMutation.EditDraftAttachment(key, subject.read(access, key).version, edit)
