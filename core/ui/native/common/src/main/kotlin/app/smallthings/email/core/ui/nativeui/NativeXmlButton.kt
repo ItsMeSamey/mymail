@@ -69,7 +69,11 @@ class NativeXmlButton private constructor(
         super.setOnClickListener(null)
         val values = context.obtainStyledAttributes(attrs, R.styleable.core_ui_common_NativeXmlButton, defStyleAttr, 0)
         try {
-            if (values.getBoolean(R.styleable.core_ui_common_NativeXmlButton_showKeyboardFocusOutline, false)) {
+            val showKeyboardFocusOutline = values.getBoolean(
+                R.styleable.core_ui_common_NativeXmlButton_core_ui_common_showKeyboardFocusOutline,
+                false,
+            )
+            if (showKeyboardFocusOutline) {
                 focusOutlinePalette = initial.focusOutlinePalette()
                 focusedLabelPalette = initial.focusedLabelPalette()
             }
