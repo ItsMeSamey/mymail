@@ -1,6 +1,7 @@
 package app.smallthings.email.visual
 
 import android.content.Intent
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
@@ -18,12 +19,27 @@ import org.koin.core.context.GlobalContext
 class DropdownSettingsCaptureTest {
     @Test
     fun bottomOverflowCueBrowsesWithoutCommittingAccountChoice() {
+        accountChoice("dropdown-account-bottom-cue", AnchoredChoiceFixture::exerciseBottomOverflowCue)
+    }
+
+    @Test
+    fun dispatcherBackCommitsBrowsedAccountChoice() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualFixture") == "dropdown-account-dispatcher-back")
+        check(Build.VERSION.SDK_INT >= 33)
+        accountChoice("dropdown-account-dispatcher-back", AnchoredChoiceFixture::exerciseDispatcherBack)
+    }
+
+    private fun accountChoice(
+        fixture: String,
+        exercise: AnchoredChoiceFixture.(String, String, String, () -> Int) -> Unit,
+    ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("visualCapture") == "true")
         check(args.getString("visualDisplayIsolation") == "private-own-focus")
         check(args.getString("visualFixtureScope") == "isolated-demo-dropdowns")
-        check(args.getString("visualFixture") == "dropdown-account-bottom-cue")
+        check(args.getString("visualFixture") == fixture)
         check(args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
         val context = instrumentation.targetContext
         VisualFixtureAdapter.assertIsolatedPackage(context)
@@ -38,7 +54,7 @@ class DropdownSettingsCaptureTest {
                 fun label(key: String) = host.getString(host.resources.getIdentifier(key, "string", host.packageName)
                     .also { check(it != 0) })
                 session.assertOwnedAccountsOnly()
-                AnchoredChoiceFixture(host, capture).exerciseBottomOverflowCue(
+                exercise(AnchoredChoiceFixture(host, capture),
                     label("account_settings_remote_search_num_label"),
                     label("account_settings_remote_search_num_results_entries_25"),
                     label("account_settings_remote_search_num_results_entries_50"),

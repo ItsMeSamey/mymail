@@ -388,6 +388,22 @@ class LegacyMailBackendTest {
     }
 
     @Test
+    fun remoteSearchReturnsKnownTargetChangeWithoutPublishingMatches() = runBlocking<Unit> {
+        val provider = mock<Backend>()
+        whenever(controller.getBackend(accountId)).thenReturn(provider)
+        whenever(controller.isPushCapable(accountId)).thenReturn(true)
+        val query = "synthetic"
+        val prepared = subject.prepare(access, MailMutation.SearchRemote(id, INBOX, query, true))
+        whenever(provider.searchWithGeneration(any(), eq(query), any())).thenAnswer {
+            serverIds[INBOX] = "replacement"
+            MailboxSearchResult(listOf("17"), 42L)
+        }
+        assertEquals(MailMutationReceipt("folder_changed"), subject.execute(access, prepared, allow))
+        verify(store, never()).getMessages(any(), any(), any(), any<MessageMapper<Any>>())
+        verify(provider).searchWithGeneration(any(), eq(query), any())
+    }
+
+    @Test
     fun fiftyFullWidthIdsFitTheMutationJournal() {
         val matches = MailSearchMatches(id, Long.MAX_VALUE, List(50) { Long.MAX_VALUE - it }, Int.MAX_VALUE, 0, true)
         val receipt = MailMutationReceipt("searched", matches = matches)

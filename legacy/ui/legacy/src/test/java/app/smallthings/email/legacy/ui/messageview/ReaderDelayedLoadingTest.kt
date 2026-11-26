@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.messageview
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
@@ -11,6 +12,9 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -37,6 +41,8 @@ import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.view.MessageHeader
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import java.time.Duration
@@ -80,6 +86,73 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             setTheme(ThemeR.style.Theme2_Main_DayNight)
             super.onCreate(savedInstanceState)
         }
+    }
+
+    @Test
+    fun attachmentFreeHeaderNeverCreatesSummaryControls() = exercise {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        header.hideAttachmentSummary()
+        header.dispatchConfigurationChanged(header.resources.configuration)
+        assertNull(header.findViewById<View>(R.id.attachment_summary_container))
+        assertNull(header.findViewById<View>(R.id.view_all_attachments))
+    }
+
+    @Test
+    fun firstAttachmentMountsOrderedStyledRowAndRebindUsesCurrentListener() = exercise {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        val participants = header.findViewById<View>(R.id.participants_container)
+        val rows = participants.parent as ViewGroup
+        val index = rows.indexOfChild(participants) + 1
+        val params = rows.getChildAt(index).layoutParams
+        header.visibility = View.VISIBLE
+        header.context.setTheme(ThemeR.style.Theme2_Main_Dark)
+        val dark = header.context.reverbUiEnvironment()
+        assertTrue(dark.darkTheme)
+        val firstListener = mock<MessageHeaderClickListener>()
+        header.setMessageHeaderClickListener(firstListener)
+        header.setAttachmentSummary("first.txt (12 B)", "View")
+        val row = header.findViewById<ViewGroup>(R.id.attachment_summary_container)
+        val action = row.findViewById<TextView>(R.id.view_all_attachments)
+        val summary = row.findViewById<TextView>(R.id.attachment_summary_text)
+        val icon = (0 until row.childCount).map(row::getChildAt).filterIsInstance<ImageView>().single()
+        assertSame(row, rows.getChildAt(index))
+        assertEquals(params.width, row.layoutParams.width)
+        assertEquals(params.height, row.layoutParams.height)
+        assertEquals(params.javaClass, row.layoutParams.javaClass)
+        assertEquals(View.VISIBLE, row.visibility)
+        assertEquals("first.txt (12 B)", summary.text.toString())
+        assertEquals("View", action.text.toString())
+        assertEquals(dark.colors.muted, icon.imageTintList?.defaultColor)
+        assertEquals(dark.colors.pageControls.muted, summary.currentTextColor)
+        assertEquals(dark.colors.pageControls.accent, action.currentTextColor)
+        for (clickOwner in listOf(row, action)) {
+            assertTrue(clickOwner.isShown)
+            val actions = clickOwner.createAccessibilityNodeInfo().actionList
+            assertTrue(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK in actions)
+        }
+        assertTrue(action.performClick())
+        verify(firstListener).onViewAllAttachmentsClick()
+
+        header.hideAttachmentSummary()
+        assertEquals(View.GONE, row.visibility)
+        icon.imageTintList = android.content.res.ColorStateList.valueOf(Color.MAGENTA)
+        header.context.setTheme(ThemeR.style.Theme2_Main_Light)
+        val light = header.context.reverbUiEnvironment()
+        assertFalse(light.darkTheme)
+        assertTrue(dark.colors.muted != light.colors.muted)
+        header.dispatchConfigurationChanged(header.resources.configuration)
+        assertEquals(light.colors.muted, icon.imageTintList?.defaultColor)
+        assertEquals(light.colors.pageControls.muted, summary.currentTextColor)
+        assertEquals(light.colors.pageControls.accent, action.currentTextColor)
+        val nextListener = mock<MessageHeaderClickListener>()
+        header.setMessageHeaderClickListener(nextListener)
+        header.setAttachmentSummary("2 attachments", "View all")
+        assertSame(row, header.findViewById<View>(R.id.attachment_summary_container))
+        assertEquals("2 attachments", summary.text.toString())
+        assertEquals("View all", action.text.toString())
+        assertTrue(row.performClick())
+        verify(nextListener).onViewAllAttachmentsClick()
+        verify(firstListener, times(1)).onViewAllAttachmentsClick()
     }
 
     @Test

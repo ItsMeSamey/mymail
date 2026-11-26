@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import android.widget.ScrollView
+import androidx.activity.ComponentActivity
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -185,6 +186,34 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
             }
         }
         error("Original option is no longer available in the wheel: " + original)
+    }
+
+    fun exerciseDispatcherBack(label: String, original: String, next: String, readValue: () -> Int) {
+        val activity = host as ComponentActivity
+        val (menu, slot) = open(label, requireSettledScrim = true)
+        check(capture.onMain { readValue() == 25 && name(checkNotNull(selected(menu))) == original })
+        check(browse(menu, slot, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == next)
+        capture.onMain {
+            guard()
+            check(!activity.isFinishing && !activity.isDestroyed && activity.window.decorView === decor)
+            check(pane(label) === menu && menu.windowToken === decor.windowToken)
+            val draft = checkNotNull(rowAt(menu, slot))
+            check(name(draft) == next && !draft.isSelected && readValue() == 25)
+            activity.onBackPressedDispatcher.onBackPressed()
+        }
+        await("dispatcher Back committed the browsed option in the same activity") {
+            check(!activity.isFinishing && !activity.isDestroyed && activity.window.decorView === decor)
+            true.takeIf { !menu.isAttachedToWindow && pane(label) == null && decor.hasWindowFocus() && readValue() == 50 }
+        }
+        val (reopened, reopenedSlot) = open(label)
+        check(capture.onMain { name(checkNotNull(selected(reopened))) == next && readValue() == 50 })
+        restoreOriginal(reopened, reopenedSlot, original)
+        await("restored account choice after dispatcher Back") {
+            true.takeIf { !reopened.isAttachedToWindow && decor.hasWindowFocus() && readValue() == 25 }
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+            putString("dropdownDispatcherBack", "pending=50 before=25 committed=50 reopened=50 restored=25")
+        })
     }
 
     /** A finger on the painted overflow affordance should expose the clipped option for inspection. */
