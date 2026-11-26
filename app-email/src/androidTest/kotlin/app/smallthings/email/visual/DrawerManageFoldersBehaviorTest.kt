@@ -1,5 +1,6 @@
 package app.smallthings.email.visual
 
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.GravityCompat
@@ -14,6 +15,9 @@ import androidx.test.runner.lifecycle.Stage
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment
+import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import org.koin.core.context.GlobalContext
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -22,40 +26,58 @@ class DrawerManageFoldersBehaviorTest {
     @Test
     fun folderSettingsLaunchRestoresOneTargetAndBackReturnsToItsAccountList() =
         MailBehaviorFixture.run("folder-settings-direct-entry") {
-            val folderId = checkNotNull(manager.findAll().single { it.id == second }.inboxFolderId)
+            guard()
+            // Both demo accounts contain an Inbox. Only the requested mailbox has this row.
+            val folderName = "A QA direct entry"
+            val store = GlobalContext.get().get<LocalStoreProvider>().getInstance(second)
+            val folderId = store.createLocalFolder(folderName, FolderType.REGULAR)
+            check(folderId > 0)
+            val topGroup = string("folder_settings_in_top_group_label")
             val original = launch(ManageFoldersActivity.folderSettingsIntent(context, second, folderId)) as ManageFoldersActivity
             val taskId = original.taskId
 
-            fun awaitPage(page: Int, previous: ManageFoldersActivity? = null): ManageFoldersActivity {
+            fun awaitPage(settings: Boolean, previous: ManageFoldersActivity? = null): ManageFoldersActivity {
                 var found: ManageFoldersActivity? = null
                 until("selected native folder page") { capture.onMain {
                     val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
                         .filterIsInstance<ManageFoldersActivity>().singleOrNull { it !== previous && it.taskId == taskId }
                         ?: return@onMain false
                     IsolatedVisualDisplay.checkActivity(activity)
-                    val nav = activity.supportFragmentManager.fragments.filterIsInstance<NavHostFragment>().single().navController
-                    val args = nav.currentBackStackEntry?.arguments
-                    if (nav.currentDestination?.id != page || args?.getString("account") != second.toString() ||
-                        (page == res("folderSettingsScreen") && args?.getLong("folderId") != folderId) ||
-                        !activity.window.decorView.hasWindowFocus()) return@onMain false
+                    val decor = activity.window.decorView as ViewGroup
+                    if (!decor.hasWindowFocus() || activity.isFinishing || activity.isDestroyed) return@onMain false
+                    val list = decor.findViewById<ViewGroup>(res("folderList"))
+                    if (settings) {
+                        // Preference category titles may be disabled for input. Inspect their painted text.
+                        val heading = decor.descendants.any {
+                            it.isShown && it.getGlobalVisibleRect(Rect()) && text(it) == folderName
+                        }
+                        if (!heading || label(decor, topGroup) == null || list?.isShown == true) return@onMain false
+                    } else {
+                        if (list == null || !visible(list)) return@onMain false
+                        if (label(list, folderName) == null) {
+                            if (list.canScrollVertically(1)) {
+                                IsolatedVisualDisplay.beforeLocalInput(activity, decor)
+                                list.scrollBy(0, maxOf(1, list.height / 2))
+                            }
+                            return@onMain false
+                        }
+                    }
                     found = activity
                     true
                 } }
                 return checkNotNull(found)
             }
 
-            val settings = res("folderSettingsScreen")
-            val folders = res("manageFoldersScreen")
-            awaitPage(settings)
+            awaitPage(settings = true)
             capture.onMain { IsolatedVisualDisplay.checkActivity(original); original.recreate() }
-            val restored = awaitPage(settings, original)
+            val restored = awaitPage(settings = true, previous = original)
             capture.onMain {
                 IsolatedVisualDisplay.beforeLocalInput(restored, restored.window.decorView)
                 restored.onBackPressedDispatcher.onBackPressed()
             }
-            awaitPage(folders)
+            awaitPage(settings = false)
             capture.onMain { IsolatedVisualDisplay.checkActivity(restored); restored.recreate() }
-            finish(awaitPage(folders, restored))
+            finish(awaitPage(settings = false, previous = restored))
         }
 
     @Test
