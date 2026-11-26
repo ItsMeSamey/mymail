@@ -23,7 +23,7 @@ Relevant actual behavior:
 
 Differences intentionally not copied into Email:
 - Injector's local provider limit is 64 KiB. Actual Control Rust bridge envelopes have a 16 KiB limit, so Email's measured 12 KiB response budget and pagination remain required.
-- Injector has READ/MANAGE app-level grants. Email additionally needs explicit per-connection capabilities, account scopes and separate Allow/Ask/Block decisions.
+- Injector has READ/MANAGE app-level grants. Email originally had separate per-connection account scopes and Allow/Ask/Block decisions. The current app gives each authenticated connection full access to supported actions. See [Agent access](MCP.md).
 - Injector stores integration grants/receipts in SharedPreferences. Email uses dedicated noBackup authority storage because its compatible settings backup must never carry grants or secrets.
 - Injector's StatusRpc adds serverInfo _meta to result envelopes. Email follows the stricter actual Control bridge accepted tool-result fields.
 - Injector accepts integer or string JSON-RPC IDs; actual Control requests use strings, matching Email's explicit bounded string-ID contract.

@@ -20,6 +20,45 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DrawerManageFoldersBehaviorTest {
     @Test
+    fun folderSettingsLaunchRestoresOneTargetAndBackReturnsToItsAccountList() =
+        MailBehaviorFixture.run("folder-settings-direct-entry") {
+            val folderId = checkNotNull(manager.findAll().single { it.id == second }.inboxFolderId)
+            val original = launch(ManageFoldersActivity.folderSettingsIntent(context, second, folderId)) as ManageFoldersActivity
+            val taskId = original.taskId
+
+            fun awaitPage(page: Int, previous: ManageFoldersActivity? = null): ManageFoldersActivity {
+                var found: ManageFoldersActivity? = null
+                until("selected native folder page") { capture.onMain {
+                    val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<ManageFoldersActivity>().singleOrNull { it !== previous && it.taskId == taskId }
+                        ?: return@onMain false
+                    IsolatedVisualDisplay.checkActivity(activity)
+                    val nav = activity.supportFragmentManager.fragments.filterIsInstance<NavHostFragment>().single().navController
+                    val args = nav.currentBackStackEntry?.arguments
+                    if (nav.currentDestination?.id != page || args?.getString("account") != second.toString() ||
+                        (page == res("folderSettingsScreen") && args?.getLong("folderId") != folderId) ||
+                        !activity.window.decorView.hasWindowFocus()) return@onMain false
+                    found = activity
+                    true
+                } }
+                return checkNotNull(found)
+            }
+
+            val settings = res("folderSettingsScreen")
+            val folders = res("manageFoldersScreen")
+            awaitPage(settings)
+            capture.onMain { IsolatedVisualDisplay.checkActivity(original); original.recreate() }
+            val restored = awaitPage(settings, original)
+            capture.onMain {
+                IsolatedVisualDisplay.beforeLocalInput(restored, restored.window.decorView)
+                restored.onBackPressedDispatcher.onBackPressed()
+            }
+            awaitPage(folders)
+            capture.onMain { IsolatedVisualDisplay.checkActivity(restored); restored.recreate() }
+            finish(awaitPage(folders, restored))
+        }
+
+    @Test
     fun selectedMailboxOpensItsOwnFolderManagerAndReturns() =
         MailBehaviorFixture.run("drawer-manage-folders-entry") {
             val home = launch(homeIntent) as MessageHomeActivity

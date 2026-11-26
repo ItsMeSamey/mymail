@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.managefolders
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.navigation.NavController
@@ -19,6 +20,10 @@ class ManageFoldersActivity : BaseActivity() {
         val accountUuid = intent.getStringExtra(EXTRA_ACCOUNT) ?: error("Missing Intent extra '$EXTRA_ACCOUNT'")
 
         initializeNavController(accountUuid)
+        if (savedInstanceState == null && intent.hasExtra(FolderSettingsFragment.EXTRA_FOLDER_ID)) {
+            val folderId = intent.getLongExtra(FolderSettingsFragment.EXTRA_FOLDER_ID, 0)
+            if (folderId > 0) navController.openFolderSettings(accountUuid, folderId)
+        }
     }
 
     private fun initializeNavController(accountUuid: String) {
@@ -43,6 +48,11 @@ class ManageFoldersActivity : BaseActivity() {
 
     companion object {
         private const val EXTRA_ACCOUNT = "account"
+
+        fun folderSettingsIntent(context: Context, accountId: AccountId, folderId: Long): Intent =
+            Intent(context, ManageFoldersActivity::class.java)
+                .putExtra(EXTRA_ACCOUNT, accountId.toString())
+                .putExtra(FolderSettingsFragment.EXTRA_FOLDER_ID, folderId)
 
         @JvmStatic
         fun launch(activity: Activity, accountId: AccountId) {
