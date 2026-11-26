@@ -2,6 +2,8 @@ package app.smallthings.email.core.ui.nativeui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.StringRes
@@ -10,6 +12,9 @@ import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeButtonRecipe
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.controls.ControlPalette
+import smallthingz.ui.controls.ControlStyle
+import kotlin.math.roundToInt
 
 /**
  * XML entry point for the shared native action. The native view owns rendering, pointer/key
@@ -42,6 +47,7 @@ class NativeXmlButton private constructor(
         initial: ReverbUiEnvironment,
     ) : this(context, attrs, defStyleAttr, initial, standaloneRecipe(initial))
 
+    private var focusOutlinePalette: ControlPalette? = null
     private var ready = false
     private var palette = initial.colors.buttonPalette
     private var value: CharSequence = ""
@@ -60,6 +66,9 @@ class NativeXmlButton private constructor(
         super.setOnClickListener(null)
         val values = context.obtainStyledAttributes(attrs, R.styleable.core_ui_common_NativeXmlButton, defStyleAttr, 0)
         try {
+            if (values.getBoolean(R.styleable.core_ui_common_NativeXmlButton_showKeyboardFocusOutline, false)) {
+                focusOutlinePalette = initial.focusOutlinePalette()
+            }
             id = values.getResourceId(R.styleable.core_ui_common_NativeXmlButton_android_id, View.NO_ID)
             visibility = values.getInt(R.styleable.core_ui_common_NativeXmlButton_android_visibility, 0).let {
                 when (it) {
@@ -90,9 +99,32 @@ class NativeXmlButton private constructor(
         if (!ready) return
         val ui = context.reverbUiEnvironment()
         palette = ui.colors.buttonPalette
+        if (focusOutlinePalette != null) {
+            focusOutlinePalette = ui.focusOutlinePalette()
+            bindFocusOutline(width, height)
+        }
         bindTypography(ui.textDensity, ui.fontResolver)
         bindCurrentState()
     }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (minOf(w, h) != minOf(oldw, oldh)) bindFocusOutline(w, h)
+    }
+
+    private fun bindFocusOutline(w: Int, h: Int) {
+        val colors = focusOutlinePalette ?: return
+        if (w <= 0 || h <= 0) return
+        val radiusDp = (minOf(w, h) / (2f * resources.displayMetrics.density)).roundToInt()
+        // The button's content child already owns the input ripple. Its outer foreground
+        // contributes only the shared control's enabled, focused outline.
+        foreground = ControlStyle(context, colors).background(filled = false, outlined = false, radius = radiusDp).apply {
+            setColor(ColorStateList.valueOf(Color.TRANSPARENT))
+        }
+    }
+
+    private fun ReverbUiEnvironment.focusOutlinePalette(): ControlPalette =
+        colors.pageControls.copy(accent = colors.buttonPalette.onTonal, selection = Color.TRANSPARENT)
 
     private fun bindCurrentState() {
         bind(value.toString(), isEnabled, palette, onClick = { performClick() })

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <declare-styleable name="core_ui_common_NativeXmlButton">
+        <attr name="showKeyboardFocusOutline" format="boolean" />
         <attr name="android:id" />
         <attr name="android:visibility" />
         <attr name="android:enabled" />
