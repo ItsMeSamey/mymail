@@ -1,5 +1,8 @@
 package app.smallthings.email.feature.mcp.backend
 
+import app.smallthings.email.compat.legacy.mailstore.FolderSetting
+import app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot
+
 /** Constructed from the live connection policy, never from tool arguments. */
 class MailAccess(accountIds: Set<String>, val bindReadSnapshot: Boolean = false) {
     val accountIds: Set<String> = accountIds.toSet()
@@ -122,6 +125,9 @@ sealed class MailMutation {
     }
     class Spam(val key: MailKey) : MailMutation() { override val accountId = key.accountId }
     sealed class ControllerRequest : MailMutation()
+    class SetFolderSetting(
+        override val accountId: String, val folderId: Long, val expectedVersion: String, val setting: FolderSetting, val value: Boolean,
+    ) : MailMutation()
     class CreateFolder(override val accountId: String, val name: String) : MailMutation()
     class RefreshFolders(override val accountId: String) : ControllerRequest()
     class DownloadComplete(val key: MailKey, val downloadVersion: String) : ControllerRequest() {
@@ -226,6 +232,8 @@ class MailBackendException(val code: String) : Exception(code)
 interface MailBackend {
     suspend fun listAccounts(access: MailAccess): List<MailAccount>
     suspend fun describeTarget(access: MailAccess, key: MailKey): MailTarget
+    suspend fun folderSettings(access: MailAccess, accountId: String, folderId: Long): FolderSettingSnapshot =
+        throw MailBackendException("folder_settings_unavailable")
     suspend fun listFolders(access: MailAccess, accountId: String): List<MailFolder>
     suspend fun search(access: MailAccess, accountId: String, query: MailQuery): MailPage
     suspend fun read(access: MailAccess, key: MailKey, offset: Int = 0, limit: Int = 2048): MailContent

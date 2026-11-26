@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mcp.tools
 
+import app.smallthings.email.compat.legacy.mailstore.FolderSetting
 import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
 import app.smallthings.email.feature.mcp.policy.Capability
 
@@ -101,6 +102,12 @@ object McpToolCatalog {
             setOf("screen"), Capability.APPLICATION),
         mail("accounts.list", "List permitted accounts in stable ID order.", page, emptySet()),
         mail("folders.list", "List folders in stable ID order.", account + page, account.keys),
+        mail("folders.get_settings", "Read the supported settings and current revision of one folder.",
+            account + mapOf("folder_id" to decimal), account.keys + "folder_id"),
+        mail("folders.set_setting", "Change one folder setting at the expected revision and return its committed revision.",
+            account + mapOf("folder_id" to decimal, "expected_version" to version,
+                "key" to choice(*FolderSetting.entries.map { it.key }.toTypedArray()), "value" to mapOf("type" to "boolean")),
+            account.keys + setOf("folder_id", "expected_version", "key", "value"), Capability.APPLICATION),
         mail("folders.create", "Create one regular IMAP folder. Reports created, already_exists, or rejected. Use folders.refresh to update the local list.",
             account + mapOf("name" to string(255)), setOf("account_id", "name"), Capability.APPLICATION),
         mail("folders.refresh", "Request an account folder-list refresh in the background.",

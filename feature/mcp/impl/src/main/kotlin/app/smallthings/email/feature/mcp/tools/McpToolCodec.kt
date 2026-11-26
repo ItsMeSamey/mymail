@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mcp.tools
 
+import app.smallthings.email.compat.legacy.mailstore.FolderSetting
 import app.smallthings.email.feature.mcp.backend.MailAddress
 import app.smallthings.email.feature.mcp.backend.MailAttachmentEdit
 import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
@@ -88,6 +89,11 @@ object McpToolCodec {
                 val limit = a.integer("limit", 1, 25, default = 25)
                 return MailCommand.ListAccounts(token, operation, offset, limit, canonical())
             }
+            "folders.get_settings" -> {
+                val account = a.id("account_id")
+                val folder = a.decimal("folder_id")!!
+                return MailCommand.FolderSettings(token, operation, account, folder, canonical())
+            }
             "folders.list" -> {
                 val account = a.id("account_id")
                 val offset = a.integer("offset", 0, Int.MAX_VALUE, default = 0)
@@ -133,6 +139,11 @@ object McpToolCodec {
             "messages.move" -> MailMutation.Move(a.key(), a.decimal("destination_folder_id")!!)
             "messages.copy" -> MailMutation.Copy(a.key(), a.decimal("destination_folder_id")!!)
             "messages.spam" -> MailMutation.Spam(a.key())
+            "folders.set_setting" -> {
+                val key = a.choice("key", FolderSetting.entries.map { it.key })
+                MailMutation.SetFolderSetting(a.id("account_id"), a.decimal("folder_id")!!, a.version(),
+                    FolderSetting.entries.single { it.key == key }, a.boolean("value"))
+            }
             "folders.create" -> MailMutation.CreateFolder(a.id("account_id"), a.header("name", 255, empty = false))
             "folders.refresh" -> MailMutation.RefreshFolders(a.id("account_id"))
             "folders.sync" -> MailMutation.SyncFolder(a.id("account_id"), a.decimal("folder_id")!!)
@@ -285,7 +296,8 @@ object McpToolCodec {
         }
 
         fun choice(name: String, options: List<String>, default: String? = null): String {
-            val value = if (!values.containsKey(name)) default ?: invalid() else string(name, 16)
+            val maxBytes = options.maxOf { it.toByteArray(Charsets.UTF_8).size }
+            val value = if (!values.containsKey(name)) default ?: invalid() else string(name, maxBytes)
             if (value !in options) invalid()
             normalized[name] = value
             return value

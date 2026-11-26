@@ -9,6 +9,18 @@ import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.mail.folder.api.FolderDetails
 import app.smallthings.email.feature.search.legacy.SearchConditionTreeNode
 
+enum class FolderSetting(val key: String) {
+    VISIBLE("visible"),
+    IN_TOP_GROUP("in_top_group"),
+    SYNC("sync_enabled"),
+    PUSH("push_enabled"),
+    NOTIFICATIONS("notifications_enabled"),
+}
+
+data class FolderSettingSnapshot(val revision: String, val values: Map<FolderSetting, Boolean>)
+
+data class FolderSettingWrite(val snapshot: FolderSettingSnapshot, val changed: Boolean)
+
 /**
  * Functions for accessing and modifying locally stored messages.
  *
@@ -17,6 +29,13 @@ import app.smallthings.email.feature.search.legacy.SearchConditionTreeNode
  */
 @Suppress("TooManyFunctions")
 interface MessageStore {
+    fun folderSettingSnapshot(folderId: Long): FolderSettingSnapshot? = null
+
+    /** Validate and admit inside the storage transaction, publish listeners only after commit. */
+    fun setFolderSettingIfCurrent(
+        folderId: Long, revision: String, setting: FolderSetting, value: Boolean, admit: () -> Unit,
+    ): FolderSettingWrite? = null
+
     /** Conditional body replacement; unsupported stores decline without writing. */
     fun replaceDownloadedMessage(
         folderId: Long, uid: String, messageId: Long, rootId: Long, generation: String, data: SaveMessageData, stillCurrent: () -> Boolean,

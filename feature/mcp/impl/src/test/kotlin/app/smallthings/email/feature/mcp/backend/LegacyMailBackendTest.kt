@@ -271,6 +271,32 @@ class LegacyMailBackendTest {
     }
 
     @Test
+    fun folderSettingWriteBindsLiveVersionAndRequiresAdmissionBeforeChangingState(): Unit = runBlocking {
+        val setting = app.smallthings.email.compat.legacy.mailstore.FolderSetting.VISIBLE
+        val snapshot = app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot("a".repeat(64), mapOf(setting to true))
+        val updated = snapshot.copy(revision = "b".repeat(64), values = mapOf(setting to false))
+        whenever(store.folderSettingSnapshot(INBOX)).thenReturn(snapshot)
+        var writes = 0
+        whenever(store.setFolderSettingIfCurrent(eq(INBOX), eq(snapshot.revision), eq(setting), eq(false), any())).thenAnswer {
+            it.getArgument<() -> Unit>(4)()
+            writes++
+            app.smallthings.email.compat.legacy.mailstore.FolderSettingWrite(updated, true)
+        }
+        val publicVersion = subject.folderSettings(access, id, INBOX).revision
+        assertNotEquals(snapshot.revision, publicVersion)
+        val mutation = MailMutation.SetFolderSetting(id, INBOX, publicVersion, setting, false)
+        val prepared = subject.prepare(access, mutation)
+        failure("account_not_allowed") { subject.execute(MailAccess(emptySet()), prepared, allow) }
+        failure("revoked") { subject.execute(access, prepared, MailCommitGate { _, _ -> throw MailBackendException("revoked") }) }
+        assertEquals(0, writes)
+        val receipt = subject.execute(access, prepared, allow)
+        assertEquals(1, writes)
+        whenever(store.folderSettingSnapshot(INBOX)).thenReturn(updated)
+        assertEquals(MailMutationReceipt("saved", version = subject.folderSettings(access, id, INBOX).revision), receipt)
+        failure("folder_settings_changed") { subject.prepare(access, mutation) }
+    }
+
+    @Test
     fun syncAdmissionBindsTheRemoteFolderAndReportsControllerAcceptance() = runBlocking {
         val operation = subject.prepare(access, MailMutation.SyncFolder(id, INBOX))
         val order = inOrder(controller)

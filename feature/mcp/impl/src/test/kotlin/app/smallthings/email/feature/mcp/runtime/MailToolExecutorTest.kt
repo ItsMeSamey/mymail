@@ -39,6 +39,30 @@ class MailToolExecutorTest {
     }
 
     @Test
+    fun folderReadReturnsOnlySupportedValuesAndBindsRevisionAtDisclosure(): Unit = runBlocking {
+        var revision = "a".repeat(64)
+        val backend = object : MailBackend by FakeBackend() {
+            override suspend fun folderSettings(access: MailAccess, accountId: String, folderId: Long):
+                app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot {
+                assertEquals(setOf("account"), access.accountIds)
+                assertEquals("account", accountId)
+                assertEquals(2L, folderId)
+                return app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot(revision,
+                    mapOf(app.smallthings.email.compat.legacy.mailstore.FolderSetting.VISIBLE to true))
+            }
+        }
+        val executor = MailToolExecutor(backend)
+        val call = command("folders.get_settings", arguments - "message_id")
+        val (row, fingerprint) = executor.readForDisclosure(call, access)
+        assertEquals(mapOf("visible" to true), row["settings"])
+        assertEquals(revision, row["version"])
+        revision = "b".repeat(64)
+        assertNotEquals(fingerprint, executor.readForDisclosure(call, access).second)
+        val failure = runCatching { executor.read(call, MailAccess(setOf("other"))) }.exceptionOrNull()
+        assertEquals("account_not_permitted", (failure as? MailBackendException)?.code)
+    }
+
+    @Test
     fun accountsAreSortedAndBytePaginationNeverSkipsRecords() = runBlocking {
         val backend = FakeBackend()
         backend.accounts = (1..7).reversed().map {

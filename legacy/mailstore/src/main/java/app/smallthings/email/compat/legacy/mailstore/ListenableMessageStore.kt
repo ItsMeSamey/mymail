@@ -32,6 +32,12 @@ class ListenableMessageStore(
         notifyFolderSettingsChanged()
     }
 
+    override fun setFolderSettingIfCurrent(
+        folderId: Long, revision: String, setting: FolderSetting, value: Boolean, admit: () -> Unit,
+    ): FolderSettingWrite? = messageStore.setFolderSettingIfCurrent(folderId, revision, setting, value, admit).also {
+        if (it?.changed == true) notifyFolderSettingsChanged()
+    }
+
     override fun setVisible(folderId: Long, visible: Boolean) {
         messageStore.setVisible(folderId, visible)
         notifyFolderSettingsChanged()

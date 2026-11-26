@@ -58,6 +58,12 @@ class LegacyMailBackend(
         }
     }
 
+    override suspend fun folderSettings(access: MailAccess, accountId: String, folderId: Long) = io {
+        val account = account(access, accountId)
+        val row = stores.getMessageStore(account.id).folderSettingSnapshot(folderId) ?: fail("folder_unavailable")
+        row.copy(revision = folderSettingVersion(accountId, folderId, row.revision))
+    }
+
     override suspend fun listFolders(access: MailAccess, accountId: String): List<MailFolder> = io {
         val account = account(access, accountId)
         val store = stores.getMessageStore(account.id)
@@ -228,6 +234,17 @@ class LegacyMailBackend(
     ): MailMutationReceipt = io {
         val mutation = prepared.mutation
         val initialAccount = account(access, mutation.accountId)
+        if (mutation is MailMutation.SetFolderSetting) {
+            requireAccountVersion(initialAccount, prepared.accountVersion)
+            val write = stores.getMessageStore(initialAccount.id).setFolderSettingIfCurrent(
+                mutation.folderId, requireNotNull(prepared.targetVersion), mutation.setting, mutation.value,
+            ) {
+                requireAccountVersion(account(access, mutation.accountId), prepared.accountVersion)
+                commitGate.commit(prepared.fingerprint) { MailMutationReceipt("admitted") }
+            } ?: fail("folder_settings_changed")
+            return@io MailMutationReceipt(if (write.changed) "saved" else "unchanged",
+                version = folderSettingVersion(mutation.accountId, mutation.folderId, write.snapshot.revision))
+        }
         if (mutation is MailMutation.CreateFolder) {
             return@io createFolder(access, prepared, mutation, commitGate)
         }
@@ -576,6 +593,9 @@ class LegacyMailBackend(
                 ) fail("spam_folder_invalid")
                 if (!controller.isMoveCapable(account.id)) fail("move_not_supported")
             }
+            is MailMutation.SetFolderSetting -> {
+                if (!mutation.expectedVersion.matches(VERSION) || mutation.folderId <= 0) fail("invalid_folder_setting")
+            }
             is MailMutation.CreateFolder -> {
                 if (folderCreators == null || account.incomingServerSettings.type != Protocols.IMAP) fail("folder_create_not_supported")
                 singleLine(mutation.name, 255)
@@ -707,8 +727,19 @@ class LegacyMailBackend(
         return DownloadTarget(folder, message.uid, epoch, message.messagePartId, null, complete, downloadVersion)
     }
 
+    private fun folderSettingVersion(accountId: String, folderId: Long, revision: String) =
+        digest("folder-settings-v1", accountId, folderId.toString(), revision)
+
     private fun targetVersion(account: LegacyAccount, mutation: MailMutation): String? {
         val ids = when (mutation) {
+            is MailMutation.SetFolderSetting -> {
+                val row = stores.getMessageStore(account.id).folderSettingSnapshot(mutation.folderId) ?: fail("folder_unavailable")
+                if (folderSettingVersion(mutation.accountId, mutation.folderId, row.revision) != mutation.expectedVersion) {
+                    fail("folder_settings_changed")
+                }
+                if (mutation.setting !in row.values) fail("unsupported_folder_setting")
+                return row.revision
+            }
             is MailMutation.DownloadComplete -> {
                 return localStores.getInstance(account.id).database.execute(true) {
                     downloadTarget(account, mutation, createGeneration = true).fingerprint()
@@ -757,7 +788,7 @@ class LegacyMailBackend(
         is MailMutation.Copy -> mutation.key
         is MailMutation.Spam -> mutation.key
         is MailMutation.DownloadComplete -> mutation.key
-        is MailMutation.CreateFolder, is MailMutation.ControllerRequest -> null
+        is MailMutation.CreateFolder, is MailMutation.ControllerRequest, is MailMutation.SetFolderSetting -> null
         is MailMutation.Archive -> mutation.key
         is MailMutation.Trash -> mutation.key
         is MailMutation.PermanentDelete -> mutation.key
@@ -771,6 +802,7 @@ class LegacyMailBackend(
         is MailMutation.Move -> mutation.destinationFolderId
         is MailMutation.Copy -> mutation.destinationFolderId
         is MailMutation.Spam -> account.spamFolderId
+        is MailMutation.SetFolderSetting -> mutation.folderId
         is MailMutation.SyncFolder -> mutation.folderId
         is MailMutation.SearchRemote -> mutation.folderId
         is MailMutation.Archive -> account.archiveFolderId
@@ -784,6 +816,7 @@ class LegacyMailBackend(
         is MailMutation.Move -> "move"
         is MailMutation.Copy -> "copy"
         is MailMutation.Spam -> "spam"
+        is MailMutation.SetFolderSetting -> "set_folder_setting"
         is MailMutation.CreateFolder -> "create_folder"
         is MailMutation.DownloadComplete -> "download_complete"
         is MailMutation.RefreshFolders -> "refresh_folders"
@@ -809,6 +842,7 @@ class LegacyMailBackend(
             is MailMutation.Move -> digest(*common, mutation.destinationFolderId.toString())
             is MailMutation.CreateFromMessage -> digest(*common, mutation.expectedVersion, mutation.mode.name, mutation.body)
             is MailMutation.Copy -> digest(*common, mutation.destinationFolderId.toString())
+            is MailMutation.SetFolderSetting -> digest(mutation.folderId.toString(), mutation.expectedVersion, mutation.setting.key, mutation.value.toString())
             is MailMutation.CreateFolder -> digest(mutation.accountId, mutation.name)
             is MailMutation.DownloadComplete -> digest(*common, mutation.downloadVersion)
             is MailMutation.SyncFolder -> digest(mutation.folderId.toString())

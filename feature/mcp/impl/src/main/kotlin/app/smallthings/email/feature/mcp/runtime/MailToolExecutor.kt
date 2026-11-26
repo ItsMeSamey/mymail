@@ -31,7 +31,7 @@ internal class MailToolExecutor(
         var targetReadRevision: String? = null
         val result = read(command, MailAccess(access.accountIds, bindReadSnapshot = true)) { targetReadRevision = it }
         return result to MailLocalPreview.readFingerprint(
-            command, access.accountIds, targetReadRevision, result.takeIf { command.targetKey() != null },
+            command, access.accountIds, targetReadRevision, result.takeIf { command.isTargetedRead() },
         )
     }
 
@@ -50,6 +50,12 @@ internal class MailToolExecutor(
                 pager.indexed(accounts, command.offset, command.limit, MailResultJson::account) { records, next ->
                     mapOf("accounts" to records, "offset" to command.offset, "next_offset" to next)
                 }
+            }
+            is MailCommand.FolderSettings -> {
+                val row = backend.folderSettings(access, command.accountId, command.folderId)
+                snapshot(row.revision)
+                mapOf("account_id" to command.accountId, "folder_id" to command.folderId.toString(),
+                    "version" to row.revision, "settings" to row.values.mapKeys { it.key.key })
             }
             is MailCommand.ListFolders -> {
                 val folders = backend.listFolders(access, command.accountId).sortedBy { it.id }
@@ -120,7 +126,7 @@ internal class MailToolExecutor(
     suspend fun readFingerprint(command: MailCommand, allowedAccountIds: Set<String>): String {
         val access = MailAccess(allowedAccountIds)
         requireScope(command, access)
-        return if (command.targetKey() != null) readForDisclosure(command, access).second
+        return if (command.isTargetedRead()) readForDisclosure(command, access).second
             else MailLocalPreview.readFingerprint(command, allowedAccountIds)
     }
 
@@ -141,9 +147,9 @@ internal class MailToolExecutor(
         val accountId = command.accountIds.singleOrNull()
         if (accountId != null && accountId !in accountLabels) throw MailBackendException("account_not_found")
         val targetKey = command.targetKey()
-        val targetRead = targetKey?.let { readForDisclosure(command, access) }
+        val targetRead = if (command.isTargetedRead()) readForDisclosure(command, access) else null
         val target = targetKey?.let { backend.describeTarget(access, it) }
-        val needsFolders = command is MailCommand.Search && command.query.folderId != null ||
+        val needsFolders = command is MailCommand.FolderSettings || command is MailCommand.Search && command.query.folderId != null ||
             command is MailCommand.Mutate && (prepared?.summary?.source != null || prepared?.summary?.destinationFolderId != null)
         val folders = when {
             target != null && targetKey != null -> mapOf(targetKey.folderId to target.folderName)

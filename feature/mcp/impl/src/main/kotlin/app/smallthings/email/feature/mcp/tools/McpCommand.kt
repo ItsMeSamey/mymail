@@ -41,6 +41,10 @@ sealed class MailCommand(
     ) :
         MailCommand(token, operationId, Capability.READ, emptySet(), canonical)
 
+    class FolderSettings(
+        token: String?, operationId: String?, val accountId: String, val folderId: Long, canonical: String,
+    ) : MailCommand(token, operationId, Capability.READ, setOf(accountId), canonical)
+
     class ListFolders(
         token: String?, operationId: String?, val accountId: String,
         val offset: Int, val limit: Int, canonical: String,

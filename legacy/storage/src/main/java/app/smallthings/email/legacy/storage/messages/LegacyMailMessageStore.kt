@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.storage.messages
 
+import app.smallthings.email.compat.legacy.mailstore.FolderSetting
+import app.smallthings.email.compat.legacy.mailstore.FolderSettingWrite
 import app.smallthings.email.compat.legacy.mailstore.CreateFolderInfo
 import app.smallthings.email.compat.legacy.mailstore.FolderMapper
 import app.smallthings.email.compat.legacy.mailstore.MessageMapper
@@ -221,6 +223,12 @@ class LegacyMailMessageStore(
     override fun updateFolderSettings(folderDetails: FolderDetails) {
         updateFolderOperations.updateFolderSettings(folderDetails)
     }
+
+    override fun folderSettingSnapshot(folderId: Long) = updateFolderOperations.folderSettingSnapshot(folderId)
+
+    override fun setFolderSettingIfCurrent(
+        folderId: Long, revision: String, setting: FolderSetting, value: Boolean, admit: () -> Unit,
+    ): FolderSettingWrite? = updateFolderOperations.setFolderSettingIfCurrent(folderId, revision, setting, value, admit)
 
     override fun setVisible(folderId: Long, visible: Boolean) {
         updateFolderOperations.setVisible(folderId, visible)

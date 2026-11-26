@@ -30,11 +30,31 @@ class StoreSchemaDefinitionTest {
                 schema.initializeDatabase(actual)
 
                 assertEquals(92, actual.version)
-                assertEquals(schemaObjects(expected), schemaObjects(actual).filterNot {
-                    it.startsWith("table|outbox_submission|")
-                })
+                val extensions = setOf("outbox_submission", "folder_setting_revisions", "folder_setting_created",
+                    "folder_setting_changed", "folder_setting_deleted")
+                val (added, original) = schemaObjects(actual).partition { it.split('|', limit = 3)[1] in extensions }
+                assertEquals(extensions, added.map { it.split('|', limit = 3)[1] }.toSet())
+                assertEquals(schemaObjects(expected), original)
                 assertEquals(1, schemaObjects(actual).count { it.startsWith("table|outbox_submission|") })
             }
+        }
+    }
+
+    @Test
+    fun openingAnExistingStoreAssignsEachFolderOneStableRevision() {
+        SQLiteDatabase.create(null).use { database ->
+            schema.initializeDatabase(database)
+            database.execSQL("INSERT INTO folders (id, name) VALUES (9, 'synthetic existing folder')")
+            database.execSQL("DROP TRIGGER folder_setting_created")
+            database.execSQL("DROP TRIGGER folder_setting_changed")
+            database.execSQL("DROP TRIGGER folder_setting_deleted")
+            database.execSQL("DROP TABLE folder_setting_revisions")
+            schema.initializeDatabase(database)
+            val query = "SELECT revision FROM folder_setting_revisions WHERE folder_id=9"
+            val first = text(database, query)
+            assertTrue(first.matches(Regex("[0-9a-f]{64}")))
+            schema.initializeDatabase(database)
+            assertEquals(first, text(database, query))
         }
     }
 
