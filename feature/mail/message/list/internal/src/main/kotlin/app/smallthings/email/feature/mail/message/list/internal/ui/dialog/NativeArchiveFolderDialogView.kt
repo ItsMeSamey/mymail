@@ -9,6 +9,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +54,8 @@ internal class NativeArchiveFolderDialogView(
     private var closed = false
     private var actionGeneration = 0L
     private var actionType: Class<*>? = null
+    private var saveFallbackFocus: View? = null
+    private var focusRecovery: OneShotPreDrawListener? = null
     private var ui = context.reverbUiEnvironment()
     private val description = context.listText(context.getString(R.string.setup_archive_folder_dialog_configure_archive_folder))
     private val body = ArchivePaneMotion(context, motionScope)
@@ -82,6 +85,14 @@ internal class NativeArchiveFolderDialogView(
 
     fun render(next: State) {
         if (closed) return
+        val previous = state as? State.ChooseArchiveFolder
+        val choosing = next as? State.ChooseArchiveFolder
+        val done = if (previous != null && choosing != null) guardedButtons.lastOrNull()?.view else null
+        val keyboardSave = previous?.isSaving == false && choosing?.isSaving == true &&
+            done?.isFocused == true && !isInTouchMode && hasWindowFocus()
+        if (choosing == null || choosing.isSaving || choosing.errorMessage.isNullOrBlank()) {
+            cancelFocusRecovery()
+        }
         state = next
         if (next is State.Closed) { close(); return }
         updateTitle(context.getString(when (next) {
@@ -106,6 +117,26 @@ internal class NativeArchiveFolderDialogView(
         }
         if (actionType != next.javaClass) rebuildActions(next)
         bindActions(next)
+        if (keyboardSave) saveFallbackFocus = rootView.findFocus()
+        if (previous?.isSaving == true && choosing?.isSaving == false) {
+            val fallback = saveFallbackFocus
+            saveFallbackFocus = null
+            if (done != null && fallback != null && !choosing.errorMessage.isNullOrBlank()) {
+                // Wait for the newly visible error to participate in the footer's scroll geometry.
+                focusRecovery = OneShotPreDrawListener.add(done) {
+                    focusRecovery = null
+                    if (state === choosing && admitted() && hasWindowFocus() && !isInTouchMode &&
+                        done.isEnabled && rootView.findFocus() === fallback
+                    ) done.requestFocus()
+                }
+            }
+        }
+        if (choosing == null) saveFallbackFocus = null
+    }
+
+    private fun cancelFocusRecovery() {
+        focusRecovery?.removeListener()
+        focusRecovery = null
     }
 
     private fun bindToggle(next: State) {
@@ -168,6 +199,10 @@ internal class NativeArchiveFolderDialogView(
     private fun admitted() = !closed && started && isAttachedToWindow
 
     fun setStarted(value: Boolean) {
+        if (!value) {
+            saveFallbackFocus = null
+            cancelFocusRecovery()
+        }
         started = value
         body.setStarted(value)
         (body.currentContent() as? ChoosePane)?.setStarted(value)
@@ -190,8 +225,8 @@ internal class NativeArchiveFolderDialogView(
         private var pendingScrollRestore: ScrollView? = null
         init {
             orientation = VERTICAL
-            addView(selectionError, fullWidth())
             addView(loading, fullWidth())
+            addView(selectionError, fullWidth())
             loading.setStarted(started)
         }
 
@@ -351,6 +386,8 @@ internal class NativeArchiveFolderDialogView(
 
     override fun close() {
         if (closed) return
+        saveFallbackFocus = null
+        cancelFocusRecovery()
         closed = true; started = false; actionGeneration++
         body.close()
         actionSemantics.forEach { it.close() }

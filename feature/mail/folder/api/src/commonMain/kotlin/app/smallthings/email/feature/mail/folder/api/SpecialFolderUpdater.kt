@@ -17,6 +17,9 @@ public interface SpecialFolderUpdater {
 
     public fun setSpecialFolder(type: FolderType, folderId: Long?, selection: SpecialFolderSelection)
 
+    /** Persists the selection in the caller's coroutine and propagates any write failure. */
+    public suspend fun setSpecialFolderAndAwait(type: FolderType, folderId: Long?, selection: SpecialFolderSelection)
+
     public interface Factory {
         public fun create(accountId: AccountId): SpecialFolderUpdater
     }

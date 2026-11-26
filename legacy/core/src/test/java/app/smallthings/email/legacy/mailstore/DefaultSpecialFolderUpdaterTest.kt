@@ -3,21 +3,27 @@ package app.smallthings.email.legacy.mailstore
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
 import assertk.assertions.isNull
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import kotlin.uuid.ExperimentalUuidApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.LegacyAccountNotFoundException
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager as SharedFakeLegacyAccountManager
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Protocols
 import net.thunderbird.components.core.logging.testing.TestLogger
 import net.thunderbird.components.core.outcome.Outcome
@@ -59,6 +65,118 @@ class DefaultSpecialFolderUpdaterTest {
         logger = TestLogger(),
         ioDispatcher = testDispatcher,
     )
+
+    @Test
+    fun `awaited archive selection waits for visibility and sets the requested pair on the latest account`() =
+        runTest(testDispatcher) {
+            val archive = createRemoteFolder(id = 5, type = FolderType.ARCHIVE, serverId = "Archive")
+            remoteFolderQueryRepository.remoteFolders = listOf(archive)
+            accountManager.updateSync(accountId) {
+                it.copy(archiveFolderId = archive.id, archiveFolderSelection = SpecialFolderSelection.MANUAL)
+            }
+            val release = CompletableDeferred<Unit>()
+            folderDetailsRepository.onPartialUpdate = {
+                release.await()
+                Outcome.success(Unit)
+            }
+
+            val save = async {
+                subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
+            }
+            try {
+                runCurrent()
+                assertThat(folderDetailsRepository.partialUpdates)
+                    .containsExactly(PartialUpdatableFolderDetails(folderId = archive.id, visible = true))
+                assertThat(save.isCompleted).isEqualTo(false)
+                accountManager.updateSync(accountId) {
+                    it.copy(
+                        archiveFolderId = 6L,
+                        archiveFolderSelection = SpecialFolderSelection.AUTOMATIC,
+                        draftsFolderId = 8L,
+                        draftsFolderSelection = SpecialFolderSelection.MANUAL,
+                    )
+                }
+            } finally {
+                release.complete(Unit)
+            }
+            save.await()
+
+            val saved = checkNotNull(accountManager.findById(accountId))
+            assertThat(saved.archiveFolderId).isEqualTo(archive.id)
+            assertThat(saved.archiveFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+            assertThat(saved.draftsFolderId).isEqualTo(8L)
+            assertThat(saved.draftsFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+        }
+
+    @Test
+    fun `awaited archive selection reports account removal during visibility with the same pair`() =
+        runTest(testDispatcher) {
+            val archive = createRemoteFolder(id = 5, type = FolderType.ARCHIVE, serverId = "Archive")
+            remoteFolderQueryRepository.remoteFolders = listOf(archive)
+            accountManager.updateSync(accountId) {
+                it.copy(archiveFolderId = archive.id, archiveFolderSelection = SpecialFolderSelection.MANUAL)
+            }
+            folderDetailsRepository.onPartialUpdate = {
+                accountManager.remove(accountId)
+                Outcome.success(Unit)
+            }
+
+            val result = runCatching {
+                subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
+            }
+
+            assertThat(result.exceptionOrNull()).isInstanceOf<LegacyAccountNotFoundException>()
+            assertThat(accountManager.findById(accountId)).isNull()
+        }
+
+    @Test
+    fun `awaited archive selection checks visibility when the manual selection already matches`() =
+        runTest(testDispatcher) {
+            val archive = createRemoteFolder(id = 5, type = FolderType.ARCHIVE, serverId = "Archive")
+            remoteFolderQueryRepository.remoteFolders = listOf(archive)
+            subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
+            folderDetailsRepository.partialUpdates.clear()
+            folderDetailsRepository.onPartialUpdate = { Outcome.failure(FolderError.Unavailable) }
+
+            val result = runCatching {
+                subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
+            }
+
+            assertThat(result.exceptionOrNull()).isInstanceOf<MessagingException>()
+            assertThat(folderDetailsRepository.partialUpdates)
+                .containsExactly(PartialUpdatableFolderDetails(folderId = archive.id, visible = true))
+        }
+
+    @Test
+    fun `awaited archive selection rejects a removed folder before writing`() = runTest(testDispatcher) {
+        val result = runCatching {
+            subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, 5L, SpecialFolderSelection.MANUAL)
+        }
+
+        assertThat(result.exceptionOrNull()).isInstanceOf<MessagingException>()
+        assertThat(folderDetailsRepository.partialUpdates.size).isEqualTo(0)
+        assertThat(checkNotNull(accountManager.findById(accountId)).archiveFolderId).isNull()
+    }
+
+    @Test
+    fun `awaited archive selection propagates an account writer failure and retries`() = runTest(testDispatcher) {
+        val archive = createRemoteFolder(id = 5, type = FolderType.ARCHIVE, serverId = "Archive")
+        remoteFolderQueryRepository.remoteFolders = listOf(archive)
+        val writeFailure = IllegalStateException("Synthetic account write failed")
+        accountManager.beforeUpdateSync = { throw writeFailure }
+
+        val result = runCatching {
+            subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
+        }
+
+        assertThat(result.exceptionOrNull()).isEqualTo(writeFailure)
+        assertThat(checkNotNull(accountManager.findById(accountId)).archiveFolderId).isNull()
+        accountManager.beforeUpdateSync = {}
+        subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
+        val saved = checkNotNull(accountManager.findById(accountId))
+        assertThat(saved.archiveFolderId).isEqualTo(archive.id)
+        assertThat(saved.archiveFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+    }
 
     @Test
     fun `updateSpecialFoldersSync should update all folders synchronously`() = runTest {
@@ -365,6 +483,7 @@ class DefaultSpecialFolderUpdaterTest {
 
     private class FakeFolderDetailsRepository : FolderDetailsRepository {
         val partialUpdates = mutableListOf<PartialUpdatableFolderDetails>()
+        var onPartialUpdate: suspend () -> Outcome<Unit, FolderError> = { Outcome.success(Unit) }
 
         override suspend fun findById(accountId: AccountId, folderId: Long): Outcome<FolderDetails?, FolderError> =
             Outcome.success(null)
@@ -377,7 +496,7 @@ class DefaultSpecialFolderUpdaterTest {
             partialUpdate: PartialUpdatableFolderDetails,
         ): Outcome<Unit, FolderError> {
             partialUpdates += partialUpdate
-            return Outcome.success(Unit)
+            return onPartialUpdate()
         }
     }
 
@@ -385,7 +504,13 @@ class DefaultSpecialFolderUpdaterTest {
         initialAccounts: List<LegacyAccount>,
     ) : SharedFakeLegacyAccountManager(initialAccounts) {
         var onFindById: () -> Unit = {}
+        var beforeUpdateSync: () -> Unit = {}
 
         override fun findById(accountId: AccountId): LegacyAccount? = super.findById(accountId).also { onFindById() }
+
+        override fun updateSync(accountId: AccountId, transform: (LegacyAccount) -> LegacyAccount): LegacyAccount? {
+            beforeUpdateSync()
+            return super.updateSync(accountId, transform)
+        }
     }
 }

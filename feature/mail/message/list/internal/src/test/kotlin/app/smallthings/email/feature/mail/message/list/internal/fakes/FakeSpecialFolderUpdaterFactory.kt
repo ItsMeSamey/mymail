@@ -13,6 +13,8 @@ internal class FakeSpecialFolderUpdaterFactory : SpecialFolderUpdater.Factory {
 
 internal class FakeSpecialFolderUpdater : SpecialFolderUpdater {
     val setSpecialFolderCalls = mutableListOf<SetSpecialFolderCall>()
+    val awaitedSpecialFolderCalls = mutableListOf<SetSpecialFolderCall>()
+    var awaitSave: suspend () -> Unit = {}
     var updateSpecialFoldersCalls = 0
 
     override fun updateSpecialFolders() {
@@ -31,6 +33,15 @@ internal class FakeSpecialFolderUpdater : SpecialFolderUpdater {
             folderId = folderId,
             selection = selection,
         )
+    }
+
+    override suspend fun setSpecialFolderAndAwait(
+        type: FolderType,
+        folderId: Long?,
+        selection: SpecialFolderSelection,
+    ) {
+        awaitedSpecialFolderCalls += SetSpecialFolderCall(type, folderId, selection)
+        awaitSave()
     }
 
     data class SetSpecialFolderCall(

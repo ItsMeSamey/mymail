@@ -1,13 +1,18 @@
 package app.smallthings.email.legacy.mailstore
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import net.thunderbird.components.core.outcome.Outcome
 import net.thunderbird.components.core.outcome.handleAsync
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.LegacyAccountNotFoundException
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Protocols
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.feature.account.AccountId
@@ -15,6 +20,7 @@ import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderUpdater
+import app.smallthings.email.feature.mail.folder.api.data.FolderError
 import app.smallthings.email.feature.mail.folder.api.data.repository.FolderDetailsRepository
 import app.smallthings.email.feature.mail.folder.api.data.repository.PartialUpdatableFolderDetails
 import app.smallthings.email.feature.mail.folder.api.data.repository.RemoteFolderQueryRepository
@@ -67,7 +73,7 @@ class DefaultSpecialFolderUpdater(
 
                 account = removeImportedSpecialFoldersData(account)
 
-                saveSpecialFolderChanges(originalAccount, account)
+                saveSpecialFolderChanges(originalAccount, account, preserveConcurrentChanges = true)
             },
             onFailure = { error ->
                 logger.error(TAG) { "Failed to update special folders. Folder error: $error" }
@@ -166,45 +172,74 @@ class DefaultSpecialFolderUpdater(
         }
     }
 
+    override suspend fun setSpecialFolderAndAwait(type: FolderType, folderId: Long?, selection: SpecialFolderSelection) {
+        withContext(ioDispatcher) {
+            if (folderId != null) {
+                when (val folders = remoteFolderQueryRepository.getAllByAccountId(accountId)) {
+                    is Outcome.Success -> if (folders.data.none { it.id == folderId }) {
+                        throw MessagingException("The selected folder is no longer available")
+                    }
+                    is Outcome.Failure -> throwFolderSaveFailure(folders.error)
+                }
+                val visibility = makeFolderVisible(folderId)
+                if (visibility is Outcome.Failure) throwFolderSaveFailure(visibility.error)
+            }
+            accountManager.updateSync(accountId) { latestAccount ->
+                latestAccount.withSpecialFolder(type, folderId, selection)
+            } ?: throw LegacyAccountNotFoundException(accountId)
+        }
+    }
+
     private suspend fun setSpecialFolderSynchronous(
         account: LegacyAccount,
         type: FolderType,
         folderId: Long?,
         selection: SpecialFolderSelection,
     ): LegacyAccount {
-        if (getSpecialFolderId(account, type) == folderId) return account
+        if (getSpecialFolderId(account, type) == folderId && getSpecialFolderSelection(account, type) == selection) {
+            return account
+        }
+        val updatedAccount = account.withSpecialFolder(type, folderId, selection)
+        if (folderId != null) makeFolderVisible(folderId)
+        return updatedAccount
+    }
 
-        val updatedAccount = when (type) {
+    private fun LegacyAccount.withSpecialFolder(
+        type: FolderType,
+        folderId: Long?,
+        selection: SpecialFolderSelection,
+    ): LegacyAccount =
+        when (type) {
             FolderType.ARCHIVE -> {
-                account.copy(
+                copy(
                     archiveFolderId = folderId,
                     archiveFolderSelection = selection,
                 )
             }
 
             FolderType.DRAFTS -> {
-                account.copy(
+                copy(
                     draftsFolderId = folderId,
                     draftsFolderSelection = selection,
                 )
             }
 
             FolderType.SENT -> {
-                account.copy(
+                copy(
                     sentFolderId = folderId,
                     sentFolderSelection = selection,
                 )
             }
 
             FolderType.SPAM -> {
-                account.copy(
+                copy(
                     spamFolderId = folderId,
                     spamFolderSelection = selection,
                 )
             }
 
             FolderType.TRASH -> {
-                account.copy(
+                copy(
                     trashFolderId = folderId,
                     trashFolderSelection = selection,
                 )
@@ -213,12 +248,14 @@ class DefaultSpecialFolderUpdater(
             else -> throw AssertionError("Unsupported: $type")
         }
 
-        if (folderId != null) {
-            val partialUpdate = PartialUpdatableFolderDetails(folderId = folderId, visible = true)
-            folderDetailsRepository.update(accountId, partialUpdate)
-        }
+    private suspend fun makeFolderVisible(folderId: Long): Outcome<Unit, FolderError> =
+        folderDetailsRepository.update(accountId, PartialUpdatableFolderDetails(folderId = folderId, visible = true))
 
-        return updatedAccount
+    private fun throwFolderSaveFailure(error: FolderError): Nothing {
+        val cause = error.throwable
+        if (cause is CancellationException) throw cause
+        if (error is FolderError.AccountNotFound) throw LegacyAccountNotFoundException(accountId)
+        throw MessagingException(cause?.message ?: "Unable to save the selected folder", cause)
     }
 
     private fun removeImportedSpecialFoldersData(account: LegacyAccount) = account.copy(
@@ -230,7 +267,7 @@ class DefaultSpecialFolderUpdater(
     )
 
     private fun getAccountById(accountId: AccountId): LegacyAccount {
-        return accountManager.findById(accountId) ?: error("Account not found: $accountId")
+        return accountManager.findById(accountId) ?: throw LegacyAccountNotFoundException(accountId)
     }
 
     /**
@@ -240,10 +277,14 @@ class DefaultSpecialFolderUpdater(
      * Both were read before querying or creating folders. Copying only what changed keeps changes made in the meantime,
      * e.g. another special folder chosen by the user while this update was running.
      */
-    private fun saveSpecialFolderChanges(originalAccount: LegacyAccount, updatedAccount: LegacyAccount) {
+    private fun saveSpecialFolderChanges(
+        originalAccount: LegacyAccount,
+        updatedAccount: LegacyAccount,
+        preserveConcurrentChanges: Boolean = false,
+    ) {
         accountManager.updateSync(accountId) { latestAccount ->
             SPECIAL_FOLDER_FIELDS.fold(latestAccount) { account, field ->
-                field.copyIfChanged(from = updatedAccount, original = originalAccount, to = account)
+                field.copyIfChanged(updatedAccount, originalAccount, account, preserveConcurrentChanges)
             }
         }
     }
@@ -279,10 +320,16 @@ private class AccountField<T>(
     private val get: (LegacyAccount) -> T,
     private val set: LegacyAccount.(T) -> LegacyAccount,
 ) {
-    /** Copies this setting from [from] to [to] if it differs from [original]. */
-    fun copyIfChanged(from: LegacyAccount, original: LegacyAccount, to: LegacyAccount): LegacyAccount {
+    /** Copies a changed setting and can preserve a more recent setting on the account. */
+    fun copyIfChanged(
+        from: LegacyAccount,
+        original: LegacyAccount,
+        to: LegacyAccount,
+        preserveConcurrentChanges: Boolean,
+    ): LegacyAccount {
         val value = get(from)
-        return if (value != get(original)) to.set(value) else to
+        val previous = get(original)
+        return if (value != previous && (!preserveConcurrentChanges || get(to) == previous)) to.set(value) else to
     }
 }
 
