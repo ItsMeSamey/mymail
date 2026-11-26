@@ -1356,6 +1356,10 @@ class MessageViewFragment :
                 onReaderDownloadFailure(R.string.status_loading_error)
                 return
             }
+            if (mMessageViewInfo == null) {
+                showReaderLoadFailure(R.string.status_loading_error)
+                return
+            }
             mMessageViewInfo = null
             attachmentMetadataLoadFailed = true
             showMessage(messageViewInfo)
