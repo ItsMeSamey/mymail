@@ -9,7 +9,10 @@
     <queries>
         <package android:name="app.smallthings.email.debug" />
     </queries>
-    <application android:label="Email visual fixtures" tools:replace="android:label">
+    <application
+        android:label="Email visual fixtures"
+        android:appComponentFactory="app.smallthings.email.visual.VisualLargeTextComponentFactory"
+        tools:replace="android:label,android:appComponentFactory">
         <meta-data android:name="app.smallthings.email.visual.fixture" android:value="true" />
         <activity android:name="net.openid.appauth.RedirectUriReceiverActivity" tools:node="remove" />
         <activity android:name="net.openid.appauth.AuthorizationManagementActivity" tools:node="remove" />
