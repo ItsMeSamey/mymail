@@ -32,6 +32,58 @@ class HtmlSanitizerTest {
     }
 
     @Test
+    fun readerAddsImplicitInkWhenAuthorStylesOnlySetLayout() {
+        val source = """
+            <html><head><meta name="color-scheme" content="light dark">
+                <style>.unrelated { margin: 0 } #wrapper { padding: 0 1em; }</style>
+            </head><body>
+                <table><tr><td id="implicit" bgcolor="#ffffff" style="background-color:#ffffff">Implicit</td>
+                <td id="explicit" style="background-color:#253749;color:#ffffff">Explicit</td></tr></table>
+                <div style="color: navy"><div id="inherited" style="background-color:white">Inherited</div></div>
+            </body></html>
+        """.trimIndent()
+        val document = htmlSanitizer.sanitize(source)
+        assertThat(document.select("[data-email-reader-ink]").map { it.id() to it.attr("data-email-reader-ink") })
+            .isEqualTo(listOf("implicit" to "black"))
+        assertThat(document.selectFirst("style")?.data())
+            .isEqualTo(".unrelated { margin: 0 } #wrapper { padding: 0 1em; }")
+        assertThat(document.selectFirst("meta[name=color-scheme]")?.attr("content")).isEqualTo("light dark")
+        assertThat(document.selectFirst("#explicit")?.attr("style")).isEqualTo("background-color:#253749;color:#ffffff")
+        assertThat(document.selectFirst("#inherited")?.parent()?.attr("style")).isEqualTo("color: navy")
+    }
+
+    @Test
+    fun readerLeavesInkAndBackgroundOwnershipWithStylesheetsThatCanPaint() {
+        for (stylesheet in listOf(
+            ".unrelated { margin: 0 } body { color: navy }",
+            "td { background-color: #fff; padding: 2px }",
+            "td { -webkit-text-fill-color: purple }",
+            "@media (prefers-color-scheme: dark) { body { color: white } }",
+            "@import 'owned-test.css'; .unrelated { margin: 0 }",
+            ".unrelated { margin: var(--spacing); }",
+        )) {
+            val document = htmlSanitizer.sanitize(
+                """<style>$stylesheet</style><body><div style="background-color:white">Message</div></body>""",
+            )
+            assertThat(document.select("[data-email-reader-ink]").size).isEqualTo(0)
+            assertThat(document.selectFirst("style")?.data()).isEqualTo(stylesheet)
+        }
+    }
+
+    @Test
+    fun readerCapsTheTotalLayoutStylesheetWork() {
+        val body = """<body><div style="background-color:white">Message</div></body>"""
+        val layout = ".unrelated { margin: 0 }"
+        val oneWithinBudget = "<style>" + layout.repeat(200) + "</style>"
+        val tooMany = "<style>$layout</style>".repeat(17)
+        val blank = "<style>  </style>"
+        assertThat(htmlSanitizer.sanitize(blank + body).select("[data-email-reader-ink]").size).isEqualTo(1)
+        assertThat(htmlSanitizer.sanitize(oneWithinBudget + body).select("[data-email-reader-ink]").size).isEqualTo(1)
+        assertThat(htmlSanitizer.sanitize(oneWithinBudget.repeat(2) + body).select("[data-email-reader-ink]").size).isEqualTo(0)
+        assertThat(htmlSanitizer.sanitize(tooMany + body).select("[data-email-reader-ink]").size).isEqualTo(0)
+    }
+
+    @Test
     fun readerWithoutStylesheetsPreservesLegacyPaintAndStripsUntrustedAttributes() {
         val source = """
             <body bgcolor="#fff" onclick="ignored">
