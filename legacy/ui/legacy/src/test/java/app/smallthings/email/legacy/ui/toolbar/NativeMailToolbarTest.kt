@@ -177,17 +177,18 @@ class NativeMailToolbarTest {
         toolbar.setHeadingView(sender)
         toolbar.setNavigationIcon(android.R.drawable.ic_menu_revert)
         val model = toolbar.menu
-        var deletes = 0
+        val dispatched = mutableListOf<MenuItem>()
         val item = model.add(Menu.NONE, R.id.delete, Menu.NONE, "Delete").apply {
             setIcon(android.R.drawable.ic_menu_delete)
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            setOnMenuItemClickListener { deletes++; true }
+            setOnMenuItemClickListener { dispatched.add(it); true }
         }
         model.add("More").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         toolbar.bindMenu(model)
         drain()
         fun resize(dp: Int) {
             val width = (dp * activity.resources.displayMetrics.density).toInt()
+            toolbar.layoutParams = toolbar.layoutParams.apply { this.width = width }
             toolbar.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST))
             toolbar.layout(0, 0, width, toolbar.measuredHeight)
@@ -198,16 +199,54 @@ class NativeMailToolbarTest {
         resize(168)
         assertNull(direct())
         previous.performClick()
-        assertEquals(0, deletes)
-        assertTrue(toolbar.showOverflowMenu())
-        val menu = ReflectionHelpers.getField<NativeMailMenu>(toolbar, "popup")
-        val root = ReflectionHelpers.getField<View>(menu, "popup")
-        assertTrue(descendants(root).filterIsInstance<ParagraphView>().any { it.getText() == "Delete" })
+        assertTrue(dispatched.isEmpty())
+        fun openDelete(): View {
+            assertTrue(toolbar.showOverflowMenu())
+            val menu = ReflectionHelpers.getField<NativeMailMenu>(toolbar, "popup")
+            val root = ReflectionHelpers.getField<View>(menu, "popup")
+            focusPopupRow(root, item.title)
+            return root
+        }
+        fun enter(root: View, action: Int) = root.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ENTER))
+
+        val first = openDelete()
+        assertTrue(enter(first, KeyEvent.ACTION_DOWN))
+        assertTrue(enter(first, KeyEvent.ACTION_UP))
+        assertSame(item, dispatched.single())
+        assertFalse(toolbar.isOverflowMenuShowing())
+
+        controller.windowFocusChanged(true)
+        val pending = openDelete()
+        assertTrue(enter(pending, KeyEvent.ACTION_DOWN))
         resize(344)
+        enter(pending, KeyEvent.ACTION_UP)
+        assertSame(item, dispatched.single())
         assertFalse(toolbar.isOverflowMenuShowing())
         assertSame(item, model.findItem(R.id.delete))
-        requireNotNull(direct()).accessibilityAction.performClick()
-        assertEquals(1, deletes)
+        controller.windowFocusChanged(true)
+        assertTrue(requireNotNull(direct()).accessibilityAction.performClick())
+        assertEquals(2, dispatched.size)
+        assertSame(item, dispatched.last())
+    }
+
+    private fun focusPopupRow(popup: View, title: CharSequence?): View {
+        val main = shadowOf(Looper.getMainLooper())
+        fun awaitWindow(ready: () -> Boolean) {
+            repeat(32) {
+                if (ready()) return
+                main.idleFor(Duration.ofMillis(16))
+            }
+            assertTrue("Popup window did not become ready", ready())
+        }
+        awaitWindow { popup.isAttachedToWindow && popup.isLaidOut }
+        val viewRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(popup, "getViewRootImpl"))
+        Shadow.extract<ShadowViewRootImpl>(viewRoot).callWindowFocusChanged(true)
+        awaitWindow { popup.hasWindowFocus() }
+        val label = descendants(popup).filterIsInstance<ParagraphView>().single { it.getText() == title }
+        val row = label.parent as View
+        assertTrue(row.requestFocusFromTouch())
+        assertSame(row, popup.findFocus())
+        return row
     }
 
     private fun descendants(view: View): Sequence<View> = sequence {
@@ -248,22 +287,7 @@ class NativeMailToolbarTest {
         NativeMailMenu(toolbar, toolbar.menu).use { menu ->
             menu.show()
             val popup = ReflectionHelpers.getField<View>(menu, "popup")
-            val main = shadowOf(Looper.getMainLooper())
-            fun awaitWindow(ready: () -> Boolean) {
-                repeat(32) {
-                    if (ready()) return
-                    main.idleFor(Duration.ofMillis(16))
-                }
-                assertTrue("Popup window did not become ready", ready())
-            }
-            awaitWindow { popup.isAttachedToWindow && popup.isLaidOut }
-            val viewRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(popup, "getViewRootImpl"))
-            Shadow.extract<ShadowViewRootImpl>(viewRoot).callWindowFocusChanged(true)
-            awaitWindow { popup.hasWindowFocus() }
-            val label = descendants(popup).filterIsInstance<ParagraphView>().single { it.getText() == item.title }
-            val row = label.parent as View
-            assertTrue(row.requestFocusFromTouch())
-            assertSame(row, popup.findFocus())
+            val row = focusPopupRow(popup, item.title)
             fun send(action: Int) = popup.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ENTER))
 
             assertTrue(send(KeyEvent.ACTION_DOWN))
