@@ -28,8 +28,10 @@ import android.os.AsyncTask
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.loader.app.LoaderManager
@@ -45,6 +47,9 @@ import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.usecase.GetDefaultAccountId
 import app.smallthings.email.legacy.activity.compose.AttachmentPresenter
+import app.smallthings.email.legacy.activity.compose.RecipientMvpView
+import app.smallthings.email.legacy.activity.compose.RecipientMvpView.CryptoStatusDisplayType
+import app.smallthings.email.legacy.activity.compose.RecipientPresenter
 import app.smallthings.email.legacy.activity.misc.Attachment as ComposerAttachment
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.LocalBodyPart
@@ -494,6 +499,62 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
             .setAction(MessageCompose.ACTION_EDIT_DRAFT)
             .putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, reference.toIdentityString())
         return Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS")
+    fun composeEncryptionStatusNamesTheClickableNodeAndTracksDisplayState() {
+        val controller = start()
+        try {
+            val activity = controller.get()
+            val callbacks = ReflectionHelpers.getField<Any>(activity, "messageLoaderCallbacks")
+            val recipientView = ReflectionHelpers.getField<RecipientMvpView>(callbacks, "recipientMvpView")
+            val presenter = mock<RecipientPresenter>()
+            recipientView.setPresenter(presenter)
+            val status = activity.findViewById<View>(R.id.crypto_status)
+
+            val visibleStates = listOf(
+                CryptoStatusDisplayType.AVAILABLE to "Available, off",
+                CryptoStatusDisplayType.SIGN_ONLY to activity.getString(R.string.openpgp_dialog_sign_only_title),
+                CryptoStatusDisplayType.ENABLED to "On",
+                CryptoStatusDisplayType.ENABLED_TRUSTED to "On, recipient keys confirmed",
+                CryptoStatusDisplayType.ENABLED_ERROR to activity.getString(R.string.openpgp_enabled_error_title),
+                CryptoStatusDisplayType.ERROR to "Error",
+            )
+            visibleStates.forEach { (displayType, expectedDescription) ->
+                recipientView.showCryptoStatus(displayType)
+                val node = AccessibilityNodeInfoCompat.wrap(status.createAccessibilityNodeInfo())
+                assertTrue(node.isClickable)
+                assertTrue(status.isImportantForAccessibility)
+                assertEquals(
+                    displayType.name,
+                    activity.getString(R.string.openpgp_encryption),
+                    node.contentDescription?.toString(),
+                )
+                assertEquals(displayType.name, expectedDescription, node.stateDescription?.toString())
+            }
+
+            listOf(
+                CryptoStatusDisplayType.UNCONFIGURED,
+                CryptoStatusDisplayType.UNINITIALIZED,
+                CryptoStatusDisplayType.UNAVAILABLE,
+            ).forEach { displayType ->
+                recipientView.showCryptoStatus(displayType)
+                val node = AccessibilityNodeInfoCompat.wrap(status.createAccessibilityNodeInfo())
+                assertFalse(displayType.name, status.isImportantForAccessibility)
+                assertNull(displayType.name, node.stateDescription)
+                recipientView.showCryptoStatus(CryptoStatusDisplayType.AVAILABLE)
+                assertTrue(status.isImportantForAccessibility)
+                val restoredNode = AccessibilityNodeInfoCompat.wrap(status.createAccessibilityNodeInfo())
+                assertEquals("Available, off", restoredNode.stateDescription?.toString())
+            }
+
+            assertTrue(status.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+            verify(presenter).onClickCryptoStatus()
+            assertNoWrites()
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test
