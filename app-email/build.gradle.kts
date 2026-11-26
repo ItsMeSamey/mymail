@@ -225,11 +225,15 @@ android {
         }
     }
 
+    sourceSets.named("debug") {
+        kotlin.directories += "src/demoBackend/kotlin"
+    }
+
     sourceSets.named("delivery") {
         // Retain the exact existing Email OAuth registrations and launcher/widget overlay.
-        // Select release development configuration rather than debug-only overrides and demo backends.
+        // Preserve the backend for existing demo accounts without adding demo discovery.
         kotlin.directories += "src/debug/kotlin/app/smallthings/email/android/auth"
-        kotlin.directories += "src/release/kotlin/app/smallthings/email/android/dev"
+        kotlin.directories += "src/demoBackend/kotlin"
         manifest.srcFile("src/debug/AndroidManifest.xml")
         res.directories += "src/debug/res"
     }
@@ -315,6 +319,7 @@ dependencies {
 
     implementation(projects.feature.autodiscovery.api)
     debugImplementation(projects.backend.demo)
+    "deliveryImplementation"(projects.backend.demo)
     "dailyImplementation"(projects.backend.demo)
     debugImplementation(projects.feature.autodiscovery.demo)
     "dailyImplementation"(projects.feature.autodiscovery.demo)
@@ -334,6 +339,7 @@ dependencies {
     testImplementation(projects.plugins.openpgpApiLib.openpgpApi)
 
     testImplementation(libs.appauth)
+    "testDeliveryImplementation"(libs.mockito.kotlin)
 
 }
 
