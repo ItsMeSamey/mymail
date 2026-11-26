@@ -16,6 +16,7 @@ import android.view.ViewGroup
 import android.view.autofill.AutofillManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
@@ -25,6 +26,8 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.visual.ReaderContentVisualFixtures.AttachmentPhase
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
@@ -112,8 +115,23 @@ class ReaderContentCaptureTest {
                 }
                 instrumentation.waitForIdleSync()
                 val captureId = if (phase == null) id else "reader-attachment-${phase.suffix}-$theme"
-                val witness = if (info == null || phase == null) null else capture.onMain {
-                    assertAttachmentWitness(activity, checkNotNull(fixture), info, phase, checkNotNull(theme))
+                val witness = if (info == null || phase == null) null else {
+                    val settled = CountDownLatch(1)
+                    val initialScrollY = capture.onMain {
+                        val root = checkNotNull(fixture).view
+                        val scroll = root.findViewById<ScrollView>(R.id.message_scrollview)
+                        val block = scroll.findViewById<View>(R.id.attachments_container)
+                        val before = scroll.scrollY
+                        // Ask the production reader to reveal all attachments together.
+                        block.requestRectangleOnScreen(Rect(0, 0, block.width, block.height), true)
+                        scroll.postOnAnimation { scroll.postOnAnimation { settled.countDown() } }
+                        before
+                    }
+                    check(settled.await(5, TimeUnit.SECONDS)) { "Reader scroll did not draw for ${phase.suffix}." }
+                    instrumentation.waitForIdleSync()
+                    capture.onMain {
+                        assertAttachmentWitness(activity, checkNotNull(fixture), info, phase, checkNotNull(theme), initialScrollY)
+                    }
                 }
                 val png = capture.captureActivity(activity, captureId)
                 if (witness != null) {
@@ -186,6 +204,7 @@ class ReaderContentCaptureTest {
         info: MessageViewInfo,
         phase: AttachmentPhase,
         theme: String,
+        initialScrollY: Int,
     ): JSONObject {
         val nightMode = if (theme == "dark") Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         check(activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == nightMode)
@@ -195,11 +214,14 @@ class ReaderContentCaptureTest {
         val sizes = SizeFormatter(activity.resources)
         val status = activity.getString(MessageReaderR.string.reader_attachment_unavailable)
         val receipts = JSONArray()
+        val scroll = fixture.view.findViewById<ScrollView>(R.id.message_scrollview)
         for ((row, attachment) in rows.zip(attachments)) {
             val name = checkNotNull(attachment.displayName)
             val formattedSize = sizes.formatSize(attachment.size)
             val buttons = views(row).filterIsInstance<NativeMaterialButtonView>().toList()
-            val bounds = fullyVisibleBounds(row)
+            val bounds = fullyVisibleBounds(row) {
+                "${phase.suffix} row=$name scrollY=$initialScrollY->${scroll.scrollY} viewport=${scroll.width}x${scroll.height}"
+            }
             check(row.titleView.isShown && row.titleView.text.toString() == name && row.detailView.isShown)
             if (attachment.isUnavailable) {
                 check(row.detailView.text.toString() == status)
@@ -228,12 +250,15 @@ class ReaderContentCaptureTest {
         return JSONObject()
             .put("theme", theme)
             .put("phase", phase.suffix)
+            .put("initialScrollY", initialScrollY)
+            .put("witnessScrollY", scroll.scrollY)
+            .put("allRowsFullyVisible", true)
             .put("rows", receipts)
             .put("isolatedSaveCallbacks", fixture.saveClicks.size)
             .put("inlineCidResolved", info.attachmentResolver.getAttachmentUriForContentId("fixture-diagram") != null)
     }
 
-    private fun fullyVisibleBounds(view: View): Rect {
+    private fun fullyVisibleBounds(view: View, description: () -> String): Rect {
         val expected = Rect(0, 0, view.width, view.height)
         val transformed = RectF()
         var child = view
@@ -247,7 +272,12 @@ class ReaderContentCaptureTest {
             transformed.roundOut(expected)
             child = parent
         }
-        return Rect().also { check(view.getGlobalVisibleRect(it) && it == expected) }
+        val visible = Rect()
+        val intersects = view.getGlobalVisibleRect(visible)
+        check(intersects && visible == expected) {
+            "${description()} intersects=$intersects expected=$expected visible=$visible"
+        }
+        return visible
     }
 
     private fun views(root: View): Sequence<View> = sequence {
