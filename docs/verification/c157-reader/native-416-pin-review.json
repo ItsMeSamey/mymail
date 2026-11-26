@@ -1,0 +1,32 @@
+{
+  "repository": "https://github.com/SmallThingz/kotlin-ui.git",
+  "previous": "9d15ce06623b6522ce44108640624f89a33728bf",
+  "candidate": "416229b3cbc62a1c03affe50f4ae6197e8cf8507",
+  "tree": "b1510d532450acd1bdd28640f68e509cd6c1be31",
+  "previousManifestReproduced": true,
+  "previousInputs": 1186,
+  "candidateInputs": 1188,
+  "sourceSha256": "4bbdc31aa2b9ea4fe03b92a959ca2e849ed28fb3e05791c4ef83f78ac712089d",
+  "patchSha256": "85356f39f034e28878b7e88b5c581bab99599600b3473d09848dd0f7875ecfd0",
+  "applyCheck": true,
+  "changedInputs": [
+    "src/androidTest/java/smallthingz/ui/gallery/GalleryHealControlsStyleIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/reverb/ReverbControlScreenIntegrationTest.kt",
+    "src/androidTest/java/smallthingz/ui/reverb/ReverbInformationDetailsIntegrationTest.kt",
+    "src/main/kotlin/smallthingz/ui/common/ToggleRow.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativeClickableRow.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativeControlRow.kt",
+    "src/main/kotlin/smallthingz/ui/components/NativeSegmentedControl.kt",
+    "src/main/kotlin/smallthingz/ui/gallery/GalleryHealControlsStyle.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserChrome.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserChromeContent.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserChromeHost.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserPanel.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserPanelSettings.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbBrowserPanelTabs.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbControlScreenFrame.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbInformationDetailsSheet.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/ReverbInformationToggleList.kt",
+    "src/main/kotlin/smallthingz/ui/reverb/settings/ReverbSettingsToggle.kt"
+  ]
+}

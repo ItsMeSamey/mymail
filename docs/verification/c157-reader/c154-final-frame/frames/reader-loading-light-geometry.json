@@ -1,0 +1,97 @@
+{
+  "theme": "light",
+  "fontScale": 2,
+  "viewport": [
+    320,
+    480
+  ],
+  "panePadding": [
+    16,
+    16,
+    16,
+    16
+  ],
+  "slot": [
+    0,
+    0,
+    320,
+    48
+  ],
+  "spinner": [
+    144,
+    8,
+    176,
+    40
+  ],
+  "progressClass": "android.widget.ProgressBar",
+  "progressState": "In progress",
+  "progressInk3To1": 81,
+  "progressMotion1p5To1": 50,
+  "errorLines": 1,
+  "errorPaintPx": 28,
+  "errorBounds": [
+    16,
+    16,
+    304,
+    54
+  ],
+  "retryBounds": [
+    104,
+    62,
+    216,
+    116
+  ],
+  "retryNodeClass": "android.widget.Button",
+  "retryNodeLabel": "Retry",
+  "retryHasAccessibilityClick": true,
+  "retryFocused": true,
+  "sampledJvmNs": 190925105093686,
+  "deliveredFrameNs": 190931220000000,
+  "retryFocusChangedPixels": 5145,
+  "retryFocusPixels1p5To1": 0,
+  "retryFocusPixels3To1": 0,
+  "retryCallbacks": 1,
+  "retryProgressInk3To1": 89,
+  "presentations": {
+    "initial": {
+      "startUptime": 190925537,
+      "eligibleUptime": 190926037,
+      "shownExactlyAt500": false,
+      "firstShownUptime": 190926052,
+      "firstFrameUptime": 190926052,
+      "firstFrameNs": 190926052000000,
+      "sampleUptime": 190926052
+    },
+    "retry": {
+      "startUptime": 190933892,
+      "eligibleUptime": 190934392,
+      "shownExactlyAt500": true,
+      "firstShownUptime": 190934392,
+      "firstFrameUptime": 190934408,
+      "firstFrameNs": 190934408000000,
+      "sampleUptime": 190934408
+    }
+  },
+  "numericBounds": [
+    8,
+    8,
+    312,
+    84
+  ],
+  "numericLabelBounds": [
+    105,
+    84,
+    215,
+    120
+  ],
+  "numericLabel": "Loading…",
+  "numericLabelPaintPx": 26,
+  "numericLabelLines": 1,
+  "numericLabelInk4p5To1": 470,
+  "numericValue": 750,
+  "numericMax": 1000,
+  "filledColumns3To1": 228,
+  "firstFilledX": 8,
+  "lastFilledX": 235,
+  "trailingTrackChangedPixels": 0
+}

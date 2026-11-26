@@ -1,8 +1,14 @@
 # Current fork status
 
-## Installed C153 reader recovery and accessibility
+## Installed C157 reader feedback and recovery
 
-Email application producer `0b82ad4` with shared UI `f9d29bd` is published, installed on CM and independently read back. Initial reader failures expose persistent Retry, failed remainder loads preserve readable partial mail, and CID attachment action lookup is deferred until needed. Host checks verified Archive keyboard paging and selected-radio focus, and the native text adapter preserves the error live region. The light and dark 2× error captures show the Retry control and transition to the blank loading child.
+Email application producer `4119171` with shared UI `416229b` is published, installed on CM and independently read back. The reader now gives delayed native loading feedback, shows a visible numeric progress track and fill, and improves Retry focus and label contrast. It reuses fixed WebView touch capability across retained bindings and continues body delivery when the decrypted-subject cache write fails.
+
+The optimized APK passed static qualification, and the preserving update and readback confirmed the existing certificate, package identity, data directories, grants and foreground state. Forty host checks passed across the scoped `02435ed` and `4119171` runs. The earlier stalled avatar check and other failures remain documented. Physical rendering, spoken accessibility, measured device latency and provider consent remain open. [Source, tests and delivery evidence](c157-reader/README.md)
+
+## C153 reader recovery and accessibility
+
+Email application producer `0b82ad4` with shared UI `f9d29bd` was published, installed on CM and independently read back before C157. Initial reader failures expose persistent Retry, failed remainder loads preserve readable partial mail, and CID attachment action lookup is deferred until needed. Host checks verified Archive keyboard paging and selected-radio focus, and the native text adapter preserves the error live region. The light and dark 2× error captures show the Retry control and transition to the blank loading child.
 
 The optimized APK passed static qualification. The in-place update and readback preserved the existing certificate, package identity, data directories and grants. Foreground remained unchanged across those checks. Physical rendering, device latency, spoken accessibility and provider consent remain open. [Source, tests and delivery evidence](c153-reader/README.md)
 

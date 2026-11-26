@@ -1,0 +1,113 @@
+{
+  "theme": "light",
+  "fontScale": 2,
+  "viewport": [
+    320,
+    480
+  ],
+  "panePadding": [
+    16,
+    16,
+    16,
+    16
+  ],
+  "slot": [
+    0,
+    0,
+    320,
+    48
+  ],
+  "spinner": [
+    144,
+    8,
+    176,
+    40
+  ],
+  "progressClass": "android.widget.ProgressBar",
+  "progressState": "In progress",
+  "progressInk3To1": 81,
+  "progressMotion1p5To1": 50,
+  "errorLines": 1,
+  "errorPaintPx": 28,
+  "errorBounds": [
+    16,
+    16,
+    304,
+    54
+  ],
+  "retryBounds": [
+    104,
+    62,
+    216,
+    116
+  ],
+  "retryNodeClass": "android.widget.Button",
+  "retryNodeLabel": "Retry",
+  "retryHasAccessibilityClick": true,
+  "retryFocused": true,
+  "sampledJvmNs": 192484771310802,
+  "deliveredFrameNs": 192490794000000,
+  "retryFocusChangedPixels": 5489,
+  "retryFocusPixels1p5To1": 4839,
+  "retryFocusPixels3To1": 750,
+  "retryFocusTopBottomCoverage": [
+    1,
+    0.9107142857142857
+  ],
+  "retryRefocusTopBottomCoverage": [
+    1,
+    0.9107142857142857
+  ],
+  "retryCallbacks": 1,
+  "retryProgressInk3To1": 89,
+  "presentations": {
+    "initial": {
+      "startUptime": 192485111,
+      "eligibleUptime": 192485611,
+      "shownExactlyAt500": false,
+      "firstShownUptime": 192485626,
+      "firstFrameUptime": 192485626,
+      "firstFrameNs": 192485626000000,
+      "sampleUptime": 192485626
+    },
+    "retry": {
+      "startUptime": 192493466,
+      "eligibleUptime": 192493966,
+      "shownExactlyAt500": true,
+      "firstShownUptime": 192493966,
+      "firstFrameUptime": 192493982,
+      "firstFrameNs": 192493982000000,
+      "sampleUptime": 192493982
+    }
+  },
+  "numericBounds": [
+    8,
+    8,
+    312,
+    84
+  ],
+  "numericLabelBounds": [
+    105,
+    84,
+    215,
+    120
+  ],
+  "numericLabel": "Loading…",
+  "numericLabelPaintPx": 26,
+  "numericLabelLines": 1,
+  "numericLabelInk4p5To1": 470,
+  "numericMin": 0,
+  "numericValue": 0.75,
+  "numericMax": 1,
+  "numericZeroFraction": 0,
+  "numericFraction": 0.75,
+  "filledBodyCoverageVsPage3To1": 0.9952830188679245,
+  "gapAndDotScanline": 44,
+  "gapWidthPixels": 4,
+  "stopDotX": 309,
+  "filledColumns3To1": 6,
+  "firstFilledX": 237,
+  "lastFilledX": 242,
+  "trailingTrackChangedPixels": 0,
+  "trackContrastCoverageInEveryQuarter": 1
+}
