@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.view
 
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
-import java.util.Locale
 import smallthingz.ui.components.NativeColorScheme
 
 /** Display defaults for app-generated content and the transparent message reader canvas. */
@@ -47,12 +46,9 @@ internal object NativeMessageHtmlTheme {
         }
     """.trimIndent()
 
-    private fun Int.cssColor(): String = String.format(
-        Locale.ROOT,
-        "#%02x%02x%02x%02x",
-        (this ushr 16) and 0xff,
-        (this ushr 8) and 0xff,
-        this and 0xff,
-        (this ushr 24) and 0xff,
-    )
+    private fun Int.cssColor(): String {
+        // Android packs ARGB, while eight-digit CSS hex colors put alpha last.
+        val rgba = Integer.rotateLeft(this, 8)
+        return "#" + Integer.toHexString(rgba).padStart(8, '0')
+    }
 }

@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.collect
 
 /** Actual forms with static synthetic data. Only the route fixture connects outgoing Back navigation. */
 internal object ServerVisualFixtures {
-    val ids = setOf("server-incoming", "server-outgoing", "oauth-signin", "oauth-google-signin", "oauth-browser-error", "google-signin-entry")
+    val ids = setOf("server-incoming", "server-outgoing", "oauth-signin", "oauth-google-signin", "oauth-browser-error", "setup-email-entry")
     val permittedEditableValues = setOf("imap.example.invalid", "smtp.example.invalid", "preview@example.invalid", "993", "465")
 
     fun create(
@@ -34,7 +34,7 @@ internal object ServerVisualFixtures {
         onOutgoingBackEvent: (() -> Unit)? = null,
         onOutgoingBack: () -> Unit = {},
     ): View = when (id) {
-        "google-signin-entry" -> createGoogleEntry(host)
+        "setup-email-entry" -> createEmailEntry(host)
         "server-incoming" -> IncomingServerSettingsScreen(
             context = host,
             lifecycleOwner = lifecycleOwner,
@@ -83,7 +83,7 @@ internal object ServerVisualFixtures {
     }
 
     /** Exact module-internal production email stage; reflection is confined to instrumentation. */
-    private fun createGoogleEntry(host: FragmentActivity): View {
+    private fun createEmailEntry(host: FragmentActivity): View {
         check(VisualFixtureAdapter.sourceKind == "fork")
         val factory = Class.forName(
             "app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryScreenKt",
@@ -95,7 +95,8 @@ internal object ServerVisualFixtures {
         val onNext: (Discovery.AutoDiscoveryUiResult) -> Unit = {}
         val noAction: () -> Unit = {}
         val brand = object : BrandNameProvider { override val brandName = "Email" }
-        return factory.invoke(null, host, host, onNext, noAction, noAction, DiscoveryFixtureVm(), brand) as View
+        return (factory.invoke(null, host, host, onNext, noAction, noAction, DiscoveryFixtureVm(), brand) as View)
+            .apply { tag = "SetupEmailEntryFixture" }
     }
 
     private class DiscoveryFixtureVm : Discovery.ViewModel {

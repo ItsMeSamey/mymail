@@ -11,6 +11,8 @@ appId: ${MAESTRO_APP_ID}
 - assertVisible:
     id: "account_setup_email_address_input"
 
+- assertNotVisible: "Sign in with Google"
+
 ## Auto-discovery screen
 - waitForAnimationToEnd:
     timeout: 500
