@@ -31,11 +31,20 @@ internal object NativeMessageHtmlTheme {
     """.trimIndent()
 
     /** The transparent reader canvas lets the actual native backdrop draw its surface and grain. */
-    fun readerCanvas(colors: NativeColorScheme): String = """
+    fun readerCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean = false): String = """
         :where(html) { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
         :where(body) { margin: 0; }
         :where([data-email-reader-ink="black"]) { color: black; }
         :where([data-email-reader-ink="white"]) { color: white; }
+        ${if (darkAuthoredDocument && colors.background ushr 24 == 0xff) whitePaperTreatment(colors) else ""}
+    """.trimIndent()
+
+    // Keep known opaque paper opaque, including over sender-painted table layers.
+    private fun whitePaperTreatment(colors: NativeColorScheme): String = """
+        :where([data-email-reader-white-paper]) {
+          background-color: ${colors.background.cssColor()} !important;
+          color: ${colors.onSurface.cssColor()};
+        }
     """.trimIndent()
 
     private fun Int.cssColor(): String = String.format(

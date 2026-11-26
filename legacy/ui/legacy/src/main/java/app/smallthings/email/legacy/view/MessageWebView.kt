@@ -126,14 +126,15 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         val darkTheme = context.nativeThemeIsDark()
         // Generated messages already use the window palette. Let WebView adapt sender HTML
         // on providers that support it, including its normal handling of author dark styles.
-        if (darkTheme && !MessageHtmlThemeSlot.isGeneratedReaderDocument(html)) {
+        val darkAuthoredDocument = darkTheme && !MessageHtmlThemeSlot.isGeneratedReaderDocument(html)
+        if (darkAuthoredDocument) {
             showInDarkMode()
         } else {
             showInLightMode()
         }
         val allowRemoteImages = readerRemoteImagesAllowed
         val readerHtml = MessageHtmlThemeSlot.projectReader(
-            html, NativeMessageHtmlTheme.readerCanvas(colors), allowRemoteImages,
+            html, NativeMessageHtmlTheme.readerCanvas(colors, darkAuthoredDocument), allowRemoteImages,
         ) {
             NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, darkTheme)
         }
