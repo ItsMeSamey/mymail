@@ -202,11 +202,13 @@ class MessageTopView(
     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) {
         resetAndPrepareMessageView(messageViewInfo)
 
+        readerQaTrace?.mark("body-container-inflate-start")
         val view = layoutInflater.inflate(
             R.layout.message_container,
             containerView,
             false,
         ) as MessageContainerView
+        readerQaTrace?.mark("body-container-inflate-complete")
         containerView.addView(view)
 
         val hideUnsignedTextDivider = account.isOpenPgpHideSignOnly

@@ -599,7 +599,9 @@ class MessageViewFragment :
     }
 
     private fun showMessage(messageViewInfo: MessageViewInfo) {
+        readerQaTrace?.mark("reader-hide-ime-start")
         hideKeyboard()
+        readerQaTrace?.mark("reader-hide-ime-complete")
 
         val handledByCryptoPresenter = messageCryptoPresenter.maybeHandleShowMessage(
             messageTopView,
