@@ -1,5 +1,21 @@
 # Current fork status
 
+## C164 compact reader and bounded loading candidate
+
+Email `27b3434` pins shared UI `f7846096`, adds readable prose gutters and shared
+grain, compacts the reader header, retains adjacent sender metadata and bounds cached
+HTML preparation. The optimized 8,032,430-byte APK and isolated QA pair compiled and
+passed static qualification. Focused host checks and eight final native frames cover
+light/dark, large text, RTL and narrow reader behavior; physical speed is unmeasured.
+The shared Mail section is prepared separately and remains unpublished. CM still has
+`5337d0e`: native APK upload returned `permission_denied`, while cloud Git publication
+lacks authentication. No new installation or whole-app readiness is claimed.
+
+Offline Thunderbird cache staging succeeded for three stores and 5,223 messages.
+Converted copies remain private on CM; destination accounts/data and credentials were
+not imported. The donor remains stopped. [Exact artifacts, failures, rendered evidence
+and remaining dependencies](c164-reader/README.md)
+
 ## C163 local onboarding and folder candidate
 
 Email `2df7791` removes the redundant initial Google shortcut, preserves manual and
@@ -9,10 +25,6 @@ APK is 8,073,033 bytes and passed independent static review. It is not installed
 the verified personal installation remains `5337d0e` below. Private Thunderbird staging
 is incomplete and no destination account or cache has been replaced. [Exact artifacts,
 original failures and migration limits](c163-onboarding-migration/README.md)
-
-The subsequent compact-reader, gutter, texture and swipe-loading changes are a separate
-working candidate. Their rendered, runtime and delivery results must be recorded before
-they can supersede the installed status.
 
 ## Installed C162 reader, settings and MCP follow-up
 
