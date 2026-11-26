@@ -1,0 +1,8 @@
+{
+  "exit_code": 0,
+  "drained": true,
+  "installed_sha256": "49471231fdc0e82f7b097a659ec6de83f97ed8108614f2690b51f39352c1657d",
+  "destination_account_count_unchanged": true,
+  "donor_account_count_unchanged": true,
+  "readonly_check": true
+}

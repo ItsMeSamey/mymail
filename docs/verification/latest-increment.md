@@ -1,5 +1,9 @@
 # Current verification increment
 
+## C149 installed reader and appearance update
+
+Email application source `134a11d` with shared UI `51de63ca` is now installed on CM, preserving its certificate, app ID, data directories and permissions. It adds real AMOLED-black backdrops, generated-plaintext gutters, advisory neighbor preparation, and asynchronous reader contact lookups with current-policy checks. The initial host run retained 15 passes and one fixture failure; the corrected follow-up passed all 67 cases. The optimized APK passed static audits, signing and the preserving install. Physical speed/rendering and provider authorization remain unqualified. [Exact source, tests, artifact and installation evidence](c149-reader/README.md)
+
 ## C148 local Archive rendering follow-up
 
 The unchanged C147 application inputs passed one additional host rendering case, with six light-theme Bitmap captures at 320 × 480 dp and font scales 1 and 2. Independent visual review leaves selection paint unresolved: two rows appear selected after one selection. At large text, only 5 px of the Done label are visible while the save error remains; scrolling to reveal it fully was not exercised. The test pass does not qualify those pixels or physical behavior. Earlier fixture stalls and focus failures are retained. No new APK, installation or device timing result was produced. [Captures, fixture, failed attempts and limits](c148-archive-host/README.md)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.legacy.ui.settings.general.NativeSettingsPreferencesTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T09:02:54.583Z" hostname="63da7a34de92" time="6.259">
+  <properties/>
+  <testcase name="adaptiveThemeDropdownCommitsOnlyAcceptedChoicesAndRetiresOnResizeAndDetach" classname="app.smallthings.email.legacy.ui.settings.general.NativeSettingsPreferencesTest" time="5.879"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

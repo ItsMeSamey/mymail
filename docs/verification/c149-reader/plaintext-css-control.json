@@ -1,0 +1,48 @@
+{
+  "scope": "Synthetic desktop Chromium CSS control using actual source declarations; excludes Android renderer, MIME and timing.",
+  "browser": "Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)",
+  "cases": {
+    "before-ltr": {
+      "l": 0,
+      "r": 29.34375,
+      "w": 320,
+      "scroll": 320,
+      "padding": "0px"
+    },
+    "generated-ltr": {
+      "l": 16,
+      "r": 45.34375,
+      "w": 320,
+      "scroll": 320,
+      "padding": "16px"
+    },
+    "authored-ltr": {
+      "l": 21,
+      "r": 50.34375,
+      "w": 320,
+      "scroll": 320,
+      "padding": "0px"
+    },
+    "before-rtl": {
+      "l": 288.375,
+      "r": 320,
+      "w": 320,
+      "scroll": 320,
+      "padding": "0px"
+    },
+    "generated-rtl": {
+      "l": 272.375,
+      "r": 304,
+      "w": 320,
+      "scroll": 320,
+      "padding": "16px"
+    },
+    "authored-rtl": {
+      "l": 267.375,
+      "r": 299,
+      "w": 320,
+      "scroll": 320,
+      "padding": "0px"
+    }
+  }
+}

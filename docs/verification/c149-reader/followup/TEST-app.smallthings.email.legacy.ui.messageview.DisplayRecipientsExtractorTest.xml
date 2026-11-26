@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-11-26T09:09:39.912Z" hostname="63da7a34de92" time="0.06">
+  <properties/>
+  <testcase name="100 recipients, RecipientFormatter_getDisplayName should only be called maxNumberOfDisplayRecipients times" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.049"/>
+  <testcase name="single recipient without name and not a contact" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.001"/>
+  <testcase name="single recipient is identity address with different local part and domain case" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.002"/>
+  <testcase name="single recipient is a contact" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.001"/>
+  <testcase name="single recipient is identity address with different local part case" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.001"/>
+  <testcase name="three unknown recipients" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.001"/>
+  <testcase name="single recipient is identity address" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.0"/>
+  <testcase name="single recipient is not a contact" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.0"/>
+  <testcase name="single recipient is identity address with different domain case" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.001"/>
+  <testcase name="recipients spread across To and Cc header" classname="app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
