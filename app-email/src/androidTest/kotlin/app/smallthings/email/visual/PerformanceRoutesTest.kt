@@ -51,6 +51,8 @@ class PerformanceRoutesTest {
         check(settingsSampling == null || (id == "perf-settings" && settingsSampling in setOf("main-stack", "art-method", "account-layout-calls")))
         val readerTiming = args.getString("visualReaderTiming")
         check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle")))
+        val readerSampling = args.getString("visualReaderSampling")
+        check(readerSampling == null || (readerSampling == "art-method" && mail == PerfMail.PLAIN && readerTiming == "fast-open"))
         VisualFixtureAdapter.assertIsolatedPackage(context)
         instrumentation.runOnMainSync {
             val monitor = ActivityLifecycleMonitorRegistry.getInstance()
@@ -58,7 +60,7 @@ class PerformanceRoutesTest {
                 monitor.getActivitiesInStage(stage).none { it.packageName == context.packageName }
             })
         }
-        val artSamples = if (settingsSampling == "art-method") SettingsArtMethodSamples(instrumentation, args) else null
+        val artSamples = if (settingsSampling == "art-method" || readerSampling != null) SettingsArtMethodSamples(instrumentation, args) else null
         val layoutCalls = if (settingsSampling == "account-layout-calls") AccountLayoutCallTrace(instrumentation, args) else null
         val trace: AutoCloseable? = artSamples ?: layoutCalls
         trace.use {
@@ -67,11 +69,12 @@ class PerformanceRoutesTest {
                 mail?.seed(session)
                 IsolatedVisualDisplay.runIfRequested {
                     val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
-                    PerfWindowFrames(capture, settingsTimingCohort = settingsSampling?.let { "$it-diagnostic" }, accountLayoutCalls = layoutCalls).use { frames ->
+                    PerfWindowFrames(capture, settingsTimingCohort = (readerSampling ?: settingsSampling)?.let { "$it-diagnostic" }, accountLayoutCalls = layoutCalls).use { frames ->
                         if (mail != null) {
-                            readerTiming?.let { ReaderOpenTiming(it, capture) }.use { timing ->
+                            readerTiming?.let { ReaderOpenTiming(if (readerSampling == null) it else "fast-open-art-method-diagnostic", capture) }.use { timing ->
                                 val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
-                                PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing)
+                                if (artSamples == null) PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing)
+                                else artSamples.measure { PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing, artSamples) }
                             }
                         } else if (settingsFromInbox) {
                             measureSettingsFromInbox(capture, frames, session)
