@@ -1,5 +1,5 @@
 {
-  "base_commit": "cb8aac89a46c5ae3fe2e76e3e7c376c34f768fb3",
+  "base_commit": "64304fd4d3b4055607c22eb2fa6fd1652d713f98",
   "files": {
     "build.gradle": "2a84c5f9a5a82bf34ec4165116b1831c8ec79dcc6b8f175b16883a77cfa3a1dc",
     "gradle.properties": "b6675914bd7206b986e5d1a2418ac8500d3a806757afe64e9c57ce3f1dee4b7b",
@@ -111,6 +111,7 @@
     "src/androidTest/java/smallthingz/ui/gallery/GalleryHealStatusRowIntegrationTest.kt": "a8f3155923651fcb46117987468ff858f85428e7379fdc755bd0c89944223b5d",
     "src/androidTest/java/smallthingz/ui/gallery/GalleryLooksScrollViewIntegrationTest.kt": "d291198d2915fa0ec07ae37a2c5161d0db69626226463acf4eec0fca18c0182c",
     "src/androidTest/java/smallthingz/ui/gallery/GalleryNavigationBarIntegrationTest.kt": "84c6b5e29d4cc1d0355fd64e35350bc4cc8f3174bfdea76ed358cfec1d433152",
+    "src/androidTest/java/smallthingz/ui/gallery/GalleryPlatformScrollIndicatorIntegrationTest.kt": "04caedd61798e1ad1ce660c97f0078021642911a004b2d2ef1aae1c1942d549a",
     "src/androidTest/java/smallthingz/ui/gallery/GallerySearchInputLayoutIntegrationTest.kt": "ecf7150ac2b8650036044d19975f4633e3c5b50d7912738874227a006d1f2628",
     "src/androidTest/java/smallthingz/ui/gallery/GalleryVideoAudioToggleIntegrationTest.kt": "2e2e5fe45078e126e61de19e7827d364262c3b7d8632b585aba5aac1132313d6",
     "src/androidTest/java/smallthingz/ui/gallery/GalleryVideoEditorLayoutIntegrationTest.kt": "eb331272002f09ec910e524330531c52f50519d64aba096ca3719755feaa3c1b",
@@ -425,6 +426,7 @@
     "src/main/kotlin/smallthingz/ui/gallery/GalleryHealStatusRow.kt": "b257aed9f42db3627c0388e828e92a32c05b359abcb08686e1c754bc984b688d",
     "src/main/kotlin/smallthingz/ui/gallery/GalleryLooksScrollView.kt": "e30d57560d30684e95366b26911d5008f93340ef800063793cf6f7291d0f8ba2",
     "src/main/kotlin/smallthingz/ui/gallery/GalleryNavigationBar.kt": "4d197c4110f9e48683010ca8d46823406e350dbae8c9829f4427e6634ec84a67",
+    "src/main/kotlin/smallthingz/ui/gallery/GalleryPlatformScrollIndicator.kt": "8c54fbeeb51b8c42a03d19624c40bfe9fc7b4a0f16c06abe5da6698305f1ba05",
     "src/main/kotlin/smallthingz/ui/gallery/GallerySearchInputLayout.kt": "cab5892d551d59caaae07264b71df29f9f788d99f95e7d1374319891d365ab36",
     "src/main/kotlin/smallthingz/ui/gallery/GalleryVideoEditorLayout.kt": "fe82fe269143e76bed5aa9f3bfe355dffd24d531f089918694f50559fa9d309c",
     "src/main/kotlin/smallthingz/ui/gallery/GalleryVideoTools.kt": "6102e05f51df95626ba51c9935fad184bb453cc496e2453478f216ceff2e6319",
