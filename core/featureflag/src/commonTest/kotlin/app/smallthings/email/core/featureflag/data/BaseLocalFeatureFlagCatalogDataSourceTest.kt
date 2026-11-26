@@ -76,8 +76,22 @@ internal abstract class BaseLocalFeatureFlagCatalogDataSourceTest {
 
         // Assert
         assertThat(catalog.overrides.email.keys)
-            .containsExactlyInAnyOrder("debug", "daily", "beta", "release")
+            .containsExactlyInAnyOrder("debug", "delivery", "daily", "beta", "release")
         assertThat(catalog.overrides.k9.keys).containsExactlyInAnyOrder("debug", "release")
+    }
+
+    @Test
+    fun `delivery should retain installed Email product defaults`() = runTest(UnconfinedTestDispatcher()) {
+        val catalog = createTestSubject().load()
+        val defaults = catalog.flags.associate { it.key to it.default }
+        val delivery = defaults + catalog.overrides.email.getValue("delivery")
+        val debug = defaults + catalog.overrides.email.getValue("debug")
+
+        assertThat(delivery).isEqualTo(debug)
+        assertThat(delivery).all {
+            key("use_notification_sender_for_system_notifications").isTrue()
+            key("message_view_action_export_eml").isTrue()
+        }
     }
 
     @Test
@@ -92,20 +106,17 @@ internal abstract class BaseLocalFeatureFlagCatalogDataSourceTest {
             // Assert
             assertThat(catalog.overrides.email).all {
                 key("debug").containsOnly(
-                    "display_in_app_notifications" to true,
                     "use_notification_sender_for_system_notifications" to true,
                     "message_view_action_export_eml" to true,
                 )
                 key("daily").containsOnly(
-                    "display_in_app_notifications" to true,
                     "message_view_action_export_eml" to true,
                 )
-                key("beta").containsOnly("display_in_app_notifications" to true)
+                key("beta").isEmpty()
                 key("release").isEmpty()
             }
             assertThat(catalog.overrides.k9).all {
                 key("debug").containsOnly(
-                    "display_in_app_notifications" to true,
                     "use_notification_sender_for_system_notifications" to true,
                     "message_view_action_export_eml" to true,
                 )
@@ -131,6 +142,9 @@ internal abstract class BaseLocalFeatureFlagCatalogDataSourceTest {
             assertThat(catalog.flags.first { it.key == "use_new_message_reader_css_styles" })
                 .prop(FlagRegistry::timeToPromote)
                 .isEqualTo("2026-12-31")
+            assertThat(catalog.flags.first { it.key == "display_in_app_notifications" })
+                .prop(FlagRegistry::default)
+                .isEqualTo(true)
         }
 
     @Test
@@ -157,7 +171,7 @@ internal abstract class BaseLocalFeatureFlagCatalogDataSourceTest {
 
     private companion object {
         const val CATALOG_VERSION = "2026-10-01.1"
-        const val CATALOG_FLAG_COUNT = 9
+        const val CATALOG_FLAG_COUNT = 8
         const val MALFORMED_CATALOG_ERROR_MESSAGE =
             "Unexpected JSON token at offset 42: Expected quotation mark '\"', but had '}' instead"
     }
