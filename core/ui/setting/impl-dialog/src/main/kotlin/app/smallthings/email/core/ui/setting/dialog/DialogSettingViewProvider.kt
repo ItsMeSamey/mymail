@@ -175,7 +175,7 @@ private class NativeSettingScreen(
         toolbarBackground.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
         toolbar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
         backButton.bind(ui, onBack = onBack)
-        activeDialog?.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        activeDialog?.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         bindEditorPalette?.invoke()
         titleView.applyPalette(ui.colors.pageControls)
         subtitleView.applyPalette(ui.colors.pageControls)
@@ -793,7 +793,7 @@ private class NativeSettingScreen(
             dialog.dismiss()
         }
         dialog = reverbActionSheet(this,
-            ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+            ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             title, ::dismiss,
             context.nativeSheetCloseIcon(closeDescription),
         )

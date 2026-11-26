@@ -211,7 +211,7 @@ class QrCodeScannerActivity : BaseActivity() {
                 if (currentPermission == UiPermissionState.Denied) finish()
             },
         ) { windowContext, _, _ ->
-            val recipe = ui.appearance.modals.floating
+            val recipe = ui.appearance.floatingWindowRecipe
             val title = textView(NativeTypographyRole.HEADLINE_SMALL, windowContext).apply {
                 setText(getString(R.string.migration_qrcode_permission_denied_title))
                 isAccessibilityHeading = true
@@ -303,7 +303,7 @@ class QrCodeScannerActivity : BaseActivity() {
             button.bind(buttonLabels.getValue(button), button.isEnabled, colors.buttonPalette)
         }
         scannerGroup?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, colors) }
-        permissionPanel?.bindSurface(ui.textDensity.density, ui.appearance.modals.floating, colors)
+        permissionPanel?.bindSurface(ui.textDensity.density, ui.appearance.floatingWindowRecipe, colors)
         bindScanProgress(viewModel.state.value.displayText)
     }
 

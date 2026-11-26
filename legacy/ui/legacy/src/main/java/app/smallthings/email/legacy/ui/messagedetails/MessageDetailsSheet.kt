@@ -51,7 +51,7 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
 
     val dialog = reverbActionSheet(
         anchor,
-        initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
+        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         anchor.context.getString(R.string.message_details_toolbar_title),
         {
             if (!closed && !dismissRequested && ownedDialog?.isShowing == true) {
@@ -105,7 +105,7 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
     fun rebindEnvironment() {
         if (closed) return
         val ui = dialog.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         val recipe = ui.appearance.groupSurfaces.settingsGroup
         // Android labels publish ink immediately, so the native surface changes in that same frame.
         group.setPaletteImmediately(recipe.fillColor(ui.colors), recipe.borderColor(ui.colors))

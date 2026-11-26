@@ -79,7 +79,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
             dismiss()
         }
         dialog = reverbActionSheet(anchor,
-            appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+            appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             accountName, onDismiss = ::dismissOwnedSheet,
             closeIcon = requireContext().nativeSheetCloseIcon(getString(BaseR.string.cancel_action)),
         )
@@ -206,7 +206,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
         fun bindContent() {
             // Repaint the same sheet and editor objects; the Editable and selection remain owned here.
             ui = requireContext().reverbUiEnvironment()
-            dialog.updateStyle(appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+            dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
             joined.bindPalette(ui.colors)
             appearance.groupSurfaces.settingsGroup.bind(toggleGroup, ui.colors)
             sameTitle.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)

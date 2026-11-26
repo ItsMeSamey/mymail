@@ -49,7 +49,7 @@ fun showReaderSheet(
     lateinit var sheet: NativeActionSheet
     sheet = reverbActionSheet(
         anchor,
-        initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
+        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title.ifBlank { context.getString(R.string.reader_actions_title) },
         { sheet.dismiss() },
         NativeActionSheetIcon(
@@ -78,7 +78,7 @@ fun showReaderSheet(
     )
     fun bindCurrentPalette() {
         val current = sheet.context.reverbUiEnvironment()
-        sheet.updateStyle(current.appearance.modals.actionSheetStyle(current.textDensity, current.fontResolver, current.colors))
+        sheet.updateStyle(current.appearance.actionSheetStyle(current.textDensity, current.fontResolver, current.colors))
         onPaletteChange(current)
     }
     body.onConfiguration = ::bindCurrentPalette

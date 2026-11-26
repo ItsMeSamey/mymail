@@ -53,7 +53,7 @@ internal class VibrationNativeSheet(
     private val initial = anchor.context.reverbUiEnvironment()
     val dialog = reverbActionSheet(
         anchor,
-        initial.appearance.modals.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
+        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title,
         onDismiss = onDismissRequest,
         closeIcon = anchor.context.nativeSheetCloseIcon(anchor.context.getString(BaseR.string.cancel_action)),
@@ -183,7 +183,7 @@ internal class VibrationNativeSheet(
     private fun bindAppearance() {
         if (disposed) return
         val ui = dialog.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
         patternHeading.setTypography(ui.appearance.settingsSelectors.sectionTitle, ui.textDensity, ui.fontResolver)
         patternHeading.animateTextColor(ui.colors.ink)

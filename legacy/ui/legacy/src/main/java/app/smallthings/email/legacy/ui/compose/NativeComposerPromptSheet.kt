@@ -53,7 +53,7 @@ internal class NativeComposerPromptSheet private constructor(
     private val closeGlyph = closeIcon.view
 
     val dialog = reverbActionSheet(
-        anchor, ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
+        anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         title.orEmpty(), ::requestAdmittedCancellation, closeIcon,
     ).also { ownedSheet = it }
     private val context = dialog.context
@@ -157,7 +157,7 @@ internal class NativeComposerPromptSheet private constructor(
     fun rebindEnvironment() {
         if (closed) return
         ui = anchor.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.modals.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         paragraphs.forEach {
             it.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
             it.animateTextColor(ui.colors.onSurfaceVariant)
