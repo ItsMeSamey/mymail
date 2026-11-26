@@ -192,6 +192,11 @@ public class MessageLoaderHelper {
     }
 
     @UiThread
+    public boolean isReaderSourceUnavailableFor(Message expectedMessage) {
+        return localMessage == null || localMessage != expectedMessage;
+    }
+
+    @UiThread
     public boolean retryFailedPlainTextExtraction(Message expectedMessage) {
         if (!includePlainText || localMessage == null || localMessage != expectedMessage) return false;
         LocalMessageExtractorLoader loader =
