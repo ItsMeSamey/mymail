@@ -228,10 +228,10 @@ android {
     sourceSets.named("delivery") {
         // Retain the exact existing Email OAuth registrations and launcher/widget overlay.
         // Select release development configuration rather than debug-only overrides and demo backends.
-        kotlin.srcDir("src/debug/kotlin/app/smallthings/email/android/auth")
-        kotlin.srcDir("src/release/kotlin/app/smallthings/email/android/dev")
+        kotlin.directories += "src/debug/kotlin/app/smallthings/email/android/auth"
+        kotlin.directories += "src/release/kotlin/app/smallthings/email/android/dev"
         manifest.srcFile("src/debug/AndroidManifest.xml")
-        res.srcDir("src/debug/res")
+        res.directories += "src/debug/res"
     }
 
     flavorDimensions += listOf("app")
