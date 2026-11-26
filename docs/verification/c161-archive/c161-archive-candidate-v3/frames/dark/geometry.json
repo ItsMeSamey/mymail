@@ -1,0 +1,717 @@
+{
+  "theme": "dark",
+  "fontScale": 2,
+  "frames": [
+    {
+      "phase": "ready",
+      "focus": "none",
+      "focusIdentity": null,
+      "touchMode": true,
+      "errorLiveRegion": -1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 0,
+      "outerMax": 55,
+      "innerY": 0,
+      "inner": {
+        "bounds": "[24,145][296,385]",
+        "paintViewport": "[24,145][296,385]"
+      },
+      "selectedId": 1,
+      "saving": false,
+      "error": null,
+      "errorText": null,
+      "create": {
+        "bounds": "[63,391][296,445]",
+        "paintViewport": "[63,391][296,445]"
+      },
+      "done": {
+        "bounds": "[186,457][296,511]",
+        "paintViewport": "[186,457][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,465][272,503]",
+        "paintViewport": "[210,465][272,480]"
+      },
+      "createEnabled": true,
+      "doneEnabled": true,
+      "folder7": {
+        "bounds": "[24,433][296,481]",
+        "paintViewport": null
+      },
+      "checked": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "phase": "folder-focused",
+      "focus": "Folder 7",
+      "focusIdentity": 1768620436,
+      "touchMode": false,
+      "errorLiveRegion": -1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 0,
+      "outerMax": 55,
+      "innerY": 96,
+      "inner": {
+        "bounds": "[24,145][296,385]",
+        "paintViewport": "[24,145][296,385]"
+      },
+      "selectedId": 1,
+      "saving": false,
+      "error": null,
+      "errorText": null,
+      "create": {
+        "bounds": "[63,391][296,445]",
+        "paintViewport": "[63,391][296,445]"
+      },
+      "done": {
+        "bounds": "[186,457][296,511]",
+        "paintViewport": "[186,457][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,465][272,503]",
+        "paintViewport": "[210,465][272,480]"
+      },
+      "createEnabled": true,
+      "doneEnabled": true,
+      "folder7": {
+        "bounds": "[24,337][296,385]",
+        "paintViewport": "[24,337][296,385]"
+      },
+      "checked": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "phase": "create-focused",
+      "focus": "Create",
+      "focusIdentity": 1162326758,
+      "touchMode": false,
+      "errorLiveRegion": -1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 0,
+      "outerMax": 55,
+      "innerY": 144,
+      "inner": {
+        "bounds": "[24,145][296,385]",
+        "paintViewport": "[24,145][296,385]"
+      },
+      "selectedId": 7,
+      "saving": false,
+      "error": null,
+      "errorText": null,
+      "create": {
+        "bounds": "[63,391][296,445]",
+        "paintViewport": "[63,391][296,445]"
+      },
+      "done": {
+        "bounds": "[186,457][296,511]",
+        "paintViewport": "[186,457][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,465][272,503]",
+        "paintViewport": "[210,465][272,480]"
+      },
+      "createEnabled": true,
+      "doneEnabled": true,
+      "folder7": {
+        "bounds": "[24,289][296,337]",
+        "paintViewport": "[24,289][296,337]"
+      },
+      "checked": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "phase": "done-focused",
+      "focus": "Done",
+      "focusIdentity": 1412950310,
+      "touchMode": false,
+      "errorLiveRegion": -1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 31,
+      "outerMax": 55,
+      "innerY": 144,
+      "inner": {
+        "bounds": "[24,114][296,354]",
+        "paintViewport": "[24,114][296,354]"
+      },
+      "selectedId": 7,
+      "saving": false,
+      "error": null,
+      "errorText": null,
+      "create": {
+        "bounds": "[63,360][296,414]",
+        "paintViewport": "[63,360][296,414]"
+      },
+      "done": {
+        "bounds": "[186,426][296,480]",
+        "paintViewport": "[186,426][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,434][272,472]",
+        "paintViewport": "[210,434][272,472]"
+      },
+      "createEnabled": true,
+      "doneEnabled": true,
+      "folder7": {
+        "bounds": "[24,258][296,306]",
+        "paintViewport": "[24,258][296,306]"
+      },
+      "checked": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "phase": "reverse-to-create",
+      "focus": "Create",
+      "focusIdentity": 1162326758,
+      "touchMode": false,
+      "errorLiveRegion": -1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 31,
+      "outerMax": 55,
+      "innerY": 144,
+      "inner": {
+        "bounds": "[24,114][296,354]",
+        "paintViewport": "[24,114][296,354]"
+      },
+      "selectedId": 7,
+      "saving": false,
+      "error": null,
+      "errorText": null,
+      "create": {
+        "bounds": "[63,360][296,414]",
+        "paintViewport": "[63,360][296,414]"
+      },
+      "done": {
+        "bounds": "[186,426][296,480]",
+        "paintViewport": "[186,426][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,434][272,472]",
+        "paintViewport": "[210,434][272,472]"
+      },
+      "createEnabled": true,
+      "doneEnabled": true,
+      "folder7": {
+        "bounds": "[24,258][296,306]",
+        "paintViewport": "[24,258][296,306]"
+      },
+      "checked": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "phase": "forward-to-done",
+      "focus": "Done",
+      "focusIdentity": 1412950310,
+      "touchMode": false,
+      "errorLiveRegion": -1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 31,
+      "outerMax": 55,
+      "innerY": 144,
+      "inner": {
+        "bounds": "[24,114][296,354]",
+        "paintViewport": "[24,114][296,354]"
+      },
+      "selectedId": 7,
+      "saving": false,
+      "error": null,
+      "errorText": null,
+      "create": {
+        "bounds": "[63,360][296,414]",
+        "paintViewport": "[63,360][296,414]"
+      },
+      "done": {
+        "bounds": "[186,426][296,480]",
+        "paintViewport": "[186,426][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,434][272,472]",
+        "paintViewport": "[210,434][272,472]"
+      },
+      "createEnabled": true,
+      "doneEnabled": true,
+      "folder7": {
+        "bounds": "[24,258][296,306]",
+        "paintViewport": "[24,258][296,306]"
+      },
+      "checked": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "phase": "save-pending",
+      "focus": "NativeSheetDragHandle",
+      "focusIdentity": 1362355277,
+      "touchMode": false,
+      "errorLiveRegion": -1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 31,
+      "outerMax": 55,
+      "innerY": 144,
+      "inner": {
+        "bounds": "[24,114][296,354]",
+        "paintViewport": "[24,114][296,354]"
+      },
+      "selectedId": 7,
+      "saving": true,
+      "error": null,
+      "errorText": null,
+      "create": {
+        "bounds": "[63,360][296,414]",
+        "paintViewport": "[63,360][296,414]"
+      },
+      "done": {
+        "bounds": "[186,426][296,480]",
+        "paintViewport": "[186,426][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,434][272,472]",
+        "paintViewport": "[210,434][272,472]"
+      },
+      "createEnabled": false,
+      "doneEnabled": false,
+      "folder7": {
+        "bounds": "[24,258][296,306]",
+        "paintViewport": "[24,258][296,306]"
+      },
+      "checked": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "phase": "save-error-before-input",
+      "focus": "Done",
+      "focusIdentity": 1412950310,
+      "touchMode": false,
+      "errorLiveRegion": 1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 137,
+      "outerMax": 161,
+      "innerY": 144,
+      "inner": {
+        "bounds": "[24,8][296,248]",
+        "paintViewport": "[24,41][296,248]"
+      },
+      "selectedId": 7,
+      "saving": false,
+      "error": {
+        "bounds": "[24,248][296,354]",
+        "paintViewport": "[24,248][296,354]"
+      },
+      "errorText": "Unhandled error: Unable to save that folder",
+      "create": {
+        "bounds": "[63,360][296,414]",
+        "paintViewport": "[63,360][296,414]"
+      },
+      "done": {
+        "bounds": "[186,426][296,480]",
+        "paintViewport": "[186,426][296,480]"
+      },
+      "doneLabel": {
+        "bounds": "[210,434][272,472]",
+        "paintViewport": "[210,434][272,472]"
+      },
+      "createEnabled": true,
+      "doneEnabled": true,
+      "folder7": {
+        "bounds": "[24,152][296,200]",
+        "paintViewport": "[24,152][296,200]"
+      },
+      "checked": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "phase": "retry-pending",
+      "focus": "NativeSheetDragHandle",
+      "focusIdentity": 1362355277,
+      "touchMode": false,
+      "errorLiveRegion": -1,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "paintViewport": "[0,41][320,480]"
+      },
+      "outerY": 55,
+      "outerMax": 55,
+      "innerY": 144,
+      "inner": {
+        "bounds": "[24,90][296,330]",
+        "paintViewport": "[24,90][296,330]"
+      },
+      "selectedId": 7,
+      "saving": true,
+      "error": null,
+      "errorText": null,
+      "create": {
+        "bounds": "[63,336][296,390]",
+        "paintViewport": "[63,336][296,390]"
+      },
+      "done": {
+        "bounds": "[186,402][296,456]",
+        "paintViewport": "[186,402][296,456]"
+      },
+      "doneLabel": {
+        "bounds": "[210,410][272,448]",
+        "paintViewport": "[210,410][272,448]"
+      },
+      "createEnabled": false,
+      "doneEnabled": false,
+      "folder7": {
+        "bounds": "[24,234][296,282]",
+        "paintViewport": "[24,234][296,282]"
+      },
+      "checked": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "phase": "retry-success",
+      "sheetShowing": false,
+      "attached": false
+    }
+  ],
+  "keys": [
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        1
+      ],
+      "before": "none",
+      "after": "NativeSheetDragHandle",
+      "outerY": 0,
+      "innerY": 0
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "NativeSheetDragHandle",
+      "after": "ActionVisual",
+      "outerY": 0,
+      "innerY": 0
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "ActionVisual",
+      "after": "Folder 1",
+      "outerY": 0,
+      "innerY": 0
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 1",
+      "after": "Folder 2",
+      "outerY": 0,
+      "innerY": 0
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 2",
+      "after": "Folder 3",
+      "outerY": 0,
+      "innerY": 0
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 3",
+      "after": "Folder 4",
+      "outerY": 0,
+      "innerY": 0
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 4",
+      "after": "Folder 5",
+      "outerY": 0,
+      "innerY": 0
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 5",
+      "after": "Folder 6",
+      "outerY": 0,
+      "innerY": 48
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 6",
+      "after": "Folder 7",
+      "outerY": 0,
+      "innerY": 96
+    },
+    {
+      "key": "66",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 7",
+      "after": "Folder 7",
+      "outerY": 0,
+      "innerY": 96
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 7",
+      "after": "Folder 8",
+      "outerY": 0,
+      "innerY": 144
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Folder 8",
+      "after": "Create",
+      "outerY": 0,
+      "innerY": 144
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Create",
+      "after": "Done",
+      "outerY": 31,
+      "innerY": 144
+    },
+    {
+      "key": "61",
+      "shift": true,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Done",
+      "after": "Create",
+      "outerY": 31,
+      "innerY": 144
+    },
+    {
+      "key": "61",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Create",
+      "after": "Done",
+      "outerY": 31,
+      "innerY": 144
+    },
+    {
+      "key": "66",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Done",
+      "after": "NativeSheetDragHandle",
+      "outerY": 31,
+      "innerY": 144
+    },
+    {
+      "key": "66",
+      "shift": false,
+      "dialogReceived": [
+        0,
+        1
+      ],
+      "before": "Done",
+      "after": "NativeSheetDragHandle",
+      "outerY": 55,
+      "innerY": 144
+    }
+  ],
+  "attempts": [
+    7,
+    7
+  ],
+  "dismissResults": 1,
+  "events": [
+    "OnFolderSelected(folder=RemoteFolder(id = 7, serverId = <sensitive>, name = <sensitive>, type = INBOX))",
+    "OnDoneClicked",
+    "OnDoneClicked"
+  ],
+  "touches": [],
+  "issues": []
+}

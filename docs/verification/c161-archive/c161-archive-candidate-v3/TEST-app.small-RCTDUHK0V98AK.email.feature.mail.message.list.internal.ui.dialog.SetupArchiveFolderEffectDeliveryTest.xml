@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.SetupArchiveFolderEffectDeliveryTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-26T13:44:35.582Z" hostname="63da7a34de92" time="0.135">
+  <properties/>
+  <testcase name="completion while stopped is delivered once after resume and not replayed after another view attachment" classname="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.SetupArchiveFolderEffectDeliveryTest" time="0.127"/>
+  <testcase name="clearing the owning view model discards pending dismissal instead of delivering it to a later owner" classname="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.SetupArchiveFolderEffectDeliveryTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

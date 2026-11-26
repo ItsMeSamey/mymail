@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-11-26T13:43:11.859Z" hostname="63da7a34de92" time="0.265">
+  <properties/>
+  <testcase name="awaited archive selection rejects a removed folder before writing" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.191"/>
+  <testcase name="setSpecialFolder should keep another special folder chosen in the meantime" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.016"/>
+  <testcase name="updateSpecialFoldersSync should fallback to automatic selection if manual folder missing" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.005"/>
+  <testcase name="awaited archive selection waits for visibility and sets the requested pair on the latest account" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.007"/>
+  <testcase name="updateSpecialFoldersSync should update imported folders by server ID" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.002"/>
+  <testcase name="updateSpecialFoldersSync should keep account changes made while folders are queried" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.003"/>
+  <testcase name="automatic archive result should keep a different manual choice made during the query" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.003"/>
+  <testcase name="awaited archive selection checks visibility when the manual selection already matches" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.003"/>
+  <testcase name="updateSpecialFoldersSync should update all folders synchronously" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.001"/>
+  <testcase name="awaited archive selection propagates an account writer failure and retries" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.007"/>
+  <testcase name="awaited archive selection reports account removal during visibility with the same pair" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.005"/>
+  <testcase name="updateSpecialFoldersSync for POP3 should only update Inbox" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.002"/>
+  <testcase name="updateSpecialFoldersSync should keep a special folder chosen while folders are queried" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.003"/>
+  <testcase name="setting the automatically detected archive folder makes the same folder manual" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.003"/>
+  <testcase name="updateSpecialFolders should update all folders asynchronously" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.002"/>
+  <testcase name="updateSpecialFoldersSync should show and sync a new inbox without touching the unified inbox setting" classname="app.smallthings.email.legacy.mailstore.DefaultSpecialFolderUpdaterTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

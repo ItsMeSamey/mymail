@@ -1,0 +1,81 @@
+{
+  "light": {
+    "pngSha256": {
+      "done-focused": "192979f05cd692603f1828e7aca39a6e62aa5ba8d35cb9fe0de95268a6de3809",
+      "reverse-to-create": "e5b122d08c0b97d25073e5ed374713bca4bd1251e0d656197669f45064e931a4",
+      "forward-to-done": "192979f05cd692603f1828e7aca39a6e62aa5ba8d35cb9fe0de95268a6de3809"
+    },
+    "create": {
+      "bounds": [
+        63,
+        360,
+        296,
+        414
+      ],
+      "peakContrast": 1.1814766154321865,
+      "pixelsAt3To1": 0,
+      "sampledColumns": 117,
+      "topBottomQualifyingColumns": [
+        0,
+        0
+      ],
+      "pass": false
+    },
+    "done": {
+      "bounds": [
+        186,
+        426,
+        296,
+        480
+      ],
+      "peakContrast": 1.3510395313699761,
+      "pixelsAt3To1": 0,
+      "sampledColumns": 56,
+      "topBottomQualifyingColumns": [
+        0,
+        0
+      ],
+      "pass": false
+    }
+  },
+  "dark": {
+    "pngSha256": {
+      "done-focused": "191c1af708d99b0492829e2d6daa54141372949899c6055390894bee641827e1",
+      "reverse-to-create": "0d5466fb5f5e5fbd6c1099a603f84b9abb48d1c92d21144ac81e66066cdad4ba",
+      "forward-to-done": "191c1af708d99b0492829e2d6daa54141372949899c6055390894bee641827e1"
+    },
+    "create": {
+      "bounds": [
+        63,
+        360,
+        296,
+        414
+      ],
+      "peakContrast": 1.284884265762804,
+      "pixelsAt3To1": 0,
+      "sampledColumns": 117,
+      "topBottomQualifyingColumns": [
+        0,
+        0
+      ],
+      "pass": false
+    },
+    "done": {
+      "bounds": [
+        186,
+        426,
+        296,
+        480
+      ],
+      "peakContrast": 1.223227659830255,
+      "pixelsAt3To1": 0,
+      "sampledColumns": 56,
+      "topBottomQualifyingColumns": [
+        0,
+        0
+      ],
+      "pass": false
+    }
+  },
+  "passed": false
+}

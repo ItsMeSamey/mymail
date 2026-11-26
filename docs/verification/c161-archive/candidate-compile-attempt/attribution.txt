@@ -1,0 +1,1 @@
+Neither selected test task produced fresh XML. The preserved stale XML is from updater baseline 92d396. Both candidate unit test compilations failed before execution.
