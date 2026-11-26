@@ -1,0 +1,35 @@
+{
+  "theme": "dark",
+  "fontScale": 2,
+  "viewport": [
+    320,
+    480
+  ],
+  "panePadding": [
+    16,
+    16,
+    16,
+    16
+  ],
+  "errorLines": 1,
+  "errorPaintPx": 28,
+  "errorBounds": [
+    16,
+    16,
+    304,
+    54
+  ],
+  "retryBounds": [
+    104,
+    62,
+    216,
+    116
+  ],
+  "retryNodeClass": "android.widget.Button",
+  "retryNodeLabel": "Retry",
+  "retryHasAccessibilityClick": true,
+  "retryFocused": true,
+  "sampledJvmNs": 188553713157566,
+  "deliveredFrameNs": 188557085000000,
+  "retryCallbacks": 1
+}

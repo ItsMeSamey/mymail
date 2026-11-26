@@ -1,8 +1,14 @@
 # Current fork status
 
-## Installed C152 shared UI update
+## Installed C153 reader recovery and accessibility
 
-Email application source `df945c0` with shared UI pin `f9d29bd` is published, installed on CM and independently read back. The menu regression failed before the pin update because cancelled Enter still activated a row. It passed after the update, along with six checks covering menu behavior, Archive accessibility paging and software clipping. Three reviewed light 2× Archive frames preserved the expanded sheet while content paged.
+Email application producer `0b82ad4` with shared UI `f9d29bd` is published, installed on CM and independently read back. Initial reader failures expose persistent Retry, failed remainder loads preserve readable partial mail, and CID attachment action lookup is deferred until needed. Host checks verified Archive keyboard paging and selected-radio focus, and the native text adapter preserves the error live region. The light and dark 2× error captures show the Retry control and transition to the blank loading child.
+
+The optimized APK passed static qualification. The in-place update and readback preserved the existing certificate, package identity, data directories and grants. Foreground remained unchanged across those checks. Physical rendering, device latency, spoken accessibility and provider consent remain open. [Source, tests and delivery evidence](c153-reader/README.md)
+
+## C152 shared UI update
+
+Email application source `df945c0` with shared UI pin `f9d29bd` was published, installed on CM and independently read back before C153. The menu regression failed before the pin update because cancelled Enter still activated a row. It passed after the update, along with six checks covering menu behavior, Archive accessibility paging and software clipping. Three reviewed light 2× Archive frames preserved the expanded sheet while content paged.
 
 The optimized APK passed static qualification. The update preserved the certificate, package identity, data directories and grants. Foreground matched across installation and differed at independent readback. No foreground takeover or app action followed. Physical rendering, device latency, foreground accessibility and provider consent remain open. [Source, tests and delivery evidence](c152-ui/README.md)
 

@@ -1,0 +1,361 @@
+{
+  "keyboard": {
+    "source": "d4cbc51fb75af1ef1b6c1f8773c738018d7765c0",
+    "tree": "21373d78f56de18fa2e649efc85ef1cd357b4619",
+    "original_run": "archive-keyboard.ZgefeIxo",
+    "original_seal_sha256": "ac0157ea5b523c12fa5da2d8b9f0a8e26ab5ec5a101d161bec56ab8e7c4b055d",
+    "suite": "app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetPageKeyHostTest",
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "exit": 0,
+    "scroll_px": [
+      0,
+      65,
+      0
+    ],
+    "sheet_offset_px": 0,
+    "modal_event_count": 0
+  },
+  "reader_recovery": {
+    "baseline_fixture_source": "5dbac1b775a349084cead9a4f36f48c297b61ec3",
+    "state": "attached-window five checks pass after earlier fixture failures",
+    "candidate_source": "f93d01f93ced6ef83572b230a5f8c3a9da47ba5d",
+    "candidate_tree": "160c91b474effe32261c17337fc55b0dd73fd0ac",
+    "attached_fixture_source": "b879f74ebe604d0e1b1664b504419de2c9cf733f"
+  },
+  "deferred_cid_lookup": {
+    "state": "combined candidate CID-focused 10/10; retained context menu suite separately 10/10"
+  },
+  "installed_c152": {
+    "producer": "df945c0048f651f2010d750aca126090add4ec96",
+    "shared_pin": "f9d29bdbaadedd56f0f228141fd78707e5433c4a"
+  },
+  "archive_selected_focus": {
+    "state": "both light and dark host render checks pass, six frames reviewed"
+  },
+  "baselines": {
+    "reader-recovery-baseline": {
+      "source": "5dbac1b775a349084cead9a4f36f48c297b61ec3",
+      "tree": "afc331dab3c0ce1b8b34fb5731c82c561a081c3f",
+      "original_directory": "reader-recovery-baseline.enDlcJhd",
+      "original_seal_sha256": "47c183a641261dbee6ed7a6b949b3b5986c2fd479ee7659ca18ff0a530d92799",
+      "build_log_sha256": "d82f0efbe1db0a24695ff7e80537463cf01bffcbb93b89919223081eda7eb2cf",
+      "exit": 1,
+      "suites": [
+        {
+          "file": "selected.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest",
+          "tests": 3,
+          "failures": 3,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "reader-recovery-baseline-v2": {
+      "source": "c7dd409abbfde814c475eaf25ba6760b50a50694",
+      "tree": "fdafd26681075c752131ba2fca4ce528e4aeaf72",
+      "original_directory": "reader-recovery-baseline-v2.ZKsR8VFu",
+      "original_seal_sha256": "8566978b88261372054bf1feb60509239079b7b1e8ba65f349483828e740a265",
+      "build_log_sha256": "5de888d78c910941beb3ff85cb36bee080a24670c99b0da49a421f565c9d6858",
+      "exit": 1,
+      "suites": [
+        {
+          "file": "selected.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest",
+          "tests": 3,
+          "failures": 3,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "reader-cid-baseline": {
+      "source": "5dbac1b775a349084cead9a4f36f48c297b61ec3",
+      "tree": "afc331dab3c0ce1b8b34fb5731c82c561a081c3f",
+      "original_directory": "reader-cid-baseline.7lwPZzFb",
+      "original_seal_sha256": "e3e99023c75e1b8a42db01bdf3371938da475df64fd970eb2532e746aa92e440",
+      "build_log_sha256": "2cd41b7914744d990868c0aed9a2428d045f93e8eaa559d4b16a98a4124c5486",
+      "exit": 1,
+      "suites": [
+        {
+          "file": "selected.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest",
+          "tests": 10,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "archive-focus-baseline": {
+      "source": "5dbac1b775a349084cead9a4f36f48c297b61ec3",
+      "tree": "afc331dab3c0ce1b8b34fb5731c82c561a081c3f",
+      "original_directory": "archive-focus-baseline.gA6JdgTL",
+      "original_seal_sha256": "ce8b9920fe6830f9b0b08966f8e5e40a2f1d5886fc3b6ffd5aaa4db7e84e5e1e",
+      "build_log_sha256": "08b0bd4c9857e0d2cddc2028a2b623327f36352c1e8dfcbcc60403d1937f7828",
+      "exit": 1,
+      "suites": [
+        {
+          "file": "TEST-a-AV8P1C3OD8M8E.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusDarkHostTest.xml",
+          "name": "app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusDarkHostTest",
+          "tests": 1,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthi-R8780MV7RQDUS.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusLightHostTest.xml",
+          "name": "app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusLightHostTest",
+          "tests": 1,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    }
+  },
+  "candidate_attempts": {
+    "c153-functional": {
+      "source": "f93d01f93ced6ef83572b230a5f8c3a9da47ba5d",
+      "tree": "160c91b474effe32261c17337fc55b0dd73fd0ac",
+      "original_directory": "c153-functional.k5iV755D",
+      "original_seal_sha256": "b32be357b4ccf8602bae277b6770124ee36065ef9d9728f18c290af0fbea874b",
+      "build_log_sha256": "1dbdc1ecd2ff64323f664bad1f7e26e7d98f13cbdbe9e3b98a38cdf388cbce34",
+      "exit": 1,
+      "suites": [
+        {
+          "file": "TEST-app.smallthings.email.legacy.activity.MessageLoaderHelperDraftTest.xml",
+          "name": "app.smallthings.email.legacy.activity.MessageLoaderHelperDraftTest",
+          "tests": 13,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.MessageContainerViewContextMenuTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.MessageContainerViewContextMenuTest",
+          "tests": 10,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest",
+          "tests": 16,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest",
+          "tests": 10,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest",
+          "tests": 5,
+          "failures": 5,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "c153-recovery-fixed": {
+      "source": "894ca257a86a45ae516a853597983d3ddf33c5b1",
+      "tree": "86e9472cb8af5f839536070e7a88e64d9be76531",
+      "original_directory": "c153-recovery-fixed.jm5k6Zdj",
+      "original_seal_sha256": "a8f9a3f6d0ffad3268180b51089b4ac580b5658b194b52d379e7a5f7b0e18406",
+      "build_log_sha256": "78aad4a73eabfd3b9c08fa607efcce6fe60f3d6a3d98686aff9b6d3141e8b1ea",
+      "exit": 1,
+      "suites": [
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest",
+          "tests": 5,
+          "failures": 3,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "c153-recovery-attached": {
+      "source": "b879f74ebe604d0e1b1664b504419de2c9cf733f",
+      "tree": "6e51f7bab32cc8d185046ba28a2efc1cc3e4aa2f",
+      "original_directory": "c153-recovery-attached.9crMivAs",
+      "original_seal_sha256": "44ff848b8c2861ccce330bb6cd556f52a46a68d5dac7541f54b354478461208a",
+      "build_log_sha256": "198dbaebc65223b991507cf53f6c6a8ed395c7cf8ae115f552c3d5ec8764b0b7",
+      "exit": 0,
+      "suites": [
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest",
+          "tests": 5,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "archive-focus-candidate": {
+      "source": "894ca257a86a45ae516a853597983d3ddf33c5b1",
+      "tree": "86e9472cb8af5f839536070e7a88e64d9be76531",
+      "original_directory": "archive-focus-candidate.EldxOKMg",
+      "original_seal_sha256": "ae091ccfdafe15139ff39bba2c803a3eeee6eacea0e556c4548eb8fefa26fa28",
+      "build_log_sha256": "06cae90d695f5797b5859de219cfe7f4ddc8e1f46dd8ee819943e3f7023100b7",
+      "exit": 0,
+      "suites": [
+        {
+          "file": "TEST-a-AV8P1C3OD8M8E.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusDarkHostTest.xml",
+          "name": "app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusDarkHostTest",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthi-R8780MV7RQDUS.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusLightHostTest.xml",
+          "name": "app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusLightHostTest",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "reader-error-paint-v2": {
+      "source": "b879f74ebe604d0e1b1664b504419de2c9cf733f",
+      "tree": "6e51f7bab32cc8d185046ba28a2efc1cc3e4aa2f",
+      "original_directory": "reader-error-paint-v2.EsNElMmM",
+      "original_seal_sha256": "b89bcb5be64de5942d4713250f1af983c752f02d2d072db623324aba264b286c",
+      "build_log_sha256": "e139af05498548e513dd441e46a3646ed9f61c738b5a3a3a99ca3f46d6680f56",
+      "exit": 1,
+      "suites": []
+    },
+    "reader-error-paint-v3": {
+      "source": "b879f74ebe604d0e1b1664b504419de2c9cf733f",
+      "tree": "6e51f7bab32cc8d185046ba28a2efc1cc3e4aa2f",
+      "original_directory": "reader-error-paint-v3.olNc8zto",
+      "original_seal_sha256": "1b0f05d0be0b0e7fcbdc07ea3f988b370aadf57133f037e8977ffa73ef4e9d6f",
+      "build_log_sha256": "b0846ce46cf132de81d179559bfd58e41dd0e60643715115322ca3cfc6fdd517",
+      "exit": 1,
+      "suites": [
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureDarkPaintHostTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureDarkPaintHostTest",
+          "tests": 1,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureLightPaintHostTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureLightPaintHostTest",
+          "tests": 1,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "reader-error-paint-v4": {
+      "source": "b879f74ebe604d0e1b1664b504419de2c9cf733f",
+      "tree": "6e51f7bab32cc8d185046ba28a2efc1cc3e4aa2f",
+      "original_directory": "reader-error-paint-v4.pnKBrksZ",
+      "original_seal_sha256": "9190ba9f2233961301787a4f062de53db94db7835aba98517949c06b2eb29e61",
+      "build_log_sha256": "103e494c4d2f5852dae577ac174d3378cc4f381ff340edf45e5ae87e38433052",
+      "exit": 1,
+      "suites": [
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureDarkPaintHostTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureDarkPaintHostTest",
+          "tests": 1,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureLightPaintHostTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureLightPaintHostTest",
+          "tests": 1,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0
+        }
+      ],
+      "png_frames": 2
+    },
+    "c153-live-region": {
+      "source": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+      "tree": "6a7acf330247540e90471829e26db2ed8bf3d634",
+      "original_directory": "c153-live-region.nOxf0SQa",
+      "original_seal_sha256": "d0b583a2e965f2089183d13090530f4df7aa7c7bf4719292b03ac7940a857136",
+      "build_log_sha256": "47f4a3b39560446cf18d6b791cd27b9cfa35cb8c02fb7761ac453651a8895d13",
+      "exit": 0,
+      "suites": [
+        {
+          "file": "TEST-app.smallthings.email.core.ui.nativeui.NativeXmlTextViewTest.xml",
+          "name": "app.smallthings.email.core.ui.nativeui.NativeXmlTextViewTest",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "reader-error-paint-live-region": {
+      "source": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+      "tree": "6a7acf330247540e90471829e26db2ed8bf3d634",
+      "original_directory": "reader-error-paint-live-region.ITHVFlKE",
+      "original_seal_sha256": "41755a868f24b432f68b766ca0e6a6fb128651c29d85126fbc4c82bbe9d0bf19",
+      "build_log_sha256": "0392088e38d88601e44ba5d71865443e1d44ae8f02e55c43cfad35374a6f8d7f",
+      "exit": 0,
+      "suites": [
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureDarkPaintHostTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureDarkPaintHostTest",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        {
+          "file": "TEST-app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureLightPaintHostTest.xml",
+          "name": "app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureLightPaintHostTest",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      ]
+    }
+  },
+  "reader_error_paint_v4": {
+    "source": "b879f74ebe604d0e1b1664b504419de2c9cf733f",
+    "state": "2 product failures after successful app-theme inflation: live region NONE instead of POLITE",
+    "fixture_seal_sha256": "9142cca0be20a13618bebf2d90ea23b0060b62eb257d0f3415e05a6c27de764c"
+  },
+  "reader_live_region_fix": {
+    "source": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+    "tree": "6a7acf330247540e90471829e26db2ed8bf3d634",
+    "state": "core 1/1 then same V4 paint 2/2 with six frames and two geometry reports"
+  },
+  "production": {
+    "source": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+    "tree": "6a7acf330247540e90471829e26db2ed8bf3d634",
+    "state": "local qualified; source published; installed and independently read back",
+    "production_seal_sha256": "44c532e3dcd2b0b4fcb396ec73e8854a721a6bbbc3488b4fa11fdbc771378540"
+  },
+  "installed_c153": {
+    "source_commit": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+    "installed_sha256": "3621e2e9faf87c7596824183cfca6236c9624173189dd4e2b90c7cde6b06c85b",
+    "installed_bytes": 13546021
+  }
+}

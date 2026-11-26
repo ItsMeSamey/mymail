@@ -1,0 +1,74 @@
+{
+  "source_publication": {
+    "published": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+    "tree": "6a7acf330247540e90471829e26db2ed8bf3d634",
+    "delivery_source": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+    "normal_push": true,
+    "source_only_no_build": true,
+    "exit_code": 0,
+    "drained": true
+  },
+  "publication_recovery": {
+    "initial_collection": "Unexpected output cursor after process read returned read_pending; original mutation was not repeated",
+    "additional_reads": [
+      "read_pending",
+      "read_pending"
+    ],
+    "intermediate_readback": {
+      "lines": [
+        {
+          "head": "df945c0048f651f2010d750aca126090add4ec96",
+          "clean": true
+        },
+        {
+          "remote_main": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+          "read_only": true
+        }
+      ],
+      "exit_code": 0,
+      "drained": true
+    },
+    "resolution": "Resumed reading the original run; original publication exited 0 with fully drained output"
+  },
+  "sign": {
+    "signed_sha256": "3621e2e9faf87c7596824183cfca6236c9624173189dd4e2b90c7cde6b06c85b",
+    "signed_bytes": 13546021,
+    "payload_sha256": "85b93c914eba6261632977945f47856e9ab4917979c96b4f74478b543fd7c462",
+    "zip_entries": 766,
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "foreground_unchanged": true,
+    "source_commit": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+    "sign_receipt_sha256": "c9e840d6c76835ad3ce25bdb9435c9be42fbde4a980e4402ad9d046796f6ec79",
+    "exit_code": 0,
+    "drained": true
+  },
+  "install": {
+    "source_commit": "0b82ad42d46fe6dc00e61cb13f470cd6e2712b8b",
+    "installed_sha256": "3621e2e9faf87c7596824183cfca6236c9624173189dd4e2b90c7cde6b06c85b",
+    "installed_bytes": 13546021,
+    "package": "app.smallthings.email.debug",
+    "version": "0.1.0",
+    "version_code": "4",
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "same_app_id": true,
+    "same_first_install": true,
+    "same_ce_directory": true,
+    "same_de_directory": true,
+    "same_grants": true,
+    "foreground_unchanged": true,
+    "receipt_sha256": "2c8148340d7c0e1e52309bc1be617272f176fbf422fb468dcd7bdb11ce15823e",
+    "exit_code": 0,
+    "drained": true
+  },
+  "independent_readback": {
+    "installed_sha256": "3621e2e9faf87c7596824183cfca6236c9624173189dd4e2b90c7cde6b06c85b",
+    "installed_bytes": 13546021,
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "identity_data_grants_match_install_receipt": true,
+    "foreground_unchanged_since_install": true,
+    "read_only": true,
+    "exit_code": 0,
+    "drained": true
+  },
+  "scope": "Preserving background update only. No device UI testing, account import, credential copying, permission changes or real mail sending."
+}
