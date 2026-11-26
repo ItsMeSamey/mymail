@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
@@ -396,7 +397,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertSame(download, top.findViewById<View>(R.id.download_remainder))
         prepareAction(download)
         assertTrue(download.isEnabled)
-        assertTrue(download.performClick())
+        assertTrue(host.window.decorView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        assertTrue(host.window.decorView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)))
         assertEquals(1, earlyClicks)
         assertEquals(1, currentClicks)
     }
@@ -433,7 +435,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             layout(0, 0, measuredWidth, measuredHeight)
         }
         assertTrue(button.isShown && button.hasWindowFocus())
-        assertTrue(button.requestFocus())
+        assertTrue("Visible action needs layout bounds", button.width > 0 && button.height > 0)
+        assertTrue("Enabled action must be keyboard-focusable", button.isEnabled && button.isFocusable)
+        assertTrue("Leave touch mode and focus the actual action", button.requestFocusFromTouch())
+        assertSame(button, host.window.decorView.findFocus())
         assertTrue(button.mergedRowAccessibility.isNodePresent())
     }
 
