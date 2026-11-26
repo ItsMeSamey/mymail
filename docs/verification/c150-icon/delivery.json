@@ -1,0 +1,54 @@
+{
+  "source": {
+    "exit_code": 0,
+    "output": "{\"published\": \"02cca526dce45983d9f82dbe91dc44c62373bc86\", \"tree\": \"817f0fb4477a06d63e5a1e68840abf68043790b1\", \"delivery_source\": \"02cca526dce45983d9f82dbe91dc44c62373bc86\", \"normal_push\": true, \"source_only_no_build\": true}\n",
+    "drained": true,
+    "cursor": 224
+  },
+  "sign": {
+    "signed_sha256": "ed2edd63ebc1fe8d180eda743203a40705917c81608b31aec5ae453c6ff60a22",
+    "signed_bytes": 13541845,
+    "payload_sha256": "c13e0317e123988c17ff153a0c61c5aa764b46d20c0741f1b17af9a178a6b24d",
+    "zip_entries": 765,
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "foreground_unchanged": true,
+    "source_commit": "02cca526dce45983d9f82dbe91dc44c62373bc86",
+    "sign_receipt_sha256": "d4b01608352bdeb02ea1bed777a7257d0766a05e49044540686b083956d6fff3",
+    "process": {
+      "exit_code": 0,
+      "drained": true
+    }
+  },
+  "install": {
+    "source_commit": "02cca526dce45983d9f82dbe91dc44c62373bc86",
+    "installed_sha256": "ed2edd63ebc1fe8d180eda743203a40705917c81608b31aec5ae453c6ff60a22",
+    "installed_bytes": 13541845,
+    "package": "app.smallthings.email.debug",
+    "version": "0.1.0",
+    "version_code": "4",
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "same_app_id": true,
+    "same_first_install": true,
+    "same_ce_directory": true,
+    "same_de_directory": true,
+    "same_grants": true,
+    "foreground_unchanged": true,
+    "receipt_sha256": "4d1261bc0d2ea3fa8ae2793be274e018d97f8ff9f81432bdee77c0e1beb2a332",
+    "process": {
+      "exit_code": 0,
+      "drained": true
+    }
+  },
+  "readback": {
+    "installed_sha256": "ed2edd63ebc1fe8d180eda743203a40705917c81608b31aec5ae453c6ff60a22",
+    "installed_bytes": 13541845,
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "identity_data_grants_match_install_receipt": true,
+    "foreground_unchanged_since_install": true,
+    "read_only": true,
+    "process": {
+      "exit_code": 0,
+      "drained": true
+    }
+  }
+}

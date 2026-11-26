@@ -1,5 +1,11 @@
 # Current fork status
 
+## Installed C150 launcher icon
+
+Email source `02cca526` is installed on CM with a new folded-envelope vector on the actual shared Reverb dark plate. Android API 28/35 host renders passed in light/night mode, with a separate themed-icon silhouette. Independent review found the mark legible at 24 px. The locally optimized artifact passed static audits; signing, in-place installation and independent byte readback preserved app identity, data directories and permissions. The source was published by ordinary push. Physical launcher appearance and the broader UI/performance/provider limits remain unqualified. [Rendered previews and delivery evidence](c150-icon/README.md)
+
+The older installed-package statements below are historical and superseded by C150; their unresolved checks remain open.
+
 ## Installed C149
 
 CM now has Email source `134a11d` with shared UI `51de63ca`, signed by the existing key. Package, version 0.1.0/code 4, app ID, permissions and data directories were preserved. Plain-text gutters, AMOLED-black page backgrounds, retained theme backdrops, reader lookahead and off-main contacts are updated. The follow-up passed 67 host cases, and the optimized APK passed static and install checks. Device latency, foreground flow/accessibility qualification and account authorization are still open; no account credentials were copied or mail sent. [Current evidence](c149-reader/README.md)

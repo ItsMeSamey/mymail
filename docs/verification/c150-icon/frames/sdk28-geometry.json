@@ -1,0 +1,77 @@
+{
+  "sdk": 28,
+  "scenarios": [
+    {
+      "mode": "light",
+      "densityDpi": 160,
+      "foreground": {
+        "alphaPixels": 1563,
+        "maxRadiusDp": 33.354160160315836,
+        "bounds": [
+          31,
+          32,
+          79,
+          73
+        ]
+      },
+      "adaptive": [
+        {
+          "size": 24,
+          "centerAlpha": 255,
+          "cornerAlpha": 48
+        },
+        {
+          "size": 32,
+          "centerAlpha": 255,
+          "cornerAlpha": 16
+        },
+        {
+          "size": 48,
+          "centerAlpha": 255,
+          "cornerAlpha": 0
+        },
+        {
+          "size": 108,
+          "centerAlpha": 255,
+          "cornerAlpha": 0
+        }
+      ]
+    },
+    {
+      "mode": "night",
+      "densityDpi": 160,
+      "foreground": {
+        "alphaPixels": 1563,
+        "maxRadiusDp": 33.354160160315836,
+        "bounds": [
+          31,
+          32,
+          79,
+          73
+        ]
+      },
+      "adaptive": [
+        {
+          "size": 24,
+          "centerAlpha": 255,
+          "cornerAlpha": 48
+        },
+        {
+          "size": 32,
+          "centerAlpha": 255,
+          "cornerAlpha": 16
+        },
+        {
+          "size": 48,
+          "centerAlpha": 255,
+          "cornerAlpha": 0
+        },
+        {
+          "size": 108,
+          "centerAlpha": 255,
+          "cornerAlpha": 0
+        }
+      ]
+    }
+  ]
+}

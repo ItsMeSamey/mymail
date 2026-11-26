@@ -1,0 +1,14 @@
+{
+  "source": "02cca526dce45983d9f82dbe91dc44c62373bc86",
+  "shared_ui": "51de63ca323e068df1b485d550b03ea3e616ef68",
+  "scope": "actual packaged Android drawable rendered using native-graphics Robolectric, not physical launcher",
+  "root_review": [
+    "sdk35-light-adaptive-108.png",
+    "sdk35-light-adaptive-48.png",
+    "sdk35-light-adaptive-24.png",
+    "sdk35-night-monochrome-themed-48.png"
+  ],
+  "independent_review": "Astra reviewed actual API35 108/48/32/24 and themed48/24; legible lifted flap and seam, no design blocker",
+  "geometric_limit": "One antialiased pixel at radius33.354dp has alpha75/255 beyond nominal33dp safe radius; no opaque pixel beyond circle. No clipping visible in rendered default mask.",
+  "desktop_preview_attempts": "Two Chromium screenshot attempts produced no frames; first stopped, second timed out. No browser screenshot pass claimed."
+}
