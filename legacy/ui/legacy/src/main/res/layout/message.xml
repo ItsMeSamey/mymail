@@ -78,16 +78,11 @@ the 'message view theme' setting).
                     android:layout_margin="8dp"
                     >
 
-                    <ProgressBar
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:paddingTop="30dp"
-                        android:paddingBottom="30dp"
-                        android:indeterminate="false"
+                    <FrameLayout
                         android:id="@+id/message_progress"
-                        android:max="1000"
-                        tools:progress="300"
-                        style="@android:style/Widget.Holo.ProgressBar.Horizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="76dp"
+                        android:importantForAccessibility="no"
                         />
 
                     <app.smallthings.email.core.ui.nativeui.NativeXmlTextView

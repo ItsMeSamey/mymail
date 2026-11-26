@@ -1,22 +1,20 @@
 package app.smallthings.email.legacy.ui.messageview
 
-import android.animation.ObjectAnimator
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.os.Parcel
 import android.os.Parcelable
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewStub
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import app.smallthings.email.compat.core.android.common.contact.ContactPermissionResolver
@@ -32,9 +30,12 @@ import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.base.loader.LOADING_INDICATOR_DELAY
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import smallthingz.ui.components.NativeDeterminateLinearProgress
+import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.components.NativeTextRole
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -67,8 +68,11 @@ class MessageTopView(
     private lateinit var layoutInflater: LayoutInflater
 
     private lateinit var viewAnimator: ToolableViewAnimator
-    private lateinit var progressBar: ProgressBar
+    private lateinit var progressSlot: FrameLayout
     private lateinit var progressText: NativeXmlTextView
+    private lateinit var progressEnvironment: ReverbUiEnvironment
+    private var numericProgress: NativeDeterminateLinearProgress? = null
+    private var numericFraction = 0f
 
     lateinit var messageHeaderView: MessageHeader
 
@@ -111,7 +115,7 @@ class MessageTopView(
         layoutInflater = LayoutInflater.from(context)
 
         viewAnimator = findViewById(R.id.message_layout_animator)
-        progressBar = findViewById(R.id.message_progress)
+        progressSlot = findViewById(R.id.message_progress)
         progressText = findViewById(R.id.message_progress_text)
 
         downloadRemainderButton = findViewById(R.id.download_remainder)
@@ -147,11 +151,10 @@ class MessageTopView(
     private fun bindNativePalette() {
         val ui = context.reverbUiEnvironment()
         background = ui.appearance.backdrops.pageBackground(ui.colors)
-        if (!::progressBar.isInitialized) return
-        // Keep the real numeric download progress; only its app-owned paint follows the scheme.
-        progressBar.progressTintList = ColorStateList.valueOf(ui.colors.primary)
-        progressBar.secondaryProgressTintList = ColorStateList.valueOf(ui.colors.secondary)
-        progressBar.progressBackgroundTintList = ColorStateList.valueOf(ui.colors.border)
+        if (!::progressSlot.isInitialized) return
+        progressEnvironment = ui
+        numericProgress?.let { NativeForeground.bindProgress(it, ui.colors.pageControls) }
+        bindNumericProgress()
         progressText.bindNativeTextRole(NativeTextRole.CONTENT)
     }
 
@@ -188,6 +191,7 @@ class MessageTopView(
 
     fun releaseMessageContent() {
         stopLoadingFeedback()
+        bindNumericProgress(terminal = true)
         clearLoadFailure()
         contactImageGate.clear()
         val content = containerView.getChildAt(0) as? MessageContainerView
@@ -479,6 +483,7 @@ class MessageTopView(
 
     internal fun pauseReaderPresentation() {
         hideLoadingFeedback()
+        bindNumericProgress(terminal = true)
         contactImageGate.pause()
         headerNamesJob?.cancel()
         headerNamesJob = null
@@ -546,7 +551,8 @@ class MessageTopView(
         contactImageGate.clear()
         hideContentActions()
         viewAnimator.displayedChild = 0
-        progressBar.progress = 0
+        numericFraction = 0f
+        bindNumericProgress(terminal = true)
         isShowingProgress = false
         beginLoadingFeedback()
     }
@@ -585,22 +591,41 @@ class MessageTopView(
         hideLoadingFeedback()
     }
 
-    @SuppressLint("ObjectAnimatorBinding")
     fun setLoadingProgress(progress: Int, max: Int) {
         if (loadFailurePane != null || remainderError != null || max <= 0) return
         hideLoadingFeedback()
         if (!isShowingProgress) {
+            mountNumericProgress()
             viewAnimator.displayedChild = 1
             isShowingProgress = true
         }
-        val newPosition = (progress.coerceIn(0, max) / max.toFloat() * PROGRESS_MAX).toInt()
-        val currentPosition = progressBar.progress
-        if (newPosition > currentPosition) {
-            ObjectAnimator.ofInt(progressBar, "progress", currentPosition, newPosition)
-                .setDuration(PROGRESS_STEP_DURATION.toLong()).start()
-        } else {
-            progressBar.progress = newPosition
-        }
+        numericFraction = progress.coerceIn(0, max) / max.toFloat()
+        bindNumericProgress()
+    }
+
+    private fun mountNumericProgress() {
+        if (numericProgress != null) return
+        if (!::progressEnvironment.isInitialized) progressEnvironment = context.reverbUiEnvironment()
+        val ui = progressEnvironment
+        val indicator = NativeDeterminateLinearProgress(
+            context, ui.colors.primary, ui.colors.outline, ui.textDensity.density,
+        )
+        numericProgress = indicator
+        NativeForeground.bindProgress(indicator, ui.colors.pageControls)
+        progressSlot.addView(
+            indicator,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
+        )
+        bindNumericProgress(terminal = true)
+    }
+
+    private fun bindNumericProgress(terminal: Boolean = false) {
+        val indicator = numericProgress ?: return
+        val ui = progressEnvironment
+        indicator.bind(
+            numericFraction, ui.colors.primary, ui.colors.outline, ui.textDensity.density,
+            operationId = 0L, terminal = terminal,
+        )
     }
 
     public override fun onSaveInstanceState(): Parcelable {
@@ -651,10 +676,5 @@ class MessageTopView(
                 }
             }
         }
-    }
-
-    companion object {
-        const val PROGRESS_MAX = 1000
-        const val PROGRESS_STEP_DURATION = 180
     }
 }

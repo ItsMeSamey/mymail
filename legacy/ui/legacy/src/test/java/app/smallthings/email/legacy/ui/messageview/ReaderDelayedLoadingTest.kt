@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
@@ -143,6 +145,54 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         assertEquals(1, animator.displayedChild)
         assertFalse(loadingIndicator()?.isShown == true)
+    }
+
+    @Test
+    fun pauseSnapsVisibleNumericProgressAndRetainsReportedFraction() = exercise {
+        startReader()
+        advance(500)
+        callbacks.setLoadingProgress(0, 4)
+        animatorBounds()
+        val slot = top.findViewById<FrameLayout>(R.id.message_progress)
+        assertEquals(1, animator.displayedChild)
+        assertTrue(slot.isShown)
+
+        fun progressPixels(): IntArray {
+            val bitmap = Bitmap.createBitmap(slot.width, slot.height, Bitmap.Config.ARGB_8888)
+            return try {
+                slot.draw(Canvas(bitmap))
+                IntArray(slot.width * slot.height).also {
+                    bitmap.getPixels(it, 0, slot.width, 0, 0, slot.width, slot.height)
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        fun progressFraction(): Float {
+            val range = slot.descendants.mapNotNull { it.createAccessibilityNodeInfo()?.rangeInfo }.single()
+            return (range.current - range.min) / (range.max - range.min)
+        }
+
+        assertEquals(0f, progressFraction(), 0f)
+        val zero = progressPixels()
+        callbacks.setLoadingProgress(3, 4)
+        assertEquals(0.75f, progressFraction(), 0f)
+        assertTrue("The active fill should still be waiting for a frame", zero.contentEquals(progressPixels()))
+
+        pauseReader()
+        assertTrue("The paused view should stay attached and visible", top.isAttachedToWindow && slot.isShown)
+        assertEquals(0.75f, progressFraction(), 0f)
+        val paused = progressPixels()
+        assertFalse("Pause should render the reported fraction without waiting for a frame", zero.contentEquals(paused))
+
+        callbacks.setLoadingProgress(4, 4)
+        var frameDelivered = false
+        Choreographer.getInstance().postFrameCallback { frameDelivered = true }
+        advance(48)
+        assertTrue(frameDelivered)
+        assertEquals(1, animator.displayedChild)
+        assertEquals(0.75f, progressFraction(), 0f)
+        assertTrue("The displayed fill should remain stable across paused frames", paused.contentEquals(progressPixels()))
     }
 
     @Test
