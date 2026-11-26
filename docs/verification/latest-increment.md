@@ -1,8 +1,10 @@
 # Current verification increment
 
-## C161 local Archive save and recovery follow-up
+## Installed C161 Archive save and recovery
 
-Local candidate `75c9bba` preserves a same-folder manual Archive choice, guards it against stale automatic updates, and keeps keyboard Retry focused and visible after a failed save. All 51 selected cloud-local checks passed, including four rendered Archive cases. C160 remains the verified installation. C161 is unpublished and uninstalled. Physical UI behavior, broader app qualification and provider consent remain open. [Source, checks and rendered evidence](c161-archive/README.md)
+Application producer `75c9bba` with shared UI `416229b` is published, installed on CM and independently read back. It preserves a same-folder manual Archive choice, guards it against stale automatic updates, and keeps Done focused and brings the Retry action into view after a failed keyboard save. The existing 51 selected cloud-local checks, 32 rendered PNGs and four geometry reports remain sealed; packaging did not rerun them. [Source, checks and rendered evidence](c161-archive/README.md)
+
+The optimized APK passed static audits. Signing preserved all 767 decoded payload entries, and the in-place update preserved package, certificate, version, app ID, first-install timestamp, data-container identities and permission state. Account and message contents were not inspected. Physical rendering/latency, spoken accessibility, broader app qualification and private provider consent remain open. [Build, delivery and council evidence](c161-production/README.md)
 
 ## Installed C160 reader format recovery
 

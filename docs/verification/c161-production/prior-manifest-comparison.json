@@ -1,0 +1,29 @@
+{
+  "resolved_manifests_match": true,
+  "resource_id_changes": [
+    {
+      "line": 207,
+      "prior": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f120643",
+      "candidate": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f120644",
+      "resolved": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@string/unread_widget_label"
+    },
+    {
+      "line": 348,
+      "prior": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f1205d3",
+      "candidate": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f1205d4",
+      "resolved": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@string/show_headers_action"
+    },
+    {
+      "line": 421,
+      "prior": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f1205d2",
+      "candidate": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f1205d3",
+      "resolved": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@string/shortcut_widget_title"
+    },
+    {
+      "line": 432,
+      "prior": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f12063d",
+      "candidate": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@0x7f12063e",
+      "resolved": "A: http://schemas.android.com/apk/res/android:label(0x01010001)=@string/unread_widget_choose_account_title"
+    }
+  ]
+}
