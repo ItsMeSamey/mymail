@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Date;
+import java.util.EnumSet;
 import java.util.Objects;
 import android.content.ContentValues;
 import android.database.Cursor;
@@ -255,21 +256,16 @@ public class LocalMessage extends MimeMessage {
     }
 
     public void setCachedDecryptedSubject(final String decryptedSubject) throws MessagingException {
-        this.localStore.getDatabase().execute(true, new DbCallback<Void>() {
-            @Override
-            public Void doDbWork(final SQLiteDatabase db) throws MessagingException {
-                LocalMessage.super.setFlag(Flag.X_SUBJECT_DECRYPTED, true);
-
-                ContentValues cv = new ContentValues();
-                cv.put("subject", decryptedSubject);
-                cv.put("flags", LocalStore.serializeFlags(getFlags()));
-
-                db.update("messages", cv, "id = ?", new String[] { Long.toString(databaseId) });
-
-                return null;
-            }
+        int updatedRows = this.localStore.getDatabase().execute(true, db -> {
+            EnumSet<Flag> cachedFlags = EnumSet.of(Flag.X_SUBJECT_DECRYPTED);
+            cachedFlags.addAll(getFlags());
+            ContentValues cv = new ContentValues();
+            cv.put("subject", decryptedSubject);
+            cv.put("flags", LocalStore.serializeFlags(cachedFlags));
+            return db.update("messages", cv, "id = ?", new String[] { Long.toString(databaseId) });
         });
-
+        if (updatedRows == 0) return;
+        super.setFlag(Flag.X_SUBJECT_DECRYPTED, true);
         this.localStore.notifyChange();
     }
 
