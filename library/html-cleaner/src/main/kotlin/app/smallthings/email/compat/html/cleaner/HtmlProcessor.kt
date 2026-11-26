@@ -10,6 +10,11 @@ class HtmlProcessor(
     private val customClasses: Set<String>,
     private val htmlHeadProvider: HtmlHeadProvider,
 ) {
+    companion object {
+        /** Includes the attribute name, quotes and any HTML entity escapes jsoup writes. */
+        const val MAX_ROOT_CLASS_ATTRIBUTE_LENGTH = 512
+    }
+
     private val htmlSanitizer = HtmlSanitizer()
 
     fun processForDisplay(html: String): String = processForDisplay(html, false, null)

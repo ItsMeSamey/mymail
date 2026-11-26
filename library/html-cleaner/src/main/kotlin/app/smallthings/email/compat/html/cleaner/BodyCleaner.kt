@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.html.cleaner
 
 import kotlin.math.pow
+import org.jsoup.nodes.Attribute
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -75,6 +76,12 @@ internal class BodyCleaner {
     fun clean(dirtyDocument: Document, identifyReaderProse: Boolean = false): Document {
         val cleanedDocument = cleaner.clean(dirtyDocument)
         copyDocumentType(dirtyDocument, cleanedDocument)
+        val rootClass = dirtyDocument.head().parent()?.attr("class").orEmpty()
+        if (rootClass.isNotEmpty() && rootClass.length < HtmlProcessor.MAX_ROOT_CLASS_ATTRIBUTE_LENGTH &&
+            rootClass.isNotBlank() && Attribute("class", rootClass).html().length <= HtmlProcessor.MAX_ROOT_CLASS_ATTRIBUTE_LENGTH
+        ) {
+            cleanedDocument.head().parent()?.attr("class", rootClass)
+        }
         copyBodyAttributes(dirtyDocument, cleanedDocument)
         val stylesheets = dirtyDocument.getElementsByTag("style")
         if (stylesheets.isNotEmpty()) {
