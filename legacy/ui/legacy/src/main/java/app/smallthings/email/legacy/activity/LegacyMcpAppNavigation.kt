@@ -17,6 +17,7 @@ import app.smallthings.email.feature.mcp.api.McpPreparedNavigation
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.activity.compose.MessageActions
 import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import java.nio.ByteBuffer
@@ -91,6 +92,10 @@ internal class LegacyMcpAppNavigation(
         val folderRevision = store.getFolder(folderId) {
             revisionOf(accountRevision, it.id, it.serverId, it.type.name, it.isLocalOnly)
         } ?: fail("folder_unavailable")
+        if (destination == Destination.FOLDER_SETTINGS) {
+            val settings = store.folderSettingSnapshot(folderId) ?: fail("folder_unavailable")
+            return Target(destination, revisionOf(folderRevision, settings.revision), account.id, folderId)
+        }
         if (messageId == null) return Target(destination, folderRevision, account.id, folderId)
         if (destination == Destination.DRAFT && draftsFolderId != folderId) fail("draft_not_found")
         val uid = store.getMessages(
@@ -147,6 +152,7 @@ internal class LegacyMcpAppNavigation(
             Destination.SETTINGS -> SettingsActivity.getIntent(context)
             Destination.ACCOUNT_SETTINGS ->
                 AccountSettingsActivity.getIntent(context, requireNotNull(accountId).toString())
+            Destination.FOLDER_SETTINGS -> ManageFoldersActivity.folderSettingsIntent(context, requireNotNull(accountId), requireNotNull(folderId))
             Destination.FOLDER -> {
                 val search = LocalMessageSearch().apply {
                     addAccountId(requireNotNull(accountId))
@@ -174,6 +180,7 @@ internal class LegacyMcpAppNavigation(
         HOME("home"),
         SETTINGS("settings"),
         ACCOUNT_SETTINGS("account_settings", needsAccount = true),
+        FOLDER_SETTINGS("folder_settings", needsAccount = true, needsFolder = true),
         FOLDER("folder", needsAccount = true, needsFolder = true),
         MESSAGE("message", needsAccount = true, needsFolder = true, needsMessage = true),
         REPLY("reply", needsAccount = true, needsFolder = true, needsMessage = true),

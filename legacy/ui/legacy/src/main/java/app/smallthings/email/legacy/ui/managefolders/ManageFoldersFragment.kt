@@ -136,11 +136,7 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
         val controller = findNavController()
         if (controller.currentDestination?.id != R.id.manageFoldersScreen) return
 
-        val folderSettingsArguments = Bundle().apply {
-            putString(FolderSettingsFragment.EXTRA_ACCOUNT, accountId.toString())
-            putLong(FolderSettingsFragment.EXTRA_FOLDER_ID, folderId)
-        }
-        controller.navigate(R.id.action_manageFoldersScreen_to_folderSettingsScreen, folderSettingsArguments)
+        controller.openFolderSettings(accountId.toString(), folderId)
     }
 
     private fun configureFolderSearchView(menu: Menu) {
@@ -221,4 +217,13 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
         private const val STATE_FOLDER_QUERY = "folderQuery"
         private const val STATE_SEARCH_EXPANDED = "searchExpanded"
     }
+}
+
+
+internal fun androidx.navigation.NavController.openFolderSettings(accountId: String, folderId: Long) {
+    val arguments = Bundle().apply {
+        putString(FolderSettingsFragment.EXTRA_ACCOUNT, accountId)
+        putLong(FolderSettingsFragment.EXTRA_FOLDER_ID, folderId)
+    }
+    navigate(R.id.action_manageFoldersScreen_to_folderSettingsScreen, arguments)
 }

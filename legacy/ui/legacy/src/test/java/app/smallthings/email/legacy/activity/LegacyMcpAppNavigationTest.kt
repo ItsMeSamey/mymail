@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot
 import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreFactory
@@ -86,6 +87,39 @@ class LegacyMcpAppNavigationTest {
             assertEquals(MessageCompose.ACTION_REPLY_ALL, intent.action)
             val reference = MessageReference.parse(intent.getStringExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE))
             assertEquals(MessageReference(accountId, 8, "local-uid"), reference)
+        }
+    }
+
+    @Test
+    fun `folder settings launch carries the selected account and folder and rechecks removal`() = runTest {
+        Robolectric.buildActivity(Activity::class.java).setup().use { host ->
+            val activity = host.get()
+            val nav = navigation(activity)
+            whenever(store.folderSettingSnapshot(8L)).thenReturn(FolderSettingSnapshot("original", emptyMap()))
+            val prepared = nav.prepare("folder_settings", accountId.toString(), 8, null)
+            assertEquals("launch_requested", prepared.launch { it() })
+            val intent = shadowOf(activity).nextStartedActivity
+            assertEquals(app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity::class.java.name,
+                intent.component?.className)
+            assertEquals(accountId.toString(), intent.getStringExtra("account"))
+            assertEquals(8L, intent.getLongExtra("folderId", 0))
+            whenever(store.getFolder<String>(eq(8L), any())).thenReturn(null)
+            val failure = runCatching { prepared.launch { error("unexpected gate") } }.exceptionOrNull()
+            assertEquals("folder_unavailable", (failure as? McpAppNavigationException)?.code)
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `replacement folder with identical local and server identity cannot inherit a prepared settings launch`() = runTest {
+        Robolectric.buildActivity(Activity::class.java).setup().use { host ->
+            val activity = host.get()
+            whenever(store.folderSettingSnapshot(8L)).thenReturn(FolderSettingSnapshot("original", emptyMap()))
+            val prepared = navigation(activity).prepare("folder_settings", accountId.toString(), 8, null)
+            whenever(store.folderSettingSnapshot(8L)).thenReturn(FolderSettingSnapshot("replacement", emptyMap()))
+            val failure = runCatching { prepared.launch { error("unexpected gate") } }.exceptionOrNull()
+            assertEquals("navigation_target_changed", (failure as? McpAppNavigationException)?.code)
+            assertNull(shadowOf(activity).nextStartedActivity)
         }
     }
 

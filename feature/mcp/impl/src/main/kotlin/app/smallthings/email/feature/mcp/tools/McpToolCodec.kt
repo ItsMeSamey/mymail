@@ -72,7 +72,7 @@ object McpToolCodec {
                     "settings.get" -> MailCommand.AppAction.Get(a.id("key"))
                     "settings.set" -> MailCommand.AppAction.Set(a.id("key"), a.header("value", 2048))
                     else -> {
-                        val screen = a.choice("screen", listOf("home", "settings", "account_settings", "folder",
+                        val screen = a.choice("screen", listOf("home", "settings", "account_settings", "folder_settings", "folder",
                             "message", "reply", "reply_all", "draft"))
                         val folder = a.decimal("folder_id", optional = true)
                         val message = a.decimal("message_id", optional = true)

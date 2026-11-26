@@ -315,6 +315,15 @@ class McpToolCodecTest {
         val target = replay.action as MailCommand.AppAction.Open
         assertEquals("reply", target.screen)
         assertEquals(Long.MAX_VALUE, target.messageId)
+        val folderArgs = base - "message_id" + ("screen" to "folder_settings")
+        val folder = parse("navigation.open", folderArgs) as MailCommand.Application
+        val restored = McpToolCodec.restoreMail(folder.canonicalCommand) as MailCommand.Application
+        assertEquals(folder.accountId, restored.accountId)
+        assertEquals("folder_settings", (restored.action as MailCommand.AppAction.Open).screen)
+        assertEquals(9007199254740993L, (restored.action as MailCommand.AppAction.Open).folderId)
+        rejects("navigation.open", folderArgs - "account_id")
+        rejects("navigation.open", folderArgs - "folder_id")
+        rejects("navigation.open", folderArgs + ("message_id" to "1"))
         rejects("navigation.open", base + ("screen" to "settings"))
         rejects("navigation.open", base - "message_id" + ("screen" to "reply"))
         rejects("navigation.open", base + ("screen" to "intent"))
