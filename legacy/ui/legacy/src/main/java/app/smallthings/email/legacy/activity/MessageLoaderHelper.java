@@ -125,13 +125,16 @@ public class MessageLoaderHelper {
 
 
     @UiThread
-    public void startSelectedReader(MessageReference reference, @Nullable LocalMessageLoader.InitialRead initialRead,
-            @Nullable ReaderOpenQaTrace.Trace trace) {
+    public void startSelectedReader(MessageReference reference, LegacyAccount selectedAccount,
+            @Nullable LocalMessageLoader.InitialRead initialRead, @Nullable ReaderOpenQaTrace.Trace trace) {
+        if (!reference.getAccountId().equals(selectedAccount.getId())) {
+            throw new IllegalArgumentException("Selected reader account does not match reference");
+        }
         selectedReader = true;
         initialReaderRead = initialRead;
         readerQaTrace = trace;
         try {
-            asyncStartOrResumeLoadingMessage(reference, null);
+            startOrResumeLoadingMessage(reference, null, false, selectedAccount);
         } finally {
             initialReaderRead = null;
         }
@@ -147,12 +150,18 @@ public class MessageLoaderHelper {
     @UiThread
     public void asyncStartOrResumeLoadingMessage(MessageReference messageReference, Parcelable cachedDecryptionResult,
             boolean requireCompleteMessage) {
+        LegacyAccount freshAccount = accountManager.findById(messageReference.getAccountId());
+        startOrResumeLoadingMessage(messageReference, cachedDecryptionResult, requireCompleteMessage, freshAccount);
+    }
+
+    private void startOrResumeLoadingMessage(MessageReference messageReference, Parcelable cachedDecryptionResult,
+            boolean requireCompleteMessage, @Nullable LegacyAccount resolvedAccount) {
         onlyLoadMetadata = false;
         this.requireCompleteMessage = requireCompleteMessage;
         completeMessageDownloadRequested = false;
         completeMessageDownloadFinished = false;
         this.messageReference = messageReference;
-        this.account = accountManager.findById(messageReference.getAccountId());
+        this.account = resolvedAccount;
 
         if (requireCompleteMessage && account == null) {
             callback.onMessageDataLoadFailed();

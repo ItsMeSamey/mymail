@@ -695,7 +695,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         }
 
         fun verifySingleReaderStart() {
-            verify(loader).startSelectedReader(eq(reference), isNull(), isNull())
+            verify(loader).startSelectedReader(eq(reference), same(account), isNull(), isNull())
         }
 
         fun verifyPlainTextRequested() {

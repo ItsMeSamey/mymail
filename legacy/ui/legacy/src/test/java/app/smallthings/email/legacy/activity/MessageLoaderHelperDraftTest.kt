@@ -25,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -107,10 +108,31 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun selectedReaderSharesExactAccountSnapshotWithoutAnotherLookup() {
+        helper.startSelectedReader(reference, account, null, null)
+        deliverLocal(complete())
+
+        verify(accounts, never()).findById(accountId)
+        verify(callbacks).onMessageDataLoadFinished(any())
+        assertEquals(1, decoderStarts)
+    }
+
+    @Test
+    fun selectedReaderRejectsAccountFromAnotherReference() {
+        val unrelated = mock<LegacyAccount>()
+        whenever(unrelated.id).thenReturn(AccountIdFactory.create())
+        assertThrows(IllegalArgumentException::class.java) {
+            helper.startSelectedReader(reference, unrelated, null, null)
+        }
+
+        verifyNoInteractions(loaders, callbacks)
+    }
+
+    @Test
     fun selectedReaderRejectsMovedOrDeletedTombstoneBeforeActionsOrDownload() {
         val deleted = partial()
         whenever(deleted.isSet(Flag.DELETED)).thenReturn(true)
-        helper.startSelectedReader(reference, null, null)
+        helper.startSelectedReader(reference, account, null, null)
         deliverLocal(deleted)
 
         verify(callbacks).onMessageDataLoadFailed()
@@ -173,7 +195,7 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
         whenever(controller.loadMessage(accountId, reference.folderId, reference.uid))
             .thenThrow(MessagingException("Fixture local read failure"))
             .thenReturn(recovered)
-        helper.startSelectedReader(reference, null, null)
+        helper.startSelectedReader(reference, account, null, null)
         fun currentLocalLoader() =
             (localCallbacks.onCreateLoader(1, null) as app.smallthings.email.legacy.ui.message.LocalMessageLoader)
                 .apply { registerListener(1) { _, _ -> } }
@@ -223,7 +245,7 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
             null, emptyList(), null, null, null, emptyList(), null)
         doAnswer { throw failure }.whenever(local).setCachedDecryptedSubject(protectedSubject)
 
-        helper.startSelectedReader(reference, null, null)
+        helper.startSelectedReader(reference, account, null, null)
         deliverLocal(local)
         val decoder = newDecoder()
         decodeCallbacks.onLoadFinished(decoder, decoded)
@@ -243,7 +265,7 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
             .thenThrow(MessagingException("Synthetic MIME decode failure"))
             .thenReturn(decoded)
         helper.setIncludePlainText(true)
-        helper.startSelectedReader(reference, null, null)
+        helper.startSelectedReader(reference, account, null, null)
         deliverLocal(local)
         val decoder = newDecoder()
         val failure = decoder.loadInBackground()
@@ -276,7 +298,7 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
             .thenReturn(plain)
 
         helper.setIncludePlainText(false)
-        helper.startSelectedReader(reference, null, null)
+        helper.startSelectedReader(reference, account, null, null)
         deliverLocal(local)
         val htmlDecoder = newDecoder()
         whenever(loaders.getLoader<MessageViewInfo>(2)).thenReturn(htmlDecoder)
@@ -318,7 +340,7 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
 
     @Test
     fun replacementDecoderCanFailAndResetOfOldDecoderDoesNotRedeliverFailure() {
-        helper.startSelectedReader(reference, null, null)
+        helper.startSelectedReader(reference, account, null, null)
         deliverLocal(complete())
         val first = newDecoder()
         decodeCallbacks.onLoadFinished(first, null)
