@@ -132,6 +132,7 @@ sealed class MailMutation {
         override val accountId: String,
         val folderId: Long,
         val query: String,
+        val includeMatches: Boolean = false,
     ) : ControllerRequest()
     class Archive(val key: MailKey) : MailMutation() { override val accountId = key.accountId }
     class Trash(val key: MailKey) : MailMutation() { override val accountId = key.accountId }
@@ -207,6 +208,16 @@ data class MailMutationReceipt(
     val message: MailKey? = null,
     val version: String? = null,
     val outboxMessageId: Long? = null,
+    val matches: MailSearchMatches? = null,
+)
+
+data class MailSearchMatches(
+    val accountId: String,
+    val folderId: Long,
+    val cachedMessageIds: List<Long>,
+    val matchedCount: Int,
+    val unresolvedInSlice: Int,
+    val truncated: Boolean,
 )
 
 /** Error codes are safe to return; underlying exception messages must not be exposed/logged. */

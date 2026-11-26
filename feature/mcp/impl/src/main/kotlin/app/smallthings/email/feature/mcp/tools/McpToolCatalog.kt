@@ -109,8 +109,10 @@ object McpToolCatalog {
             account + mapOf("folder_id" to decimal), account.keys + "folder_id", Capability.APPLICATION),
         mail("messages.download_complete", "Use download_version from messages.read to request its complete remote message. accepted acknowledges queueing; already_complete needs no fetch.",
             key + mapOf("download_version" to version), key.keys + "download_version", Capability.APPLICATION),
-        mail("messages.search_remote", "Request a remote search in one folder and cache matches, subject to account limits.",
-            account + mapOf("folder_id" to decimal, "query" to string(512)), account.keys + setOf("folder_id", "query"),
+        mail("messages.search_remote", "Queue a search and cache matches under account limits. With include_matches, " +
+            "poll operation status for the IMAP search outcome and cached local IDs among the first 50 distinct matches. " +
+            "This mode does not fetch missing messages. Check unresolved_in_slice and truncated.",
+            account + mapOf("folder_id" to decimal, "query" to string(512), "include_matches" to mapOf("type" to "boolean")), account.keys + setOf("folder_id", "query"),
             Capability.APPLICATION),
         mail("messages.search", "Search locally stored mail.",
             account + mapOf("folder_id" to decimal, "query" to string(512),

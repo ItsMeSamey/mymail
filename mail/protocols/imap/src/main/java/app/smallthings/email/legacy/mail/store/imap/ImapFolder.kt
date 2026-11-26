@@ -77,6 +77,11 @@ interface ImapFolder {
         performFullTextSearch: Boolean,
     ): List<ImapMessage>
 
+    /** Requires an explicit, well-formed UID SEARCH response, including for zero matches. */
+    @Throws(MessagingException::class)
+    fun searchStrict(queryString: String, performFullTextSearch: Boolean): List<ImapMessage> =
+        throw MessagingException("Strict UID search unavailable")
+
     @Throws(MessagingException::class)
     fun appendMessages(messages: List<Message>): Map<String, String>?
 

@@ -4,6 +4,11 @@ import app.smallthings.email.backend.api.folder.RegularFolderCreation
 import app.smallthings.email.backend.api.folder.RemoteFolderCreator
 import app.smallthings.email.legacy.mail.folders.FolderServerId
 import android.database.sqlite.SQLiteDatabase
+import app.smallthings.email.core.common.exception.MessagingException
+import app.smallthings.email.feature.mcp.protocol.McpJson
+import app.smallthings.email.feature.mcp.runtime.MailResultJson
+import app.smallthings.email.legacy.backend.api.Backend
+import app.smallthings.email.legacy.backend.api.MailboxSearchResult
 import app.smallthings.email.compat.legacy.mailstore.FolderDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.FolderMapper
 import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
@@ -296,6 +301,73 @@ class LegacyMailBackendTest {
         verify(controller, never()).refreshFolderList(accountId)
         assertEquals("accepted", subject.execute(access, operation, allow).status)
         verify(controller).refreshFolderList(accountId)
+    }
+
+    @Test
+    fun matchModeResolvesOnlyProviderMatchesAndPreservesOrder() = runBlocking {
+        val backend = mock<Backend>()
+        whenever(controller.getBackend(accountId)).thenReturn(backend)
+        whenever(controller.isPushCapable(accountId)).thenReturn(true)
+        account = account.copy(isRemoteSearchFullText = true)
+        val target = "synthetic-$INBOX"
+        val query = "only in cached body"
+        val serverIds = (1..51).map(Int::toString) + "1"
+        whenever(backend.searchWithGeneration(target, query, true)).thenReturn(MailboxSearchResult(serverIds, 42L))
+        whenever(store.getFolderExtraNumber(INBOX, "imapUidValidity")).thenReturn(42L)
+        val cached = mapOf("1" to 101L, "3" to 103L, "nonmatch" to 109L)
+        doAnswer {
+            val args = it.getArgument<Array<String>>(1)
+            assertEquals(INBOX.toString(), args.first())
+            assertEquals((1..50).map(Int::toString), args.drop(1))
+            val mapper = it.getArgument<MessageMapper<Any>>(3)
+            cached.filterKeys { uid -> uid in args.drop(1) }.entries.reversed().map { (uid, id) ->
+                val row = mock<MessageDetailsAccessor>()
+                whenever(row.messageServerId).thenReturn(uid)
+                whenever(row.id).thenReturn(id)
+                mapper.map(row)
+            }
+        }.whenever(store).getMessages(any(), any(), any(), any<MessageMapper<Any>>())
+        val mutation = MailMutation.SearchRemote(id, INBOX, query, includeMatches = true)
+        val operation = subject.prepare(access, mutation)
+        val markerOnly = MailCommitGate { _, action ->
+            clearInvocations(controller, store, database, accountManager, codec)
+            action().also { verifyNoInteractions(controller, store, database, accountManager, codec) }
+        }
+        val receipt = subject.execute(access, operation, markerOnly)
+        assertEquals("partial", receipt.status)
+        assertEquals(MailSearchMatches(id, INBOX, listOf(101L, 103L), 51, 48, true), receipt.matches)
+        verify(controller, never()).searchRemoteMessages(any(), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+        whenever(store.getFolderExtraNumber(INBOX, "imapUidValidity")).thenReturn(43L)
+        val changed = subject.execute(access, operation, allow)
+        assertEquals(MailSearchMatches(id, INBOX, emptyList(), 51, 50, true), changed.matches)
+    }
+
+    @Test
+    fun remoteSearchDistinguishesNoMatchesFromProviderFailureAndOldAdmission() = runBlocking {
+        val backend = mock<Backend>()
+        whenever(controller.getBackend(accountId)).thenReturn(backend)
+        whenever(controller.isPushCapable(accountId)).thenReturn(true)
+        val query = "synthetic"
+        val legacy = subject.prepare(access, MailMutation.SearchRemote(id, INBOX, query))
+        assertEquals(MailMutationReceipt("accepted"), subject.execute(access, legacy, allow))
+        verify(controller).searchRemoteMessages(accountId, INBOX, query, null, null, null)
+        val expanded = subject.prepare(access, MailMutation.SearchRemote(id, INBOX, query, true))
+        assertNotEquals(legacy.fingerprint, expanded.fingerprint)
+        whenever(backend.searchWithGeneration(any(), eq(query), any())).thenReturn(MailboxSearchResult(emptyList(), 42L))
+            .thenThrow(MessagingException("private query or transport text"))
+        val empty = subject.execute(access, expanded, allow)
+        assertEquals("searched", empty.status)
+        assertEquals(MailSearchMatches(id, INBOX, emptyList(), 0, 0, false), empty.matches)
+        assertEquals(MailMutationReceipt("search_failed"), subject.execute(access, expanded, allow))
+    }
+
+    @Test
+    fun fiftyFullWidthIdsFitTheMutationJournal() {
+        val matches = MailSearchMatches(id, Long.MAX_VALUE, List(50) { Long.MAX_VALUE - it }, Int.MAX_VALUE, 0, true)
+        val receipt = MailMutationReceipt("searched", matches = matches)
+        val payload = MailResultJson.receipt(receipt)
+        assertEquals(matches.cachedMessageIds.map(Long::toString), payload["cached_message_ids"])
+        assertTrue(McpJson.encode(payload).toByteArray(Charsets.UTF_8).size <= 2048)
     }
 
     @Test

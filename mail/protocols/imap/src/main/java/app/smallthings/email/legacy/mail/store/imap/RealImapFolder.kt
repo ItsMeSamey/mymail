@@ -1341,6 +1341,14 @@ internal class RealImapFolder(
         requiredFlags: Set<Flag>?,
         forbiddenFlags: Set<Flag>?,
         performFullTextSearch: Boolean,
+    ): List<ImapMessage> = search(queryString, requiredFlags, forbiddenFlags, performFullTextSearch, strict = false)
+
+    override fun searchStrict(queryString: String, performFullTextSearch: Boolean): List<ImapMessage> =
+        search(queryString, null, null, performFullTextSearch, strict = true)
+
+    private fun search(
+        queryString: String?, requiredFlags: Set<Flag>?, forbiddenFlags: Set<Flag>?,
+        performFullTextSearch: Boolean, strict: Boolean,
     ): List<ImapMessage> {
         try {
             checkOpen()
@@ -1356,7 +1364,7 @@ internal class RealImapFolder(
 
             try {
                 val imapResponses = executeSimpleCommand(searchCommand)
-                val searchResponse = SearchResponse.parse(imapResponses)
+                val searchResponse = if (strict) SearchResponse.parseStrict(imapResponses) else SearchResponse.parse(imapResponses)
 
                 return getMessages(searchResponse, null)
             } catch (ioe: IOException) {

@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.mail.store.imap
 
+import app.smallthings.email.core.common.exception.MessagingException
+
 internal class SearchResponse private constructor(
     /**
      * @return A list of numbers from the SEARCH response(s).
@@ -15,6 +17,28 @@ internal class SearchResponse private constructor(
                 parseSingleLine(response, numbers)
             }
 
+            return SearchResponse(numbers)
+        }
+
+        /** For a single UID SEARCH command whose result is disclosed as definitive. */
+        fun parseStrict(responses: List<ImapResponse>): SearchResponse {
+            val completion = responses.singleOrNull { it.isTagged }
+            if (completion == null || completion !== responses.lastOrNull() ||
+                !ImapResponseParser.equalsIgnoreCase(completion.firstOrNull(), Responses.OK)
+            ) throw MessagingException("Incomplete UID search response")
+
+            val search = responses.singleOrNull {
+                !it.isTagged && !it.isContinuationRequested &&
+                    ImapResponseParser.equalsIgnoreCase(it.firstOrNull(), Responses.SEARCH)
+            } ?: throw MessagingException("Missing or ambiguous UID search response")
+            val numbers = search.drop(1).map { atom ->
+                val text = atom as? String
+                val uid = text?.toLongOrNull()
+                if (uid == null || uid !in 1..0xffffffffL || uid.toString() != text) {
+                    throw MessagingException("Invalid UID search response")
+                }
+                uid
+            }
             return SearchResponse(numbers)
         }
 

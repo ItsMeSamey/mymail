@@ -139,6 +139,7 @@ object McpToolCodec {
             "messages.download_complete" -> MailMutation.DownloadComplete(a.key(), a.id("download_version"))
             "messages.search_remote" -> MailMutation.SearchRemote(
                 a.id("account_id"), a.decimal("folder_id")!!, a.header("query", 512, empty = false),
+                a.optionalTrue("include_matches"),
             )
             "messages.archive" -> MailMutation.Archive(a.key())
             "messages.trash" -> MailMutation.Trash(a.key())
@@ -267,6 +268,13 @@ object McpToolCodec {
             }
             if (value !in minimum..maximum) invalid()
             normalized[name] = value
+            return value
+        }
+
+        fun optionalTrue(name: String): Boolean {
+            if (name !in values) return false
+            val value = values[name] as? Boolean ?: invalid()
+            if (value) normalized[name] = true
             return value
         }
 

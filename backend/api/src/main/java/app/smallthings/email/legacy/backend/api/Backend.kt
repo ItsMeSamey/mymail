@@ -89,6 +89,11 @@ interface Backend {
         performFullTextSearch: Boolean,
     ): List<String>
 
+    /** Search and mailbox generation from the same selected IMAP session. */
+    @Throws(MessagingException::class)
+    fun searchWithGeneration(folderServerId: String, query: String, fullText: Boolean): MailboxSearchResult =
+        throw MessagingException("Generation-bound search unavailable")
+
     @Throws(MessagingException::class)
     fun fetchPart(folderServerId: String, messageServerId: String, part: Part, bodyFactory: BodyFactory)
 
@@ -124,3 +129,5 @@ interface Backend {
 
     fun createPusher(callback: BackendPusherCallback): BackendPusher
 }
+
+data class MailboxSearchResult(val serverIds: List<String>, val uidValidity: Long?)

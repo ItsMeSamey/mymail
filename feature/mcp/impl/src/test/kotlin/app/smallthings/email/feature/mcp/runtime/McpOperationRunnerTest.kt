@@ -22,6 +22,23 @@ import org.junit.Test
 
 /** Synthetic mail only. The real policy engine, canonical tool decoder and result adapter are used. */
 class McpOperationRunnerTest {
+    @Test fun `remote search status waits for terminal receipt and repeated operation cannot rerun query`() = runBlocking {
+        val f = Fixture()
+        val command = f.command("messages.search_remote")
+        val operation = f.submit(command)
+        f.backend.afterGate = {
+            assertEquals(OperationState.STARTED, f.record(operation).state)
+            assertNull(f.engine.operationStatus(f.caller, f.connection.token, operation.id).resultJson)
+        }
+        f.runner.run(operation.id)
+        val status = f.engine.operationStatus(f.caller, f.connection.token, operation.id)
+        assertEquals(OperationState.SUCCEEDED, status.state)
+        assertEquals("search_failed", McpJson.parseObject(status.resultJson!!)["status"])
+        assertEquals(operation.id, f.submit(command).id)
+        f.runner.run(operation.id)
+        assertEquals(1, f.backend.writes)
+    }
+
     @Test fun `revoked broker after prepare cannot cross final commit gate`() = runBlocking {
         val f = Fixture()
         val operation = f.submit()
@@ -374,6 +391,9 @@ class McpOperationRunnerTest {
                 "messages.read", "drafts.read" -> arguments.putAll(mapOf(
                     "account_id" to ACCOUNT, "folder_id" to "12", "message_id" to "34",
                 ))
+                "messages.search_remote" -> arguments.putAll(mapOf(
+                    "account_id" to ACCOUNT, "folder_id" to "12", "query" to "body only", "include_matches" to true,
+                ))
                 "folders.list" -> arguments["account_id"] = ACCOUNT
                 "accounts.list" -> Unit
                 else -> error("unsupported fixture")
@@ -476,7 +496,7 @@ class McpOperationRunnerTest {
             }
             // Models completion of the surrounding transaction, after the inner write callback.
             afterGate()
-            return receipt
+            return if (prepared.mutation is MailMutation.SearchRemote) MailMutationReceipt("search_failed") else receipt
         }
     }
 

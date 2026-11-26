@@ -54,6 +54,14 @@ internal object MailResultJson {
         put("status", value.status)
         if (value.message != null) put("message", key(value.message))
         if (value.version != null) put("version", value.version)
+        value.matches?.let { matches ->
+            put("account_id", matches.accountId)
+            put("folder_id", matches.folderId.toString())
+            put("cached_message_ids", matches.cachedMessageIds.map(Long::toString))
+            put("matched_count", matches.matchedCount)
+            put("unresolved_in_slice", matches.unresolvedInSlice)
+            put("truncated", matches.truncated)
+        }
         if (value.outboxMessageId != null) put("outbox_message_id", value.outboxMessageId.toString())
     }
 }

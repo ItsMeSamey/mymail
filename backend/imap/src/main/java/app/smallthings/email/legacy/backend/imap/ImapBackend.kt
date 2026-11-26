@@ -4,6 +4,7 @@ import app.smallthings.email.legacy.backend.api.Backend
 import app.smallthings.email.legacy.backend.api.BackendPusher
 import app.smallthings.email.legacy.backend.api.BackendPusherCallback
 import app.smallthings.email.legacy.backend.api.BackendStorage
+import app.smallthings.email.legacy.backend.api.MailboxSearchResult
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncListener
 import app.smallthings.email.legacy.mail.BodyFactory
@@ -163,6 +164,9 @@ class ImapBackend(
             performFullTextSearch = performFullTextSearch,
         )
     }
+
+    override fun searchWithGeneration(folderServerId: String, query: String, fullText: Boolean): MailboxSearchResult =
+        commandSearch.searchWithGeneration(folderServerId, query, fullText)
 
     override fun fetchPart(folderServerId: String, messageServerId: String, part: Part, bodyFactory: BodyFactory) {
         commandFetchMessage.fetchPart(
