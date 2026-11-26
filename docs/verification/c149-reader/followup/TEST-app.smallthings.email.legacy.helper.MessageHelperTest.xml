@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.legacy.helper.MessageHelperTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-11-26T09:08:47.557Z" hostname="63da7a34de92" time="6.538">
+  <properties/>
+  <testcase name="testToFriendlyWithoutCorrespondentNames" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="5.127"/>
+  <testcase name="reader sender fallback skips contact lookup and still rejects spoof display names" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.06"/>
+  <testcase name="testGetSenderDisplayNameWithoutShowContactNameShouldReturnCorrectOutput" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.049"/>
+  <testcase name="toFriendly_nameStartingWithAtShouldNotTriggerSpoofPrevention" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.026"/>
+  <testcase name="toFriendly_atPrecededByOpeningParenthesisShouldNotTriggerSpoofPrevention" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.024"/>
+  <testcase name="testToFriendlyShowsEmailPartIfNoPersonalPartExists" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.024"/>
+  <testcase name="toFriendly_spoofPreventionDoesntOverrideContact" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.371"/>
+  <testcase name="testToFriendlyArray" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.021"/>
+  <testcase name="testToFriendlyShowsPersonalPartIfItExists" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.02"/>
+  <testcase name="testToFriendlyWithContactLookup" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.022"/>
+  <testcase name="testToFriendlyWithChangeContactColor" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.026"/>
+  <testcase name="testGetSenderDisplayNameWithoutInputReturnCorrectOutput" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.019"/>
+  <testcase name="toFriendly_spoofPreventionOverridesPersonal" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.022"/>
+  <testcase name="testGetSenderDisplayNameWithShowContactNameShouldReturnCorrectOutput" classname="app.smallthings.email.legacy.helper.MessageHelperTest" time="0.02"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (/tmp/byteBuddyAgent1465042816047290389.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

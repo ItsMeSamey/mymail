@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-26T09:00:02.697Z" hostname="63da7a34de92" time="6.125">
+  <properties/>
+  <testcase name="absentLightThemeAttributeRetainsTheExistingLightFallback" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="1.718"/>
+  <testcase name="harmonizationCrossesZeroByTheShortHuePath" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="0.021"/>
+  <testcase name="semanticRolePairsRemainOpaqueAndReadableAcrossSourceColors" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="0.036"/>
+  <testcase name="extremeLightnessSurvivesHarmonization" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="0.037"/>
+  <testcase name="distantHueHarmonizationRetainsLightnessAndLimitsRotation" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="0.015"/>
+  <testcase name="nativeThemeRolesDoNotDependOnLegacyXmlColors" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="0.098"/>
+  <testcase name="explicitWindowThemeWinsOverOppositeSystemNightMode" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="0.038"/>
+  <testcase name="allNativePalettesUseLibraryRolesForExplicitWindowMode" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="0.055"/>
+  <testcase name="amoledPagesAndWindowsPaintUniformBlackAfterTheLightGrainIsReady" classname="app.smallthings.email.core.ui.theme.api.NativeSemanticColorsTest" time="2.524"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

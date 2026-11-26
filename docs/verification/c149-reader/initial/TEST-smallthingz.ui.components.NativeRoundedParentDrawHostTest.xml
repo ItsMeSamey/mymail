@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="smallthingz.ui.components.NativeRoundedParentDrawHostTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T09:03:00.899Z" hostname="63da7a34de92" time="0.096">
+  <properties/>
+  <testcase name="detachedParentDrawingBackgroundlessSurfacePreservesCircle" classname="smallthingz.ui.components.NativeRoundedParentDrawHostTest" time="0.091"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,5 +1,11 @@
 # Current fork status
 
+## Installed C149
+
+CM now has Email source `134a11d` with shared UI `51de63ca`, signed by the existing key. Package, version 0.1.0/code 4, app ID, permissions and data directories were preserved. Plain-text gutters, AMOLED-black page backgrounds, retained theme backdrops, reader lookahead and off-main contacts are updated. The follow-up passed 67 host cases, and the optimized APK passed static and install checks. Device latency, foreground flow/accessibility qualification and account authorization are still open; no account credentials were copied or mail sent. [Current evidence](c149-reader/README.md)
+
+The prior C147 installation-pending status below is superseded by this preserving installation. Its historical test limits remain.
+
 The C148 local Archive sheet check adds one host test pass and six captures. Selection colors and scrolling to Done during a large-text save error remain unqualified after visual review. Product source and signed C147 APK are unchanged. [Evidence and limits](c148-archive-host/README.md)
 
 ## Published Candidate 147 and local follow-ups
