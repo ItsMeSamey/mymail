@@ -54,7 +54,9 @@ import org.mockito.kotlin.argThat
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.same
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
@@ -63,6 +65,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h480dp-notnight-mdpi")
@@ -212,6 +215,56 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertSame(readable, currentDecodedMessage())
         assertFalse(top.renderPlainFormat)
         assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
+        verifySingleReaderStart()
+    }
+
+    @Test
+    fun plainTextRetryCanSucceedAndSwitchBackToHtml() = exercise {
+        top.renderPlainFormat = false
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody())
+        selectReaderMenuItem(R.id.set_format_plain)
+        callbacks.onMessageViewInfoLoadFailed(MessageViewInfo.createWithErrorState(localMessage, false))
+        assertEquals(host.getString(R.string.status_loading_error), ShadowToast.getTextOfLatestToast())
+        assertFalse(top.renderPlainFormat)
+        admitPlainTextRetry()
+
+        selectReaderMenuItem(R.id.set_format_plain)
+        verifyPlainTextRetryRequested()
+        val plain = "<pre>Synthetic plain representation</pre>"
+        val decoded = decodedBody(plain = plain)
+        callbacks.onMessageViewInfoLoadFinished(decoded)
+
+        assertSame(decoded, currentDecodedMessage())
+        assertTrue(top.renderPlainFormat)
+        verify(currentBodyRenderer()).displayReaderDocument(argThat { contains(plain) }, isNull(), any())
+        selectReaderMenuItem(R.id.set_format_html)
+        assertFalse(top.renderPlainFormat)
+        verify(currentBodyRenderer()).displayReaderDocument(eq("<p>Body</p>"), isNull(), any())
+        verifySingleReaderStart()
+    }
+
+    @Test
+    fun switchingBackToHtmlWhilePlainTextIsPendingIgnoresLateFailure() = exercise {
+        top.renderPlainFormat = false
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        val readable = decodedBody()
+        callbacks.onMessageViewInfoLoadFinished(readable)
+        val body = animator.currentView as FrameLayout
+        val toastCount = ShadowToast.shownToastCount()
+
+        selectReaderMenuItem(R.id.set_format_plain)
+        assertTrue(top.renderPlainFormat)
+        selectReaderMenuItem(R.id.set_format_html)
+        assertSame(content, body.getChildAt(0))
+        callbacks.onMessageViewInfoLoadFailed(MessageViewInfo.createWithErrorState(localMessage, false))
+
+        assertSame(content, body.getChildAt(0))
+        assertSame(readable, currentDecodedMessage())
+        assertFalse(top.renderPlainFormat)
+        assertEquals(toastCount, ShadowToast.shownToastCount())
         verifySingleReaderStart()
     }
 
@@ -439,6 +492,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         }
         val webView = mock<MessageWebView>()
         val content = contentWithRenderer(webView)
+        private var boundRenderer = webView
         val callbacks = ReflectionHelpers.getField<MessageLoaderHelper.MessageLoaderCallbacks>(reader, "messageLoaderCallbacks")
         private var selected = true
 
@@ -451,7 +505,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             val bodyInflater = mock<LayoutInflater>()
             whenever(bodyInflater.inflate(eq(R.layout.message_container), same(bodyFrame), eq(false)))
                 .thenReturn(content)
-                .thenAnswer { contentWithRenderer(mock()) }
+                .thenAnswer {
+                    boundRenderer = mock()
+                    contentWithRenderer(boundRenderer)
+                }
             ReflectionHelpers.setField(top, "layoutInflater", bodyInflater)
             host.setContentView(top)
             advance(16)
@@ -471,6 +528,16 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         fun verifyPlainTextRequested() {
             verify(loader).setIncludePlainText(true)
+        }
+
+        fun admitPlainTextRetry() {
+            whenever(loader.retryFailedPlainTextExtraction(same(localMessage))).thenReturn(true)
+        }
+
+        fun verifyPlainTextRetryRequested() {
+            verifyPlainTextRequested()
+            verify(loader, times(2)).retryFailedPlainTextExtraction(same(localMessage))
+            verify(loader, never()).retryReaderLoad(any())
         }
 
         fun clickRetry(button: NativeXmlButton) {
@@ -495,8 +562,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             ReflectionHelpers.setField(this, "attachmentsContainer", LinearLayout(host))
         }
 
-        fun decodedBody(incomplete: Boolean = false) = MessageViewInfo(
-            localMessage, incomplete, null, "Synthetic reader subject", false, "<p>Body</p>", null, emptyList(),
+        fun currentBodyRenderer() = boundRenderer
+
+        fun decodedBody(incomplete: Boolean = false, plain: String? = null) = MessageViewInfo(
+            localMessage, incomplete, null, "Synthetic reader subject", false, "<p>Body</p>", plain, emptyList(),
             null, null, null, emptyList(), null,
         )
 
