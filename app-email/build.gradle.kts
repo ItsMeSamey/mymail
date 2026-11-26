@@ -425,19 +425,16 @@ androidComponents {
         }
     }
     beforeVariants(selector().all()) { builder ->
-        val isolated = builder.buildType == "visual" &&
-            builder.productFlavors.any { it.first == "app" && it.second == "foss" }
+        val isFoss = builder.productFlavors.any { it.first == "app" && it.second == "foss" }
+        val isolated = builder.buildType == "visual" && isFoss
+        val delivery = builder.buildType == "delivery" && buildOptimizedDelivery && isFoss
         if (builder.buildType == "visual" && !isolated) builder.enable = false
-        if (builder.buildType == "delivery" &&
-            (!buildOptimizedDelivery || builder.productFlavors.none { it.first == "app" && it.second == "foss" })
-        ) {
-            builder.enable = false
-        }
+        if (builder.buildType == "delivery" && !delivery) builder.enable = false
         builder.enableAndroidTest = isolated
-        // JVM host tests must retain coverage of the real debug application graph.
-        if (builder.buildType == "debug") {
+        // The visual device-test build type overrides AGP's default host test selection.
+        if (builder.buildType == "debug" || delivery) {
             checkNotNull(builder.hostTests["UnitTest"]) {
-                "The debug variant must provide its JVM UnitTest component"
+                "The ${builder.buildType} variant must provide its JVM UnitTest component"
             }.enable = true
         }
     }
