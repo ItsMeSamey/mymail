@@ -6,6 +6,7 @@ import assertk.assertions.hasMessage
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.prop
 import kotlin.random.Random
 import kotlin.uuid.ExperimentalUuidApi
@@ -194,7 +195,7 @@ class SetArchiveFolderTest {
 
         val result = runCatching { subject(accountId, createRemoteFolder(id = 5L)) }
 
-        assertThat(result.exceptionOrNull()).isInstanceOf<CancellationException>()
+        assertThat(result.exceptionOrNull()).isNotNull().isInstanceOf<CancellationException>()
     }
 
     private fun createTestSubject(
