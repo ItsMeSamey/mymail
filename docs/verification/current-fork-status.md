@@ -6,6 +6,10 @@ CM has Email `5337d0e` with shared UI `342a6913`, version `0.1.0` and code `4`. 
 
 Physical evidence covers three plain-reader fast opens on debuggable QA, native dropdown Back, and a dark 2× plaintext capture. Folder and attachment fixture recoveries, optimized runtime, private-provider behavior and broader qualification remain open. The later reader pane candidate `4183146` is outside this delivery.
 
+## C162 reader and graphics lifecycle candidate
+
+Email `2047e5f` with shared UI `2157cd7` packages the reader pane and native graphics lifecycle changes. Its exact optimized unsigned APK and separate QA pair passed cloud static audits. Publication and physical QA remain pending after the CM upload returned `permission_denied` and cloud Git authentication was unavailable. The published and independently read-back CM installation remains `5337d0e`. [Candidate artifacts, scoped checks and transfer status](c162-reader-graphics-candidate/README.md)
+
 ## Previous C162 optimized delivery
 
 CM previously ran Email `fe58144` with shared UI `ddf2ae19`, version `0.1.0` and code `4`. The signed package was independently read back after the in-place update. The existing certificate, app ID, initial install timestamp, data-container identities, permission state and foreground matched. Delivery preserves the C161 product defaults and offline access for existing demo accounts. [Build, delivery and scoped verification](c162-delivery/README.md)
