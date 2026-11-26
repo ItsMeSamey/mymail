@@ -76,6 +76,7 @@ data class EmailOverrides(
     val daily: FlagOverrides,
     val beta: FlagOverrides,
     val release: FlagOverrides,
+    val delivery: FlagOverrides = emptyMap(),
 )
 
 @Serializable

@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.message;
 
 
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 
 import android.content.Context;
@@ -28,6 +29,7 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     private final boolean loadDraftForEditing;
     private LocalMessage message;
     private InitialRead initialRead;
+    private boolean backgroundLoadRequested;
     @Nullable private final ReaderOpenQaTrace.Trace initialTrace;
     private boolean tracedEnqueue;
     private boolean lastReadWasTraced;
@@ -37,6 +39,7 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     public static final class InitialRead extends FutureTask<LocalMessage> {
         private final long generation;
         @Nullable private final ReaderOpenQaTrace.Trace trace;
+        @Nullable private volatile LocalMessage completedMessage;
 
         public InitialRead(Callable<LocalMessage> operation) {
             this(ReaderHtmlCache.shared.currentGeneration(), operation);
@@ -50,6 +53,20 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
             super(operation);
             generation = sourceGeneration;
             this.trace = trace;
+        }
+
+        @Override
+        protected void done() {
+            if (isCancelled()) return;
+
+            try {
+                // FutureTask invokes done() after publishing the terminal state.
+                completedMessage = get();
+            } catch (ExecutionException ignored) {
+                // The worker path retains responsibility for reporting failed reads.
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -91,13 +108,36 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
             super.deliverResult(message);
         }
 
-        if (takeContentChanged() || message == null) {
-            if (initialTrace != null && !tracedEnqueue) {
-                tracedEnqueue = true;
-                initialTrace.mark("local-loader-force-load");
-            }
+        boolean contentChanged = takeContentChanged();
+        if (!contentChanged && message == null && !backgroundLoadRequested && deliverCompletedInitialRead()) {
+            return;
+        }
+
+        if (contentChanged || message == null) {
             forceLoad();
         }
+    }
+
+    private boolean deliverCompletedInitialRead() {
+        InitialRead selectedRead = initialRead;
+        LocalMessage result = selectedRead != null ? selectedRead.completedMessage : null;
+        if (result == null) return false;
+
+        initialRead = null;
+        recordRead(result, selectedRead.generation, selectedRead.trace != null);
+        if (selectedRead.trace != null) selectedRead.trace.mark("local-loader-completed-read");
+        deliverResult(result);
+        return true;
+    }
+
+    @Override
+    protected void onForceLoad() {
+        backgroundLoadRequested = true;
+        if (initialTrace != null && !tracedEnqueue) {
+            tracedEnqueue = true;
+            initialTrace.mark("local-loader-force-load");
+        }
+        super.onForceLoad();
     }
 
     @Override

@@ -50,6 +50,10 @@
         "use_notification_sender_for_system_notifications": true,
         "message_view_action_export_eml": true
       },
+      "delivery": {
+        "use_notification_sender_for_system_notifications": true,
+        "message_view_action_export_eml": true
+      },
       "daily": {
         "message_view_action_export_eml": true
       },
