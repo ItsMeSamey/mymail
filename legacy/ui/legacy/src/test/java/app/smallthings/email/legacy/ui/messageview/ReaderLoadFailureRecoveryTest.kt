@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.view.View
+import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -28,7 +29,7 @@ import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
-@Config(sdk = [28])
+@Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 class ReaderLoadFailureRecoveryTest : LegacyMailRobolectricTest() {
     class Host : FragmentActivity(),
         MessageViewFragment.MessageViewFragmentListener by mock<MessageViewFragment.MessageViewFragmentListener>()
