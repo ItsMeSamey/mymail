@@ -110,6 +110,12 @@ class MailMimeCodec(
         val (plainContent, htmlContent) = quoteBodies(original, stripSignature = !forward && account.isStripSignature)
         val html = account.messageFormat == MessageFormat.HTML ||
             (account.messageFormat == MessageFormat.AUTO && htmlContent != null)
+        // A reply retains the source HTML but intentionally drops ordinary attachments. Until
+        // the composer can track which related resources belong to a visible quote at send time,
+        // route CID-bearing sources to the editor, including quotes initially hidden in a draft.
+        if (!forward && html && htmlContent != null && attachmentParts(original).any { !it.contentId.isNullOrBlank() }) {
+            fail("inline_quote_requires_editor")
+        }
         val format = if (html) MailBodyFormat.HTML else MailBodyFormat.PLAIN
         val quote = textQuoteCreator().quoteOriginalTextMessage(
             original, plainContent, style, account.quotePrefix ?: AccountDefaultsProvider.DEFAULT_QUOTE_PREFIX,

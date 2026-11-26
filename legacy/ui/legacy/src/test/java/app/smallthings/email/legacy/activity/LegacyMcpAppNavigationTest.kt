@@ -53,7 +53,7 @@ class LegacyMcpAppNavigationTest {
         whenever(account.draftsFolderId).thenReturn(8L)
         whenever(accounts.findAll()).thenReturn(listOf(account))
         whenever(storeFactory.create(accountId)).thenReturn(ListenableMessageStore(store, Dispatchers.Unconfined))
-        whenever(store.getFolder<String>(8L, any())).thenReturn("folder-revision")
+        whenever(store.getFolder<String>(eq(8L), any())).thenReturn("folder-revision")
         whenever(messaging.loadMessageMetadata(accountId, 8L, "local-uid")).thenReturn(message)
         whenever(message.databaseId).thenReturn(21L)
         whenever(message.messagePartId).thenReturn(31L)
@@ -162,7 +162,7 @@ class LegacyMcpAppNavigationTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val prepared = navigation(activity).prepare("message", accountId.toString(), 8, 21)
-            whenever(store.getFolder<String>(8L, any())).thenReturn(null)
+            whenever(store.getFolder<String>(eq(8L), any())).thenReturn(null)
 
             val failure = runCatching { prepared.launch { error("unexpected gate") } }.exceptionOrNull()
 
