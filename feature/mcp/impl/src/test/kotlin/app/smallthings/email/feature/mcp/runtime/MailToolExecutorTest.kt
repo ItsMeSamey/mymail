@@ -6,6 +6,7 @@ import app.smallthings.email.feature.mcp.protocol.McpWire
 import app.smallthings.email.feature.mcp.tools.MailCommand
 import app.smallthings.email.feature.mcp.tools.McpToolCodec
 import app.smallthings.email.feature.mcp.ui.McpUiOperationKind
+import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -116,6 +117,41 @@ class MailToolExecutorTest {
             offset = next ?: -1
         } while (offset >= 0)
         assertEquals((0..7).toList(), seen)
+    }
+
+    @Test
+    fun attachmentBytePageFitsWireAndApprovalBindsBytesAndWholeAttachment() = runBlocking {
+        val version = "d".repeat(64)
+        val hash = "e".repeat(64)
+        val bytes = ByteArray(MailAttachmentLimits.MAX_CHUNK_BYTES) { it.toByte() }
+        val scope = mutableListOf<Set<String>>()
+        val backend = object : MailBackend by FakeBackend() {
+            override suspend fun readAttachment(
+                access: MailAccess, key: MailKey, version: String, index: Int, offset: Int, limit: Int,
+            ): MailAttachmentPage {
+                scope += access.accountIds
+                val attachment = MailAttachment("Synthetic 📎.bin", "application/octet-stream",
+                    bytes.size.toLong() + 1, hash)
+                return MailAttachmentPage(key, version, index, attachment, offset, bytes.size, bytes,
+                    "Subject", "f".repeat(64).takeIf { access.bindReadSnapshot })
+            }
+        }
+        val executor = MailToolExecutor(backend)
+        val call = command("attachments.read", arguments + mapOf("expected_version" to version, "attachment_index" to 0))
+        val (page, fingerprint) = executor.readForDisclosure(call, access)
+        assertTrue(MailResultBudget().fits(page))
+        assertArrayEquals(bytes, Base64.getDecoder().decode(page["data_base64"] as String))
+        assertEquals(bytes.size, page["next_byte_offset"])
+        assertEquals(hash, (page["attachment"] as Map<*, *>)["sha256"])
+        bytes[0] = 8
+        assertNotEquals(fingerprint, executor.readForDisclosure(call, access).second)
+        try {
+            executor.read(call, MailAccess(setOf("other")))
+            fail("Expected account scope rejection")
+        } catch (failure: MailBackendException) {
+            assertEquals("account_not_permitted", failure.code)
+        }
+        assertEquals(listOf(setOf(key.accountId), setOf(key.accountId)), scope)
     }
 
     @Test

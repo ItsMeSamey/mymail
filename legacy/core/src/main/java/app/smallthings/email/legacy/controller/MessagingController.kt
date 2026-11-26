@@ -1642,7 +1642,7 @@ class MessagingController internal constructor(
         return result
     }
 
-    enum class LocalMessageAction { MOVE, ARCHIVE, TRASH, PERMANENT_DELETE }
+    enum class LocalMessageAction { MOVE, COPY, SPAM, ARCHIVE, TRASH, PERMANENT_DELETE }
 
     /** Synchronous bridge to the existing mail actions, for callers with a guarded local transaction. */
     fun applyLocalMessageAction(
@@ -1656,7 +1656,7 @@ class MessagingController internal constructor(
         val messageStore = messageStoreManager.getMessageStore(accountId)
         val sourceType = messageStore.getFolder(folderId) { it.type } ?: error("Folder unavailable")
         check(sourceType != app.smallthings.email.legacy.mail.FolderType.OUTBOX) { "Outbox action not supported" }
-        if (action == LocalMessageAction.MOVE || action == LocalMessageAction.ARCHIVE) {
+        if (action in setOf(LocalMessageAction.MOVE, LocalMessageAction.COPY, LocalMessageAction.SPAM, LocalMessageAction.ARCHIVE)) {
             check(sourceType != app.smallthings.email.legacy.mail.FolderType.DRAFTS && folderId != account.draftsFolderId) {
                 "Use the draft action"
             }
@@ -1673,6 +1673,37 @@ class MessagingController internal constructor(
                 check(isMoveCapable(reference)) { "Message cannot be moved" }
                 if (destination != folderId) {
                     moveOrCopyMessageSynchronous(accountId, folderId, listOf(message), destination, MoveOrCopyFlavor.MOVE)
+                }
+            }
+            LocalMessageAction.COPY, LocalMessageAction.SPAM -> {
+                val isCopy = action == LocalMessageAction.COPY
+                val destination = if (isCopy) {
+                    requireNotNull(destinationFolderId)
+                } else {
+                    val spamFolderId = requireNotNull(account.spamFolderId)
+                    check(destinationFolderId == spamFolderId) { "Spam folder changed" }
+                    spamFolderId
+                }
+                val target = messageStore.getFolder(destination) { folder ->
+                    check(!folder.isLocalOnly && !folder.serverId.isNullOrEmpty()) { "Remote folder unavailable" }
+                    folder.type
+                } ?: error("Folder unavailable")
+                check(target !in setOf(FolderType.DRAFTS, FolderType.OUTBOX) &&
+                    destination != account.draftsFolderId) { "Folder is not suitable" }
+                if (!isCopy) {
+                    check(target != FolderType.TRASH && destination != account.trashFolderId) {
+                        "Spam folder is not suitable"
+                    }
+                }
+                if (destination != folderId) {
+                    val operation = if (isCopy) {
+                        check(isCopyCapable(accountId) && isCopyCapable(reference)) { "Message cannot be copied" }
+                        MoveOrCopyFlavor.COPY
+                    } else {
+                        check(isMoveCapable(accountId) && isMoveCapable(reference)) { "Message cannot be moved" }
+                        MoveOrCopyFlavor.MOVE
+                    }
+                    moveOrCopyMessageSynchronous(accountId, folderId, listOf(message), destination, operation)
                 }
             }
             LocalMessageAction.ARCHIVE -> {

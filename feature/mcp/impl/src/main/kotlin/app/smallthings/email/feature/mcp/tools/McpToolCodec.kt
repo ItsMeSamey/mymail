@@ -1,14 +1,19 @@
 package app.smallthings.email.feature.mcp.tools
 
 import app.smallthings.email.feature.mcp.backend.MailAddress
+import app.smallthings.email.feature.mcp.backend.MailAttachmentEdit
+import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
 import app.smallthings.email.feature.mcp.backend.MailBodyFormat
 import app.smallthings.email.feature.mcp.backend.MailBodyMode
 import app.smallthings.email.feature.mcp.backend.MailFlag
 import app.smallthings.email.feature.mcp.backend.MailKey
+import app.smallthings.email.feature.mcp.backend.MailComposeMode
 import app.smallthings.email.feature.mcp.backend.MailMutation
 import app.smallthings.email.feature.mcp.backend.MailQuery
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import java.math.BigDecimal
+import java.util.Base64
+import java.util.Locale
 
 object McpToolCodec {
     fun parse(name: String, arguments: Map<String, Any?>): McpCommand {
@@ -97,6 +102,15 @@ object McpToolCodec {
                 val limit = a.integer("limit", 1, 25, default = 25)
                 return MailCommand.Search(token, operation, account, MailQuery(folder, query, before, limit), canonical())
             }
+            "attachments.read" -> {
+                val key = a.key()
+                val version = a.version()
+                val index = a.integer("attachment_index", 0, MailAttachmentLimits.MAX_INDEX)
+                val offset = a.integer("byte_offset", 0, MailAttachmentLimits.MAX_READ_BYTES, default = 0)
+                val limit = a.integer("byte_limit", 1, MailAttachmentLimits.MAX_CHUNK_BYTES,
+                    default = MailAttachmentLimits.MAX_CHUNK_BYTES)
+                return MailCommand.ReadAttachment(token, operation, key, version, index, offset, limit, canonical())
+            }
             "messages.read", "drafts.read" -> {
                 val key = a.key()
                 val offset = a.integer("body_offset", 0, Int.MAX_VALUE, default = 0)
@@ -117,9 +131,31 @@ object McpToolCodec {
                 MailMutation.SetFlag(key, flag, a.boolean("value"))
             }
             "messages.move" -> MailMutation.Move(a.key(), a.decimal("destination_folder_id")!!)
+            "messages.copy" -> MailMutation.Copy(a.key(), a.decimal("destination_folder_id")!!)
+            "messages.spam" -> MailMutation.Spam(a.key())
+            "folders.refresh" -> MailMutation.RefreshFolders(a.id("account_id"))
+            "folders.sync" -> MailMutation.SyncFolder(a.id("account_id"), a.decimal("folder_id")!!)
+            "messages.search_remote" -> MailMutation.SearchRemote(
+                a.id("account_id"), a.decimal("folder_id")!!, a.header("query", 512, empty = false),
+            )
             "messages.archive" -> MailMutation.Archive(a.key())
             "messages.trash" -> MailMutation.Trash(a.key())
             "messages.delete_permanently" -> MailMutation.PermanentDelete(a.key())
+            "drafts.create_from_message" -> {
+                val mode = when (a.choice("mode", listOf("reply", "reply_all", "forward"))) {
+                    "reply" -> MailComposeMode.REPLY
+                    "reply_all" -> MailComposeMode.REPLY_ALL
+                    else -> MailComposeMode.FORWARD
+                }
+                MailMutation.CreateFromMessage(a.key(), a.id("expected_version"), mode, a.body())
+            }
+            "drafts.add_attachment", "drafts.remove_attachment" -> {
+                val key = a.key()
+                val version = a.version()
+                val edit = if (name == "drafts.add_attachment") a.attachment()
+                    else MailAttachmentEdit.Remove(a.integer("attachment_index", 0, MailAttachmentLimits.MAX_INDEX))
+                MailMutation.EditDraftAttachment(key, version, edit)
+            }
             "drafts.send" -> MailMutation.SendDraft(a.key(), a.id("expected_version"))
             "drafts.create", "drafts.update" -> {
                 val update = name == "drafts.update"
@@ -163,6 +199,28 @@ object McpToolCodec {
             val value = string("operation_id", 128)
             if (!Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}").matches(value)) invalid()
             return value
+        }
+
+        fun version(): String = header("expected_version", 64).also {
+            if (!Regex("[0-9a-f]{64}").matches(it)) invalid()
+        }
+
+        fun attachment(): MailAttachmentEdit.Add {
+            val name = header("name", MailAttachmentLimits.MAX_NAME_BYTES, empty = false)
+            if (!MailAttachmentLimits.validName(name)) invalid()
+            val rawType = header("content_type", MailAttachmentLimits.MAX_CONTENT_TYPE_BYTES, empty = false)
+            val contentType = rawType.lowercase(Locale.ROOT)
+            if (!MailAttachmentLimits.validContentType(contentType)) invalid()
+            normalized["content_type"] = contentType
+            val data = string("data_base64", MailAttachmentLimits.MAX_BASE64_CHARS)
+            val decoded = try {
+                Base64.getDecoder().decode(data)
+            } catch (_: IllegalArgumentException) {
+                invalid()
+            }
+            if (decoded.size > MailAttachmentLimits.MAX_CHUNK_BYTES || Base64.getEncoder().encodeToString(decoded) != data) invalid()
+            normalized["data_base64"] = data
+            return MailAttachmentEdit.Add(name, contentType, decoded)
         }
 
         fun id(name: String): String = header(name, 128, empty = false)

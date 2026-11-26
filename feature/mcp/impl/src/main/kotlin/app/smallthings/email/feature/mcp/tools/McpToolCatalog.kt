@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mcp.tools
 
+import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
 import app.smallthings.email.feature.mcp.policy.Capability
 
 class McpToolDefinition internal constructor(
@@ -55,6 +56,9 @@ object McpToolCatalog {
     private val page = mapOf("offset" to integer(0, Int.MAX_VALUE), "limit" to integer(1, 25))
     private val account = linkedMapOf("account_id" to identifier)
     private val key = account + mapOf("folder_id" to decimal, "message_id" to decimal)
+    private val version = string(64) + mapOf("pattern" to "^[0-9a-f]{64}$")
+    private val attachmentSelection = mapOf("attachment_index" to integer(0, MailAttachmentLimits.MAX_INDEX))
+    private val attachmentKey = key + mapOf("expected_version" to version)
     private val authoring = linkedMapOf(
         "identity_index" to integer(0, 1000),
         "subject" to string(998),
@@ -97,6 +101,13 @@ object McpToolCatalog {
             setOf("screen"), Capability.APPLICATION),
         mail("accounts.list", "List permitted accounts in stable ID order.", page, emptySet()),
         mail("folders.list", "List folders in stable ID order.", account + page, account.keys),
+        mail("folders.refresh", "Request an account folder-list refresh in the background.",
+            account, account.keys, Capability.APPLICATION),
+        mail("folders.sync", "Request synchronization of one remote folder. Acceptance does not report sync completion.",
+            account + mapOf("folder_id" to decimal), account.keys + "folder_id", Capability.APPLICATION),
+        mail("messages.search_remote", "Request a remote search in one folder and cache matches, subject to account limits.",
+            account + mapOf("folder_id" to decimal, "query" to string(512)), account.keys + setOf("folder_id", "query"),
+            Capability.APPLICATION),
         mail("messages.search", "Search locally stored mail.",
             account + mapOf("folder_id" to decimal, "query" to string(512),
                 "before_id" to decimal, "limit" to integer(1, 25)), account.keys),
@@ -114,16 +125,40 @@ object McpToolCatalog {
                 "attachment_offset" to (integer(0, Int.MAX_VALUE) + mapOf("description" to "Zero-based attachment metadata offset.")),
                 "attachment_limit" to (integer(1, 25) + mapOf("description" to "Maximum attachment metadata records.")),
             ), key.keys),
+        mail("attachments.read",
+            "Read decoded local attachment bytes in standard base64 pages. Use the index and version from the message or draft.",
+            attachmentKey + attachmentSelection + mapOf(
+                "byte_offset" to integer(0, MailAttachmentLimits.MAX_READ_BYTES),
+                "byte_limit" to integer(1, MailAttachmentLimits.MAX_CHUNK_BYTES),
+            ), attachmentKey.keys + attachmentSelection.keys),
+        mail("drafts.add_attachment", "Add a file of at most 4 KiB to the specified draft version.",
+            attachmentKey + mapOf(
+                "name" to string(MailAttachmentLimits.MAX_NAME_BYTES),
+                "content_type" to string(MailAttachmentLimits.MAX_CONTENT_TYPE_BYTES),
+                "data_base64" to string(MailAttachmentLimits.MAX_BASE64_CHARS, "Canonical standard base64, including padding."),
+            ), attachmentKey.keys + setOf("name", "content_type", "data_base64"), Capability.DRAFT_WRITE),
+        mail("drafts.remove_attachment", "Remove a regular attachment from the specified draft version.",
+            attachmentKey + attachmentSelection, attachmentKey.keys + attachmentSelection.keys,
+            Capability.DRAFT_WRITE, destructive = true),
         mail("messages.set_flag", "Set read or starred state.",
             key + mapOf("flag" to choice("read", "starred"), "value" to mapOf("type" to "boolean")),
             key.keys + setOf("flag", "value"), Capability.MESSAGE_MODIFY),
         mail("messages.move", "Move mail to an ordinary folder in the same account.",
             key + mapOf("destination_folder_id" to decimal), key.keys + "destination_folder_id",
             Capability.MESSAGE_MODIFY, destructive = true),
+        mail("messages.copy", "Copy mail to a remote folder in the same account.",
+            key + mapOf("destination_folder_id" to decimal), key.keys + "destination_folder_id",
+            Capability.MESSAGE_MODIFY),
+        mail("messages.spam", "Move mail to the account's Spam folder.",
+            key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
         mail("messages.archive", "Archive mail.", key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
         mail("messages.trash", "Move mail to Trash.", key, key.keys, Capability.TRASH, destructive = true),
         mail("messages.delete_permanently", "Permanently delete mail.", key, key.keys,
             Capability.PERMANENT_DELETE, destructive = true),
+        mail("drafts.create_from_message", "Create a threaded reply, reply-all or forward draft from fully downloaded mail.",
+            key + mapOf("expected_version" to identifier, "mode" to choice("reply", "reply_all", "forward"),
+                "body" to authoring.getValue("body")),
+            key.keys + setOf("expected_version", "mode", "body"), Capability.DRAFT_WRITE),
         mail("drafts.create", "Create a plain-text-authored draft. Existing attachments cannot be supplied.",
             account + authoring + mapOf("body_mode" to choice("replace")),
             account.keys + setOf("subject", "to", "body", "format"), Capability.DRAFT_WRITE),

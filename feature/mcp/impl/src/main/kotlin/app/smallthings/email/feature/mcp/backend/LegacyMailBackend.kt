@@ -11,6 +11,7 @@ import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
+import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import java.nio.ByteBuffer
@@ -133,23 +134,59 @@ class LegacyMailBackend(
         )
     }
 
+    override suspend fun readAttachment(
+        access: MailAccess, key: MailKey, version: String, index: Int, offset: Int, limit: Int,
+    ): MailAttachmentPage = io {
+        if (!version.matches(VERSION) || index !in 0..MailAttachmentLimits.MAX_INDEX ||
+            offset !in 0..MailAttachmentLimits.MAX_READ_BYTES || limit !in 1..MailAttachmentLimits.MAX_CHUNK_BYTES
+        ) fail("invalid_attachment_reference")
+        val account = account(access, key.accountId)
+        localStores.getInstance(account.id).database.execute(true) {
+            val resolved = resolve(account, key)
+            val message = controller.loadMessage(account.id, key.folderId, resolved.uid)
+            if (message.databaseId != key.messageId || revision(key, message) != version) fail("message_changed")
+            val page = codec.attachmentBytes(message, index, offset, limit, AttachmentSnapshotLocator(key, version, index))
+            MailAttachmentPage(
+                key, version, index, page.attachment, offset, page.nextOffset, page.bytes, resolved.summary.subject,
+                if (access.bindReadSnapshot) readRevision(access, account, key, message, resolved.summary,
+                    listOf(page.attachment)) else null,
+            )
+        }
+    }
+
     override suspend fun prepare(access: MailAccess, mutation: MailMutation): PreparedMailOperation = io {
         val account = account(access, mutation.accountId)
         val configurationVersion = codec.configurationVersion(account)
         val accountVersion = accountVersion(account, configurationVersion)
         validateMutation(account, mutation)
         val key = sourceKey(mutation)
-        val isDraft = mutation is MailMutation.SaveDraft || mutation is MailMutation.SendDraft
-        val source = key?.let { capture(account, it, requireComplete = isDraft, includePayload = isDraft) }
+        val buildPayload = mutation is MailMutation.CreateFromMessage || mutation is MailMutation.SaveDraft ||
+            mutation is MailMutation.SendDraft || mutation is MailMutation.EditDraftAttachment
+        val source = key?.let {
+            capture(account, it, requireComplete = buildPayload, includePayload = buildPayload,
+                bindUid = mutation is MailMutation.CreateFromMessage)
+        }
         val expected = when (mutation) {
+            is MailMutation.CreateFromMessage -> mutation.expectedVersion
             is MailMutation.SaveDraft -> mutation.expectedVersion
             is MailMutation.SendDraft -> mutation.expectedVersion
+            is MailMutation.EditDraftAttachment -> mutation.expectedVersion
             else -> null
         }
-        if (key != null && isDraft && expected != source?.version) fail("draft_changed")
+        if (key != null && buildPayload && expected != source?.version) {
+            fail(if (mutation is MailMutation.CreateFromMessage) "message_changed" else "draft_changed")
+        }
+        val attachmentEdit = (mutation as? MailMutation.EditDraftAttachment)?.let {
+            val draft = requireNotNull(source).message as? MimeMessage ?: fail("invalid_preparation")
+            codec.editDraftAttachment(account, draft, it.edit)
+        }
         val payload = when (mutation) {
+            is MailMutation.CreateFromMessage -> codec.buildFromMessage(
+                account, mutation, requireNotNull(source).message, configurationVersion,
+            )
             is MailMutation.SaveDraft -> codec.buildDraft(account, mutation, source?.message, configurationVersion)
             is MailMutation.SendDraft -> codec.buildSendDraft(account, requireNotNull(source).message, configurationVersion)
+            is MailMutation.EditDraftAttachment -> requireNotNull(attachmentEdit).payload
             else -> null
         }
         // The native MIME builder can suspend while account settings are saved.
@@ -157,17 +194,22 @@ class LegacyMailBackend(
         val inspection = payload?.let(codec::inspect)
         val preview = inspection?.preview
         val destination = destination(account, mutation)
+        val targetVersion = targetVersion(account, mutation)
         val summary = MailOperationSummary(
             actionName(mutation), mutation.accountId, preview?.subject ?: source?.message?.subject,
             (preview?.to.orEmpty() + preview?.cc.orEmpty() + preview?.bcc.orEmpty()).toList(),
             key, destination, preview?.from, preview?.to.orEmpty().toList(), preview?.cc.orEmpty().toList(),
             preview?.bcc.orEmpty().toList(), preview?.body, preview?.attachments.orEmpty().toList(),
+            attachmentEdit?.changedAttachment,
         )
-        val fingerprint = digest(
+        val operationFingerprint = digest(
             actionName(mutation), mutation.accountId, canonical(mutation), accountVersion,
             source?.version, source?.digest, inspection?.semanticDigest,
         )
-        PreparedMailOperation(mutation, fingerprint, summary, source?.version, source?.digest, accountVersion, payload)
+        val fingerprint = if (targetVersion == null) operationFingerprint else digest(operationFingerprint, targetVersion)
+        PreparedMailOperation(
+            mutation, fingerprint, summary, source?.version, source?.digest, accountVersion, payload, targetVersion,
+        )
     }
 
     override suspend fun execute(
@@ -177,6 +219,27 @@ class LegacyMailBackend(
     ): MailMutationReceipt = io {
         val mutation = prepared.mutation
         val initialAccount = account(access, mutation.accountId)
+        if (mutation is MailMutation.ControllerRequest) {
+            return@io controller.runLocalMessageTransaction(initialAccount.id) {
+                val validated = accountForCommit(access, prepared)
+                commitGate.commit(prepared.fingerprint) {
+                    val current = account(access, mutation.accountId)
+                    requireAccountVersion(current, prepared.accountVersion)
+                    if (mutation is MailMutation.SearchRemote &&
+                        (current.isRemoteSearchFullText != validated.isRemoteSearchFullText ||
+                            current.remoteSearchNumResults != validated.remoteSearchNumResults)
+                    ) fail("configuration_changed")
+                    when (mutation) {
+                        is MailMutation.RefreshFolders -> controller.refreshFolderList(current.id)
+                        is MailMutation.SyncFolder -> controller.synchronizeMailbox(current.id, mutation.folderId, true, null)
+                        is MailMutation.SearchRemote -> {
+                            controller.searchRemoteMessages(current.id, mutation.folderId, mutation.query, null, null, null)
+                        }
+                    }
+                    MailMutationReceipt("accepted")
+                }
+            }
+        }
         val parsed = prepared.payloadCopy()?.let(codec::parse)
         val receipt = controller.runLocalMessageTransaction(initialAccount.id) {
             val current = accountForCommit(access, prepared)
@@ -186,18 +249,22 @@ class LegacyMailBackend(
                 if (revision(key, source) != prepared.sourceVersion) fail("message_changed")
                 prepared.sourceDigest?.let { expected ->
                     requireCompleteDraft(source)
-                    if (sha256(codec.snapshot(source)) != expected) fail("draft_changed")
+                    val contentDigest = sha256(codec.snapshot(source))
+                    if (mutation is MailMutation.CreateFromMessage) {
+                        if (digest(source.uid, contentDigest) != expected) fail("message_changed")
+                    } else if (contentDigest != expected) fail("draft_changed")
                 }
             }
             commitGate.commit(prepared.fingerprint) {
                 // Admission may wait; re-read settings inside the gate immediately before local writes.
                 val commitAccount = accountForCommit(access, prepared)
                 when (mutation) {
-                    is MailMutation.SaveDraft -> {
+                    is MailMutation.CreateFromMessage, is MailMutation.SaveDraft, is MailMutation.EditDraftAttachment -> {
                         val message = parsed ?: fail("invalid_preparation")
                         // Draft flags are store metadata and are not serialized in MIME bytes.
                         message.setFlag(Flag.DRAFT, true)
-                        val id = controller.saveDraft(commitAccount.id, message, source?.databaseId, message.subject)
+                        val existingId = if (mutation is MailMutation.CreateFromMessage) null else source?.databaseId
+                        val id = controller.saveDraft(commitAccount.id, message, existingId, message.subject)
                             ?: fail("draft_save_failed") // Throw so all partial local writes roll back.
                         val resultKey = MailKey(commitAccount.id.toString(), requireNotNull(commitAccount.draftsFolderId), id)
                         val resultMessage = loadCurrent(commitAccount, resultKey, body = false)
@@ -226,6 +293,8 @@ class LegacyMailBackend(
                         } else {
                             val action = when (mutation) {
                                 is MailMutation.Move -> MessagingController.LocalMessageAction.MOVE
+                                is MailMutation.Copy -> MessagingController.LocalMessageAction.COPY
+                                is MailMutation.Spam -> MessagingController.LocalMessageAction.SPAM
                                 is MailMutation.Archive -> MessagingController.LocalMessageAction.ARCHIVE
                                 is MailMutation.Trash -> MessagingController.LocalMessageAction.TRASH
                                 is MailMutation.PermanentDelete -> MessagingController.LocalMessageAction.PERMANENT_DELETE
@@ -269,6 +338,7 @@ class LegacyMailBackend(
         val current = account(access, prepared.mutation.accountId)
         validateMutation(current, prepared.mutation)
         requireAccountVersion(current, prepared.accountVersion)
+        if (targetVersion(current, prepared.mutation) != prepared.targetVersion) fail("folder_changed")
         return current
     }
 
@@ -304,6 +374,7 @@ class LegacyMailBackend(
         key: MailKey,
         requireComplete: Boolean,
         includePayload: Boolean = true,
+        bindUid: Boolean = false,
     ): Captured = localStores.getInstance(account.id).database.execute(true) {
         val message = loadCurrent(account, key, includePayload)
         if (requireComplete) requireCompleteDraft(message)
@@ -313,8 +384,9 @@ class LegacyMailBackend(
         } else {
             val bytes = codec.snapshot(message)
             val snapshot = codec.parse(bytes)
+            snapshot.uid = message.uid
             message.flags.forEach { snapshot.setFlag(it, true) }
-            Captured(snapshot, version, sha256(bytes))
+            Captured(snapshot, version, if (bindUid) digest(message.uid, sha256(bytes)) else sha256(bytes))
         }
     }
 
@@ -355,7 +427,8 @@ class LegacyMailBackend(
             if (it.accountId != account.id.toString()) fail("invalid_message_reference")
             val folder = requireFolder(store, it.folderId)
             if (folder.type == FolderType.OUTBOX) fail("outbox_action_requires_app")
-            if ((mutation is MailMutation.Move || mutation is MailMutation.Archive) &&
+            if ((mutation is MailMutation.Move || mutation is MailMutation.Archive ||
+                    mutation is MailMutation.Copy || mutation is MailMutation.Spam) &&
                 (folder.type == FolderType.DRAFTS || it.folderId == account.draftsFolderId)
             ) fail("use_draft_action")
         }
@@ -366,6 +439,27 @@ class LegacyMailBackend(
                     folder.id in listOfNotNull(account.trashFolderId, account.archiveFolderId, account.draftsFolderId)
                 ) fail("use_specific_folder_action")
                 if (!controller.isMoveCapable(account.id)) fail("move_not_supported")
+            }
+            is MailMutation.Copy -> {
+                val target = requireFolder(store, mutation.destinationFolderId)
+                if (target.type in setOf(FolderType.OUTBOX, FolderType.DRAFTS) || target.id == account.draftsFolderId) {
+                    fail("copy_folder_invalid")
+                }
+                if (!controller.isCopyCapable(account.id)) fail("copy_not_supported")
+            }
+            is MailMutation.Spam -> {
+                val id = account.spamFolderId ?: fail("spam_unavailable")
+                val target = requireFolder(store, id)
+                if (target.type in setOf(FolderType.OUTBOX, FolderType.DRAFTS, FolderType.TRASH) ||
+                    id in listOfNotNull(account.draftsFolderId, account.trashFolderId)
+                ) fail("spam_folder_invalid")
+                if (!controller.isMoveCapable(account.id)) fail("move_not_supported")
+            }
+            is MailMutation.RefreshFolders, is MailMutation.SyncFolder -> Unit
+            is MailMutation.SearchRemote -> {
+                singleLine(mutation.query, 512)
+                if (mutation.query.isBlank()) fail("invalid_query")
+                if (!controller.isPushCapable(account.id)) fail("remote_search_not_supported")
             }
             is MailMutation.Archive -> {
                 val id = account.archiveFolderId ?: fail("archive_unavailable")
@@ -388,6 +482,14 @@ class LegacyMailBackend(
             is MailMutation.PermanentDelete -> {
                 if (mutation.key.folderId != account.trashFolderId) fail("permanent_delete_requires_trash")
             }
+            is MailMutation.CreateFromMessage -> {
+                requirePlainComposer(account)
+                val id = account.draftsFolderId ?: fail("drafts_unavailable")
+                if (requireFolder(store, id).type in setOf(FolderType.OUTBOX, FolderType.TRASH)) fail("draft_folder_invalid")
+                if (!mutation.expectedVersion.matches(VERSION)) fail("invalid_message_version")
+                MailTextPages.requireUnicode(mutation.body)
+                if (mutation.body.toByteArray(Charsets.UTF_8).size > 8192) fail("draft_chunk_too_large")
+            }
             is MailMutation.SaveDraft -> {
                 requirePlainComposer(account)
                 val id = account.draftsFolderId ?: fail("drafts_unavailable")
@@ -407,12 +509,46 @@ class LegacyMailBackend(
                     value.name?.let { singleLine(it, 256) }
                 }
             }
+            is MailMutation.EditDraftAttachment -> {
+                requirePlainComposer(account)
+                requireDraftKey(account, mutation.key)
+                if (!mutation.expectedVersion.matches(VERSION)) fail("invalid_draft_version")
+                val edit = mutation.edit
+                if (edit is MailAttachmentEdit.Remove && edit.index !in 0..MailAttachmentLimits.MAX_INDEX) {
+                    fail("invalid_attachment_reference")
+                }
+            }
             is MailMutation.SendDraft -> {
                 requirePlainComposer(account)
                 requireDraftKey(account, mutation.key)
                 if (!mutation.expectedVersion.matches(VERSION)) fail("invalid_draft_version")
             }
             is MailMutation.SetFlag -> Unit
+        }
+    }
+
+    private fun targetVersion(account: LegacyAccount, mutation: MailMutation): String? {
+        val ids = when (mutation) {
+            is MailMutation.Copy -> listOf(mutation.key.folderId, mutation.destinationFolderId)
+            is MailMutation.Spam -> listOf(mutation.key.folderId, account.spamFolderId ?: fail("spam_unavailable"))
+            is MailMutation.SyncFolder -> listOf(mutation.folderId)
+            is MailMutation.SearchRemote -> listOf(mutation.folderId)
+            else -> return null
+        }
+        val store = stores.getMessageStore(account.id)
+        val folderVersions = ids.map { id ->
+            store.getFolder(id) { folder ->
+                if (folder.isLocalOnly || folder.serverId.isNullOrEmpty()) fail("not_a_remote_folder")
+                digest(id.toString(), folder.serverId, folder.type.name)
+            } ?: fail("folder_unavailable")
+        }
+        return if (mutation is MailMutation.SearchRemote) {
+            digest(
+                *folderVersions.toTypedArray(),
+                account.isRemoteSearchFullText.toString(), account.remoteSearchNumResults.toString(),
+            )
+        } else {
+            digest(*folderVersions.toTypedArray())
         }
     }
 
@@ -425,29 +561,48 @@ class LegacyMailBackend(
     private fun sourceKey(mutation: MailMutation): MailKey? = when (mutation) {
         is MailMutation.SetFlag -> mutation.key
         is MailMutation.Move -> mutation.key
+        is MailMutation.Copy -> mutation.key
+        is MailMutation.Spam -> mutation.key
+        is MailMutation.ControllerRequest -> null
         is MailMutation.Archive -> mutation.key
         is MailMutation.Trash -> mutation.key
         is MailMutation.PermanentDelete -> mutation.key
+        is MailMutation.CreateFromMessage -> mutation.key
         is MailMutation.SaveDraft -> mutation.existing
         is MailMutation.SendDraft -> mutation.key
+        is MailMutation.EditDraftAttachment -> mutation.key
     }
 
     private fun destination(account: LegacyAccount, mutation: MailMutation): Long? = when (mutation) {
         is MailMutation.Move -> mutation.destinationFolderId
+        is MailMutation.Copy -> mutation.destinationFolderId
+        is MailMutation.Spam -> account.spamFolderId
+        is MailMutation.SyncFolder -> mutation.folderId
+        is MailMutation.SearchRemote -> mutation.folderId
         is MailMutation.Archive -> account.archiveFolderId
         is MailMutation.Trash -> account.trashFolderId
-        is MailMutation.SaveDraft -> account.draftsFolderId
+        is MailMutation.SaveDraft, is MailMutation.CreateFromMessage, is MailMutation.EditDraftAttachment -> account.draftsFolderId
         else -> null
     }
 
     private fun actionName(mutation: MailMutation): String = when (mutation) {
         is MailMutation.SetFlag -> "set_flag"
         is MailMutation.Move -> "move"
+        is MailMutation.Copy -> "copy"
+        is MailMutation.Spam -> "spam"
+        is MailMutation.RefreshFolders -> "refresh_folders"
+        is MailMutation.SyncFolder -> "sync_folder"
+        is MailMutation.SearchRemote -> "search_remote"
         is MailMutation.Archive -> "archive"
         is MailMutation.Trash -> "trash"
         is MailMutation.PermanentDelete -> "permanent_delete"
+        is MailMutation.CreateFromMessage -> "create_from_message"
         is MailMutation.SaveDraft -> if (mutation.existing == null) "create_draft" else "update_draft"
         is MailMutation.SendDraft -> "send_draft"
+        is MailMutation.EditDraftAttachment -> when (mutation.edit) {
+            is MailAttachmentEdit.Add -> "add_draft_attachment"
+            is MailAttachmentEdit.Remove -> "remove_draft_attachment"
+        }
     }
 
     private fun canonical(mutation: MailMutation): String {
@@ -456,12 +611,21 @@ class LegacyMailBackend(
         return when (mutation) {
             is MailMutation.SetFlag -> digest(*common, mutation.flag.name, mutation.value.toString())
             is MailMutation.Move -> digest(*common, mutation.destinationFolderId.toString())
+            is MailMutation.CreateFromMessage -> digest(*common, mutation.expectedVersion, mutation.mode.name, mutation.body)
+            is MailMutation.Copy -> digest(*common, mutation.destinationFolderId.toString())
+            is MailMutation.SyncFolder -> digest(mutation.folderId.toString())
+            is MailMutation.SearchRemote -> digest(mutation.folderId.toString(), mutation.query)
             is MailMutation.SaveDraft -> digest(
                 *common, mutation.expectedVersion, mutation.identityIndex.toString(), mutation.subject,
                 addressDigest(mutation.to), addressDigest(mutation.cc), addressDigest(mutation.bcc),
                 mutation.body, mutation.format.name, mutation.bodyMode.name,
             )
             is MailMutation.SendDraft -> digest(*common, mutation.expectedVersion)
+            is MailMutation.EditDraftAttachment -> when (val edit = mutation.edit) {
+                is MailAttachmentEdit.Add -> digest(*common, mutation.expectedVersion, edit.name, edit.contentType,
+                    sha256(edit.bytesCopy()))
+                is MailAttachmentEdit.Remove -> digest(*common, mutation.expectedVersion, edit.index.toString())
+            }
             else -> digest(*common)
         }
     }

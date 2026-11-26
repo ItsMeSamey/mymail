@@ -58,6 +58,7 @@ class LegacyMailBackendTest {
     private lateinit var account: LegacyAccount
     private lateinit var subject: LegacyMailBackend
     private val folderTypes = mutableMapOf<Long, FolderType>()
+    private val serverIds = mutableMapOf<Long, String>()
     private var currentFolder = INBOX
     private var currentUid = "local-source"
     private var messagePart = 31L
@@ -95,6 +96,8 @@ class LegacyMailBackendTest {
             whenever(folder.id).thenReturn(folderId)
             whenever(folder.type).thenReturn(type)
             whenever(folder.name).thenReturn("Synthetic folder")
+            whenever(folder.serverId).thenReturn(serverIds[folderId] ?: "synthetic-$folderId")
+            whenever(folder.isLocalOnly).thenReturn(type == FolderType.OUTBOX)
             it.getArgument<FolderMapper<Any>>(1).map(folder)
         }
         whenever(store.getMessages(any(), any(), any(), any<MessageMapper<Any>>())).thenAnswer {
@@ -141,6 +144,84 @@ class LegacyMailBackendTest {
             "A😀B", MailBodyFormat.PLAIN, emptyList(),
         ))
         subject = LegacyMailBackend(accountManager, stores, localStores, controller, codec, Dispatchers.Unconfined)
+    }
+
+    @Test
+    fun threadedCreationRechecksSourceUidBeforeSavingOrEnteringTheGate() = runBlocking {
+        val version = subject.read(access, key).version
+        val mutation = MailMutation.CreateFromMessage(key, version, MailComposeMode.REPLY, "answer")
+        whenever(codec.buildFromMessage(any(), any(), any(), any())).thenReturn(finalBytes)
+        val prepared = subject.prepare(access, mutation)
+        currentUid = "changed-by-sync"
+        failure("message_changed") {
+            subject.execute(access, prepared, MailCommitGate { _, _ -> error("gate entered") })
+        }
+        verify(controller, never()).saveDraft(any(), any(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun syncAdmissionBindsTheRemoteFolderAndReportsControllerAcceptance() = runBlocking {
+        val operation = subject.prepare(access, MailMutation.SyncFolder(id, INBOX))
+        val order = inOrder(controller)
+        assertEquals("accepted", subject.execute(access, operation, MailCommitGate { _, write ->
+            order.verify(controller).runLocalMessageTransaction(eq(accountId), any<() -> MailMutationReceipt>())
+            write()
+        }).status)
+        order.verify(controller).synchronizeMailbox(accountId, INBOX, true, null)
+
+        serverIds[INBOX] = "replacement"
+        var gateCalled = false
+        failure("folder_changed") {
+            subject.execute(access, operation, MailCommitGate { _, write ->
+                gateCalled = true
+                write()
+            })
+        }
+        assertFalse(gateCalled)
+        verify(controller, times(1)).synchronizeMailbox(accountId, INBOX, true, null)
+    }
+
+    @Test
+    fun remoteControllerRequestsDoNotRunWithoutAdmission() = runBlocking {
+        val operation = subject.prepare(access, MailMutation.RefreshFolders(id))
+        failure("revoked") {
+            subject.execute(access, operation, MailCommitGate { _, _ -> throw MailBackendException("revoked") })
+        }
+        verify(controller, never()).refreshFolderList(accountId)
+        assertEquals("accepted", subject.execute(access, operation, allow).status)
+        verify(controller).refreshFolderList(accountId)
+    }
+
+    @Test
+    fun copyQueuesOnlyTheAdmittedDestination() = runBlocking {
+        whenever(controller.isCopyCapable(accountId)).thenReturn(true)
+        val operation = subject.prepare(access, MailMutation.Copy(key, ARCHIVE))
+        assertEquals("queued", subject.execute(access, operation, allow).status)
+        verify(controller).applyLocalMessageAction(
+            accountId, INBOX, currentUid, MessagingController.LocalMessageAction.COPY, ARCHIVE,
+        )
+
+        serverIds[ARCHIVE] = "replacement"
+        failure("folder_changed") { subject.execute(access, operation, allow) }
+        verify(controller, times(1)).applyLocalMessageAction(
+            accountId, INBOX, currentUid, MessagingController.LocalMessageAction.COPY, ARCHIVE,
+        )
+    }
+
+    @Test
+    fun spamRejectsMissingOrMisconfiguredTarget() = runBlocking {
+        failure("spam_unavailable") { subject.prepare(access, MailMutation.Spam(key)) }
+        account = account.copy(spamFolderId = TRASH)
+        failure("spam_folder_invalid") { subject.prepare(access, MailMutation.Spam(key)) }
+    }
+
+    @Test
+    fun controllerRequestsRejectInvalidTargetsBeforeScheduling() = runBlocking {
+        failure("not_a_remote_folder") { subject.prepare(access, MailMutation.SyncFolder(id, OUTBOX)) }
+        failure("folder_unavailable") { subject.prepare(access, MailMutation.SyncFolder(id, 99)) }
+        failure("remote_search_not_supported") { subject.prepare(access, MailMutation.SearchRemote(id, INBOX, "query")) }
+        failure("account_not_allowed") { subject.prepare(MailAccess(emptySet()), MailMutation.RefreshFolders(id)) }
+        verify(controller, never()).synchronizeMailbox(any(), any(), any(), anyOrNull())
     }
 
     @Test
@@ -414,6 +495,21 @@ class LegacyMailBackendTest {
         verify(controller, never()).deleteDraft(any(), any())
         verify(controller, never()).deleteDraftSkippingTrashFolder(any(), any())
         verify(controller, never()).applyLocalMessageAction(any(), any(), any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun attachmentEditUpdatesTheOriginalDraftDatabaseId() = runBlocking {
+        currentFolder = DRAFTS
+        val edit = MailAttachmentEdit.Remove(0)
+        val mutation = MailMutation.EditDraftAttachment(key, subject.read(access, key).version, edit)
+        val attachment = MailAttachment("fixture.bin", "application/octet-stream", 1L)
+        whenever(codec.editDraftAttachment(any(), same(sourceMime), same(edit)))
+            .thenReturn(EditedDraftAttachment(finalBytes, attachment))
+        whenever(controller.saveDraft(eq(accountId), same(outgoing), eq(MESSAGE), anyOrNull())).thenReturn(MESSAGE)
+        val prepared = subject.prepare(access, mutation)
+        assertEquals("saved", subject.execute(access, prepared, allow).status)
+        verify(controller).saveDraft(eq(accountId), same(outgoing), eq(MESSAGE), anyOrNull())
+        verify(controller, never()).saveDraft(eq(accountId), same(outgoing), isNull(), anyOrNull())
     }
 
     @Test

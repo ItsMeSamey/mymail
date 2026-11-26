@@ -1,9 +1,13 @@
 package app.smallthings.email.feature.mcp.tools
 
+import app.smallthings.email.feature.mcp.backend.MailAttachmentEdit
+import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
 import app.smallthings.email.feature.mcp.backend.MailBodyMode
 import app.smallthings.email.feature.mcp.backend.MailMutation
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import app.smallthings.email.feature.mcp.policy.Capability
+import java.util.Base64
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,6 +45,58 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun threadedDraftBindsSourceVersionAndRejectsOverrides() {
+        val name = "drafts.create_from_message"
+        val arguments = base + mapOf("mode" to "reply_all", "body" to "answer", "expected_version" to "source-version")
+        val mutation = (parse(name, arguments) as MailCommand.Mutate).mutation as MailMutation.CreateFromMessage
+        assertEquals(Long.MAX_VALUE, mutation.key.messageId)
+        assertEquals("REPLY_ALL", mutation.mode.name)
+        assertEquals("source-version", mutation.expectedVersion)
+        rejects(name, arguments - "operation_id")
+        rejects(name, arguments - "expected_version")
+        rejects(name, arguments + ("to" to emptyList<String>()))
+        rejects(name, arguments + ("mode" to "send"))
+    }
+
+    @Test
+    fun attachmentCallsRequireTypedVersionScopeAndBoundedCanonicalBytes() {
+        val target = base + mapOf("expected_version" to "f".repeat(64), "attachment_index" to 1)
+        val read = parse("attachments.read", target - "operation_id") as MailCommand.ReadAttachment
+        assertEquals(setOf("account-1"), read.accountIds)
+        assertEquals(Capability.READ, read.capability)
+        assertEquals(1, read.index)
+        assertEquals(MailAttachmentLimits.MAX_CHUNK_BYTES, read.limit)
+        rejects("attachments.read", target + ("byte_limit" to 4097))
+        rejects("attachments.read", target + ("attachment_index" to -1))
+        rejects("attachments.read", target + ("expected_version" to "stale"))
+        rejects("attachments.read", target + ("path" to "/data/test"))
+        rejects("drafts.remove_attachment", target - "operation_id")
+        val remove = parse("drafts.remove_attachment", target) as MailCommand.Mutate
+        assertEquals(Capability.DRAFT_WRITE, remove.capability)
+        assertEquals(1, ((remove.mutation as MailMutation.EditDraftAttachment).edit as MailAttachmentEdit.Remove).index)
+
+        val bytes = ByteArray(MailAttachmentLimits.MAX_CHUNK_BYTES) { it.toByte() }
+        val add = (target - "attachment_index") + mapOf(
+            "data_base64" to Base64.getEncoder().encodeToString(bytes), "content_type" to "APPLICATION/octet-stream",
+            "name" to "Synthetic 📎.bin",
+        )
+        val command = parse("drafts.add_attachment", add) as MailCommand.Mutate
+        val restored = McpToolCodec.restoreMail(command.canonicalCommand) as MailCommand.Mutate
+        val edit = (restored.mutation as MailMutation.EditDraftAttachment).edit as MailAttachmentEdit.Add
+        assertEquals("application/octet-stream", edit.contentType)
+        assertArrayEquals(bytes, edit.bytesCopy())
+        assertNull(restored.connectionToken)
+        rejects("drafts.add_attachment", add + ("name" to "../outside.bin"))
+        rejects("drafts.add_attachment", add + ("content_type" to "multipart/mixed"))
+        rejects("drafts.add_attachment", add + ("content_type" to "application/pgp-signature"))
+        rejects("drafts.add_attachment", add + ("content_type" to "text/rfc822-headers"))
+        rejects("drafts.add_attachment", add + ("content_type" to "text/plain; charset=utf-8"))
+        rejects("drafts.add_attachment", add + ("data_base64" to "YQ"))
+        rejects("drafts.add_attachment", add + ("data_base64" to "YR=="))
+        rejects("drafts.add_attachment", add + ("data_base64" to Base64.getEncoder().encodeToString(bytes + 0.toByte())))
+    }
+
+    @Test
     fun authorizationClaimsAreNotArguments() {
         for (name in listOf("user_authorized", "approval", "permissions", "connection_id", "_meta")) {
             rejects("drafts.send", base + mapOf("expected_version" to "version", name to true))
@@ -65,6 +121,42 @@ class McpToolCodecTest {
         val read = parse("messages.read", base - "operation_id") as MailCommand.Read
         assertNull(read.operationId)
         rejects("messages.read", base + ("operation_id" to ""))
+    }
+
+    @Test
+    fun folderControllerRequestsAreScopedDurableMutations() {
+        val scoped = base - "message_id"
+        val cases = listOf(
+            "folders.refresh" to (scoped - "folder_id"),
+            "folders.sync" to scoped,
+            "messages.search_remote" to (scoped + ("query" to "subject")),
+        )
+        for ((name, input) in cases) {
+            val command = parse(name, input) as MailCommand.Mutate
+            assertEquals(Capability.APPLICATION, command.capability)
+            assertEquals(setOf("account-1"), command.accountIds)
+            assertTrue(command.mutation is MailMutation.ControllerRequest)
+            assertEquals(command.canonicalCommand, McpToolCodec.restoreMail(command.canonicalCommand).canonicalCommand)
+            rejects(name, input - "operation_id")
+            rejects(name, input + ("folder_server_id" to "Inbox"))
+        }
+        rejects("messages.search_remote", scoped + ("query" to "  "))
+        rejects("messages.search_remote", scoped + ("query" to "query\r\n"))
+    }
+
+    @Test
+    fun copyAndSpamUseLocalMessageKeysAndMutationCapability() {
+        val copyArgs = base + ("destination_folder_id" to "1234")
+        val copy = parse("messages.copy", copyArgs) as MailCommand.Mutate
+        assertEquals(1234L, (copy.mutation as MailMutation.Copy).destinationFolderId)
+        assertEquals(Capability.MESSAGE_MODIFY, copy.capability)
+        val spam = parse("messages.spam", base) as MailCommand.Mutate
+        assertTrue(spam.mutation is MailMutation.Spam)
+        assertEquals(Capability.MESSAGE_MODIFY, spam.capability)
+        rejects("messages.copy", copyArgs - "operation_id")
+        rejects("messages.copy", copyArgs + ("destination_account_id" to "other"))
+        rejects("messages.spam", base - "operation_id")
+        rejects("messages.spam", base + ("destination_folder_id" to "1234"))
     }
 
     @Test
@@ -187,7 +279,7 @@ class McpToolCodecTest {
 
     @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(20, McpToolCatalog.entries.size)
+        assertEquals(29, McpToolCatalog.entries.size)
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })
         for (entry in McpToolCatalog.entries) {

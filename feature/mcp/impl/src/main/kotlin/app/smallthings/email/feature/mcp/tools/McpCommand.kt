@@ -56,6 +56,11 @@ sealed class MailCommand(
         val attachmentOffset: Int, val attachmentLimit: Int, canonical: String,
     ) : MailCommand(token, operationId, Capability.READ, setOf(key.accountId), canonical)
 
+    class ReadAttachment(
+        token: String?, operationId: String?, val key: MailKey, val version: String,
+        val index: Int, val offset: Int, val limit: Int, canonical: String,
+    ) : MailCommand(token, operationId, Capability.READ, setOf(key.accountId), canonical)
+
     class Mutate(
         token: String?, operationId: String?, capability: Capability,
         val mutation: MailMutation, canonical: String,

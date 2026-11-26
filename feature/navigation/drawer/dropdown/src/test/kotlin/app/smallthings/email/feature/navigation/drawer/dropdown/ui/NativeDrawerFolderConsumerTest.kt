@@ -593,6 +593,7 @@ class NativeDrawerFolderConsumerTest {
 
             (arrow(f.list, 1).parent as View).performClick()
             assertEquals(2, adapter.itemCount)
+            layout(f.drawer, 280)
             (arrow(f.list, 1).parent as View).performClick()
             assertEquals(3, adapter.itemCount)
 

@@ -1,6 +1,13 @@
 package app.smallthings.email.feature.mcp.backend
 
 import android.app.PendingIntent
+import app.smallthings.email.core.android.account.AccountDefaultsProvider
+import app.smallthings.email.core.android.account.MessageFormat
+import app.smallthings.email.legacy.helper.IdentityHelper
+import app.smallthings.email.legacy.helper.ReplyToParser
+import app.smallthings.email.legacy.message.quote.TextQuoteCreator
+import app.smallthings.email.legacy.message.signature.HtmlSignatureRemover
+import app.smallthings.email.legacy.message.signature.TextSignatureRemover
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.QuoteStyle
@@ -11,6 +18,7 @@ import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.compat.legacy.di.DI
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.legacy.mail.Body
 import app.smallthings.email.legacy.mail.BodyFactory
 import app.smallthings.email.legacy.mail.BodyPart
 import app.smallthings.email.legacy.mail.BoundaryGenerator
@@ -24,9 +32,14 @@ import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
 import app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder
 import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.internet.MimeParameterDecoder
+import app.smallthings.email.legacy.mail.internet.MimeParameterEncoder
+import app.smallthings.email.legacy.mail.internet.RawDataBody
 import app.smallthings.email.legacy.mail.internet.MimeUtility
+import app.smallthings.email.legacy.mail.internet.Viewable
 import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
+import app.smallthings.email.legacy.mailstore.FileBackedBody
+import app.smallthings.email.legacy.mailstore.LocalBodyPart
 import app.smallthings.email.legacy.mailstore.LocalPart
 import app.smallthings.email.legacy.message.IdentityField
 import app.smallthings.email.legacy.message.IdentityHeaderParser
@@ -41,8 +54,13 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.DigestOutputStream
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -56,7 +74,95 @@ class MailMimeCodec(
     private val builderFactory: () -> MessageBuilder = { SimpleMessageBuilder.newInstance() },
     private val now: () -> Date = { Date() },
     private val userAgent: (LegacyAccount) -> String? = { DI.get(CoreResourceProvider::class.java).userAgent(it) },
+    private val textQuoteCreator: () -> TextQuoteCreator = { DI.get(TextQuoteCreator::class.java) },
 ) {
+    private val attachmentSnapshots = AttachmentSnapshotCache()
+
+    suspend fun buildFromMessage(
+        account: LegacyAccount,
+        command: MailMutation.CreateFromMessage,
+        original: Message,
+        expectedConfigurationVersion: String,
+    ): ByteArray {
+        val configuration = captureConfiguration(account, expectedConfigurationVersion)
+        requireDraftCryptoAllowed(account)
+        requireEditable(original)
+        val forward = command.mode == MailComposeMode.FORWARD
+        val identity = IdentityHelper.getRecipientIdentityFromMessage(account, original)
+        val recipients = when (command.mode) {
+            MailComposeMode.REPLY -> ReplyToParser().getRecipientsToReplyTo(original, account)
+            MailComposeMode.REPLY_ALL -> ReplyToParser().getRecipientsToReplyAllTo(original, account)
+            MailComposeMode.FORWARD -> null
+        }
+        val to = recipients?.to.orEmpty().validated()
+        val cc = recipients?.cc.orEmpty().validated()
+        val bcc = withAlwaysBcc(emptyList(), account)
+        if (to.size + cc.size + bcc.size > MAX_RECIPIENTS) fail("too_many_recipients")
+        val rawSubject = original.subject
+        val subject = when {
+            rawSubject == null -> ""
+            forward -> if (rawSubject.startsWith("Fwd:", true)) rawSubject else "Fwd: $rawSubject"
+            else -> rawSubject.replaceFirst(Regex("^AW[:\\s]\\s*", RegexOption.IGNORE_CASE), "").let {
+                if (it.startsWith("Re:", true)) it else "Re: $it"
+            }
+        }.also(::validateHeader)
+        val style = if (forward) QuoteStyle.HEADER else account.quoteStyle
+        val (plainContent, htmlContent) = quoteBodies(original, stripSignature = !forward && account.isStripSignature)
+        val html = account.messageFormat == MessageFormat.HTML ||
+            (account.messageFormat == MessageFormat.AUTO && htmlContent != null)
+        val format = if (html) MailBodyFormat.HTML else MailBodyFormat.PLAIN
+        val quote = textQuoteCreator().quoteOriginalTextMessage(
+            original, plainContent, style, account.quotePrefix ?: AccountDefaultsProvider.DEFAULT_QUOTE_PREFIX,
+            account.isHideTimeZone,
+        )
+        val htmlQuote = if (html) {
+            HtmlQuoteCreator.quoteOriginalHtmlMessage(
+                original, htmlContent ?: HtmlConverter.textToHtml(plainContent), style, account.isHideTimeZone,
+            )
+        } else null
+        val uid = original.uid?.takeIf { it.isNotEmpty() } ?: fail("invalid_message_reference")
+        val reference = MessageReference(account.id, command.key.folderId, uid)
+        val source = ThawedDraft(
+            account.identities.indexOf(identity), identity, command.body, format, quote, htmlQuote,
+            if (forward || account.isDefaultQuotedTextShown) QuotedTextMode.SHOW else QuotedTextMode.HIDE, style, reference,
+        )
+        val parentId = original.messageId?.takeIf { it.isNotEmpty() }?.let(::safeHeader)
+        val references = parentId?.let {
+            val prior = if (forward) "" else original.references.orEmpty().joinToString("").let(::safeHeader)
+            if (prior.isEmpty()) it else safeHeader("$prior $it")
+        }
+        val message = build(
+            account, identity, subject, to, cc, bcc, identity.replyTo?.let(::parseAddressList)?.validated().orEmpty(),
+            command.body, format, source, null, true, configuration, parentId, references,
+        )
+        if (forward) preserveAttachments(message, original, format)
+        return snapshot(message)
+    }
+
+    internal fun quoteBodies(message: Message, stripSignature: Boolean): Pair<String, String?> {
+        val bodies = mutableListOf<Viewable>()
+        MessageExtractor.findViewablesAndAttachments(message, bodies, null)
+        if (bodies.isEmpty()) return "" to null
+        val body = bodies.singleOrNull() ?: fail("multipart_quote_requires_editor")
+        val parts = when (body) {
+            is Viewable.Textual -> listOf(body)
+            is Viewable.Alternative -> body.text + body.html
+            else -> fail("multipart_quote_requires_editor")
+        }
+        val plainParts = parts.filterIsInstance<Viewable.Text>()
+        val htmlParts = parts.filterIsInstance<Viewable.Html>()
+        if (plainParts.size > 1 || htmlParts.size > 1 || plainParts.size + htmlParts.size != parts.size) {
+            fail("multipart_quote_requires_editor")
+        }
+        val html = htmlParts.singleOrNull()?.let { decodedText(it.part) }?.let {
+            if (stripSignature) HtmlSignatureRemover.stripSignature(it) else it
+        }
+        val plain = plainParts.singleOrNull()?.let { decodedText(it.part) }?.let {
+            if (stripSignature) TextSignatureRemover.stripSignature(it) else it
+        } ?: html?.let(HtmlConverter::htmlToText).orEmpty()
+        return plain to html
+    }
+
     suspend fun buildDraft(
         account: LegacyAccount,
         command: MailMutation.SaveDraft,
@@ -199,6 +305,146 @@ class MailMimeCodec(
         MailAttachment(attachmentName(part), part.mimeType ?: "application/octet-stream", attachmentSize(part))
     }
 
+    /** Read the current MIME part before reusing a bounded process-local decode. */
+    internal fun attachmentBytes(
+        message: Message,
+        index: Int,
+        offset: Int,
+        limit: Int,
+        locator: AttachmentSnapshotLocator? = null,
+    ): DecodedAttachmentPage {
+        val part = attachmentParts(message).getOrNull(index) ?: fail("attachment_not_found")
+        val body = part.body ?: fail("attachment_not_downloaded")
+        val encoding = (body as? RawDataBody)?.encoding.orEmpty().lowercase(Locale.ROOT)
+        if (encoding !in ATTACHMENT_ENCODINGS) fail("unsupported_attachment_encoding")
+        val localPart = part as? LocalPart
+        // Server-supplied Content-Disposition size can be inaccurate; trust the store's decoded count only.
+        val expectedSize = (part as? LocalBodyPart)?.size?.takeIf { it >= 0 }
+        val metadata = MailAttachment(attachmentName(part), part.mimeType ?: "application/octet-stream", expectedSize)
+        val snapshot = if (locator == null) {
+            decodeAttachment(body, metadata)
+        } else {
+            val revision = attachmentPayloadRevision(body)
+            val key = AttachmentSnapshotKey(locator, localPart?.partId, metadata, encoding, revision)
+            attachmentSnapshots.getOrLoad(key) {
+                val decoded = decodeAttachment(body, metadata)
+                // A disk-backed part can be atomically replaced or removed by the native store.
+                if (body is FileBackedBody && attachmentPayloadRevision(body) != revision) fail("attachment_changed")
+                decoded
+            }
+        }
+        return snapshot.page(offset, limit)
+    }
+
+    private fun attachmentPayloadRevision(body: Body): AttachmentPayloadRevision = when (body) {
+        is FileBackedBody -> {
+            val attributes = try {
+                Files.readAttributes(body.file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            } catch (_: NoSuchFileException) {
+                fail("attachment_not_downloaded")
+            }
+            if (!attributes.isRegularFile) fail("attachment_not_downloaded")
+            if (attributes.size() > MAX_MIME_BYTES) fail("attachment_too_large")
+            val fileKey = attributes.fileKey() ?: fail("unsupported_attachment_storage")
+            AttachmentPayloadRevision.File(fileKey, attributes.size(), attributes.lastModifiedTime())
+        }
+        is BinaryMemoryBody -> {
+            // The native store keeps encoded bodies in SQLite only up to 16 KiB.
+            // Hash that bounded raw value to detect in-place replacement of the same part ID.
+            if (body.size > MAX_DATABASE_ATTACHMENT_BYTES) fail("attachment_too_large")
+            val digest = MessageDigest.getInstance("SHA-256")
+            body.inputStream.use { input ->
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count == -1) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            AttachmentPayloadRevision.Memory(digest.digest().hex())
+        }
+        else -> fail("unsupported_attachment_storage")
+    }
+
+    private fun decodeAttachment(body: Body, metadata: MailAttachment): AttachmentSnapshot {
+        val bytes = ByteArrayOutputStream(8192)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(8192)
+        val stream = MimeUtility.decodeBody(body)
+        try {
+            while (true) {
+                val count = stream.read(buffer)
+                if (count == -1) break
+                if (count > MailAttachmentLimits.MAX_READ_BYTES - bytes.size()) fail("attachment_too_large")
+                digest.update(buffer, 0, count)
+                bytes.write(buffer, 0, count)
+            }
+        } finally {
+            MimeUtility.closeInputStreamWithoutDeletingTemporaryFiles(stream)
+        }
+        if (metadata.size != null && metadata.size != bytes.size().toLong()) fail("attachment_not_downloaded")
+        return AttachmentSnapshot(metadata.copy(size = bytes.size().toLong(), sha256 = digest.digest().hex()), bytes.toByteArray())
+    }
+
+    /** Edit a detached complete draft. Reuse MIME parts so authoring metadata and body stay intact. */
+    internal fun editDraftAttachment(
+        account: LegacyAccount,
+        message: MimeMessage,
+        edit: MailAttachmentEdit,
+    ): EditedDraftAttachment {
+        requireDraftCryptoAllowed(account)
+        requireEditable(message)
+        val body = message.body ?: fail("draft_body_missing")
+        val mixed = (body as? MimeMultipart)?.takeIf { message.isMimeType("multipart/mixed") }
+
+        val changed = when (edit) {
+            is MailAttachmentEdit.Add -> {
+                val bytes = edit.bytesCopy()
+                validateAttachmentInput(edit, bytes.size)
+                val encoded = Base64.getMimeEncoder().encode(bytes)
+                val part = MimeBodyPart.create(BinaryMemoryBody(encoded, "base64"), edit.contentType)
+                part.setHeader("Content-Disposition", MimeParameterEncoder.encode("attachment", mapOf("filename" to edit.name)))
+                if (mixed != null) {
+                    mixed.addBodyPart(part)
+                } else {
+                    val contentHeaders = message.headers.filter { it.name.startsWith("Content-", ignoreCase = true) }
+                    val preserved = MimeBodyPart()
+                    preserved.body = body
+                    if (body is Multipart) body.parent = preserved
+                    contentHeaders.forEach { preserved.addHeader(it.name, it.value) }
+                    contentHeaders.forEach { message.removeHeader(it.name) }
+                    val wrapper = MimeMultipart("multipart/mixed", boundary())
+                    wrapper.addBodyPart(preserved)
+                    wrapper.addBodyPart(part)
+                    MimeMessageHelper.setBody(message, wrapper)
+                }
+                MailAttachment(edit.name, edit.contentType, bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).hex())
+            }
+            is MailAttachmentEdit.Remove -> {
+                val target = attachmentParts(message).getOrNull(edit.index) ?: fail("attachment_not_found")
+                if (mixed == null || mixed.bodyParts.none { it === target } || mixed.bodyParts.firstOrNull() === target ||
+                    !target.contentId.isNullOrBlank() || target.body is Multipart || target.body is Message
+                ) fail("attachment_requires_editor")
+                val (length, digest) = decodedDigest(target)
+                val replacement = MimeMultipart(mixed.mimeType, mixed.boundary)
+                replacement.preamble = mixed.preamble
+                replacement.epilogue = mixed.epilogue
+                mixed.bodyParts.filterNot { it === target }.forEach(replacement::addBodyPart)
+                replacement.parent = message
+                message.body = replacement
+                MailAttachment(attachmentName(target), target.mimeType ?: "application/octet-stream", length, digest)
+            }
+        }
+        return EditedDraftAttachment(snapshot(message), changed)
+    }
+
+    private fun validateAttachmentInput(edit: MailAttachmentEdit.Add, size: Int) {
+        MailTextPages.requireUnicode(edit.name)
+        if (!MailAttachmentLimits.validName(edit.name) || !MailAttachmentLimits.validContentType(edit.contentType) ||
+            size > MailAttachmentLimits.MAX_CHUNK_BYTES
+        ) fail("invalid_attachment")
+    }
+
     fun configurationVersion(account: LegacyAccount): String = captureConfiguration(account).version
 
     private fun captureConfiguration(account: LegacyAccount, expected: String? = null): MimeConfiguration {
@@ -311,6 +557,8 @@ class MailMimeCodec(
         original: Message?,
         draft: Boolean,
         configuration: MimeConfiguration,
+        parentId: String? = null,
+        references: String? = null,
     ): MimeMessage = withContext(Dispatchers.Main.immediate) {
         validateMailbox(identity.email ?: fail("identity_not_found"))
         identity.name?.let(::validateHeader)
@@ -344,6 +592,8 @@ class MailMimeCodec(
                     original?.let { message -> RECEIPT_HEADERS.any { message.getHeader(it).isNotEmpty() } }
                         ?: account.isMessageReadReceipt,
                 )
+            parentId?.let(builder::setInReplyTo)
+            references?.let(builder::setReferences)
             original?.getHeader("In-Reply-To")?.firstOrNull()?.let { builder.setInReplyTo(safeHeader(it)) }
             original?.getHeader("References")?.firstOrNull()?.let { builder.setReferences(safeHeader(it)) }
             continuation.invokeOnCancellation { builder.detachCallback() }
@@ -741,6 +991,8 @@ class MailMimeCodec(
             "clientIdPresetKey", "clientIdCustomName", "clientIdCustomVersion",
             "clientIdOauthClientId", "clientIdOauthRedirectUri",
         )
+        private const val MAX_DATABASE_ATTACHMENT_BYTES = 16 * 1024L
+        private val ATTACHMENT_ENCODINGS = setOf("7bit", "8bit", "binary", "base64", "quoted-printable")
         private val VOLATILE_HEADERS = setOf("date", "message-id")
         private val RECEIPT_HEADERS = setOf("Disposition-Notification-To", "X-Confirm-Reading-To", "Return-Receipt-To")
         private val PROTECTED_TYPES = setOf(
@@ -749,6 +1001,8 @@ class MailMimeCodec(
         )
     }
 }
+
+internal class EditedDraftAttachment(val payload: ByteArray, val changedAttachment: MailAttachment)
 
 class MimePreview(
     val from: MailAddress?,

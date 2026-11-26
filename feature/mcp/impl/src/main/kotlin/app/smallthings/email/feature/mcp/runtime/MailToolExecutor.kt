@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mcp.runtime
 
 import app.smallthings.email.feature.mcp.backend.MailAccess
+import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
 import app.smallthings.email.feature.mcp.backend.MailBackend
 import app.smallthings.email.feature.mcp.backend.MailBackendException
 import app.smallthings.email.feature.mcp.backend.MailContent
@@ -9,6 +10,7 @@ import app.smallthings.email.feature.mcp.backend.MailMutationReceipt
 import app.smallthings.email.feature.mcp.backend.PreparedMailOperation
 import app.smallthings.email.feature.mcp.tools.MailCommand
 import app.smallthings.email.feature.mcp.ui.McpLocalPreview
+import java.util.Base64
 import java.util.Locale
 
 /**
@@ -29,7 +31,7 @@ internal class MailToolExecutor(
         var targetReadRevision: String? = null
         val result = read(command, MailAccess(access.accountIds, bindReadSnapshot = true)) { targetReadRevision = it }
         return result to MailLocalPreview.readFingerprint(
-            command, access.accountIds, targetReadRevision, result.takeIf { command is MailCommand.Read },
+            command, access.accountIds, targetReadRevision, result.takeIf { command.targetKey() != null },
         )
     }
 
@@ -84,6 +86,25 @@ internal class MailToolExecutor(
                     messagePage(command, content)
                 }
             }
+            is MailCommand.ReadAttachment -> {
+                val page = backend.readAttachment(access, command.key, command.version, command.index, command.offset, command.limit)
+                val bytes = page.bytesCopy()
+                val size = page.attachment.size ?: invalidBackend()
+                val end = page.offset + bytes.size
+                val next = end.takeIf { it < size }
+                if (page.key != command.key || page.version != command.version || page.index != command.index ||
+                    page.offset != command.offset || bytes.size > command.limit || size !in 0L..MailAttachmentLimits.MAX_READ_BYTES.toLong() ||
+                    bytes.size != minOf(command.limit.toLong(), size - page.offset).toInt() ||
+                    page.nextOffset != next || page.attachment.sha256?.matches(Regex("[0-9a-f]{64}")) != true
+                ) invalidBackend()
+                snapshot(page.readRevision)
+                budget.requireFits(MailResultJson.key(page.key) + mapOf(
+                    "subject" to page.subject, "version" to page.version,
+                    "attachment" to MailResultJson.attachment(page.attachment, page.index),
+                    "byte_offset" to page.offset, "next_byte_offset" to next,
+                    "data_base64" to Base64.getEncoder().encodeToString(bytes),
+                ))
+            }
             is MailCommand.Application, is MailCommand.Mutate -> throw MailBackendException("invalid_read")
         }
     }
@@ -99,7 +120,7 @@ internal class MailToolExecutor(
     suspend fun readFingerprint(command: MailCommand, allowedAccountIds: Set<String>): String {
         val access = MailAccess(allowedAccountIds)
         requireScope(command, access)
-        return if (command is MailCommand.Read) readForDisclosure(command, access).second
+        return if (command.targetKey() != null) readForDisclosure(command, access).second
             else MailLocalPreview.readFingerprint(command, allowedAccountIds)
     }
 
@@ -119,17 +140,21 @@ internal class MailToolExecutor(
         }
         val accountId = command.accountIds.singleOrNull()
         if (accountId != null && accountId !in accountLabels) throw MailBackendException("account_not_found")
-        val targetRead = if (command is MailCommand.Read) readForDisclosure(command, access) else null
-        val target = if (command is MailCommand.Read) backend.describeTarget(access, command.key) else null
+        val targetKey = command.targetKey()
+        val targetRead = targetKey?.let { readForDisclosure(command, access) }
+        val target = targetKey?.let { backend.describeTarget(access, it) }
         val needsFolders = command is MailCommand.Search && command.query.folderId != null ||
             command is MailCommand.Mutate && (prepared?.summary?.source != null || prepared?.summary?.destinationFolderId != null)
         val folders = when {
-            target != null && command is MailCommand.Read -> mapOf(command.key.folderId to target.folderName)
+            target != null && targetKey != null -> mapOf(targetKey.folderId to target.folderName)
             needsFolders && accountId != null -> backend.listFolders(access, accountId).associate { it.id to it.name }
             else -> emptyMap()
         }
+        val attachment = targetRead?.first?.get("attachment") as? Map<*, *>
+        val attachmentName = (attachment?.get("name") ?: attachment?.get("content_type")) as? String
         return MailLocalPreview.create(command, prepared, allowedAccountIds,
-            MailPreviewLabels(accountLabels, folders, targetRead?.first?.get("subject") as? String, targetRead?.second))
+            MailPreviewLabels(accountLabels, folders, targetRead?.first?.get("subject") as? String, targetRead?.second,
+                attachmentName))
     }
 
     private fun messagePage(command: MailCommand.Read, content: MailContent): Map<String, Any?> {
