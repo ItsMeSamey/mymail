@@ -1,0 +1,63 @@
+{
+  "source_commit": "75c9bba03148f5b8819b5e39c19a8916f5db350b",
+  "source_tree": "a261beaedbcdbd4ca1bd6f0b76e4185801be35f9",
+  "native_ui_commit": "416229b3cbc62a1c03affe50f4ae6197e8cf8507",
+  "unsigned_sha256": "36f27e7bf61756d47ba3983bd9235aa075e782857b52ab1a5b7b2700ac5b2f83",
+  "unsigned_bytes": 13544958,
+  "signed_sha256": "371b8687af9f2acb13a1e38a409b6add9abc9fafd38bbea81366abe8534ffe26",
+  "signed_bytes": 13550202,
+  "payload_sha256": "83038d2e8adbcad3c5ae10466e67ff59a6aec30799d066b209384fc36ffe98f7",
+  "zip_entries": 767,
+  "package": "app.smallthings.email.debug",
+  "version": "0.1.0",
+  "version_code": 4,
+  "certificate_sha256": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+  "signature_schemes": [
+    "v2",
+    "v3"
+  ],
+  "helper_sha256": "cc48f109557df529b9a7d50b236aa656c316a873628fb3d018444acb4324ed35",
+  "source_publication": {
+    "fast_forward_only": true,
+    "remote_readback_matches": true,
+    "exit_code": 0,
+    "closed_empty": true
+  },
+  "signing": {
+    "exit_code": 0,
+    "closed_empty": true,
+    "final_cursor": 80,
+    "baseline_unchanged": true
+  },
+  "installation": {
+    "exit_code": 0,
+    "closed_empty": true,
+    "final_cursor": 83,
+    "claim_released": true
+  },
+  "independent_readback": {
+    "exit_code": 0,
+    "closed_empty": true,
+    "final_cursor": 740,
+    "installed_bytes_match": true,
+    "certificate_match": true,
+    "app_id_unchanged": true,
+    "first_install_unchanged": true,
+    "data_directory_inodes_and_owners_unchanged": true,
+    "permission_grants_digest_unchanged": true,
+    "foreground_components_unchanged_through_sign_install_readback": true
+  },
+  "limits": [
+    "Preservation checks cover update identity and data containers; account and message data contents were not inspected.",
+    "No foreground app flow, spoken accessibility, physical rendering or timing test was performed.",
+    "No provider credentials, migration, sign-in or message sending occurred.",
+    "Existing 51 host checks and rendered Archive evidence were sealed, not rerun."
+  ],
+  "retained_nonexecution_errors": [
+    "Initial claim with unsupported sender was rejected before acquisition.",
+    "Context limit 22000 exceeded the connector maximum 16384; subsequent 16000-byte context read completed.",
+    "A context-job lookup with missing id was rejected after the preceding schema error; no process was started.",
+    "A claim reacquisition found our own remaining lease; explicit release preceded the fresh successful claim.",
+    "Prepared calls reported aborted before dispatch; no corresponding mutation was replayed."
+  ]
+}
