@@ -120,7 +120,7 @@ internal object PerformanceReaderFixture {
         if (!visible(button) || !button.isEnabled || !button.hasOnClickListeners()) return null
         val label = if (partial) R.string.message_view_download_remainder else R.string.message_view_show_remote_images_action
         if (button.text.toString() != page.resources.getString(label)) return null
-        val node = button.createAccessibilityNodeInfo()
+        val node = button.createAccessibilityNodeInfo() ?: return null
         return try {
             button.takeIf { node.isEnabled && node.isVisibleToUser && node.isFocusable && node.isClickable &&
                 node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK } }
