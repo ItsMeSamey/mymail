@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.settings.import.ui
 
+import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -40,6 +41,7 @@ private class ImportScreenView(
         activity.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
     private val toolbar = NativeCenteredTopBarLayout(activity, ui.textDensity.density,
         back, title, Space(activity), appearance.toolbars)
+    private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private var closed = false
     private var observedLifecycle: Lifecycle? = null
@@ -53,7 +55,7 @@ private class ImportScreenView(
 
     init {
         orientation = VERTICAL
-        toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
+        toolbarBackdrop.bind(ui)
         addView(toolbar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val host = FragmentContainerView(activity).apply { id = R.id.settings_import_content_host }
         addView(host, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -81,9 +83,9 @@ private class ImportScreenView(
         ui = activity.reverbUiEnvironment()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
-        toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
+        toolbarBackdrop.bind(ui)
         title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
-        title.animateTextColor(appearance.toolbars.contentColor(ui.colors))
+        title.setTextColor(appearance.toolbars.contentColor(ui.colors))
         back.bind(ui, onBack = onBack)
     }
 

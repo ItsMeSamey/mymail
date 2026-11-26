@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.settings.import.ui
 
+import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -194,11 +195,12 @@ private class NativeOAuthContent(
     }
     private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
         back, title, Space(context), appearance.toolbars)
+    private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
     private var closed = false
 
     init {
         orientation = VERTICAL
-        toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
+        toolbarBackdrop.bind(ui)
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(ScrollView(context).apply {
             isFillViewport = true
@@ -236,9 +238,9 @@ private class NativeOAuthContent(
         ui = context.reverbUiEnvironment()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
-        toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
+        toolbarBackdrop.bind(ui)
         title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
-        title.animateTextColor(appearance.toolbars.contentColor(ui.colors))
+        title.setTextColor(appearance.toolbars.contentColor(ui.colors))
         description.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
         description.animateTextColor(ui.colors.onSurface)
         error.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)

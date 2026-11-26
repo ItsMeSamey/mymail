@@ -1,8 +1,10 @@
 package app.smallthings.email.feature.notification.api.ui
 
+import smallthingz.ui.components.NativeSurfaceStyle
+import smallthingz.ui.components.NativeSurface
+import smallthingz.ui.components.NativeForeground
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -85,7 +87,7 @@ internal class NativeNotificationCards(private val context: Context) {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(48)
             setPaddingRelative(dp(8), 0, dp(8), 0)
-            setBackgroundColor(background)
+            this.background = NativeForeground.foregroundBackground(scheme.pageControls, background)
             addView(icon(foreground, when (visual.severity) {
                 NotificationSeverity.Fatal, NotificationSeverity.Critical -> R.drawable.ic_report
                 NotificationSeverity.Warning -> R.drawable.ic_warning
@@ -120,14 +122,9 @@ internal class NativeNotificationCards(private val context: Context) {
         } else {
             null
         }
-        return LinearLayout(context).apply {
+        val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            this.background = GradientDrawable().apply {
-                setColor(background)
-                cornerRadius = 12f * density.density
-                setStroke(ceil(density.density).toInt(), foreground)
-            }
             val heading = object : LinearLayout(context) {
                 override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                     super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -159,6 +156,16 @@ internal class NativeNotificationCards(private val context: Context) {
                 visual.actions.forEach { action -> addAction(button(action, foreground, onAction)) }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = dp(8) })
+        }
+        val style = NativeSurfaceStyle(
+            fillColor = background, cornerRadiusDp = 12f, outlineColor = foreground,
+            outlineWidthDp = ceil(density.density) / density.density,
+        )
+        return NativeSurface(context, style).apply {
+            NativeForeground.bindSurface(this, scheme.pageControls, style)
+            addView(content, android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
         }
     }
 

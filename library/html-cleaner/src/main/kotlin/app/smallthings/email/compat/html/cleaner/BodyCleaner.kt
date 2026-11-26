@@ -84,7 +84,9 @@ internal class BodyCleaner {
         // can establish that every stylesheet contains layout declarations alone.
         if (areLayoutOnlyStylesheets(stylesheets)) {
             val checkProse = identifyReaderProse && stylesheets.isEmpty() &&
-                BODY_MARGIN_ATTRIBUTES.none(cleanedDocument.body()::hasAttr)
+                BODY_MARGIN_ATTRIBUTES.all { name ->
+                    !cleanedDocument.body().hasAttr(name) || isZeroHtmlMargin(cleanedDocument.body().attr(name))
+                }
             markSolidBackgrounds(cleanedDocument.body(), checkProse)
             ReaderWhitePaper.mark(dirtyDocument, cleanedDocument.body())
         }
@@ -161,8 +163,16 @@ internal class BodyCleaner {
         if (simpleProse) body.attr("data-email-reader-prose", "")
     }
 
+    // Legacy HTML margin attributes use non-negative integer pixels.
+    private fun isZeroHtmlMargin(value: String): Boolean =
+        value.length <= 16 && value.trim().let { it.isNotEmpty() && it.all { digit -> digit == '0' } }
+
     private fun isTextStyle(style: String): Boolean =
-        style.length <= 256 && style.split(';').all { it.isBlank() || TEXT_STYLE.matches(it.trim()) }
+        style.length <= 256 && style.split(';').all {
+            val declaration = it.trim()
+            declaration.isEmpty() || TEXT_STYLE.matches(declaration) ||
+                FONT_FAMILY.matches(declaration) || LINE_HEIGHT.matches(declaration) || ZERO_MARGIN.matches(declaration)
+        }
 
     private fun contrastInk(value: String): String? {
         val hex = when (value.lowercase()) {
@@ -193,6 +203,17 @@ internal class BodyCleaner {
         )
         val TEXT_STYLE = Regex(
             """(?:color|font-size|font-style|font-weight|text-align|text-decoration)\s*:\s*[#a-zA-Z0-9.% -]+""",
+            RegexOption.IGNORE_CASE,
+        )
+        const val FONT_NAME = """(?:[a-z0-9 -]+|'[a-z0-9 -]+'|"[a-z0-9 -]+")"""
+        val FONT_FAMILY = Regex("""font-family\s*:\s*$FONT_NAME(?:\s*,\s*$FONT_NAME)*""", RegexOption.IGNORE_CASE)
+        val LINE_HEIGHT = Regex(
+            """line-height\s*:\s*(?:normal|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)?)""",
+            RegexOption.IGNORE_CASE,
+        )
+        const val ZERO_LENGTH = """(?:0+(?:\.0+)?|\.0+)(?:px|em|rem|%)?"""
+        val ZERO_MARGIN = Regex(
+            """margin(?:-left|-right|-top|-bottom|-inline(?:-start|-end)?|-block(?:-start|-end)?)?\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH){0,3}""",
             RegexOption.IGNORE_CASE,
         )
         const val MAX_LAYOUT_STYLESHEETS = 16

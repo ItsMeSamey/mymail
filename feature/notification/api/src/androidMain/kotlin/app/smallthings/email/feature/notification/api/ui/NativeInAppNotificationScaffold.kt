@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.notification.api.ui
 
+import smallthingz.ui.components.NativeForeground
 import android.content.Context
 import android.view.Gravity
 import android.view.View
@@ -93,7 +94,7 @@ private suspend fun showNativeSnackbar(
         orientation = LinearLayout.HORIZONTAL
         minimumHeight = cards.dp(48)
         setPadding(cards.dp(16), cards.dp(8), cards.dp(8), cards.dp(8))
-        setBackgroundColor(colors.inverseSurface)
+        background = NativeForeground.foregroundBackground(colors.pageControls, colors.inverseSurface)
         addView(cards.label(visual.message, colors.inverseOnSurface, false),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         visual.action?.let { action ->

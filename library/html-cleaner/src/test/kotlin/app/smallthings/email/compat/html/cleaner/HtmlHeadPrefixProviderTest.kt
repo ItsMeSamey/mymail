@@ -64,6 +64,37 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun `common typography and zero margins still leave room for reader gutters`() {
+        val processor = HtmlProcessor(setOf("app-root"), withPrefix)
+        fun marked(body: String): Boolean =
+            org.jsoup.Jsoup.parse(processor.processForDisplay(body)).body().hasAttr("data-email-reader-prose")
+
+        assertTrue(marked("""<body style="margin: 0"><div style="font-family: 'Open Sans', Arial, sans-serif; line-height: 1.5">Message</div></body>"""))
+        assertTrue(marked("""<p style="margin-inline: 0px 0rem; line-height: 140%">Message</p>"""))
+        for (style in listOf("margin: 0 auto", "margin-inline: 0 2em", "padding: 0", "position: absolute",
+            "font-family: var(--family)", "line-height: calc(1em + 2px)", "font-family: Arial; width: 90%")) {
+            assertFalse(marked("""<div style="$style">Message</div>"""))
+        }
+        assertFalse(marked("""<body style="margin:0"><div style="font-family:Arial"><table><tr><td>Layout</td></tr></table></div></body>"""))
+    }
+
+    @Test
+    fun `legacy zero margins permit prose gutters and positive or ambiguous margins keep author layout`() {
+        val processor = HtmlProcessor(setOf("app-root"), withPrefix)
+        fun body(attributes: String) =
+            org.jsoup.Jsoup.parse(processor.processForDisplay("<body $attributes><p>Mail</p></body>")).body()
+        val marker = "data-email-reader-prose"
+        for (attributes in listOf("marginwidth=0", "leftmargin=0", "rightmargin=0",
+            "marginwidth=00 leftmargin=0 rightmargin=0")) {
+            assertTrue(body(attributes).hasAttr(marker))
+        }
+        for (attributes in listOf("marginwidth=23", "leftmargin=0 rightmargin=23", "marginwidth=23 leftmargin=0",
+            "marginwidth=''", "marginwidth=0%", "marginwidth=-0")) {
+            assertFalse(body(attributes).hasAttr(marker))
+        }
+    }
+
+    @Test
     fun `ordinary sender HTML path never opts in through a prefix-capable provider`() {
         val source = "<html><head><style>body {background: white}</style></head>" +
             "<body><div style=\"background: white\">No authored foreground</div></body></html>"

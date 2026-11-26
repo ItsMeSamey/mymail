@@ -139,7 +139,7 @@ class NativeSemanticColorsTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun pagesAndWindowsDrawTheSharedGrainInBothThemes() {
+    fun pagesWindowsAndImmediateToolbarsDrawTheSharedGrainInBothThemes() {
         NoiseTexture.prepare()
         val deadline = System.nanoTime() + 5_000_000_000L
         while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null) {
@@ -147,19 +147,22 @@ class NativeSemanticColorsTest {
             Thread.sleep(10)
         }
 
-        fun pixels(drawable: Drawable): Set<Int> {
+        fun pixels(drawable: Drawable): List<Int> {
             val tile = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
             try {
                 drawable.setBounds(0, 0, tile.width, tile.height)
                 drawable.draw(Canvas(tile))
                 val values = IntArray(tile.width * tile.height)
                 tile.getPixels(values, 0, tile.width, 0, 0, tile.width, tile.height)
-                return values.toSet()
+                return values.toList()
             } finally {
                 tile.recycle()
             }
         }
 
+        val toolbar = android.view.View(context)
+        val toolbarPaint = ImmediateToolbarBackdrop(toolbar)
+        var retainedToolbar: Drawable? = null
         for (dark in listOf(false, true)) {
             val style = if (dark) AppCompatR.style.Theme_AppCompat else AppCompatR.style.Theme_AppCompat_Light
             val ui = ContextThemeWrapper(context, style).reverbUiEnvironment()
@@ -170,8 +173,19 @@ class NativeSemanticColorsTest {
             val window = pixels(backdrops.windowBackground(ui.colors))
             assertEquals(pixels(shared.pageBackground(ui.colors)), page)
             assertEquals(pixels(shared.windowBackground(ui.colors)), window)
-            assertTrue(page.size > 1)
-            assertTrue(window.size > 1)
+            assertTrue(page.toSet().size > 1)
+            assertTrue(window.toSet().size > 1)
+            toolbarPaint.bind(ui)
+            val seen = requireNotNull(toolbar.background)
+            retainedToolbar?.let { org.junit.Assert.assertSame(it, seen) }
+            retainedToolbar = seen
+            val reference = android.view.View(context)
+            smallthingz.ui.components.NativeToolbarBackground(reference, ui.appearance.toolbars, ui.colors)
+            val actual = pixels(seen)
+            assertEquals(pixels(requireNotNull(reference.background)), actual)
+            assertTrue(actual.toSet().size > 1)
+            toolbarPaint.bind(ui)
+            org.junit.Assert.assertSame(seen, toolbar.background)
         }
     }
 
