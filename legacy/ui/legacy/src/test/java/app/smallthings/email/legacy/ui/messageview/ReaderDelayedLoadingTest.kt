@@ -238,6 +238,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             setLocale(Locale.forLanguageTag("ar"))
         }
         val context = ContextThemeWrapper(host.createConfigurationContext(configuration), ThemeR.style.Theme2_Main_Dark)
+        renderCompactHeader(context, "dark-2x-rtl-320", 320, true)
         renderCompactHeader(context, "dark-2x-rtl", 168, true)
     }
 
@@ -259,6 +260,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         badge.setAccountColor(Color.rgb(86, 115, 150))
         star.isSelected = true
         val pictures = header.findViewById<ViewStub>(R.id.reader_show_pictures_stub).inflate()
+        val remoteAction = pictures.findViewById<NativeXmlButton>(R.id.show_pictures).apply { setOnClickListener { } }
         val toolbar = NativeMailToolbar(context)
         val palette = context.reverbUiEnvironment().colors
         val content = LinearLayout(context).apply {
@@ -323,7 +325,22 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         })
         if (rtl) {
             assertEquals(2f, context.resources.configuration.fontScale, 0f)
-            assertTrue("Date must stack below recipient details at 168 px and 2×", date.top >= recipients.bottom)
+            val paragraph = checkNotNull(remoteAction.label.currentParagraph)
+            assertTrue("Remote-image label exceeded two lines at ${width}px", paragraph.lineCount in 1..2)
+            assertTrue("Remote-image action is ${remoteAction.height}px at ${width}px",
+                remoteAction.height in 48..128)
+            assertEquals(context.getString(R.string.message_view_show_remote_images_action), remoteAction.text.toString())
+            assertTrue(remoteAction.mergedRowAccessibility.isNodePresent())
+            val node = checkNotNull(remoteAction.createAccessibilityNodeInfo())
+            assertEquals("android.widget.Button", node.className.toString())
+            assertTrue(node.isVisibleToUser && node.isScreenReaderFocusable)
+            assertEquals(remoteAction.text.toString(), node.contentDescription.toString())
+            assertTrue(node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+            if (width == 168) {
+                assertTrue("Date must stack below recipient details at 168 px and 2×", date.top >= recipients.bottom)
+            } else {
+                assertFalse("320 px must fit the complete visible remote-image label", paragraph.didExceedMaxLines)
+            }
         } else {
             assertEquals("Date shares the recipient row at normal width", recipients.top, date.top)
             assertTrue(recipients.right <= date.left)

@@ -71,7 +71,7 @@ class HtmlHeadPrefixProviderTest {
 
         assertTrue(marked("""<body style="margin: 0"><div style="font-family: 'Open Sans', Arial, sans-serif; line-height: 1.5">Message</div></body>"""))
         assertTrue(marked("""<p style="margin-inline: 0px 0rem; line-height: 140%">Message</p>"""))
-        for (style in listOf("margin: 0 auto", "margin-inline: 0 2em", "padding: 0", "position: absolute",
+        for (style in listOf("margin: 0 auto", "margin-inline: 0 2em", "padding: 1px", "position: absolute",
             "font-family: var(--family)", "line-height: calc(1em + 2px)", "font-family: Arial; width: 90%")) {
             assertFalse(marked("""<div style="$style">Message</div>"""))
         }
@@ -91,6 +91,25 @@ class HtmlHeadPrefixProviderTest {
         for (attributes in listOf("marginwidth=23", "leftmargin=0 rightmargin=23", "marginwidth=23 leftmargin=0",
             "marginwidth=''", "marginwidth=0%", "marginwidth=-0")) {
             assertFalse(body(attributes).hasAttr(marker))
+        }
+    }
+
+    @Test
+    fun `only proven prose inline zero padding adopts a reader gutter`() {
+        val processor = HtmlProcessor(setOf("app-root"), withPrefix)
+        fun body(source: String) = org.jsoup.Jsoup.parse(processor.processForDisplay(source)).body()
+        val variable = "var(--smallthings-email-reader-prose-gutter, 0px)"
+        val root = body("<body style='color:navy;padding:0 0px'><div style='padding:0'>Mail</div></body>")
+        assertTrue(root.hasAttr("data-email-reader-prose"))
+        assertEquals("color:navy;padding: 0 $variable", root.attr("style"))
+        assertEquals("padding:0", root.child(0).attr("style"))
+        for (source in listOf("<body style='padding:0'><table><tr><td>Mail</td></tr></table></body>",
+            "<style>p{margin:1em}</style><body style='padding:0'><p>Mail</p></body>",
+            "<body style='padding:0 3px'><p>Mail</p></body>", "<body style='padding:var(--inset)'>Mail</body>",
+            "<body style='padding:0!important'>Mail</body>", "<body style='padding-left:0 0'>Mail</body>")) {
+            val preserved = body(source)
+            assertFalse(preserved.hasAttr("data-email-reader-prose"))
+            assertFalse(preserved.attr("style").contains(variable))
         }
     }
 
