@@ -8,10 +8,12 @@ import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.os.Parcel
 import android.os.Parcelable
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -29,7 +31,9 @@ import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.legacy.ui.base.loader.LOADING_INDICATOR_DELAY
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import smallthingz.ui.components.NativeTextRole
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -77,6 +81,15 @@ class MessageTopView(
 
     private var loadFailurePane: View? = null
     private var remainderError: View? = null
+    private var loadingFeedbackDeadline: Long? = null
+    private var loadingIndicator: NativeIndeterminateProgressView? = null
+    private val revealLoadingFeedback = Runnable {
+        if (loadingFeedbackDeadline != null && canPresentLoadingFeedback()) {
+            val indicator = loadingIndicator ?: (findViewById<ViewStub>(R.id.reader_loading_stub)
+                .inflate() as NativeIndeterminateProgressView).also { loadingIndicator = it }
+            indicator.visibility = VISIBLE
+        }
+    }
     private var isShowingProgress = false
     private var showPicturesButtonClicked = false
     private var headerBinding = 0L
@@ -118,11 +131,11 @@ class MessageTopView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         bindNativePalette()
-        resolveSelectedContacts()
+        resumeReaderPresentation()
     }
 
     override fun onDetachedFromWindow() {
-        pauseContactLookups()
+        pauseReaderPresentation()
         super.onDetachedFromWindow()
     }
 
@@ -174,6 +187,7 @@ class MessageTopView(
     }
 
     fun releaseMessageContent() {
+        stopLoadingFeedback()
         clearLoadFailure()
         contactImageGate.clear()
         val content = containerView.getChildAt(0) as? MessageContainerView
@@ -452,7 +466,8 @@ class MessageTopView(
         resolveContactPictures()
     }
 
-    internal fun resolveSelectedContacts() {
+    internal fun resumeReaderPresentation() {
+        scheduleLoadingFeedback()
         resolveContactPictures()
         resolveHeaderContactNames()
     }
@@ -462,7 +477,8 @@ class MessageTopView(
         contactImageGate.resolve(lifecycle.lifecycleScope)
     }
 
-    internal fun pauseContactLookups() {
+    internal fun pauseReaderPresentation() {
+        hideLoadingFeedback()
         contactImageGate.pause()
         headerNamesJob?.cancel()
         headerNamesJob = null
@@ -478,6 +494,7 @@ class MessageTopView(
     }
 
     private fun showContent() {
+        stopLoadingFeedback()
         viewAnimator.displayedChild = 2
     }
 
@@ -531,11 +548,47 @@ class MessageTopView(
         viewAnimator.displayedChild = 0
         progressBar.progress = 0
         isShowingProgress = false
+        beginLoadingFeedback()
+    }
+
+    internal fun beginLoadingFeedback() {
+        // A header can arrive while the same load is still waiting for its body.
+        if (loadingFeedbackDeadline == null) {
+            loadingFeedbackDeadline = SystemClock.uptimeMillis() + LOADING_INDICATOR_DELAY
+        }
+        scheduleLoadingFeedback()
+    }
+
+    internal fun canShowLoadingProgress(): Boolean {
+        val deadline = loadingFeedbackDeadline ?: return false
+        return isAttachedToWindow && isSelectedReader() && SystemClock.uptimeMillis() >= deadline
+    }
+
+    private fun scheduleLoadingFeedback() {
+        val deadline = loadingFeedbackDeadline ?: return
+        if (!canPresentLoadingFeedback() || loadingIndicator?.visibility == VISIBLE) return
+        removeCallbacks(revealLoadingFeedback)
+        postDelayed(revealLoadingFeedback, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+    }
+
+    private fun canPresentLoadingFeedback(): Boolean =
+        isAttachedToWindow && isSelectedReader() && viewAnimator.displayedChild == 0
+
+    private fun hideLoadingFeedback() {
+        removeCallbacks(revealLoadingFeedback)
+        loadingIndicator?.visibility = GONE
+    }
+
+    private fun stopLoadingFeedback() {
+        if (loadingFeedbackDeadline == null) return
+        loadingFeedbackDeadline = null
+        hideLoadingFeedback()
     }
 
     @SuppressLint("ObjectAnimatorBinding")
     fun setLoadingProgress(progress: Int, max: Int) {
         if (loadFailurePane != null || remainderError != null || max <= 0) return
+        hideLoadingFeedback()
         if (!isShowingProgress) {
             viewAnimator.displayedChild = 1
             isShowingProgress = true

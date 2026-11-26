@@ -14,7 +14,6 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
-import android.os.SystemClock
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
@@ -161,7 +160,6 @@ class MessageViewFragment :
     private var nextPreparation: kotlinx.coroutines.Job? = null
     private lateinit var messageLoaderHelper: MessageLoaderHelper
     private lateinit var messageCryptoPresenter: MessageCryptoPresenter
-    private var showProgressThreshold: Long? = null
     private var mMessageViewInfo: MessageViewInfo? = null
     private var preferredUnsubscribeUri: UnsubscribeUri? = null
 
@@ -416,6 +414,7 @@ class MessageViewFragment :
 
         readerQaTrace = trace
         messageTopView.readerQaTrace = readerQaTrace
+        messageTopView.beginLoadingFeedback()
         messageLoaderHelper.startSelectedReader(messageReference, parent?.takeInitialRead(messageReference), readerQaTrace)
 
         invalidateMenu()
@@ -443,7 +442,7 @@ class MessageViewFragment :
             wasMessageMarkedAsOpened = false
             nextPreparation?.cancel()
             nextPreparation = null
-            if (::messageTopView.isInitialized) messageTopView.pauseContactLookups()
+            if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
         }
     }
 
@@ -454,7 +453,7 @@ class MessageViewFragment :
     }
 
     override fun onPause() {
-        if (::messageTopView.isInitialized) messageTopView.pauseContactLookups()
+        if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
         super.onPause()
     }
 
@@ -1222,7 +1221,7 @@ class MessageViewFragment :
         val parent = parentFragment as? MessageViewContainerFragment ?: return
         if (parent.messageReference != messageReference) return
         startReaderLoad()
-        if (view != null) messageTopView.resolveSelectedContacts()
+        if (view != null) messageTopView.resumeReaderPresentation()
         markMessageAsOpened()
     }
 
@@ -1273,7 +1272,6 @@ class MessageViewFragment :
         remainderFailureReason = null
         replacementHeader = null
         remainderDownloadPending = false
-        showProgressThreshold = null
         message = null
         mMessageViewInfo = null
         preferredUnsubscribeUri = null
@@ -1323,8 +1321,6 @@ class MessageViewFragment :
             displayHeaderForLoadingMessage(message)
             readerQaTrace?.mark("header-bound")
             messageTopView.setToLoadingState()
-            showProgressThreshold = null
-
             markMessageAsOpened()
         }
 
@@ -1350,7 +1346,6 @@ class MessageViewFragment :
             attachmentMetadataLoadFailed = false
             showMessage(messageViewInfo)
             preferredUnsubscribeUri = messageViewInfo.preferredUnsubscribeUri
-            showProgressThreshold = null
             completePendingDocument()
         }
 
@@ -1365,17 +1360,11 @@ class MessageViewFragment :
             attachmentMetadataLoadFailed = true
             showMessage(messageViewInfo)
             preferredUnsubscribeUri = null
-            showProgressThreshold = null
             completePendingDocument()
         }
 
         override fun setLoadingProgress(current: Int, max: Int) {
-            val oldShowProgressThreshold = showProgressThreshold
-
-            if (oldShowProgressThreshold == null) {
-                showProgressThreshold = SystemClock.elapsedRealtime() + PROGRESS_THRESHOLD_MILLIS
-            } else if (oldShowProgressThreshold == 0L || SystemClock.elapsedRealtime() > oldShowProgressThreshold) {
-                showProgressThreshold = 0L
+            if (view != null && messageTopView.canShowLoadingProgress()) {
                 messageTopView.setLoadingProgress(current, max)
             }
         }
@@ -1391,7 +1380,6 @@ class MessageViewFragment :
         override fun startIntentSenderForMessageLoaderHelper(intentSender: IntentSender, requestCode: Int): Boolean {
             if (!isActive) return false
 
-            showProgressThreshold = null
             try {
                 val maskedRequestCode = requestCode or REQUEST_MASK_LOADER_HELPER
                 OpenPgpIntentStarter.startIntentSenderForResult(
@@ -1462,7 +1450,6 @@ class MessageViewFragment :
     companion object {
         const val REQUEST_MASK_LOADER_HELPER = 1 shl 8
         const val REQUEST_MASK_CRYPTO_PRESENTER = 1 shl 9
-        const val PROGRESS_THRESHOLD_MILLIS = 500 * 1000
 
         private const val ARG_REFERENCE = "reference"
         private const val ARG_SHOW_ACCOUNT_INDICATOR = "showAccountIndicator"
