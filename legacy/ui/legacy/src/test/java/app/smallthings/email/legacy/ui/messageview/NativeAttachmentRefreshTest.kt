@@ -4,6 +4,7 @@ import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -219,8 +220,10 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     fun attachmentOnlyReaderShowsMultipleUnavailablePartsWithoutAnEmptyCidEntry() {
         val first = unavailableAttachment("first.pdf")
         val second = unavailableAttachment("second.pdf")
+        val resolver = mock<AttachmentResolver>()
+        whenever(resolver.getAttachmentUriForContentId("unavailable-part")).thenReturn(Uri.EMPTY)
         val info = MessageViewInfo(null, false, null, null, false, "", null, listOf(first),
-            null, null, null, listOf(second), null)
+            null, resolver, null, listOf(second), null)
         container.displayMessageViewContainer(
             messageViewInfo = info,
             renderPlainFormat = false,
@@ -229,8 +232,12 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             attachmentCallback = callback,
             messageReaderViewModel = model,
         )
-        val cidLookup = ReflectionHelpers.getField<Map<Uri, AttachmentViewInfo>>(container, "attachments")
-        assertFalse(cidLookup.containsKey(Uri.EMPTY))
+        val hitResult = mock<WebView.HitTestResult>()
+        whenever(hitResult.type).thenReturn(WebView.HitTestResult.IMAGE_TYPE)
+        whenever(hitResult.extra).thenReturn("cid:unavailable-part")
+        val webView = mock<WebView>()
+        whenever(webView.hitTestResult).thenReturn(hitResult)
+        assertFalse(container.contentActionsFor(webView) { error("An empty URI cannot offer attachment actions") })
 
         model.publish(with(mapper) { listOf(first.toUiItem(encrypted = false), second.toUiItem(encrypted = true)) })
         // This fixture replaces the WebView visual fence with its pending render callback.
@@ -548,8 +555,6 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     }
 
     private fun bind(regular: List<AttachmentViewInfo>, encrypted: List<AttachmentViewInfo> = emptyList()) {
-        val registry = ReflectionHelpers.getField<MutableMap<Uri, AttachmentViewInfo>>(container, "attachments")
-        (regular + encrypted).forEach { registry[it.internalUri] = it }
         ReflectionHelpers.getField<MutableList<AttachmentViewInfo>>(container, "readerAttachments")
             .addAll(regular + encrypted)
         model.publish(with(mapper) {

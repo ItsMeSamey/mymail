@@ -14,7 +14,9 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.legacy.helper.ClipboardManager
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
+import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.view.MessageWebView
 import java.util.zip.GZIPInputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,7 +29,11 @@ import org.koin.core.context.startKoin
 import org.koin.dsl.module
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.same
+import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
@@ -133,12 +139,9 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         val attachmentUri = Uri.parse("content://test/inline-image")
         val resolver = mock<AttachmentResolver>()
         whenever(resolver.getAttachmentUriForContentId("available-image")).thenReturn(attachmentUri)
-        ReflectionHelpers.setField(container, "currentAttachmentResolver", resolver)
         val attachment = AttachmentViewInfo("image/png", "img.png", 3, attachmentUri, true, null, true)
-        ReflectionHelpers.getField<MutableMap<Uri, AttachmentViewInfo>>(container, "attachments")[attachmentUri] =
-            attachment
         val callback = mock<AttachmentViewCallback>()
-        ReflectionHelpers.setField(container, "attachmentCallback", callback)
+        bindInlineMessage(resolver, callback, listOf(attachment))
         val menu = openMenu("cid:available-image")
 
         menu.click(R.string.webview_contextmenu_image_view_action)
@@ -146,6 +149,47 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
 
         verify(callback).onViewAttachment(attachment)
         verify(callback).onSaveAttachment(attachment)
+    }
+
+    @Test
+    fun bodyDispatchDoesNotIndexCidActionsAndMenuUsesLastAddressableRecord() {
+        val attachmentUri = Uri.parse("content://test/duplicate-inline-image")
+        val resolver = mock<AttachmentResolver>()
+        whenever(resolver.getAttachmentUriForContentId("available-image")).thenReturn(attachmentUri)
+        val primary = spy(AttachmentViewInfo("image/png", "primary.png", 3, attachmentUri, true, null, true))
+        val chosen = spy(AttachmentViewInfo("image/png", "chosen.png", 3, attachmentUri, true, null, true))
+        val unavailable = spy(
+            AttachmentViewInfo("image/png", "unavailable.png", 3, attachmentUri, true, null, false, isUnavailable = true),
+        )
+        val callback = mock<AttachmentViewCallback>()
+
+        bindInlineMessage(resolver, callback, listOf(primary), listOf(chosen, unavailable))
+
+        verify(primary, never()).isUnavailable
+        verify(chosen, never()).isUnavailable
+        verify(unavailable, never()).isUnavailable
+        val menu = openMenu("cid:available-image")
+        menu.click(R.string.webview_contextmenu_image_view_action)
+        menu.click(R.string.webview_contextmenu_image_save_action)
+
+        verify(callback).onViewAttachment(same(chosen))
+        verify(callback).onSaveAttachment(same(chosen))
+    }
+
+    @Test
+    fun emptyUriCannotOfferCidActionsEvenForAvailableContent() {
+        val resolver = mock<AttachmentResolver>()
+        whenever(resolver.getAttachmentUriForContentId("available-image")).thenReturn(Uri.EMPTY)
+        val attachment = AttachmentViewInfo("image/png", "img.png", 3, Uri.EMPTY, true, null, true)
+        val callback = mock<AttachmentViewCallback>()
+        bindInlineMessage(resolver, callback, listOf(attachment))
+        val hitResult = mock<WebView.HitTestResult>()
+        whenever(hitResult.type).thenReturn(WebView.HitTestResult.IMAGE_TYPE)
+        whenever(hitResult.extra).thenReturn("cid:available-image")
+        val webView = mock<WebView>()
+        whenever(webView.hitTestResult).thenReturn(hitResult)
+
+        assertFalse(container.contentActionsFor(webView) { error("An empty URI cannot offer attachment actions") })
     }
 
     @Test
@@ -171,6 +215,29 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         whenever(webView.hitTestResult).thenReturn(hitResult)
 
         assertFalse(container.contentActionsFor(webView) { error("Unexpected menu") })
+    }
+
+    private fun bindInlineMessage(
+        resolver: AttachmentResolver,
+        callback: AttachmentViewCallback,
+        attachments: List<AttachmentViewInfo>,
+        extraAttachments: List<AttachmentViewInfo> = emptyList(),
+    ) {
+        val html = """<html><head></head><body><img src="cid:available-image"></body></html>"""
+        val info = MessageViewInfo(
+            mock(), false, null, null, false, html, null, attachments, null, resolver, null, extraAttachments, null,
+        )
+        val webView = mock<MessageWebView>()
+        ReflectionHelpers.setField(container, "messageContentView", webView)
+        container.displayMessageViewContainer(
+            messageViewInfo = info,
+            renderPlainFormat = false,
+            allowRemotePictures = { error("A CID reference does not need remote images") },
+            hideUnsignedTextDivider = false,
+            attachmentCallback = callback,
+            messageReaderViewModel = mock(),
+        )
+        verify(webView).displayReaderDocument(eq(html), same(resolver), any())
     }
 
     private fun openMenu(imageUrl: String, linkUrl: String? = null): Menu {
