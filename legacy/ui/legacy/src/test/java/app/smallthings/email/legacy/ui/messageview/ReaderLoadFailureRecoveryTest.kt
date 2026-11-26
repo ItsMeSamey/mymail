@@ -3,8 +3,8 @@ package app.smallthings.email.legacy.ui.messageview
 import android.view.View
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.fragment.app.FragmentActivity
@@ -86,7 +86,7 @@ class ReaderLoadFailureRecoveryTest : LegacyMailRobolectricTest() {
                 assertEquals(androidx.lifecycle.Lifecycle.State.CREATED, reader.lifecycle.currentState)
             }
             val animator = ToolableViewAnimator(host)
-            val progress = ProgressBar(host, null, android.R.attr.progressBarStyleHorizontal)
+            val progress = FrameLayout(host)
             val body = LinearLayout(host)
             animator.addView(View(host))
             animator.addView(progress)
@@ -97,7 +97,7 @@ class ReaderLoadFailureRecoveryTest : LegacyMailRobolectricTest() {
             top.messageHeaderView = mock()
             ReflectionHelpers.setField(top, "containerView", body)
             ReflectionHelpers.setField(top, "viewAnimator", animator)
-            ReflectionHelpers.setField(top, "progressBar", progress)
+            ReflectionHelpers.setField(top, "progressSlot", progress)
             ReflectionHelpers.setField(top, "progressText", mock<NativeXmlTextView>())
             ReflectionHelpers.setField(top, "downloadRemainderButton", remainder)
             ReflectionHelpers.setField(top, "extraHeaderContainer", View(host))

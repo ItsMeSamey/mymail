@@ -5,9 +5,9 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -297,7 +297,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         ReflectionHelpers.setField(top, "layoutInflater", LayoutInflater.from(activity))
         ReflectionHelpers.setField(top, "containerView", frame)
         ReflectionHelpers.setField(top, "viewAnimator", animator)
-        ReflectionHelpers.setField(top, "progressBar", ProgressBar(activity))
+        ReflectionHelpers.setField(top, "progressSlot", FrameLayout(activity))
         ReflectionHelpers.setField(top, "downloadRemainderButton", downloadRemainder)
         ReflectionHelpers.setField(top, "extraHeaderContainer", showPictures)
         top.messageHeaderView = mock()
