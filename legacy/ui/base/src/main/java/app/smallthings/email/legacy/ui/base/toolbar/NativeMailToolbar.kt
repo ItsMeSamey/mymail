@@ -47,6 +47,12 @@ interface ToolbarHeadingInk {
     fun setToolbarHeadingInk(color: Int)
 }
 
+/** A heading that can reclaim one inline action slot from its menu on narrow layouts. */
+interface ToolbarHeadingSpace {
+    val preferredHeadingWidthDp: Int
+    val collapsibleActionId: Int
+}
+
 @Suppress("RestrictedApi")
 class NativeMailToolbar @JvmOverloads constructor(
     context: Context,
@@ -71,6 +77,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     private val textButtons = linkedMapOf<Int, NativeMaterialButtonView>()
     private val textTargets = linkedMapOf<Int, NativeButtonTouchTarget>()
     private val actionViews = linkedMapOf<Int, View>()
+    private var collapsedHeadingAction = View.NO_ID
     private var presentedIds = emptySet<Int>()
     private var presentedActionOrder = emptyList<Int>()
     private val titleLabel = label(NativeTypographyRole.TITLE_LARGE)
@@ -217,7 +224,7 @@ class NativeMailToolbar @JvmOverloads constructor(
 
     private fun allocatedItems(model: Menu, visible: List<MenuItem>): List<MenuItem> =
         ((model as? MenuBuilder)?.actionItems?.filter { it.isVisible } ?: visible.filter { it.icon != null })
-            .filter { it.actionView == null || it.actionView is NativeSearchView }
+            .filter { it.itemId != collapsedHeadingAction && (it.actionView == null || it.actionView is NativeSearchView) }
 
     /** AppCompat may also mutate an existing item before its posted presentation catches up. */
     private class RenderedCommand(item: MenuItem, private val actionOrder: List<Int>) {
@@ -558,6 +565,21 @@ class NativeMailToolbar @JvmOverloads constructor(
         hideModelRenderers()
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val innerWidth = (width - paddingLeft - paddingRight).coerceAtLeast(0)
+        val priority = callerHeading as? ToolbarHeadingSpace
+        val compactId = if (priority != null && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            // Reserve the existing navigation, optional inline action, and overflow slots.
+            val slots = if (navigationIcon != null) 3 else 2
+            val slotWidth = (ui.appearance.toolbars.action.sizeDp * ui.textDensity.density).roundToInt()
+            val headingWidth = (priority.preferredHeadingWidthDp * ui.textDensity.density).roundToInt()
+            if (innerWidth - native.paddingLeft - native.paddingRight < headingWidth + slots * slotWidth)
+                priority.collapsibleActionId else View.NO_ID
+        } else View.NO_ID
+        if (collapsedHeadingAction != compactId) {
+            collapsedHeadingAction = compactId
+            // A showing popup owns the exclusions from its opening presentation.
+            hideOverflowMenu()
+            refreshMenu()
+        }
         val item = expandedItem()
         val actionView = item?.actionView
         val expanded = (actionView as? NativeSearchView)?.presentation ?: actionView

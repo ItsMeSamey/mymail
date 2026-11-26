@@ -10,6 +10,8 @@ import androidx.core.view.ViewCompat
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import app.smallthings.email.legacy.ui.base.toolbar.ToolbarHeadingInk
+import app.smallthings.email.legacy.ui.base.toolbar.ToolbarHeadingSpace
+import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.controls.ControlStyle
@@ -17,7 +19,9 @@ import smallthingz.ui.text.NativeTypographyRole
 import kotlin.math.roundToInt
 
 /** Sender presentation for the selected full-screen reader's existing navigation toolbar. */
-internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener) : LinearLayout(context), ToolbarHeadingInk {
+internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener) : LinearLayout(context), ToolbarHeadingInk, ToolbarHeadingSpace {
+    override val preferredHeadingWidthDp get() = 72
+    override val collapsibleActionId get() = R.id.delete
     private var showAvatar = false
     val avatar = NativeContactAvatarView(context).apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
