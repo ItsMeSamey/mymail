@@ -272,6 +272,35 @@ class RealImapFolderTest {
     }
 
     @Test
+    fun guardedCreateOpensItsOnlyConnectionBeforeAdmissionAndCreate() {
+        val folder = createFolder("Folder")
+        val events = mutableListOf<String>()
+        val command = "CREATE \"Folder\""
+        doAnswer { events.add("open"); Unit }.whenever(imapConnection).open()
+        doAnswer {
+            events.add("create")
+            listOf(createImapResponse("* OK - CREATE completed"))
+        }.whenever(imapConnection).executeSimpleCommand(command)
+
+        assertThat(folder.create(FolderType.REGULAR) { events.add("admit") }).isTrue()
+        assertThat(events).isEqualTo(listOf("open", "admit", "create"))
+        assertThat(testConnectionManager.numberOfGetConnectionCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun guardedCreateConnectionFailureLeavesAdmissionUntouched() {
+        val folder = createFolder("Folder")
+        var admitted = false
+        doThrow(IOException("synthetic open failure")).whenever(imapConnection).open()
+
+        assertFailure {
+            folder.create(FolderType.REGULAR) { admitted = true }
+        }.isInstanceOf<MessagingException>()
+        assertThat(admitted).isFalse()
+        verify(imapConnection, never()).executeSimpleCommand("CREATE \"Folder\"")
+    }
+
+    @Test
     fun create_withoutNegativeImapResponse_shouldReturnTrue() {
         val folderName = "Folder"
         val imapFolder = createFolder(folderName)

@@ -25,10 +25,17 @@ interface RemoteFolderCreator {
         folderType: FolderType = FolderType.REGULAR,
     ): Outcome<RemoteFolderCreationOutcome.Success, RemoteFolderCreationOutcome.Error>
 
+    /** Create a regular mailbox. The owner calls [beforeCreate] at transport handoff,
+     * after its existence check, and never calls it for a no-op or unsupported provider. */
+    suspend fun createRegular(folderServerId: FolderServerId, beforeCreate: () -> Unit): RegularFolderCreation =
+        RegularFolderCreation.UNSUPPORTED
+
     interface Factory {
         suspend fun create(accountId: AccountId): RemoteFolderCreator
     }
 }
+
+enum class RegularFolderCreation { CREATED, ALREADY_EXISTS, REJECTED, UNSUPPORTED }
 
 sealed interface RemoteFolderCreationOutcome {
     sealed interface Success : RemoteFolderCreationOutcome {

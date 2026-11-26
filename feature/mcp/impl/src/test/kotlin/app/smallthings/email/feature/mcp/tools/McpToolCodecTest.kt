@@ -145,6 +145,19 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun folderCreationBindsSingleAccountAndNameToDurableOperation() {
+        val args = base - "message_id" - "folder_id" + ("name" to "Research 2026")
+        val command = parse("folders.create", args) as MailCommand.Mutate
+        assertEquals(Capability.APPLICATION, command.capability)
+        val replay = McpToolCodec.restoreMail(command.canonicalCommand) as MailCommand.Mutate
+        assertEquals(setOf("account-1"), replay.accountIds)
+        assertEquals("Research 2026", (replay.mutation as MailMutation.CreateFolder).name)
+        rejects("folders.create", args - "operation_id")
+        rejects("folders.create", args + ("name" to "one\r\ntwo"))
+        rejects("folders.create", args + ("folder_id" to "1"))
+    }
+
+    @Test
     fun copyAndSpamUseLocalMessageKeysAndMutationCapability() {
         val copyArgs = base + ("destination_folder_id" to "1234")
         val copy = parse("messages.copy", copyArgs) as MailCommand.Mutate
@@ -279,7 +292,7 @@ class McpToolCodecTest {
 
     @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(29, McpToolCatalog.entries.size)
+        assertEquals(30, McpToolCatalog.entries.size)
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })
         for (entry in McpToolCatalog.entries) {

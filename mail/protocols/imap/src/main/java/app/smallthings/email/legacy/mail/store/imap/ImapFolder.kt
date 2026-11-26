@@ -111,6 +111,11 @@ interface ImapFolder {
      */
     @Throws(MessagingException::class)
     fun create(folderType: FolderType = FolderType.REGULAR): Boolean
+
+    fun create(folderType: FolderType, beforeCommand: () -> Unit): Boolean {
+        beforeCommand()
+        return create(folderType)
+    }
 }
 
 interface FetchListener {

@@ -23,6 +23,7 @@ val featureMcpModule = module {
             localStores = get(),
             controller = get(),
             codec = get(),
+            folderCreators = get(),
         )
     }
     single {
