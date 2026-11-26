@@ -63,6 +63,7 @@ class ReaderContentCaptureTest {
         val id = checkNotNull(args.getString("visualFixture"))
         check(id in ReaderContentVisualFixtures.ids)
         val recovery = id == ReaderContentVisualFixtures.attachmentRecoveryId
+        val newsletter = id == ReaderContentVisualFixtures.newsletterId
         val largeText = args.getString("visualReaderLargeText") == "true"
         val badgeAccent = args.getString("visualReaderBadgeAccent")
         val badgeColor = when (badgeAccent) {
@@ -72,6 +73,7 @@ class ReaderContentCaptureTest {
             else -> error("Expected a synthetic white or navy badge accent")
         }
         check(badgeColor == null || (largeText && id == "reader-content-plain"))
+        check(!newsletter || !largeText)
         val systemScale = Resources.getSystem().configuration.fontScale
         if (largeText) {
             check(IsolatedVisualDisplay.isActive() && !recovery)
@@ -81,7 +83,7 @@ class ReaderContentCaptureTest {
         }
         val appScale = instrumentation.targetContext.applicationContext.resources.configuration.fontScale
         val theme = when {
-            recovery -> {
+            recovery || newsletter -> {
                 check(IsolatedVisualDisplay.isActive())
                 checkNotNull(args.getString("visualTheme"))
             }
@@ -104,7 +106,7 @@ class ReaderContentCaptureTest {
             }
         }
         val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
-            val host = if (recovery || largeText) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
+            val host = if (recovery || largeText || newsletter) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
             component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.$host")
             if (theme != null) {
                 putExtra("visualCapture", true)
@@ -136,7 +138,8 @@ class ReaderContentCaptureTest {
                 )
             }
             for (phase in phases) {
-                val info = phase?.let { checkNotNull(attachmentRecovery).extract(it) }
+                val info = if (newsletter) ReaderContentVisualFixtures.extractNewsletter(theme == "dark")
+                    else phase?.let { checkNotNull(attachmentRecovery).extract(it) }
                 val expectedRows = info?.attachments.orEmpty().count { !it.inlineAttachment }
                 capture.onMain {
                     val created = ReaderContentVisualFixtures.create(
@@ -160,6 +163,7 @@ class ReaderContentCaptureTest {
                     badgeColor != null -> "$id-badge-$badgeAccent-$theme"
                     largeText && theme == "dark" -> "$id-font-scale-2-dark"
                     largeText -> "$id-font-scale-2"
+                    newsletter -> "$id-$theme"
                     phase == null -> id
                     else -> "reader-attachment-${phase.suffix}-$theme"
                 }
@@ -211,7 +215,24 @@ class ReaderContentCaptureTest {
                 } else {
                     null
                 }
+                val newsletterBounds = if (newsletter) capture.onMain {
+                    readerBodyBounds(activity, checkNotNull(fixture))
+                } else null
                 val png = capture.captureActivity(activity, captureId)
+                if (newsletter) {
+                    val dark = theme == "dark"
+                    val bounds = capture.onMain {
+                        val ready = checkNotNull(fixture)
+                        val body = ready.view.findViewById<MessageWebView>(R.id.message_content)
+                        check(body.context.nativeThemeIsDark() == dark)
+                        readerBodyBounds(activity, ready)
+                    }
+                    check(bounds == newsletterBounds) { "Newsletter body bounds changed during capture" }
+                    val witness = newsletterPixels(png, bounds, dark)
+                    instrumentation.sendStatus(0, Bundle().apply {
+                        putString("readerNewsletterWitness", witness.put("theme", theme).put("capture", png.name).toString())
+                    })
+                }
                 if (badgeColor != null) {
                     val witness = capture.onMain {
                         val badge = checkNotNull(fixture).view.findViewById<android.widget.TextView>(R.id.account_name)
@@ -294,6 +315,29 @@ class ReaderContentCaptureTest {
             check(context.applicationContext.resources.configuration.fontScale == appScale)
             check(Resources.getSystem().configuration.fontScale == systemScale)
             VisualFixtureAdapter.assertEmptyFixture(context)
+        }
+    }
+
+    private fun newsletterPixels(file: File, bounds: Rect, dark: Boolean): JSONObject {
+        val frame = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))
+        try {
+            check(Rect(0, 0, frame.width, frame.height).contains(bounds))
+            val width = minOf(bounds.width(), 768)
+            val height = minOf(bounds.height(), 200)
+            check(width >= 64 && height >= 16)
+            val pixels = IntArray(width * height)
+            frame.getPixels(pixels, 0, width, bounds.left, bounds.top, width, height)
+            val paper = if (dark) Color.rgb(33, 51, 68) else Color.rgb(250, 250, 250)
+            val ink = if (dark) Color.rgb(241, 246, 250) else Color.rgb(32, 33, 36)
+            val paperCount = pixels.count { it == paper }
+            val inkCount = pixels.count { it == ink }
+            check(paperCount >= pixels.size / 2 && inkCount >= 8) {
+                "Authored newsletter palette missing: paper=$paperCount ink=$inkCount samples=${pixels.size}"
+            }
+            return JSONObject().put("paperPixels", paperCount).put("inkPixels", inkCount)
+                .put("sampleWidth", width).put("sampleHeight", height)
+        } finally {
+            frame.recycle()
         }
     }
 

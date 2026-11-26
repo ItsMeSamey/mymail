@@ -79,18 +79,19 @@ import org.koin.core.qualifier.named
  */
 object ReaderContentVisualFixtures {
     const val attachmentRecoveryId = "reader-content-attachment-recovery"
-    val ids: Set<String> = setOf("reader-content-plain", "reader-content-html", attachmentRecoveryId)
+    const val newsletterId = "reader-content-newsletter-root"
+    val ids: Set<String> = setOf("reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId)
 
     fun create(
         host: FragmentActivity,
         id: String,
-        attachmentInfo: MessageViewInfo? = null,
+        extractedInfo: MessageViewInfo? = null,
         stressPlainWrapping: Boolean = false,
         badgeColor: Int? = null,
     ): Session {
         requireMainThread()
-        require(id in ids && (id == attachmentRecoveryId) == (attachmentInfo != null))
-        val session = Session(host, id, attachmentInfo, stressPlainWrapping, badgeColor)
+        require(id in ids && (id == attachmentRecoveryId || id == newsletterId) == (extractedInfo != null))
+        val session = Session(host, id, extractedInfo, stressPlainWrapping, badgeColor)
         try {
             session.start()
             return session
@@ -107,7 +108,7 @@ object ReaderContentVisualFixtures {
     class Session internal constructor(
         private val host: FragmentActivity,
         private val id: String,
-        private val attachmentInfo: MessageViewInfo?,
+        private val extractedInfo: MessageViewInfo?,
         private val stressPlainWrapping: Boolean,
         private val badgeColor: Int?,
     ) : AutoCloseable {
@@ -142,7 +143,7 @@ object ReaderContentVisualFixtures {
             koin.declare<MessageHelper>(helper, allowOverride = true)
             val root = LayoutInflater.from(host).inflate(R.layout.message, null, false) as MessageTopView
             top = root
-            val vm = if (attachmentInfo == null) {
+            val vm = if (extractedInfo == null) {
                 ReaderFixtureViewModel()
             } else {
                 MessageReaderViewModel(
@@ -171,7 +172,7 @@ object ReaderContentVisualFixtures {
             root.setShowAccountIndicator(true)
             root.renderPlainFormat = id == "reader-content-plain"
             val plainBody = if (stressPlainWrapping) "${"Wrap".repeat(48)}\n\n$PLAIN_BODY" else PLAIN_BODY
-            val info = attachmentInfo ?: readerInfo(
+            val info = extractedInfo ?: readerInfo(
                 readerMessage(id == "reader-content-html", plainBody),
                 koin.get(named("MessageView")),
                 plainBody,
@@ -232,7 +233,7 @@ object ReaderContentVisualFixtures {
             val animator = root.findViewById<ViewAnimator>(R.id.message_layout_animator)
             if (!root.isAttachedToWindow || !content.isAttachedToWindow ||
                 animator.displayedChild != 2 || content.progress != 100 ||
-                content.width <= 0 || (attachmentInfo == null && (content.height <= 0 || content.contentHeight <= 0))
+                content.width <= 0 || (id != attachmentRecoveryId && (content.height <= 0 || content.contentHeight <= 0))
             ) return false
             if (!visualRequested) {
                 visualRequested = true
@@ -426,6 +427,20 @@ object ReaderContentVisualFixtures {
             allowFileAccessFromFileURLs = false
             allowUniversalAccessFromFileURLs = false
         }
+    }
+
+    internal fun extractNewsletter(dark: Boolean): MessageViewInfo {
+        val message = readerMessage(html = true).apply {
+            body = TextBody(
+                """<!doctype html><html class="newsletter"><head><meta name="color-scheme" content="light dark"><style>
+                    |body { color: #202124 } .newsletter body {background: #fafafa}
+                    |@media(prefers-color-scheme:dark) { .newsletter body {background: #213344; color: #f1f6fa} }
+                    |</style></head><body><p>Delivery update</p></body></html>""".trimMargin(),
+            )
+        }
+        val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()
+            .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
+        return extractor.extractMessageForView(message, null, false).also { check(it.attachments.orEmpty().isEmpty()) }
     }
 
     private fun readerMessage(html: Boolean, plainBody: String = PLAIN_BODY) = MimeMessage().apply {
