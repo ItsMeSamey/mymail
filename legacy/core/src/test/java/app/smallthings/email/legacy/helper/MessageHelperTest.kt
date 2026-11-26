@@ -21,6 +21,7 @@ import org.junit.Test
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 class MessageHelperTest : RobolectricTest() {
@@ -187,6 +188,19 @@ class MessageHelperTest : RobolectricTest() {
             contactNameColor = 0,
         )
         assertThat(friendly).isEqualTo("Tim@Testor")
+    }
+
+    @Test
+    fun `reader sender fallback skips contact lookup and still rejects spoof display names`() {
+        whenever(messageListPreferencesManager.getConfig()).thenReturn(
+            DisplayMessageListSettings(isShowCorrespondentNames = true, isShowContactName = true),
+        )
+        val sender = Address("actual@sender.example", "someone@else.example")
+
+        val displayName = messageHelper.getSenderDisplayName(sender, lookupContact = false)
+
+        assertThat(displayName).isEqualTo("actual@sender.example")
+        verifyNoInteractions(contactRepository)
     }
 
     @Test

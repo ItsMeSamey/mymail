@@ -136,6 +136,20 @@ class MessageViewRecipientFormatterTest : RobolectricTest() {
     }
 
     @Test
+    fun `reader fallback skips known contacts while retaining spoof and identity rules`() {
+        val recipientFormatter = createRecipientFormatter()
+        val address = Address("spoof@domain.example", "someone@else.example")
+        val identity = Address(IDENTITY_ADDRESS, "irrelevant")
+
+        assertThat(recipientFormatter.getDisplayName(address, account, lookupContact = false))
+            .isEqualTo("spoof@domain.example")
+        assertThat(recipientFormatter.getDisplayName(identity, account, lookupContact = false))
+            .isEqualTo(ME_TEXT)
+        assertThat(recipientFormatter.getDisplayName(address, account))
+            .isEqualTo("contact@important.example")
+    }
+
+    @Test
     fun `colored contact name`() {
         val recipientFormatter = createRecipientFormatter(contactNameColor = Color.RED)
 

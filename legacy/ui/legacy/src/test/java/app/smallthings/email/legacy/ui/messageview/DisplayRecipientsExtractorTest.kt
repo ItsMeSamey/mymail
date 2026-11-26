@@ -19,7 +19,7 @@ class DisplayRecipientsExtractorTest {
     )
 
     private val recipientFormatter = object : MessageViewRecipientFormatter {
-        override fun getDisplayName(address: Address, account: LegacyAccount): CharSequence {
+        override fun getDisplayName(address: Address, account: LegacyAccount, lookupContact: Boolean): CharSequence {
             return if (account.isAnIdentity(address)) {
                 "me"
             } else {
@@ -173,7 +173,11 @@ class DisplayRecipientsExtractorTest {
         }
         var numberOfTimesCalled = 0
         val recipientFormatter = object : MessageViewRecipientFormatter {
-            override fun getDisplayName(address: Address, account: LegacyAccount): CharSequence {
+            override fun getDisplayName(
+                address: Address,
+                account: LegacyAccount,
+                lookupContact: Boolean,
+            ): CharSequence {
                 numberOfTimesCalled++
                 return address.address
             }

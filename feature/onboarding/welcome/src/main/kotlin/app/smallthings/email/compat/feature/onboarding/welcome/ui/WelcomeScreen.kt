@@ -81,7 +81,7 @@ private class WelcomeContent(
     private fun bindAppearance() {
         if (closed) return
         environment = context.reverbUiEnvironment()
-        appearance.backdrops.bindPage(backdrop, environment.colors)
+        environment.appearance.backdrops.bindPage(backdrop, environment.colors)
         title.applyPalette(environment.colors.pageControls)
         start.bindTypography(environment.textDensity, environment.fontResolver)
         importButton.bindTypography(environment.textDensity, environment.fontResolver)

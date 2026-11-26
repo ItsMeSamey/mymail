@@ -154,7 +154,7 @@ internal class NativeSettingsImportView(
     fun rebindAppearance() {
         if (retired) return
         ui = context.reverbUiEnvironment()
-        appearance.backdrops.bindPage(backdrop, ui.colors)
+        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         status.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
         loading.setColor(ui.colors.primary)
         importing.setColor(ui.colors.primary)

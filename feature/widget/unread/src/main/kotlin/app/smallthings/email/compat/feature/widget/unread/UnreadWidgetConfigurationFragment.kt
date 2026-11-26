@@ -291,7 +291,7 @@ private class WidgetConfigurationView(
         val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
         val space = (layout.stackedGapDp * ui.textDensity.density).toInt()
         setPaddingRelative(side, space, side, space)
-        background = appearance.backdrops.pageBackground(ui.colors)
+        background = ui.appearance.backdrops.pageBackground(ui.colors)
         appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
         group.setJoinedEdges(NativeGroupEdges(first = true, last = true))
         group.setJoinedSeparatorColor(ui.colors.border)

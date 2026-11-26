@@ -91,7 +91,7 @@ class AccountSetupComposition : BaseActivity() {
         content.addView(signature)
         bindAppearance = {
             ui = reverbUiEnvironment()
-            appearance.backdrops.bindPage(backdrop, ui.colors)
+            ui.appearance.backdrops.bindPage(backdrop, ui.colors)
             addresses.bindPalette(ui.colors)
             toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
             toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))

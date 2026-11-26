@@ -67,7 +67,7 @@ class NativePushInfoView @JvmOverloads constructor(
     fun rebindAppearance() {
         if (retired) return
         ui = context.reverbUiEnvironment()
-        appearance.backdrops.bindPage(backdrop, ui.colors)
+        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         column.setPadding(dp(16), dp(16), dp(16), dp(16))
         sections.forEach { it.setPadding(dp(16), dp(16), dp(16), dp(8)) }
         groups.forEach { group ->
