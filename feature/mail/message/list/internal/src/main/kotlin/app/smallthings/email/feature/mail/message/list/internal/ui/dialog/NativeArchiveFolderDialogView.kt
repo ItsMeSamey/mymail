@@ -24,6 +24,7 @@ import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFol
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.State
 import smallthingz.ui.components.NativeActionSheetAccessibility
 import smallthingz.ui.components.NativeChip
+import smallthingz.ui.components.NativeChoiceColor
 import smallthingz.ui.components.NativeChoiceSemantics
 import smallthingz.ui.components.NativeChoiceStyle
 import smallthingz.ui.components.NativeMaterialButtonView
@@ -33,6 +34,7 @@ import smallthingz.ui.components.NativeExpansionContent
 import smallthingz.ui.components.NativeExpansionView
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextField
+import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeTextStyle
 
 /** Native view over the existing archive state machine; motion never dispatches business events. */
@@ -227,7 +229,9 @@ internal class NativeArchiveFolderDialogView(
                     val group = LinearLayout(context).apply { orientation = VERTICAL }
                     next.folders.forEach { folder ->
                         val choice = NativeChip(context, ui.colors.settingsControls,
-                            NativeChoiceStyle(minHeightDp = 48f, outlined = false), NativeChoiceSemantics.RADIO).apply {
+                            NativeChoiceStyle(minHeightDp = 48f, outlined = false,
+                                focusedSelectedOutline = NativeChoiceColor(NativeTextRole.ON_ACCENT)),
+                            NativeChoiceSemantics.RADIO).apply {
                             tag = folder
                             gravity = Gravity.START or Gravity.CENTER_VERTICAL
                             onActivationRequest = {
