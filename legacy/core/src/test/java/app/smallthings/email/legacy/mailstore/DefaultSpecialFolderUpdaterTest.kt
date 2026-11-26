@@ -190,6 +190,23 @@ class DefaultSpecialFolderUpdaterTest {
     }
 
     @Test
+    fun `setting the automatically detected archive folder makes the same folder manual`() = runTest {
+        val archiveFolder = createRemoteFolder(id = 5, type = FolderType.ARCHIVE, serverId = "Archive")
+        remoteFolderQueryRepository.remoteFolders = listOf(archiveFolder)
+        subject.updateSpecialFoldersSync()
+        val detected = checkNotNull(accountManager.findById(accountId))
+        assertThat(detected.archiveFolderId).isEqualTo(archiveFolder.id)
+        assertThat(detected.archiveFolderSelection).isEqualTo(SpecialFolderSelection.AUTOMATIC)
+
+        subject.setSpecialFolder(FolderType.ARCHIVE, archiveFolder.id, SpecialFolderSelection.MANUAL)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val saved = checkNotNull(accountManager.findById(accountId))
+        assertThat(saved.archiveFolderId).isEqualTo(archiveFolder.id)
+        assertThat(saved.archiveFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+    }
+
+    @Test
     fun `setSpecialFolder should keep another special folder chosen in the meantime`() = runTest {
         // Arrange
         remoteFolderQueryRepository.remoteFolders = emptyList()
