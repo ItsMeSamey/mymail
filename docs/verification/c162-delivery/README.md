@@ -1,6 +1,6 @@
 # C162 optimized delivery
 
-Email `fe5814413678883e88b87b328627107227cc86e1` was published on main, built in the cloud from clean tree `7ce6c044d0154ae87ddfea1dcb00bd84947f8b04`, and installed in place on CM. The build used shared UI `ddf2ae1941185b73bec8901d6e6a9d2eba4f7a7a`. [Shared UI input manifest](../../../third_party/native-ui/source.json)
+Email `fe5814413678883e88b87b328627107227cc86e1` was published on main, built in the cloud from clean tree `7ce6c044d0154ae87ddfea1dcb00bd84947f8b04`, and installed in place on CM. The build used shared UI `ddf2ae1941185b73bec8901d6e6a9d2eba4f7a7a`. [Shared UI input manifest](https://github.com/ItsMeSamey/email/blob/fe5814413678883e88b87b328627107227cc86e1/third_party/native-ui/source.json)
 
 This increment includes the retained reader and theme changes, native sheet and floating window materials, lazy reader actions and unsigned disclosure, and the reader’s dark-paper correction. Layout-only authored HTML keeps readable implicit ink. Eligible white paper follows the dark reader background, and the tested authored color panel keeps its colors. Existing Export EML and notification defaults, and the offline backend for accounts already stored as demo, remain available in delivery.
 

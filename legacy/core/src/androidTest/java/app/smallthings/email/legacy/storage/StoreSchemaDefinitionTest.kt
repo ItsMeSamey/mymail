@@ -30,13 +30,36 @@ class StoreSchemaDefinitionTest {
                 schema.initializeDatabase(actual)
 
                 assertEquals(92, actual.version)
-                val extensions = setOf("outbox_submission", "folder_setting_revisions", "folder_setting_created",
-                    "folder_setting_changed", "folder_setting_deleted")
-                val (added, original) = schemaObjects(actual).partition { it.split('|', limit = 3)[1] in extensions }
-                assertEquals(extensions, added.map { it.split('|', limit = 3)[1] }.toSet())
-                assertEquals(schemaObjects(expected), original)
-                assertEquals(1, schemaObjects(actual).count { it.startsWith("table|outbox_submission|") })
+                val previous = schemaObjects(expected)
+                val (original, added) = schemaObjects(actual).partition { it in previous }
+                assertEquals(previous, original)
+                val extensionIds = added.map { it.split('|', limit = 3).let { (type, name) -> "$type|$name" } }
+                assertEquals(setOf(
+                    "table|outbox_submission", "table|compose_actions", "table|compose_draft_revision",
+                    "index|compose_active_draft", "index|compose_active_session", "index|compose_draft_root",
+                    "index|compose_recovery_draft", "index|compose_recovery_session",
+                    "trigger|compose_draft_changed", "trigger|compose_draft_removed", "trigger|compose_mime_added",
+                    "trigger|compose_mime_changed", "trigger|compose_mime_removed", "trigger|compose_source_removed",
+                    "trigger|compose_source_revised", "table|folder_setting_revisions", "trigger|folder_setting_created",
+                    "trigger|folder_setting_changed", "trigger|folder_setting_deleted",
+                ), extensionIds.toSet())
             }
+        }
+    }
+
+    @Test
+    fun composeExtensionsRejectDuplicateActiveDraftsAndInvalidateChangedDraftRevisions() {
+        freshDatabase().use { database ->
+            database.execSQL("INSERT INTO messages (id, new_message) VALUES (17, 1)")
+            database.execSQL("INSERT INTO compose_draft_revision (draft_id, root, revision) VALUES (17, 7, 'old')")
+            val insert = "INSERT INTO compose_actions (action_id, session_id, draft_id, state) VALUES (?, ?, 17, 'prepared')"
+            database.execSQL(insert, arrayOf("action-one", "session-one"))
+            assertThrows(SQLiteException::class.java) {
+                database.execSQL(insert, arrayOf("action-two", "session-two"))
+            }
+            database.execSQL("UPDATE messages SET deleted = 1 WHERE id = 17")
+            assertEquals(0L, number(database, "SELECT count(*) FROM compose_draft_revision WHERE draft_id = 17"))
+            assertEquals(1L, number(database, "SELECT count(*) FROM compose_actions WHERE draft_id = 17"))
         }
     }
 

@@ -402,20 +402,32 @@ class LegacyMailBackend(
         }
         val distinct = result.serverIds.distinct()
         val slice = distinct.take(50)
-        val resolved = database.execute(true) {
-            accountForCommit(access, prepared)
-            if (controller.getBackend(account.id) !== provider) fail("configuration_changed")
+        val (failureCode, resolved) = database.execute(true) {
+            // A completed read-only search can report a known target change without disclosing stale IDs.
+            try {
+                accountForCommit(access, prepared)
+            } catch (failure: MailBackendException) {
+                if (failure.code in setOf("account_unavailable", "folder_changed", "folder_unavailable",
+                        "configuration_changed", "not_a_remote_folder", "remote_search_not_supported")) {
+                    return@execute failure.code to emptyList<Long>()
+                }
+                throw failure
+            }
+            if (controller.getBackend(account.id) !== provider) {
+                return@execute "configuration_changed" to emptyList<Long>()
+            }
             val generation = store.getFolderExtraNumber(mutation.folderId, app.smallthings.email.legacy.backend.api.IMAP_UID_VALIDITY)
             if (slice.isEmpty() || generation == null || generation <= 0 || generation != result.uidValidity) {
-                return@execute emptyList<Long>()
+                return@execute null to emptyList<Long>()
             }
             val placeholders = slice.joinToString(",") { "?" }
             val matches = store.getMessages(
                 "messages.folder_id = ? AND messages.uid IN ($placeholders)",
                 (listOf(mutation.folderId.toString()) + slice).toTypedArray(), "messages.id",
             ) { row -> row.messageServerId to row.id }.groupBy({ it.first }, { it.second })
-            slice.mapNotNull { matches[it]?.singleOrNull() }
+            null to slice.mapNotNull { matches[it]?.singleOrNull() }
         }
+        if (failureCode != null) return MailMutationReceipt(failureCode)
         val matches = MailSearchMatches(
             mutation.accountId, mutation.folderId, resolved, distinct.size, slice.size - resolved.size,
             truncated = distinct.size > slice.size,
