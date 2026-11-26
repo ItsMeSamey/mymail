@@ -6,6 +6,8 @@ import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.ViewAnimator
+import androidx.annotation.StringRes
+import androidx.core.view.ViewCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutLinearInInterpolator
@@ -321,6 +323,8 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
     fun showCryptoStatus(cryptoStatusDisplayType: CryptoStatusDisplayType) {
         val shouldBeHidden = cryptoStatusDisplayType.childIdToDisplay == VIEW_INDEX_HIDDEN
         if (shouldBeHidden) {
+            cryptoStatusView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            ViewCompat.setStateDescription(cryptoStatusView, null)
             cryptoStatusView.animate()
                 .translationXBy(100.0f)
                 .alpha(0.0f)
@@ -331,6 +335,9 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
             return
         }
 
+        val stateDescriptionRes = checkNotNull(cryptoStatusDisplayType.stateDescriptionRes)
+        ViewCompat.setStateDescription(cryptoStatusView, cryptoStatusView.context.getString(stateDescriptionRes))
+        cryptoStatusView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         cryptoStatusView.isVisible = true
         cryptoStatusView.displayedChildId = cryptoStatusDisplayType.childIdToDisplay
         cryptoStatusView.animate()
@@ -424,16 +431,16 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
         bccView.setLoaderManager(loaderManager)
     }
 
-    enum class CryptoStatusDisplayType(val childIdToDisplay: Int) {
-        UNCONFIGURED(VIEW_INDEX_HIDDEN),
-        UNINITIALIZED(VIEW_INDEX_HIDDEN),
-        SIGN_ONLY(R.id.crypto_status_disabled),
-        UNAVAILABLE(VIEW_INDEX_HIDDEN),
-        ENABLED(R.id.crypto_status_enabled),
-        ENABLED_ERROR(R.id.crypto_status_error),
-        ENABLED_TRUSTED(R.id.crypto_status_trusted),
-        AVAILABLE(R.id.crypto_status_disabled),
-        ERROR(R.id.crypto_status_error),
+    enum class CryptoStatusDisplayType(val childIdToDisplay: Int, @StringRes val stateDescriptionRes: Int?) {
+        UNCONFIGURED(VIEW_INDEX_HIDDEN, null),
+        UNINITIALIZED(VIEW_INDEX_HIDDEN, null),
+        SIGN_ONLY(R.id.crypto_status_disabled, R.string.openpgp_dialog_sign_only_title),
+        UNAVAILABLE(VIEW_INDEX_HIDDEN, null),
+        ENABLED(R.id.crypto_status_enabled, R.string.compose_crypto_state_enabled),
+        ENABLED_ERROR(R.id.crypto_status_error, R.string.openpgp_enabled_error_title),
+        ENABLED_TRUSTED(R.id.crypto_status_trusted, R.string.compose_crypto_state_enabled_trusted),
+        AVAILABLE(R.id.crypto_status_disabled, R.string.compose_crypto_state_available),
+        ERROR(R.id.crypto_status_error, R.string.compose_crypto_state_error),
     }
 
     enum class CryptoSpecialModeDisplayType(val childIdToDisplay: Int) {

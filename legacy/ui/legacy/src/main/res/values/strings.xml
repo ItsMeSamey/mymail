@@ -976,6 +976,10 @@
     <string name="openpgp_enabled_error_back">Back</string>
     <string name="openpgp_enabled_error_disable">Disable Encryption</string>
     <string name="openpgp_encryption">OpenPGP Encryption</string>
+    <string name="compose_crypto_state_available">Available, off</string>
+    <string name="compose_crypto_state_enabled">On</string>
+    <string name="compose_crypto_state_enabled_trusted">On, recipient keys confirmed</string>
+    <string name="compose_crypto_state_error">Error</string>
 
     <string name="account_settings_crypto_prefer_encrypt">Autocrypt mutual mode</string>
     <string name="dialog_autocrypt_mutual_title">Autocrypt mutual mode</string>
