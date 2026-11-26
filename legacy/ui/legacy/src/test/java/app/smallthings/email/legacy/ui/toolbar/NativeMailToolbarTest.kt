@@ -6,6 +6,7 @@ import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
@@ -43,7 +44,9 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.ConscryptMode
 import smallthingz.ui.animation.view.ViewColorTransition
@@ -140,6 +143,46 @@ class NativeMailToolbarTest {
         assertTrue(toolbar.hideOverflowMenu())
         assertFalse(toolbar.isOverflowMenuShowing())
         assertFalse(toolbar.isOverflowMenuShowPending())
+    }
+
+    @Test
+    fun cancellingAPendingMenuKeyKeepsFocusAndAllowsTheNextActivation() {
+        var calls = 0
+        val item = toolbar.menu.add(Menu.NONE, 813, Menu.NONE, "Synthetic menu action")
+        item.setOnMenuItemClickListener { calls++; true }
+        NativeMailMenu(toolbar, toolbar.menu).use { menu ->
+            menu.show()
+            val popup = ReflectionHelpers.getField<View>(menu, "popup")
+            val main = shadowOf(Looper.getMainLooper())
+            fun awaitWindow(ready: () -> Boolean) {
+                repeat(32) {
+                    if (ready()) return
+                    main.idleFor(Duration.ofMillis(16))
+                }
+                assertTrue("Popup window did not become ready", ready())
+            }
+            awaitWindow { popup.isAttachedToWindow && popup.isLaidOut }
+            val viewRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(popup, "getViewRootImpl"))
+            Shadow.extract<ShadowViewRootImpl>(viewRoot).callWindowFocusChanged(true)
+            awaitWindow { popup.hasWindowFocus() }
+            val label = descendants(popup).filterIsInstance<ParagraphView>().single { it.getText() == item.title }
+            val row = label.parent as View
+            assertTrue(row.requestFocusFromTouch())
+            assertSame(row, popup.findFocus())
+            fun send(action: Int) = popup.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ENTER))
+
+            assertTrue(send(KeyEvent.ACTION_DOWN))
+            row.cancelPendingInputEvents()
+            send(KeyEvent.ACTION_UP)
+            assertEquals(0, calls)
+            assertTrue(menu.isShowing)
+            assertSame(row, popup.findFocus())
+
+            assertTrue(send(KeyEvent.ACTION_DOWN))
+            assertTrue(send(KeyEvent.ACTION_UP))
+            assertEquals(1, calls)
+            assertFalse(menu.isShowing)
+        }
     }
 
     @Test
