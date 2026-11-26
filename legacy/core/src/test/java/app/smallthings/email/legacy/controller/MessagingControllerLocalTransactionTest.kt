@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.controller
 
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.message.controller.MessagingListener
 import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener
@@ -189,6 +190,36 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertEquals("Outgoing", messageSubject(queuedId))
         assertEquals(SendState.READY, localStore.outboxStateRepository.getOutboxState(queuedId).sendState)
         assertEquals("Source", loadDraft(draftId).subject)
+        assertNoTransport()
+    }
+
+    @Test
+    fun failedDecryptedSubjectCacheWriteLeavesFlagsAndSubjectRetryable() {
+        val messageId = saveDraft("Synthetic original subject")
+        val message = loadDraft(messageId)
+        val originalFlags = message.flags.toSet()
+        val protectedSubject = "Synthetic protected subject"
+        assertFalse(message.hasCachedDecryptedSubject())
+        localStore.database.execute(true) {
+            it.execSQL("CREATE TRIGGER fail_subject_cache BEFORE UPDATE OF subject ON messages " +
+                "WHEN OLD.id = $messageId BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
+        }
+        try {
+            assertThrows(SQLiteException::class.java) { message.setCachedDecryptedSubject(protectedSubject) }
+            val persisted = loadDraft(messageId)
+            assertEquals(originalFlags, persisted.flags)
+            assertEquals("Synthetic original subject", persisted.subject)
+            assertEquals("The same message should still be eligible to cache", originalFlags, message.flags)
+        } finally {
+            localStore.database.execute(true) { it.execSQL("DROP TRIGGER fail_subject_cache") }
+        }
+
+        message.setCachedDecryptedSubject(protectedSubject)
+        val persisted = loadDraft(messageId)
+        val committedFlags = originalFlags + Flag.X_SUBJECT_DECRYPTED
+        assertEquals(committedFlags, message.flags)
+        assertEquals(committedFlags, persisted.flags)
+        assertEquals(protectedSubject, persisted.subject)
         assertNoTransport()
     }
 
