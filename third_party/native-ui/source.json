@@ -1,5 +1,5 @@
 {
-  "base_commit": "ff6a592ef09f25ac1f33b0b9483010c38e7b4261",
+  "base_commit": "ddf2ae1941185b73bec8901d6e6a9d2eba4f7a7a",
   "files": {
     "build.gradle": "61e771fa75342049d08a245a675e8ba67baedc5a081421a86ea5786cf7b9f6ba",
     "gradle.properties": "b6675914bd7206b986e5d1a2418ac8500d3a806757afe64e9c57ce3f1dee4b7b",
@@ -34,7 +34,7 @@
     "src/androidTest/java/smallthingz/ui/components/NativeDurationWheelMotionIntegrationTest.kt": "ca6fe0daf9194f62bbac030b498d27d23677442c11c83eca7db57ae91cbdfe97",
     "src/androidTest/java/smallthingz/ui/components/NativeForegroundGrainIntegrationTest.kt": "9691f41d06ff434f1d5d3eb4d77c8a56b47ff1f9a9211cb5b331f2d9804998fb",
     "src/androidTest/java/smallthingz/ui/components/NativeImmediateGroupBindingIntegrationTest.kt": "37be75b0d5022cbb80ad063d82582a0d7ff1475038a26ba2e669ea621591ba55",
-    "src/androidTest/java/smallthingz/ui/components/NativeJoinedApplicationGridIntegrationTest.kt": "6aa4031b88cb56cdbc6e4bd2143c2d10b21e9141d724d9135af7148694dcf8fb",
+    "src/androidTest/java/smallthingz/ui/components/NativeJoinedApplicationGridIntegrationTest.kt": "6c3aae501386e21c96d871bf0c7825050378133db29fc2da046333c7dc340a75",
     "src/androidTest/java/smallthingz/ui/components/NativeManualForegroundGrainIntegrationTest.kt": "4a01a280dd6820538d0691758890e7207bb9019cf211e01902a6fb170d142135",
     "src/androidTest/java/smallthingz/ui/components/NativeMenuAccessibilityIntegrationTest.kt": "2570443e03bba8e683e2c02eb43a3dd8712088a27ad9b62058116507ccb8c5ab",
     "src/androidTest/java/smallthingz/ui/components/NativeMenuContentBindingIntegrationTest.kt": "7fee975d06f4ab46ccb610daa79c8b29ff866c97a1a539870aca8479c3c91824",
@@ -237,7 +237,7 @@
     "src/main/kotlin/smallthingz/ui/components/NativeAnchoredDropdown.kt": "c63f32fb9d3c625ab20d9e902a019007d2648fb66c4140ba6e3ac1b760eb5e33",
     "src/main/kotlin/smallthingz/ui/components/NativeAnchoredDropdownPlan.kt": "0e086a145fca28fc96ea52ccbf4cbd19cb851a180df7def5922887fe56abf6f8",
     "src/main/kotlin/smallthingz/ui/components/NativeAnchoredMenuPanel.kt": "9696658372d82f5e6c57bf2d005600de04a07e196efaffbc2ebc0ad8d9951dcb",
-    "src/main/kotlin/smallthingz/ui/components/NativeApplicationGridRecipe.kt": "7fb27ee9e8ab759c41904adfd68c336d698c957a69013fa39ce209b06c6f531b",
+    "src/main/kotlin/smallthingz/ui/components/NativeApplicationGridRecipe.kt": "7149e05b53745543bfc3a00d1f1be468d6ada84897fb34145fab538041a9f508",
     "src/main/kotlin/smallthingz/ui/components/NativeArcDialRange.kt": "ff451a2daa73176cbe0685dcfe8ec13b1deac9034d7fe7f727768456f98b35b9",
     "src/main/kotlin/smallthingz/ui/components/NativeArcValueDial.kt": "04be9a6f536af09c64d6272809f37b4e67cd505e4866355aaeaf43360dd4ac47",
     "src/main/kotlin/smallthingz/ui/components/NativeBackdropStyle.kt": "3b0ea7efc9058382934bf3c1128b42d7723648a0ff7bcb957428f676057e72b6",
@@ -1105,7 +1105,7 @@
     "src/test/kotlin/smallthingz/ui/components/NativeActionSheetStateTest.kt": "12a234f186fdd7c010d5f1752a75f863f1dddd5c37e50185b44b1b6984dd9b4e",
     "src/test/kotlin/smallthingz/ui/components/NativeAmoledForegroundRecipeTest.kt": "e43be0b620ed529e142bae08e247360ed66eb450e8eff11e55f3d7b8bfbdb0d7",
     "src/test/kotlin/smallthingz/ui/components/NativeAnchoredDropdownPlanTest.kt": "e053d80401b1347a4bf02e4866717ffafd47c256665fb6173251789ebd017252",
-    "src/test/kotlin/smallthingz/ui/components/NativeApplicationGridRecipeTest.kt": "9f33b4e1bfbe35e920fd7ad2b140d64eeda4c501bd52bb3c9eeeb12e88306420",
+    "src/test/kotlin/smallthingz/ui/components/NativeApplicationGridRecipeTest.kt": "698a55fc75c0996552708a22ecc2153d456106a11fbfeaeffa9ec7690c0ea468",
     "src/test/kotlin/smallthingz/ui/components/NativeBufferSegmentStyleTest.kt": "e946449de8c8d8427831b117df30856266cbab3ebbc3963b6a31543ffefca2cf",
     "src/test/kotlin/smallthingz/ui/components/NativeButtonRecipeTest.kt": "107ebd9988faa39e3e676abcb0b16d78360652e711a82f1a221009ddc688fd2a",
     "src/test/kotlin/smallthingz/ui/components/NativeCaptureControlsStyleTest.kt": "716565a24b39cabdf018f7425ff5b83f61123b2b4a8af61e5c35b35e7ef610ca",
