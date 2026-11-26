@@ -1,5 +1,11 @@
 # Current verification increment
 
+## Installed C162 reader and optimized delivery
+
+Email producer `fe58144` with shared UI `ddf2ae19` is published, installed on CM and independently read back. It delivers the retained reader and themed surfaces, lazy reader controls and unsigned disclosure, and the dark-paper contrast correction. The nondebuggable optimized artifact passed static checks. The update preserved identity, data containers, permissions and foreground. [Scoped checks, artifact identity and delivery evidence](c162-delivery/README.md)
+
+The separate visual QA pair passed scoped light and dark authored contrast. Its fast-open timings measure the debuggable synthetic app. Optimized runtime and whole-app qualification remain open. The retained-reader warmup follow-up and later MCP and folder-settings changes are outside the installed artifact.
+
 ## Installed C161 Archive save and recovery
 
 Application producer `75c9bba` with shared UI `416229b` is published, installed on CM and independently read back. It preserves a same-folder manual Archive choice, guards it against stale automatic updates, and keeps Done focused and brings the Retry action into view after a failed keyboard save. The existing 51 selected cloud-local checks, 32 rendered PNGs and four geometry reports remain sealed; packaging did not rerun them. [Source, checks and rendered evidence](c161-archive/README.md)

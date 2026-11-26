@@ -1,5 +1,11 @@
 # Current fork status
 
+## Installed C162 reader and optimized delivery
+
+CM has Email `fe58144` with shared UI `ddf2ae19`, version `0.1.0` and code `4`. The signed package was independently read back after the in-place update. The existing certificate, app ID, initial install timestamp, data-container identities, permission state and foreground matched. Delivery preserves the C161 product defaults and offline access for existing demo accounts. [Build, delivery and scoped verification](c162-delivery/README.md)
+
+`9c0f057` and the later MCP and folder-settings source through `4ef2cca` are outside the installed APK. The separate debuggable QA measurements do not qualify optimized runtime speed. Broader app and provider verification remain open.
+
 ## Installed C161 Archive save and recovery
 
 Application producer `75c9bba` with shared UI `416229b` is published, installed on CM and independently read back. It preserves a same-folder manual Archive choice, guards it against stale automatic updates, and keeps Done focused and brings the Retry action into view after a failed keyboard save. The existing 51 selected cloud-local checks, 32 rendered PNGs and four geometry reports remain sealed; packaging did not rerun them. [Source, checks and rendered evidence](c161-archive/README.md)

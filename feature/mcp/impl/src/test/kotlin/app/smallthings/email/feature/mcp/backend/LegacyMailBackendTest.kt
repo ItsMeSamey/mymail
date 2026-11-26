@@ -548,6 +548,7 @@ class LegacyMailBackendTest {
         val content = subject.read(access, key)
         assertEquals("A😀B", content.body)
         verify(controller).loadMessage(accountId, INBOX, currentUid)
+        verify(controller).isRemoteDownloadUid(currentUid)
         verifyNoMoreInteractions(controller)
         verify(message, never()).setFlag(any(), any())
     }
