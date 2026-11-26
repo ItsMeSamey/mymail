@@ -1,5 +1,9 @@
 # Current fork status
 
+## C161 local Archive save and recovery follow-up
+
+Local candidate `75c9bba` preserves a same-folder manual Archive choice, guards it against stale automatic updates, and keeps keyboard Retry focused and visible after a failed save. All 51 selected cloud-local checks passed, including four rendered Archive cases. C160 remains the verified installation. C161 is unpublished and uninstalled. Physical UI behavior, broader app qualification and provider consent remain open. [Source, checks and rendered evidence](c161-archive/README.md)
+
 ## Installed C160 reader format recovery
 
 Email application producer `35fbf33` with shared UI `416229b` is published, installed on CM and independently read back. Initial decoder failures offer persistent Retry, and failed plain-text re-extraction preserves the readable HTML of complete and partial messages. All 27 selected reader checks passed at this producer. A separate earlier Archive host check exercised nested folder-list scrolling on unchanged Archive paths and produced three reviewed frames.
