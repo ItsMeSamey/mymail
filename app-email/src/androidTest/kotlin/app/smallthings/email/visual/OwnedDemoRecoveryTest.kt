@@ -28,7 +28,7 @@ class OwnedDemoRecoveryTest {
         val secondary = "8e26ea34-13af-4fbc-a4a2-1aad95cccb79"
         check(args.getString("visualFixture") == "recover-c50-draft")
         check(args.getString("recoveryPrimaryId") == primary && args.getString("recoverySecondaryId") == secondary)
-        val target = "app.smallthings.email.visual"
+        val target = VisualFixtureAdapter.expectedPackage
         check(context.packageName == target && ins.context.packageName == "$target.tests")
         val pm = context.packageManager
         check(Process.myUid() == 11507 && context.applicationInfo.uid == 11507 && ins.context.applicationInfo.uid == 11508)

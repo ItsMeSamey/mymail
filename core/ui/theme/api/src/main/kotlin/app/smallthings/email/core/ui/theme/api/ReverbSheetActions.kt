@@ -22,7 +22,7 @@ fun reverbActionSheet(
     title: String,
     onDismiss: () -> Unit,
     closeIcon: NativeActionSheetIcon?,
-): NativeActionSheet = NativeActionSheet(anchor, style, title, onDismiss, closeIcon).apply {
+): NativeActionSheet = NativeActionSheet.create(anchor, style, title, onDismiss, closeIcon).apply {
     setAnimateCloseButton(true)
 }
 

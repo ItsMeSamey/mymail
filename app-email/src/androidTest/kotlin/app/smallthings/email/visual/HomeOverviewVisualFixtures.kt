@@ -39,7 +39,7 @@ import kotlin.uuid.Uuid
  * Seed/close run on the instrumentation thread; close the ActivityScenario before this session.
  */
 internal object HomeOverviewVisualFixtures {
-    const val expectedPackage = "app.smallthings.email.visual"
+    val expectedPackage = VisualFixtureAdapter.expectedPackage
     val expectedTextFragments = setOf(
         "Localpart of email address exceeds 64 characters",
         "Inline image attachment",

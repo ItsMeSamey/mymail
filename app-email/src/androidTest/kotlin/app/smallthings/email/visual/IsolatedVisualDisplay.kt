@@ -31,7 +31,7 @@ import org.json.JSONObject
 
 /** Instrumentation-only private surface. No physical input, system settings, or default-display fallback. */
 internal object IsolatedVisualDisplay {
-    private const val EXPECTED_PACKAGE = "app.smallthings.email.visual"
+    private val EXPECTED_PACKAGE = VisualFixtureAdapter.expectedPackage
     private const val PERMISSION = "android.permission.ADD_TRUSTED_DISPLAY"
     private const val NONCE_EXTRA = "email.visual.ownedDisplayNonce"
     // API36 system/test flag values, verified against android16-release DisplayManager/Display

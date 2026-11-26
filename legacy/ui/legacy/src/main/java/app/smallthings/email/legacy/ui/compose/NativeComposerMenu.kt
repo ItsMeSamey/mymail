@@ -17,7 +17,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import smallthingz.ui.components.NativeMenuAction
-import smallthingz.ui.components.NativeMenuColors
 import smallthingz.ui.components.NativeMenuIcons
 import smallthingz.ui.components.NativePopupMenu
 import smallthingz.ui.platform.AndroidUiFrameClock
@@ -74,12 +73,9 @@ class NativeComposerMenu @JvmOverloads constructor(
             return
         }
         val ui = anchor.context.reverbUiEnvironment()
-        val colors = NativeMenuColors(
-            ui.colors.raised, ui.colors.surfaceContainerHigh, ui.colors.ink, ui.colors.muted, ui.colors.primary,
-        )
         val window = NativePopupMenu(
-            anchor, ui.textDensity, ui.appearance.typography.buttonLabelStyle, ui.fontResolver,
-            colors, NativeVerticalScrollState(), AndroidUiFrameClock(Choreographer.getInstance()), scope,
+            anchor, ui.textDensity, ui.appearance.typography, ui.fontResolver,
+            ui.colors, NativeVerticalScrollState(), AndroidUiFrameClock(Choreographer.getInstance()), scope,
             object : NativeMenuIcons<Drawable?> {
                 override val check: Drawable? = null
                 override fun create(context: Context, icon: Drawable?, color: Int): View =
@@ -128,19 +124,15 @@ class NativeComposerMenu @JvmOverloads constructor(
             close()
             return
         }
-        val colors = anchor.context.reverbUiEnvironment().colors
+        current.bindTheme(anchor.context.reverbUiEnvironment().colors)
         current.bindActions(
             items.map { item ->
-                val ink = if (item.isEnabled) colors.ink else colors.muted
                 NativeMenuAction(
                     label = item.title?.toString().orEmpty(),
                     icon = item.icon,
-                    textColor = ink,
-                    iconColor = ink,
                     enabled = item.isEnabled,
                 ) { admit(item) }
             },
-            NativeMenuColors(colors.raised, colors.surfaceContainerHigh, colors.ink, colors.muted, colors.primary),
         )
     }
 

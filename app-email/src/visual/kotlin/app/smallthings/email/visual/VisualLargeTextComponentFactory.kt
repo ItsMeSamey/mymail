@@ -37,7 +37,9 @@ class VisualLargeTextComponentFactory : CoreComponentFactory() {
         const val REGULAR_TEXT_CONTROL = "font-scale-1-control"
 
         private const val COMPOSER = "app.smallthings.email.legacy.activity.MessageCompose"
-        private const val PACKAGE = "app.smallthings.email.visual"
+        private val PACKAGE = app.smallthings.email.android.BuildConfig.APPLICATION_ID.also {
+            require(it.matches(Regex("""app\.smallthings\.email\.visual(?:\.[a-z][a-z0-9]{0,23})?""")))
+        }
         private const val REQUIRED_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
         private val NONCE = Regex("[0-9a-f]{16}")
         private val ACTIVITIES = setOf(

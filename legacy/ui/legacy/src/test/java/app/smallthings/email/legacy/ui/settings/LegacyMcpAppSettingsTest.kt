@@ -104,7 +104,12 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
-    fun `fixed mark on open returns effective value`() {
-        assertEquals("true", settings.write(id, "mark_message_as_read_on_view", "false") { it() })
+    fun `fixed mark on open rejects false before commit and accepts its effective value`() {
+        val key = "mark_message_as_read_on_view"
+        val result = runCatching { settings.write(id, key, "false") { error("Unexpected commit") } }
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+        assertEquals("true", settings.read(id, key))
+        assertEquals("true", settings.write(id, key, "true") { it() })
+        verifyNoInteractions(executor)
     }
 }
