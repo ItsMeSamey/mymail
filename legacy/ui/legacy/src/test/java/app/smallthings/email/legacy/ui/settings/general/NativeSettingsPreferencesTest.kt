@@ -525,21 +525,35 @@ class NativeSettingsPreferencesTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun wideningAnOpenAvatarPreferenceRestoresTheWideSelectorWithoutEditing() {
-        val menu = openNarrowAvatarMenu { assertTrue(it.requestFocusFromTouch()) }
-        val row = menu.holder.itemView
-        // Let the attached window traverse both the resized preference and its live sibling overlay.
-        resizePreferenceRow(row, 360)
-        val choices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
-        awaitDropdown { choices.isShown && choices.width > 0 && !checkNotNull(dropdownOwner).isExpanded }
-        assertTrue(choices.hasFocus())
-        assertFalse(menu.iconOption.isAttachedToWindow)
-        menu.iconOption.performClick()
-        assertTrue(menu.edits.isEmpty())
-        assertEquals(AvatarEditorTarget.MONOGRAM.name, choices.selectedId)
-        val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
-        val icon = descendants(choices).filterIsInstance<android.widget.TextView>().single { it.text == iconLabel }
-        assertTrue(icon.performClick())
-        assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
+        val wasPaused = ShadowChoreographer.isPaused()
+        val oldDelay = ShadowChoreographer.getFrameDelay()
+        try {
+            // Advance host frames at the same interval used by awaitDropdown().
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            val menu = openNarrowAvatarMenu { assertTrue(it.requestFocusFromTouch()) }
+            val row = menu.holder.itemView
+            // Let the attached window traverse both the resized preference and its live sibling overlay.
+            resizePreferenceRow(row, 360)
+            val choices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
+            awaitDropdown { choices.isShown && choices.width > 0 && !checkNotNull(dropdownOwner).isExpanded }
+            assertTrue(choices.hasFocus())
+            assertFalse(menu.iconOption.isAttachedToWindow)
+            menu.iconOption.performClick()
+            assertTrue(menu.edits.isEmpty())
+            assertEquals(AvatarEditorTarget.MONOGRAM.name, choices.selectedId)
+            val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
+            val icon = descendants(choices).filterIsInstance<android.widget.TextView>().single { it.text == iconLabel }
+            assertTrue(icon.performClick())
+            assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
+        } finally {
+            try {
+                controller.get().setContentView(FrameLayout(context()))
+            } finally {
+                ShadowChoreographer.setFrameDelay(oldDelay)
+                ShadowChoreographer.setPaused(wasPaused)
+            }
+        }
     }
 
     @Test
