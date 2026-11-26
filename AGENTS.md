@@ -101,6 +101,10 @@ User instructions take precedence over inherited upstream conventions.
   compilation or build storage. Keep each running build on its exact checked-out
   revision. Reuse the installed toolchain and one dependency cache; preserve source,
   evidence and live jobs when removing obsolete build outputs.
+  Check cgroup CPU/memory limits and available disk before each build lane. The
+  current cloud instance has 2 CPUs and 8 GiB RAM; override the repository's 10 GiB
+  JVM defaults. The qualified local builds used a 3 GiB Gradle heap, a 2 GiB Kotlin
+  heap and at most two workers, with APK packaging serialized to one worker.
   Run Android tests only through a currently authorized physical-device connection,
   respecting the user's stop on DC/RD access and the device's active owner.
   Transfer the final APK from the cloud environment to CM for signing and installation.

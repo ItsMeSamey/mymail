@@ -1,5 +1,36 @@
 # Current fork status
 
+## Published Candidate 147 and local follow-ups
+
+Email remains **0.1.0**, code **4**. Published application producer
+`cc82def0a3beb7c9ae41e15d1b4c74bcf6519841` uses shared UI
+`eeaec693da26d192d577942fd4df0da8bb497e03`. Development and all compilation
+now run in `/workspace`; DC/RD work is stopped at the user's request.
+
+The shared update fixes the parent-drawn rounded avatar. The earlier
+library increment passed two selected host cases. Three archive recovery
+regressions failed on the baseline and passed after correction. The final
+source passed all 13 selected archive, reader, generation and draft cases.
+Optional reader cache-file stat and open no longer delay delivery of the
+loaded message. This is a tested ordering guarantee, not a device timing result.
+
+The optimized production APK and separate unminified visual pair built and
+passed their recorded static checks. CM signed production with the existing
+certificate and preserved all 762 payload entries. C51 remains the installed
+personal app: the new signed APK awaits confirmation that CM is free for the
+final update and UI check. No new on-device execution has occurred.
+
+The visual pair's fresh local QA certificate differs from C145's, so it cannot
+replace that QA installation in place. Corrected hardware avatar rendering,
+2× text and live-keyboard behavior, spoken accessibility and ordinary 1×
+opening times remain unverified. Live-provider validation still needs a
+compatible grant and any required private destination sign-in/consent.
+[Full C147 record](latest-increment.md#candidate-147-and-local-follow-ups)
+
+The earlier checkpoints below preserve their original evidence. Their pending
+statuses are superseded by the current record, including C145's observed
+hardware avatar failure.
+
 ## Published Candidate 145
 
 Email remains version **0.1.0**, code **4**. Email main contains C145
