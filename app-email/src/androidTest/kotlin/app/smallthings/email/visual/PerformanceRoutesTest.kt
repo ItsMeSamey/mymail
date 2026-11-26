@@ -53,6 +53,11 @@ class PerformanceRoutesTest {
         check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle")))
         val readerSampling = args.getString("visualReaderSampling")
         check(readerSampling == null || (readerSampling == "art-method" && mail == PerfMail.PLAIN && readerTiming == "fast-open"))
+        if (mail?.measuresAction == true) {
+            check(readerTiming == "fast-open" && readerSampling == null)
+            check(context.checkSelfPermission(android.Manifest.permission.INTERNET) ==
+                android.content.pm.PackageManager.PERMISSION_DENIED)
+        }
         VisualFixtureAdapter.assertIsolatedPackage(context)
         instrumentation.runOnMainSync {
             val monitor = ActivityLifecycleMonitorRegistry.getInstance()

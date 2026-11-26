@@ -4,12 +4,18 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewTreeObserver
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.ShowPictures
+import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.legacy.activity.MessageHomeActivity
@@ -26,23 +32,33 @@ import java.util.concurrent.TimeUnit
 
 private const val MANY_MAILBOX_NEIGHBORS = 512
 
-/** The workload is saved as a complete MIME message in the owned account's real local store. */
+/** The workload is seeded with a locally readable MIME body in the owned account's real local store. */
 internal enum class PerfMail(val subject: String, val text: String, val uid: String) {
     PLAIN("Localpart of email address exceeds 64 characters", "You should still be able to read this message.", "07-localpart-exceeds-length-limit"),
     HTML("Small offline HTML", "V6 small HTML marker", "08-small-html"),
     CID("Inline image attachment", "Inline image using a cid: URI to reference an attached image:", "06-inline-image-attachment"),
     LARGE("Long offline HTML", "V6 long HTML marker", "09-large-html"),
+    PARTIAL("Owned partial reader action", "Locally stored partial body marker", "qa-partial-action"),
+    BLOCKEDIMAGE("Owned blocked image action", "Blocked external image body marker", "qa-image-action"),
     MANY("Many-row reader target", "Many-row small body marker", "qa-pager-target");
 
+    val measuresAction: Boolean get() = this == PARTIAL || this == BLOCKEDIMAGE
+
     fun seed(session: HomeOverviewVisualFixtures.Session) {
-        if (this != HTML && this != LARGE && this != MANY) return
+        if (this == PLAIN || this == CID) return
         session.assertOwnedAccountsOnly()
+        val additionalParagraphs = when {
+            measuresAction -> 0
+            this == LARGE -> 1200
+            else -> 2
+        }
         val html = buildString {
             append("<html><body><p>").append(text).append("</p>")
-            repeat(if (this@PerfMail == LARGE) 1200 else 2) { index ->
+            repeat(additionalParagraphs) { index ->
                 append("<p><strong>Section ").append(index).append("</strong> ")
                 append("A cached synthetic paragraph with a complete sentence and an <em>emphasized passage</em>.</p>")
             }
+            if (this@PerfMail == BLOCKEDIMAGE) append("<img src=\"https://reader-action.invalid/sentinel.png\" alt=\"\">")
             append("</body></html>")
         }
         val mime = listOf("From: fixture@example.invalid", "To: preview@example.invalid", "Subject: " + subject,
@@ -52,11 +68,17 @@ internal enum class PerfMail(val subject: String, val text: String, val uid: Str
         if (this == MANY) seedMailboxNeighbors(folder)
         check(uid !in folder.getMessageServerIds())
         val message = mime.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { this.uid = this@PerfMail.uid }
-        runBlocking { folder.saveMessage(message, MessageDownloadState.FULL) }
+        val state = if (this == PARTIAL) MessageDownloadState.PARTIAL else MessageDownloadState.FULL
+        if (measuresAction) {
+            val account = GlobalContext.get().get<LegacyAccountManager>().findById(session.accountId)
+            check(account?.showPictures == ShowPictures.NEVER)
+        }
+        runBlocking { folder.saveMessage(message, state) }
         check(uid in folder.getMessageServerIds())
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
             putString("emailPerfSeed", JSONObject().put("case", name).put("mimeBytes", mime.encodeToByteArray().size)
-                .put("paragraphs", if (this@PerfMail == LARGE) 1201 else 3)
+                .put("paragraphs", 1 + additionalParagraphs)
+                .apply { if (measuresAction) put("storedState", state.name).put("imagePolicy", "NEVER") }
                 .put("storedInboxMessages", folder.getMessageServerIds().size).toString())
         })
     }
@@ -86,6 +108,26 @@ internal object PerformanceReaderFixture {
 
     private fun settled(view: View) = visible(view) && generateSequence(view) { it.parent as? View }.all {
         it.alpha > .99f && kotlin.math.abs(it.translationX) < 1f && kotlin.math.abs(it.translationY) < 1f && it.animation?.hasEnded() != false
+    }
+
+    /** Inspect the original control without focusing or activating it. The eager baseline can have a hidden sibling. */
+    private fun readyAction(page: ViewGroup, mail: PerfMail): NativeXmlButton? {
+        val partial = mail == PerfMail.PARTIAL
+        val other = page.findViewById<View>(if (partial) R.id.show_pictures else R.id.download_remainder)
+        if (other != null && visible(other)) return null
+        val button = page.findViewById<NativeXmlButton>(if (partial) R.id.download_remainder else R.id.show_pictures)
+            ?: return null
+        if (!visible(button) || !button.isEnabled || !button.hasOnClickListeners()) return null
+        val label = if (partial) R.string.message_view_download_remainder else R.string.message_view_show_remote_images_action
+        if (button.text.toString() != page.resources.getString(label)) return null
+        val node = button.createAccessibilityNodeInfo()
+        return try {
+            button.takeIf { node.isEnabled && node.isVisibleToUser && node.isFocusable && node.isClickable &&
+                node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK } }
+        } finally {
+            @Suppress("DEPRECATION")
+            node.recycle()
+        }
     }
 
     private fun row(home: MessageHomeActivity, mail: PerfMail): View? {
@@ -123,6 +165,10 @@ internal object PerformanceReaderFixture {
             var observing = true
             var findOwner: WebView? = null
             var verifiedDocument: Any? = null
+            val actionObserved = if (mail.measuresAction) CountDownLatch(1) else null
+            var actionReady = 0L
+            var firstAction: NativeXmlButton? = null
+            var actionPreDraw: ViewTreeObserver.OnPreDrawListener? = null
             var measurementFailure: Throwable? = null
             fun matchingPage(): ViewGroup? {
                 val container = home.findViewById<ViewGroup>(R.id.message_view_container)
@@ -140,6 +186,19 @@ internal object PerformanceReaderFixture {
                     start = System.nanoTime()
                     timing?.begin(decor) {
                         matchingPage()?.findViewById<WebView>(R.id.message_content)?.takeIf(::visible)
+                    }
+                    if (actionObserved != null) {
+                        actionPreDraw = ViewTreeObserver.OnPreDrawListener {
+                            if (firstAction == null && decor.hasWindowFocus()) {
+                                val action = matchingPage()?.let { readyAction(it, mail) }
+                                if (action != null) {
+                                    firstAction = action
+                                    actionReady = System.nanoTime()
+                                    actionObserved.countDown()
+                                }
+                            }
+                            true
+                        }.also { decor.viewTreeObserver.addOnPreDrawListener(it) }
                     }
                     fun documentMatches(web: WebView, document: Any?) =
                         timing == null || (document != null && timing.submittedDocument(web) === document)
@@ -214,6 +273,18 @@ internal object PerformanceReaderFixture {
                     decor.postOnAnimation { observe() }
                 }
                 check(done.await(16, TimeUnit.SECONDS)) { "Synthetic body did not match and reach a drawable frame: " + mail.name }
+                if (actionObserved != null) {
+                    // Preserve the existing body endpoint even if the action becomes ready later.
+                    check(actionObserved.await(3, TimeUnit.SECONDS)) { "Conditional reader action did not become ready" }
+                    capture.onMain {
+                        val page = checkNotNull(matchingPage())
+                        val web = checkNotNull(verifiedWeb?.get())
+                        check(page.findViewById<WebView>(R.id.message_content) === web)
+                        check(verifiedDocument != null && checkNotNull(timing).submittedDocument(web) === verifiedDocument)
+                        check(actionReady >= start && checkNotNull(firstAction) === readyAction(page, mail))
+                        check(web.settings.blockNetworkLoads)
+                    }
+                }
                 artSamples?.finish(start, end, verified)
             } catch (failure: Throwable) {
                 measurementFailure = failure
@@ -223,6 +294,7 @@ internal object PerformanceReaderFixture {
                     if (timing != null || measurementFailure != null) {
                         capture.onMain {
                             observing = false
+                            actionPreDraw?.let { if (decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnPreDrawListener(it) }
                             try {
                                 findOwner?.setFindListener(null)
                             } finally {
@@ -246,8 +318,15 @@ internal object PerformanceReaderFixture {
                     .apply { if (artSamples != null) put("timingCohort", "art-method-diagnostic").put("baselineComparable", false) }.toString())
             })
             frames.report("reader-" + mail.name.lowercase(), pass + 1, start, verified, end,
-                mapOf("clickHandlerReturnMs" to clickReturned, "headerMs" to firstHeader, "webAttachedUnderMatchingHeaderMs" to attachedWeb,
-                    "exactBodyFoundMs" to found, "verifiedDrawableBodyMs" to verified, "settledBodyMs" to end))
+                buildMap {
+                    put("clickHandlerReturnMs", clickReturned)
+                    put("headerMs", firstHeader)
+                    put("webAttachedUnderMatchingHeaderMs", attachedWeb)
+                    put("exactBodyFoundMs", found)
+                    put("verifiedDrawableBodyMs", verified)
+                    put("settledBodyMs", end)
+                    if (actionObserved != null) put("firstActionReadyPreDrawMs", actionReady)
+                })
             val back = capture.onMain {
                 IsolatedVisualDisplay.beforeLocalInput(home, decor)
                 System.nanoTime().also { home.onBackPressedDispatcher.onBackPressed() }
@@ -264,6 +343,10 @@ internal object PerformanceReaderFixture {
         val dbStart = System.nanoTime()
         val message = MessagingController.getInstance().loadMessage(session.accountId, session.inboxFolderId, mail.uid)
         check(message.subject == mail.subject)
+        if (mail.measuresAction) {
+            check(message.isSet(Flag.X_DOWNLOADED_PARTIAL) == (mail == PerfMail.PARTIAL))
+            check(message.isSet(Flag.X_DOWNLOADED_FULL) == (mail == PerfMail.BLOCKEDIMAGE))
+        }
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
             putString("emailPerfLocalRead", JSONObject().put("case", mail.name)
                 .put("fullCachedMessageLoadMs", (System.nanoTime() - dbStart) / 1_000_000.0).put("remoteFetchesRequired", 0)

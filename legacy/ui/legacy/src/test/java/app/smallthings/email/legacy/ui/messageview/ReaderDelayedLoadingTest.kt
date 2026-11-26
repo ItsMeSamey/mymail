@@ -701,7 +701,6 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
             Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
-                if (focusWindow) controller.windowFocusChanged(true)
                 val host = controller.get()
                 val reader = MessageViewFragment.newInstance(reference, false)
                 host.supportFragmentManager.beginTransaction()
@@ -710,6 +709,12 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     .commitNow()
                 val session = Session(host, reader, loader, reference, account, readerModel)
                 try {
+                    if (focusWindow) {
+                        // Session has attached the real reader and advanced the first window traversal.
+                        assertTrue(host.window.decorView.isAttachedToWindow)
+                        controller.windowFocusChanged(true)
+                        assertTrue(session.top.hasWindowFocus())
+                    }
                     session.testBody()
                 } finally {
                     session.close()
