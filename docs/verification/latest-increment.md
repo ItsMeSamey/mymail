@@ -1,10 +1,16 @@
 # Current verification increment
 
-## Installed C162 reader and optimized delivery
+## Installed C162 reader, settings and MCP follow-up
 
-Email producer `fe58144` with shared UI `ddf2ae19` is published, installed on CM and independently read back. It delivers the retained reader and themed surfaces, lazy reader controls and unsigned disclosure, and the dark-paper contrast correction. The nondebuggable optimized artifact passed static checks. The update preserved identity, data containers, permissions and foreground. [Scoped checks, artifact identity and delivery evidence](c162-delivery/README.md)
+Email `5337d0e` with shared UI `342a6913` was published on main, installed on CM and independently read back. It defers split-reader warmup and the attachment summary, and adds revision-bound folder settings and MCP navigation. The preserving update matched the existing certificate, app identity, data containers and permission state. [Exact artifact, scoped checks and delivery evidence](c162-reader-settings-mcp/README.md)
 
-The separate visual QA pair passed scoped light and dark authored contrast. Its fast-open timings measure the debuggable synthetic app. Optimized runtime and whole-app qualification remain open. The retained-reader warmup follow-up and later MCP and folder-settings changes are outside the installed artifact.
+The separate visual QA pair passed plain-reader fast-open, native dropdown Back and dark plain text at 2×. Folder-settings and attachment fixture recoveries, optimized-runtime timing and broader app qualification remain open.
+
+## Previous C162 optimized delivery
+
+Email producer `fe58144` with shared UI `ddf2ae19` was published, installed on CM and independently read back. It delivers the retained reader and themed surfaces, lazy reader controls and unsigned disclosure, and the dark-paper contrast correction. The nondebuggable optimized artifact passed static checks. The update preserved identity, data containers, permissions and foreground. [Scoped checks, artifact identity and delivery evidence](c162-delivery/README.md)
+
+The separate visual QA pair passed scoped light and dark authored contrast. Its fast-open timings measure the debuggable synthetic app. Optimized runtime and whole-app qualification remain open. The retained-reader warmup follow-up and later MCP and folder-settings changes were outside that artifact.
 
 ## Installed C161 Archive save and recovery
 

@@ -1,10 +1,16 @@
 # Current fork status
 
-## Installed C162 reader and optimized delivery
+## Installed C162 reader, settings and MCP follow-up
 
-CM has Email `fe58144` with shared UI `ddf2ae19`, version `0.1.0` and code `4`. The signed package was independently read back after the in-place update. The existing certificate, app ID, initial install timestamp, data-container identities, permission state and foreground matched. Delivery preserves the C161 product defaults and offline access for existing demo accounts. [Build, delivery and scoped verification](c162-delivery/README.md)
+CM has Email `5337d0e` with shared UI `342a6913`, version `0.1.0` and code `4`. Independent readback confirmed the signed APK and preserved package, certificate, app ID, first-install time, data-container identities and permission state. [Build, QA and delivery evidence](c162-reader-settings-mcp/README.md)
 
-`9c0f057` and the later MCP and folder-settings source through `4ef2cca` are outside the installed APK. The separate debuggable QA measurements do not qualify optimized runtime speed. Broader app and provider verification remain open.
+Physical evidence covers three plain-reader fast opens on debuggable QA, native dropdown Back, and a dark 2× plaintext capture. Folder and attachment fixture recoveries, optimized runtime, private-provider behavior and broader qualification remain open. The later reader pane candidate `4183146` is outside this delivery.
+
+## Previous C162 optimized delivery
+
+CM previously ran Email `fe58144` with shared UI `ddf2ae19`, version `0.1.0` and code `4`. The signed package was independently read back after the in-place update. The existing certificate, app ID, initial install timestamp, data-container identities, permission state and foreground matched. Delivery preserves the C161 product defaults and offline access for existing demo accounts. [Build, delivery and scoped verification](c162-delivery/README.md)
+
+`9c0f057` and the later MCP and folder-settings source through `4ef2cca` were outside that APK. The separate debuggable QA measurements do not qualify optimized runtime speed. Broader app and provider verification remain open.
 
 ## Installed C161 Archive save and recovery
 
