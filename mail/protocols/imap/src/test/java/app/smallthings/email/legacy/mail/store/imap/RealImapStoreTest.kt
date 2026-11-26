@@ -18,6 +18,9 @@ import java.io.IOException
 import java.util.ArrayDeque
 import java.util.Deque
 import app.smallthings.email.core.common.exception.MessagingException
+import app.smallthings.email.legacy.logging.Log
+import net.thunderbird.components.core.logging.testing.TestLogger
+import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.kotlin.doReturn
@@ -29,6 +32,11 @@ import org.mockito.kotlin.verify
 
 class RealImapStoreTest {
     private val imapStore = createTestImapStore()
+
+    @Before
+    fun setUpLogger() {
+        Log.logger = TestLogger()
+    }
 
     @Test
     fun `checkSettings() should create ImapConnection and call open()`() {
