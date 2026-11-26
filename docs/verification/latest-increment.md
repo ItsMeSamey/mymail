@@ -6,6 +6,10 @@ Email `5337d0e` with shared UI `342a6913` was published on main, installed on CM
 
 The separate visual QA pair passed plain-reader fast-open, native dropdown Back and dark plain text at 2×. Folder-settings and attachment fixture recoveries, optimized-runtime timing and broader app qualification remain open.
 
+## C162 reader and graphics lifecycle candidate
+
+Email `2047e5f` with shared UI `2157cd7` packages the reader pane and native graphics lifecycle changes. Its exact optimized unsigned APK and separate QA pair passed cloud static audits. Publication and physical QA remain pending after the CM upload returned `permission_denied` and cloud Git authentication was unavailable. The published and independently read-back CM installation remains `5337d0e`. [Candidate artifacts, scoped checks and transfer status](c162-reader-graphics-candidate/README.md)
+
 ## Previous C162 optimized delivery
 
 Email producer `fe58144` with shared UI `ddf2ae19` was published, installed on CM and independently read back. It delivers the retained reader and themed surfaces, lazy reader controls and unsigned disclosure, and the dark-paper contrast correction. The nondebuggable optimized artifact passed static checks. The update preserved identity, data containers, permissions and foreground. [Scoped checks, artifact identity and delivery evidence](c162-delivery/README.md)
