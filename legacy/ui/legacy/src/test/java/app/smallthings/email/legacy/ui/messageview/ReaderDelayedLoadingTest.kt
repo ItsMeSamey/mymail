@@ -3,6 +3,8 @@ package app.smallthings.email.legacy.ui.messageview
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
+import android.view.Choreographer
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
@@ -156,11 +158,20 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val replacement = mock<LocalMessage> {
             on { subject }.thenReturn("Replacement synthetic subject")
         }
+        val indicator = checkNotNull(loadingIndicator())
+        val originalDeadline = checkNotNull(ReflectionHelpers.getField<Long?>(top, "loadingFeedbackDeadline"))
         callbacks.onMessageDataLoadFinished(replacement)
         assertEquals(0, animator.displayedChild)
-        advance(1)
+        assertEquals(originalDeadline, ReflectionHelpers.getField<Long?>(top, "loadingFeedbackDeadline"))
 
-        assertTrue("The replacement header should reuse the elapsed deadline", loadingIndicator()?.isShown == true)
+        // The child switch requests a traversal. The posted reveal runs after the delivered frame.
+        var frameUptime: Long? = null
+        Choreographer.getInstance().postFrameCallback { frameUptime = SystemClock.uptimeMillis() }
+        advance(ShadowChoreographer.getFrameDelay().toMillis())
+        val deliveredFrame = checkNotNull(frameUptime) { "The host did not deliver a frame after the replacement header" }
+        assertTrue("The frame must follow the original deadline by at most 32 ms", deliveredFrame - originalDeadline in 0L..32L)
+        assertSame(indicator, loadingIndicator())
+        assertTrue("The replacement header should restore the indicator after the delivered frame", indicator.isShown)
     }
 
     @Test
