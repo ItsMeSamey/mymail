@@ -12,6 +12,9 @@ import app.smallthings.email.legacy.backend.api.FolderInfo
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncConfig.ExpungePolicy
 import app.smallthings.email.legacy.backend.api.SyncListener
+import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody
+import app.smallthings.email.legacy.mail.internet.MimeBodyPart
+import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.FetchProfile
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message
@@ -329,6 +332,66 @@ class ImapSyncTest {
         val failure = runCatching { command.downloadCompleteMessage(FOLDER_SERVER_ID, "17") }.exceptionOrNull()
         assertThat(failure is app.smallthings.email.core.common.exception.MessagingException).isTrue()
         assertThat(backendFolder.getMessageFlags("17")).containsExactlyInAnyOrder(Flag.FLAGGED, Flag.X_DOWNLOADED_PARTIAL)
+        assertThat(folder.isClosed).isTrue()
+    }
+
+    @Test
+    fun guardedFetchDisposesUnpublishedLeavesAndPreservesTransferredFile() = runTest {
+        val directory = java.nio.file.Files.createTempDirectory("guarded-download").toFile()
+        val previous = BinaryTempFileBody.getTempDirectory()
+        BinaryTempFileBody.setTempDirectory(directory)
+        try {
+            val remote = TestImapStore()
+            lateinit var fetchedFile: java.io.File
+            val folder = object : TestImapFolder(FOLDER_SERVER_ID) {
+                override suspend fun fetch(
+                    messages: List<ImapMessage>, fetchProfile: FetchProfile, listener: FetchListener?, maxDownloadSize: Int,
+                ) {
+                    val message = messages.single()
+                    val body = BinaryTempFileBody("8bit")
+                    body.outputStream.use { it.write(17) }
+                    fetchedFile = body.file
+                    val parts = MimeMultipart("multipart/mixed", "boundary")
+                    parts.addBodyPart(MimeBodyPart.create(body, "application/octet-stream"))
+                    message.body = parts
+                    listener?.onFetchResponse(message, true)
+                }
+            }
+            remote.addFolder(folder)
+            val command = CommandDownloadMessage(backendStorage, remote)
+            command.downloadCompleteMessage(FOLDER_SERVER_ID, "17", 1L) { /* stale local target */ }
+            assertThat(fetchedFile.exists()).isFalse()
+            val failure = runCatching {
+                command.downloadCompleteMessage(FOLDER_SERVER_ID, "17", 1L) { error("synthetic publication failure") }
+            }.exceptionOrNull()
+            assertThat(failure?.message).isEqualTo("synthetic publication failure")
+            assertThat(fetchedFile.exists()).isFalse()
+            val stored = java.io.File(directory, "stored")
+            command.downloadCompleteMessage(FOLDER_SERVER_ID, "17", 1L) {
+                java.nio.file.Files.move(fetchedFile.toPath(), stored.toPath())
+            }
+            assertThat(stored.readBytes().toList()).isEqualTo(listOf(17.toByte()))
+            assertThat(folder.isClosed).isTrue()
+        } finally {
+            BinaryTempFileBody.setTempDirectory(previous)
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun boundDownloadRejectsReusedUidAfterMailboxEpochChanges() = runTest {
+        val remote = TestImapStore()
+        val folder = object : TestImapFolder(FOLDER_SERVER_ID) {
+            override fun getUidValidity(): Long = 2L
+            override suspend fun fetch(
+                messages: List<ImapMessage>, fetchProfile: FetchProfile, listener: FetchListener?, maxDownloadSize: Int,
+            ) = error("A changed mailbox reached FETCH")
+        }
+        remote.addFolder(folder)
+        val failure = runCatching {
+            CommandDownloadMessage(backendStorage, remote).downloadCompleteMessage(FOLDER_SERVER_ID, "17", 1L)
+        }.exceptionOrNull()
+        assertThat(failure is app.smallthings.email.core.common.exception.MessagingException).isTrue()
         assertThat(folder.isClosed).isTrue()
     }
 

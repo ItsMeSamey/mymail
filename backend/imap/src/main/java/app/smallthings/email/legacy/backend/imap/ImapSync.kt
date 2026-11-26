@@ -782,7 +782,7 @@ internal class ImapSync(
     }
 
     companion object {
-        private const val EXTRA_UID_VALIDITY = "imapUidValidity"
+        private const val EXTRA_UID_VALIDITY = app.smallthings.email.legacy.backend.api.IMAP_UID_VALIDITY
         private const val EXTRA_HIGHEST_KNOWN_UID = "imapHighestKnownUid"
     }
 }

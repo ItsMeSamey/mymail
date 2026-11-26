@@ -17,9 +17,12 @@ import app.smallthings.email.feature.search.legacy.SearchConditionTreeNode
  */
 @Suppress("TooManyFunctions")
 interface MessageStore {
-    /**
-     * Save a remote message in this store.
-     */
+    /** Conditional body replacement; unsupported stores decline without writing. */
+    fun replaceDownloadedMessage(
+        folderId: Long, uid: String, messageId: Long, rootId: Long, generation: String, data: SaveMessageData, stillCurrent: () -> Boolean,
+    ): Boolean = false
+
+    /** Save a remote message in this store. */
     fun saveRemoteMessage(folderId: Long, messageServerId: String, messageData: SaveMessageData)
 
     /**

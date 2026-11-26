@@ -162,7 +162,7 @@ internal class MailToolExecutor(
         val fixed = MailResultJson.summary(content.message) + mapOf(
             "cc" to MailResultJson.addresses(content.cc), "bcc" to MailResultJson.addresses(content.bcc),
             "body_format" to content.format.name.lowercase(Locale.ROOT),
-            "download_complete" to content.complete, "version" to content.version,
+            "download_complete" to content.complete, "version" to content.version, "download_version" to content.downloadVersion,
             "body_offset" to content.bodyOffset,
             "attachment_offset" to command.attachmentOffset, "attachment_count" to content.attachments.size,
         )

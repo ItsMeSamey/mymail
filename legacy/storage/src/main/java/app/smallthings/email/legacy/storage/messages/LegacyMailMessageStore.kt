@@ -64,6 +64,10 @@ class LegacyMailMessageStore(
     private val keyValueStoreOperations = KeyValueStoreOperations(database)
     private val databaseOperations = DatabaseOperations(database, storageFilesProvider)
 
+    override fun replaceDownloadedMessage(
+        folderId: Long, uid: String, messageId: Long, rootId: Long, generation: String, data: SaveMessageData, stillCurrent: () -> Boolean,
+    ): Boolean = saveMessageOperations.replaceDownloadedMessage(folderId, uid, messageId, rootId, generation, data, stillCurrent)
+
     override fun saveRemoteMessage(folderId: Long, messageServerId: String, messageData: SaveMessageData) {
         saveMessageOperations.saveRemoteMessage(folderId, messageServerId, messageData)
     }

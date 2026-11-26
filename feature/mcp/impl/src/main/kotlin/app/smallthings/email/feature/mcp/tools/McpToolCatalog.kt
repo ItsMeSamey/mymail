@@ -107,6 +107,8 @@ object McpToolCatalog {
             account, account.keys, Capability.APPLICATION),
         mail("folders.sync", "Request synchronization of one remote folder. Acceptance does not report sync completion.",
             account + mapOf("folder_id" to decimal), account.keys + "folder_id", Capability.APPLICATION),
+        mail("messages.download_complete", "Use download_version from messages.read to request its complete remote message. accepted acknowledges queueing; already_complete needs no fetch.",
+            key + mapOf("download_version" to version), key.keys + "download_version", Capability.APPLICATION),
         mail("messages.search_remote", "Request a remote search in one folder and cache matches, subject to account limits.",
             account + mapOf("folder_id" to decimal, "query" to string(512)), account.keys + setOf("folder_id", "query"),
             Capability.APPLICATION),

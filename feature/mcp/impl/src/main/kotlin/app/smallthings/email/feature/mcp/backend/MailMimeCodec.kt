@@ -274,10 +274,11 @@ class MailMimeCodec(
     }
 
     /** Local cached body only. Never fetches attachments or marks a message as read. */
-    fun readBody(message: Message): Pair<MailBodyFormat, String> {
+    fun readBody(message: Message, cachedPartsOnly: Boolean = false): Pair<MailBodyFormat, String> {
         walk(message)
         val parts = MessageExtractor.getTextParts(message)
-        val ordered = walk(message).filter { it in parts }
+        // Keep cached portions readable when the server has supplied only an envelope or partial body.
+        val ordered = walk(message).filter { it in parts && (!cachedPartsOnly || it.body != null) }
         val plain = ordered.filter { it.isMimeType("text/plain") }
         val chosen = plain.ifEmpty { ordered.filter { it.isMimeType("text/html") } }
         val format = if (plain.isNotEmpty() || chosen.isEmpty()) MailBodyFormat.PLAIN else MailBodyFormat.HTML

@@ -588,6 +588,93 @@ class SaveMessageOperationsTest : RobolectricTest() {
     }
 
     @Test
+    fun `bound publication preserves flag edits made while remote body was in flight`() {
+        val folder = sqliteDatabase.createFolder()
+        val partial = buildMessage { textBody("cached") }.toSaveMessageData(downloadState = MessageDownloadState.PARTIAL)
+        saveMessageOperations.saveRemoteMessage(folder, "17", partial)
+        val original = sqliteDatabase.readMessages().single()
+        sqliteDatabase.execSQL("INSERT INTO compose_draft_revision(draft_id,root,revision) VALUES (?,?,?)",
+            arrayOf(original.id!!, original.messagePartId!!, "before-fetch"))
+        val full = buildMessage { textBody("downloaded") }.apply { uid = "17" }.toSaveMessageData(downloadState = MessageDownloadState.FULL)
+        sqliteDatabase.execSQL("UPDATE messages SET read=1, flagged=1, answered=1, forwarded=1, flags='X_DOWNLOADED_PARTIAL,DRAFT'")
+
+        val saved = saveMessageOperations.replaceDownloadedMessage(folder, "17", original.id!!, original.messagePartId!!, "before-fetch", full) {
+            check(sqliteDatabase.inTransaction())
+            true
+        }
+
+        assertThat(saved).isEqualTo(true)
+        val result = sqliteDatabase.readMessages().single()
+        assertThat(result.id).isEqualTo(original.id)
+        assertThat(listOf(result.read, result.flagged, result.answered, result.forwarded)).isEqualTo(listOf(1, 1, 1, 1))
+        assertThat(result.flags?.split(',')?.toSet()).isEqualTo(setOf("DRAFT", "X_DOWNLOADED_FULL"))
+        assertThat(sqliteDatabase.readMessageParts().single().data?.toString(Charsets.UTF_8)).isEqualTo("downloaded")
+    }
+
+    @Test
+    fun `bound publication cannot replace moved deleted empty remapped or replaced messages`() {
+        val folder = sqliteDatabase.createFolder()
+        val partial = buildMessage { textBody("cached") }.toSaveMessageData(downloadState = MessageDownloadState.PARTIAL)
+        saveMessageOperations.saveRemoteMessage(folder, "17", partial)
+        val original = sqliteDatabase.readMessages().single()
+        sqliteDatabase.execSQL("INSERT INTO compose_draft_revision(draft_id,root,revision) VALUES (?,?,?)",
+            arrayOf(original.id!!, original.messagePartId!!, "before-fetch"))
+        val full = buildMessage { textBody("downloaded") }.apply { uid = "17" }.toSaveMessageData(downloadState = MessageDownloadState.FULL)
+        fun reject(stillCurrent: () -> Boolean) {
+            val before = sqliteDatabase.readMessages()
+            assertFalse(saveMessageOperations.replaceDownloadedMessage(folder, "17", original.id!!, original.messagePartId!!, "before-fetch", full, stillCurrent))
+            assertThat(sqliteDatabase.readMessages()).isEqualTo(before)
+        }
+        // The bound account, folder mapping, epoch or source revision changed after FETCH began.
+        reject { check(sqliteDatabase.inTransaction()); false }
+        fun staleRow() = reject { error("stale row reached further validation") }
+        sqliteDatabase.execSQL("UPDATE messages SET deleted=1")
+        staleRow()
+        sqliteDatabase.execSQL("UPDATE messages SET deleted=0, empty=1")
+        staleRow()
+        sqliteDatabase.execSQL("UPDATE messages SET empty=0, uid='18'")
+        staleRow()
+        sqliteDatabase.execSQL("UPDATE messages SET uid='17', folder_id=?", arrayOf(sqliteDatabase.createFolder()))
+        staleRow()
+        sqliteDatabase.execSQL("UPDATE messages SET folder_id=?", arrayOf(folder))
+        saveMessageOperations.saveRemoteMessage(folder, "17", partial)
+        staleRow()
+        sqliteDatabase.execSQL("DELETE FROM messages")
+        staleRow()
+        saveMessageOperations.saveRemoteMessage(folder, "17", partial)
+        staleRow()
+    }
+
+    @Test
+    fun `identical small MIME and headers cannot reuse a fetch generation even if both SQLite IDs recur`() {
+        val folder = sqliteDatabase.createFolder()
+        val partial = buildMessage { header("Subject", "same"); textBody("same") }
+            .toSaveMessageData(downloadState = MessageDownloadState.PARTIAL)
+        val full = buildMessage { textBody("stale result") }.apply { uid = "17" }.toSaveMessageData(downloadState = MessageDownloadState.FULL)
+        saveMessageOperations.saveRemoteMessage(folder, "17", partial)
+        val original = sqliteDatabase.readMessages().single()
+        val id = original.id!!
+        val root = original.messagePartId!!
+        fun bind() = sqliteDatabase.execSQL("INSERT INTO compose_draft_revision(draft_id,root,revision) VALUES (?,?,?)",
+            arrayOf(id, root, "before-fetch"))
+        fun assertNoPublication() {
+            val current = sqliteDatabase.readMessages().single()
+            assertThat(current.id).isEqualTo(id)
+            assertThat(current.messagePartId).isEqualTo(root)
+            assertFalse(saveMessageOperations.replaceDownloadedMessage(folder, "17", id, root, "before-fetch", full) { true })
+            assertThat(sqliteDatabase.readMessages().single()).isEqualTo(current)
+        }
+        bind()
+        saveMessageOperations.saveRemoteMessage(folder, "17", partial)
+        assertNoPublication()
+        bind()
+        sqliteDatabase.execSQL("DELETE FROM messages")
+        sqliteDatabase.execSQL("DELETE FROM message_parts")
+        saveMessageOperations.saveRemoteMessage(folder, "17", partial)
+        assertNoPublication()
+    }
+
+    @Test
     fun `same UID replacement with unindexable body removes previous plaintext search match`() {
         val folder = sqliteDatabase.createFolder()
         val existing = buildMessage { textBody("syntheticpreviousbody") }

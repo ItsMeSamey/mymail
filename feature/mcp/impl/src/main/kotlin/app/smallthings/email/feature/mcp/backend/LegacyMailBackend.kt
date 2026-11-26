@@ -105,15 +105,18 @@ class LegacyMailBackend(
             val metadata = resolved.summary
             val message = controller.loadMessage(account.id, key.folderId, resolved.uid)
             if (message.databaseId != key.messageId) fail("message_changed")
-            val (format, body) = codec.readBody(message)
+            val complete = fullyDownloaded(message)
+            val version = revision(key, message)
+            val (format, body) = codec.readBody(message, cachedPartsOnly = !complete)
             val page = MailTextPages.page(body, offset, limit)
             val attachments = codec.attachments(message).toList()
             MailContent(
                 metadata, addresses(message.getRecipients(Message.RecipientType.CC)),
                 addresses(message.getRecipients(Message.RecipientType.BCC)), page.text, format,
-                offset, page.nextOffset, fullyDownloaded(message), revision(key, message),
+                offset, page.nextOffset, complete, version,
                 attachments,
                 if (access.bindReadSnapshot) readRevision(access, account, key, message, metadata, attachments) else null,
+                remoteDownloadTarget(account, key, message, complete, version)?.readVersion,
             )
         }
     }
@@ -227,6 +230,28 @@ class LegacyMailBackend(
         if (mutation is MailMutation.CreateFolder) {
             return@io createFolder(access, prepared, mutation, commitGate)
         }
+        if (mutation is MailMutation.DownloadComplete) {
+            return@io controller.runLocalMessageTransaction(initialAccount.id) {
+                val current = account(access, mutation.accountId)
+                val target = currentDownloadTarget(current, mutation, prepared)
+                commitGate.commit(prepared.fingerprint) {
+                    requireAccountVersion(account(access, mutation.accountId), prepared.accountVersion)
+                    if (target.complete) {
+                        MailMutationReceipt("already_complete", mutation.key, prepared.sourceVersion)
+                    } else {
+                        controller.enqueueBoundMessageDownload(
+                            current.id, mutation.key.folderId, mutation.key.messageId, target.root, requireNotNull(target.generation), target.folder, target.uid, target.epoch,
+                        ) {
+                            localStores.getInstance(current.id).database.execute(false) {
+                                val live = account(access, mutation.accountId)
+                                currentDownloadTarget(live, mutation, prepared) == target
+                            }
+                        }
+                        MailMutationReceipt("accepted", mutation.key)
+                    }
+                }
+            }
+        }
         if (mutation is MailMutation.ControllerRequest) {
             return@io controller.runLocalMessageTransaction(initialAccount.id) {
                 val validated = accountForCommit(access, prepared)
@@ -238,6 +263,7 @@ class LegacyMailBackend(
                             current.remoteSearchNumResults != validated.remoteSearchNumResults)
                     ) fail("configuration_changed")
                     when (mutation) {
+                        is MailMutation.DownloadComplete -> fail("invalid_action")
                         is MailMutation.RefreshFolders -> controller.refreshFolderList(current.id)
                         is MailMutation.SyncFolder -> controller.synchronizeMailbox(current.id, mutation.folderId, true, null)
                         is MailMutation.SearchRemote -> {
@@ -509,6 +535,9 @@ class LegacyMailBackend(
                     (account.folderPathDelimiter.isNotEmpty() && account.folderPathDelimiter in mutation.name)
                 ) fail("invalid_folder_name")
             }
+            is MailMutation.DownloadComplete -> {
+                if (!mutation.downloadVersion.matches(VERSION)) fail("invalid_message_version")
+            }
             is MailMutation.RefreshFolders, is MailMutation.SyncFolder -> Unit
             is MailMutation.SearchRemote -> {
                 singleLine(mutation.query, 512)
@@ -581,8 +610,62 @@ class LegacyMailBackend(
         }
     }
 
+    private data class DownloadTarget(val folder: String, val uid: String, val epoch: Long?, val root: Long, val generation: String?, val complete: Boolean, val readVersion: String)
+
+    private fun DownloadTarget.fingerprint() = digest(folder, uid, epoch?.toString(), root.toString(), generation, complete.toString(), readVersion)
+
+    private fun currentDownloadTarget(
+        account: LegacyAccount, mutation: MailMutation.DownloadComplete, prepared: PreparedMailOperation,
+    ): DownloadTarget {
+        requireAccountVersion(account, prepared.accountVersion)
+        val target = downloadTarget(account, mutation)
+        if (target.fingerprint() != prepared.targetVersion) fail("download_target_changed")
+        return target
+    }
+
+    private fun downloadTarget(account: LegacyAccount, mutation: MailMutation.DownloadComplete, createGeneration: Boolean = false): DownloadTarget {
+        val key = mutation.key
+        val message = loadCurrent(account, key, body = true)
+        val remote = remoteDownloadTarget(account, key, message, fullyDownloaded(message), revision(key, message))
+            ?: fail("download_unavailable")
+        if (remote.readVersion != mutation.downloadVersion) fail("download_target_changed")
+        if (remote.complete) return remote
+        val generation = controller.messageSourceGeneration(account.id, key.folderId, message, createGeneration)
+            ?: fail("download_target_changed")
+        return remote.copy(generation = generation)
+    }
+
+    /** The transport token can be disclosed by a local read without creating a row generation or fetching mail. */
+    private fun remoteDownloadTarget(
+        account: LegacyAccount, key: MailKey, message: LocalMessage, complete: Boolean, version: String,
+    ): DownloadTarget? {
+        if (message.isSet(Flag.DELETED) || !controller.isRemoteDownloadUid(message.uid)) return null
+        val store = stores.getMessageStore(account.id)
+        val folder = store.getFolder(key.folderId) {
+            if (it.isLocalOnly) null else it.serverId?.takeIf(String::isNotBlank)
+        } ?: return null
+        val incoming = account.incomingServerSettings
+        val epoch = when (incoming.type) {
+            Protocols.IMAP -> store.getFolderExtraNumber(key.folderId, app.smallthings.email.legacy.backend.api.IMAP_UID_VALIDITY)
+                ?: if (complete) null else return null
+            Protocols.POP3 -> null
+            else -> return null
+        }
+        val downloadVersion = digest(
+            "download", version, incoming.type, incoming.host, incoming.port.toString(), incoming.username,
+            incoming.extra["pathPrefix"], incoming.extra["autoDetectNamespace"], folder, message.uid,
+            epoch?.toString(), complete.toString(),
+        )
+        return DownloadTarget(folder, message.uid, epoch, message.messagePartId, null, complete, downloadVersion)
+    }
+
     private fun targetVersion(account: LegacyAccount, mutation: MailMutation): String? {
         val ids = when (mutation) {
+            is MailMutation.DownloadComplete -> {
+                return localStores.getInstance(account.id).database.execute(true) {
+                    downloadTarget(account, mutation, createGeneration = true).fingerprint()
+                }
+            }
             is MailMutation.CreateFolder -> return digest(
                 account.folderPathDelimiter, account.incomingServerSettings.extra["autoDetectNamespace"],
                 account.incomingServerSettings.extra["pathPrefix"],
@@ -621,6 +704,7 @@ class LegacyMailBackend(
         is MailMutation.Move -> mutation.key
         is MailMutation.Copy -> mutation.key
         is MailMutation.Spam -> mutation.key
+        is MailMutation.DownloadComplete -> mutation.key
         is MailMutation.CreateFolder, is MailMutation.ControllerRequest -> null
         is MailMutation.Archive -> mutation.key
         is MailMutation.Trash -> mutation.key
@@ -649,6 +733,7 @@ class LegacyMailBackend(
         is MailMutation.Copy -> "copy"
         is MailMutation.Spam -> "spam"
         is MailMutation.CreateFolder -> "create_folder"
+        is MailMutation.DownloadComplete -> "download_complete"
         is MailMutation.RefreshFolders -> "refresh_folders"
         is MailMutation.SyncFolder -> "sync_folder"
         is MailMutation.SearchRemote -> "search_remote"
@@ -673,6 +758,7 @@ class LegacyMailBackend(
             is MailMutation.CreateFromMessage -> digest(*common, mutation.expectedVersion, mutation.mode.name, mutation.body)
             is MailMutation.Copy -> digest(*common, mutation.destinationFolderId.toString())
             is MailMutation.CreateFolder -> digest(mutation.accountId, mutation.name)
+            is MailMutation.DownloadComplete -> digest(*common, mutation.downloadVersion)
             is MailMutation.SyncFolder -> digest(mutation.folderId.toString())
             is MailMutation.SearchRemote -> digest(mutation.folderId.toString(), mutation.query)
             is MailMutation.SaveDraft -> digest(

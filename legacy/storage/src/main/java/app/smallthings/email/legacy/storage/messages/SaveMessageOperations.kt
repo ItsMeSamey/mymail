@@ -46,6 +46,25 @@ internal class SaveMessageOperations(
     private val accountId: AccountId,
     private val localMessageUidPrefixProvider: LocalMessageUidPrefixProvider,
 ) {
+    fun replaceDownloadedMessage(
+        folderId: Long, uid: String, messageId: Long, rootId: Long, generation: String, data: SaveMessageData, stillCurrent: () -> Boolean,
+    ): Boolean = lockableDatabase.execute(true) { db ->
+        require(data.downloadState == MessageDownloadState.FULL && data.message.uid == uid)
+        val args = arrayOf(messageId.toString(), rootId.toString(), folderId.toString(), uid, generation)
+        val flags = db.rawQuery(
+            "SELECT COALESCE(flags, '') FROM messages WHERE id = ? AND message_part_id = ? " +
+                "AND folder_id = ? AND uid = ? AND deleted = 0 AND empty = 0 " +
+                "AND EXISTS (SELECT 1 FROM compose_draft_revision r WHERE r.draft_id = messages.id " +
+                "AND r.root = messages.message_part_id AND r.revision = ?)",
+            args,
+        ).use { if (it.moveToFirst()) it.getString(0) else null } ?: return@execute false
+        if (!stillCurrent()) return@execute false
+        val fullFlags = (flags.split(',').filter { it.isNotEmpty() && it != Flag.X_DOWNLOADED_PARTIAL.name } +
+            Flag.X_DOWNLOADED_FULL.name).distinct().joinToString(",")
+        replaceMessage(db, folderId, uid, messageId, rootId, data, fullFlags)
+        true
+    }
+
     fun saveRemoteMessage(folderId: Long, messageServerId: String, messageData: SaveMessageData) {
         saveMessage(folderId, messageServerId, messageData)
     }
@@ -138,6 +157,7 @@ internal class SaveMessageOperations(
         existingMessageId: Long,
         existingRootMessagePartId: Long?,
         messageData: SaveMessageData,
+        retainedFlags: String? = null,
     ) {
         if (existingRootMessagePartId != null) {
             deleteMessagePartsAndDataFromDisk(database, existingRootMessagePartId)
@@ -151,6 +171,7 @@ internal class SaveMessageOperations(
             rootMessagePartId,
             messageData,
             replaceMessageId = existingMessageId,
+            retainedFlags = retainedFlags,
         )
 
         updateFulltextEntry(database, messageId, messageData.textForSearchIndex, replaceExisting = true)
@@ -382,6 +403,7 @@ internal class SaveMessageOperations(
         rootMessagePartId: Long,
         messageData: SaveMessageData,
         replaceMessageId: Long?,
+        retainedFlags: String? = null,
     ): Long {
         val message = messageData.message
 
@@ -400,11 +422,13 @@ internal class SaveMessageOperations(
             put("date", messageData.date)
             put("internal_date", messageData.internalDate)
             put("subject", messageData.subject)
-            put("flags", message.flags.toDatabaseValue())
-            put("read", message.isSet(Flag.SEEN).toDatabaseValue())
-            put("flagged", message.isSet(Flag.FLAGGED).toDatabaseValue())
-            put("answered", message.isSet(Flag.ANSWERED).toDatabaseValue())
-            put("forwarded", message.isSet(Flag.FORWARDED).toDatabaseValue())
+            put("flags", retainedFlags ?: message.flags.toDatabaseValue())
+            if (retainedFlags == null) {
+                put("read", message.isSet(Flag.SEEN).toDatabaseValue())
+                put("flagged", message.isSet(Flag.FLAGGED).toDatabaseValue())
+                put("answered", message.isSet(Flag.ANSWERED).toDatabaseValue())
+                put("forwarded", message.isSet(Flag.FORWARDED).toDatabaseValue())
+            }
             put("sender_list", Address.pack(message.from))
             put("to_list", Address.pack(message.getRecipients(RecipientType.TO)))
             put("cc_list", Address.pack(message.getRecipients(RecipientType.CC)))

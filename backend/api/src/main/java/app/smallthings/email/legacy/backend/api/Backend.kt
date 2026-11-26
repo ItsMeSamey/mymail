@@ -7,6 +7,9 @@ import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.mail.folder.api.FolderPathDelimiter
 
+/** IMAP mailbox epoch recorded when the folder listing is synchronized. */
+const val IMAP_UID_VALIDITY = "imapUidValidity"
+
 interface Backend {
     val supportsFlags: Boolean
     val supportsExpunge: Boolean
@@ -32,6 +35,14 @@ interface Backend {
 
     @Throws(MessagingException::class)
     suspend fun downloadCompleteMessage(folderServerId: String, messageServerId: String)
+
+    @Throws(MessagingException::class)
+    /** Return fetched content only to the supplied publication owner. Never upsert the local message. */
+    suspend fun fetchBoundCompleteMessage(
+        folderServerId: String, messageServerId: String, imapUidValidity: Long?, publish: (Message) -> Unit,
+    ) {
+        throw UnsupportedOperationException("Bound message download is unavailable")
+    }
 
     @Throws(MessagingException::class)
     fun setFlag(folderServerId: String, messageServerIds: List<String>, flag: Flag, newState: Boolean)
