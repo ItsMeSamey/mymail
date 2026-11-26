@@ -35,22 +35,26 @@ internal class FolderSettingsViewModel(
         accountId: AccountId,
         folderId: Long,
     ): LiveData<FolderSettingsResult> {
-        return liveData(context = viewModelScope.coroutineContext) {
-            clearableFolder = null
-            val folderDetails = folderSettingsWriter.load(accountId, folderId)
-            if (folderDetails == null) {
-                Log.w(TAG, "Folder with ID $folderId not found")
-                emit(FolderNotFound)
-                return@liveData
+        var current: FolderSettingsData? = null
+        return liveData(context = viewModelScope.coroutineContext, timeoutInMs = 0L) {
+            folderSettingsWriter.observe(accountId, folderId) { details ->
+                if (details == null) {
+                    current = null
+                    clearableFolder = null
+                    Log.w(TAG, "Folder with ID $folderId not found")
+                    emit(FolderNotFound)
+                } else {
+                    clearableFolder = if (details.folder.canClearLocalMessages()) accountId to folderId else null
+                    val previous = current
+                    val dataStore = previous?.dataStore ?: FolderSettingsDataStore(folderSettingsWriter, accountId, details)
+                    dataStore.refresh(details)
+                    if (previous?.folder != details.folder) {
+                        val data = FolderSettingsData(details.folder, dataStore)
+                        current = data
+                        emit(data)
+                    }
+                }
             }
-
-            clearableFolder = if (folderDetails.folder.canClearLocalMessages()) accountId to folderId else null
-
-            val folderSettingsData = FolderSettingsData(
-                folder = folderDetails.folder,
-                dataStore = FolderSettingsDataStore(folderSettingsWriter, accountId, folderDetails),
-            )
-            emit(folderSettingsData)
         }
     }
 

@@ -82,11 +82,20 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
             Lifecycle.State.RESUMED,
         )
 
+        var displayedStore: FolderSettingsDataStore? = null
         viewModel.getFolderSettingsLiveData(accountId, folderId)
             .observeNotNull(viewLifecycleOwner) { folderSettingsResult ->
                 when (folderSettingsResult) {
                     is FolderNotFound -> navigateBack()
-                    is FolderSettingsData -> initPreferences(folderSettingsResult)
+                    is FolderSettingsData -> {
+                        if (displayedStore !== folderSettingsResult.dataStore) {
+                            initPreferences(folderSettingsResult)
+                            displayedStore = folderSettingsResult.dataStore
+                        }
+                        setCategoryTitle(folderSettingsResult)
+                        updateMenu()
+                        setPreferenceVisibility(folderSettingsResult)
+                    }
                 }
             }
 
@@ -117,9 +126,6 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
         preferenceManager.preferenceDataStore = folderSettings.dataStore
         setPreferencesFromResource(R.xml.folder_settings_preferences, null)
 
-        setCategoryTitle(folderSettings)
-        updateMenu()
-        setPreferenceVisibility(folderSettings)
         folderSettings.dataStore.updates.observeNotNull(viewLifecycleOwner) {
             val category = requirePreference<PreferenceCategory>(PREFERENCE_TOP_CATEGORY)
             rebindFolderSettingValues(category, folderSettings.dataStore)
@@ -160,11 +166,10 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
     }
 
     private fun setPreferenceVisibility(folderSettings: FolderSettingsData) {
-        if (folderSettings.folder.isLocalOnly) {
-            requirePreference<Preference>(PREFERENCE_SYNC).isVisible = false
-            requirePreference<Preference>(PREFERENCE_PUSH).isVisible = false
-            requirePreference<Preference>(PREFERENCE_NOTIFICATIONS).isVisible = false
-        }
+        val remote = !folderSettings.folder.isLocalOnly
+        requirePreference<Preference>(PREFERENCE_SYNC).isVisible = remote
+        requirePreference<Preference>(PREFERENCE_PUSH).isVisible = remote
+        requirePreference<Preference>(PREFERENCE_NOTIFICATIONS).isVisible = remote
     }
 
     override fun doPositiveClick(dialogId: Int) {

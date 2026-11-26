@@ -9,6 +9,7 @@ val manageFoldersUiModule = module {
     single {
         FolderSettingsWriter(
             repository = get(),
+            stores = get(),
             appScope = get(named("AppCoroutineScope")),
         )
     }
