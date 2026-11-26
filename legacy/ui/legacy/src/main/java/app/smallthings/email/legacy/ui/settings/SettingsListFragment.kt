@@ -4,7 +4,7 @@ import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.feature.mcp.api.R as McpR
 import android.content.Intent
 import android.os.Bundle
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -32,7 +32,6 @@ import com.mikepenz.fastadapter.drag.ItemTouchCallback
 import com.mikepenz.fastadapter.drag.SimpleDragCallback
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import smallthingz.ui.components.NativeUiAppearance
 import app.smallthings.email.compat.feature.settings.importing.R as SettingsImportR
 
 class SettingsListFragment : Fragment(), ItemTouchCallback {
@@ -46,7 +45,8 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        view.background = NativeUiAppearance.Default.backdrops.pageBackground(requireContext().nativeColorScheme())
+        val ui = requireContext().reverbUiEnvironment()
+        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
 
         initializeSettingsList(recyclerView = view.findViewById(R.id.settings_list))
         observeAccounts()

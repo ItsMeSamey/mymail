@@ -17,6 +17,23 @@ import smallthingz.ui.components.NativeColorScheme
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeMessageHtmlThemeTest {
     @Test
+    fun generatedPlainTextGetsReaderGuttersWithoutChangingAuthoredOrPreviewContent() {
+        val colors = NativeColorScheme.fallback(false)
+        val canvas = NativeMessageHtmlTheme.readerCanvas(colors)
+        val generated = NativeMessageHtmlTheme.css(colors, "--quote", reader = true)
+        val pre = """<pre class="plain-text">A &amp; B</pre>"""
+        fun reader(prefix: String, content: String) = MessageHtmlThemeSlot.projectReader(
+            "<html><head>$prefix</head><body>$content</body></html>", canvas,
+        ) { generated }
+        val gutter = ":where(pre) { padding-inline: 16px; }"
+        assertTrue(reader(MessageHtmlThemeSlot.HEAD_PREFIX_HTML, pre).contains(gutter))
+        val authored = reader("", pre)
+        assertFalse(authored.contains(gutter))
+        assertTrue(authored.endsWith("<body>$pre</body></html>"))
+        assertFalse(NativeMessageHtmlTheme.css(colors, "--quote").contains(gutter))
+    }
+
+    @Test
     fun `default roles use supplied current scheme including alpha rather than another palette`() {
         val colors = NativeColorScheme.fallback(false).copy(
             background = 0x11010203,

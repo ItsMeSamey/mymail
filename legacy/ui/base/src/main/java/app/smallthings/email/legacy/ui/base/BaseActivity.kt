@@ -25,6 +25,7 @@ import androidx.lifecycle.asLiveData
 import app.smallthings.email.legacy.controller.push.PushController
 import java.util.Locale
 import kotlin.math.max
+import app.smallthings.email.core.ui.theme.api.emailWindowAppearance
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import org.koin.android.ext.android.inject
@@ -74,16 +75,15 @@ abstract class BaseActivity(
     }
 
     private fun bindNativeWindowAppearance() {
-        val appearance = NativeUiAppearance.Default
         val darkTheme = nativeThemeIsDark()
-        val colors = appearance.resolveColorScheme(this, darkTheme)
+        val colors = NativeUiAppearance.Default.resolveColorScheme(this, darkTheme)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme },
             navigationBarStyle = SystemBarStyle.auto(colors.surface, colors.surface) { darkTheme },
         )
         // Translucent dialog Activities keep their transparent window and owned modal surfaces.
         if (themeType == ThemeType.DEFAULT) {
-            window.setBackgroundDrawable(appearance.backdrops.pageBackground(colors))
+            window.setBackgroundDrawable(colors.emailWindowAppearance(darkTheme).backdrops.pageBackground(colors))
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !darkTheme

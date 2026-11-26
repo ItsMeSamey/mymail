@@ -505,7 +505,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         val messageText = if (!renderPlainFormat) {
             messageViewInfo.text
         } else {
-            displayHtml.wrapMessageContent(messageViewInfo.textPlainFormatted)
+            displayHtml.wrapPlainTextForReader(messageViewInfo.textPlainFormatted)
         }
 
         readerAttachments += messageViewInfo.attachments.orEmpty()

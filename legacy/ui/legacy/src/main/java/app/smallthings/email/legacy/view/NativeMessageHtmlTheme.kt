@@ -16,6 +16,7 @@ internal object NativeMessageHtmlTheme {
           $quoteBorderVariable: ${colors.outlineVariant.cssColor()};
           ${MessageHtmlThemeSlot.STATUS_COLOR_VARIABLE}: ${colors.pageControls.muted.cssColor()};
         }
+        ${if (reader) ":where(pre) { padding-inline: 16px; }" else ""}
         :where(body:not([link]) a:link:not(:active)) { color: ${colors.primary.cssColor()}; }
         :where(body:not([vlink]) a:visited:not(:active)) { color: ${colors.tertiary.cssColor()}; }
         :where(body:not([alink]) a:active) { color: ${colors.primary.cssColor()}; }
