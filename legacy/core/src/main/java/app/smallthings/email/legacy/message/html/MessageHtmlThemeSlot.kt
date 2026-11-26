@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.message.html
 
+import app.smallthings.email.compat.html.cleaner.HtmlProcessor
+
 /**
  * A display-only insertion point created by the app after sanitization.
  *
@@ -61,12 +63,27 @@ object MessageHtmlThemeSlot {
         var rootStart = skipDocumentType(html, skipWhitespace(html, 0))
         if (rootStart < 0) return null
         rootStart = skipWhitespace(html, rootStart)
-        val root = when {
-            html.startsWith("<html>", rootStart) -> "<html>"
-            html.startsWith("<html dir=\"auto\">", rootStart) -> "<html dir=\"auto\">"
+        var head = when {
+            html.startsWith("<html>", rootStart) -> rootStart + "<html>".length
+            html.startsWith("<html dir=\"auto\">", rootStart) -> rootStart + "<html dir=\"auto\">".length
+            html.startsWith("<html class=\"", rootStart) -> {
+                val attribute = rootStart + "<html ".length
+                val first = attribute + "class=\"".length
+                var offset = first
+                while (offset < html.length && offset - attribute < HtmlProcessor.MAX_ROOT_CLASS_ATTRIBUTE_LENGTH &&
+                    html[offset] != '"'
+                ) {
+                    // The sanitizer serializes markup delimiters as entities in attribute values.
+                    if (html[offset] == '<' || html[offset] == '>') return null
+                    offset++
+                }
+                if (offset == first || offset - attribute >= HtmlProcessor.MAX_ROOT_CLASS_ATTRIBUTE_LENGTH ||
+                    !html.startsWith("\">", offset)
+                ) return null
+                offset + 2
+            }
             else -> return null
         }
-        var head = rootStart + root.length
         while (head < html.length && html[head].isWhitespace()) head++
         return if (html.startsWith("<head>", head)) head + "<head>".length else null
     }

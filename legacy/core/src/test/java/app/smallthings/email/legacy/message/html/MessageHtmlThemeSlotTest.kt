@@ -39,6 +39,43 @@ class MessageHtmlThemeSlotTest {
     }
 
     @Test
+    fun `authored root class survives cleaning and both reader image policies`() {
+        val classes = """News daily&amp;digest &quot;edition&quot; &lt;html&gt;"""
+        val style = "<style>.News body { color: navy }</style>"
+        val source = """<!doctype html><html class="$classes" title="discard"><head>$slot$style</head><body>Mail</body></html>"""
+        val html = HtmlProcessor(emptySet(), display).processForDisplay(source)
+        assertFalse(MessageHtmlThemeSlot.isGeneratedReaderDocument(html))
+        for (allowRemote in listOf(false, true)) {
+            val projected = requireNotNull(MessageHtmlThemeSlot.projectReader(html, "canvas", allowRemote) { error("authored") })
+            assertTrue(projected.contains("""<html data-email-reader class="$classes"><head>"""))
+            val policy = """<meta http-equiv="Content-Security-Policy" content="img-src cid: data:">"""
+            assertTrue(projected.contains("<head>" + (if (allowRemote) "" else policy) + "<style>canvas</style>$style"))
+            assertFalse(projected.contains("discard"))
+        }
+    }
+
+    @Test
+    fun `bound applies after escaping and extra root attributes do not form a recognized shell`() {
+        val processor = HtmlProcessor(emptySet(), display)
+        fun clean(value: String) = processor.processForDisplay("""<html class="$value"><head></head><body>Mail</body></html>""")
+        val max = 504 // The serialized class="..." attribute adds eight characters.
+        val atLimit = clean("a".repeat(max))
+        assertTrue(atLimit.startsWith("<html class="))
+        assertTrue(MessageHtmlThemeSlot.projectReader(atLimit, "canvas", false) { "" } != null)
+        for (value in listOf("a".repeat(max + 1), "&amp;".repeat(max / 5 + 1))) {
+            val omitted = clean(value)
+            assertTrue(omitted.startsWith("<html><head>"))
+            assertTrue(MessageHtmlThemeSlot.projectReader(omitted, "canvas", false) { "" } != null)
+        }
+        for (root in listOf("""<html class="a" title="extra">""", """<html class="bad<html">""",
+            """<html class="${"x".repeat(max + 1)}">""")) {
+            val invalid = "$root<head>$slot</head><body>Mail</body></html>"
+            assertEquals(null, MessageHtmlThemeSlot.projectReader(invalid, "canvas", false) { "" })
+            assertFalse(MessageHtmlThemeSlot.isGeneratedReaderDocument(invalid))
+        }
+    }
+
+    @Test
     fun `unrecognized reader shell cannot affirm image policy`() {
         val invalid = "<html><body><head></head><img src=\"https://probe.invalid/image\"></body></html>"
         assertEquals(null, MessageHtmlThemeSlot.projectReader(invalid, "canvas", false) { "" })
