@@ -172,6 +172,44 @@ class NativeMailToolbarTest {
         }
     }
 
+    @Test fun narrowReaderMovesOriginalDeleteToOverflowAndRestoresItOnResize() {
+        val sender = app.smallthings.email.legacy.view.ReaderSenderHeading(activity) {}
+        toolbar.setHeadingView(sender)
+        toolbar.setNavigationIcon(android.R.drawable.ic_menu_revert)
+        val model = toolbar.menu
+        var deletes = 0
+        val item = model.add(Menu.NONE, R.id.delete, Menu.NONE, "Delete").apply {
+            setIcon(android.R.drawable.ic_menu_delete)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            setOnMenuItemClickListener { deletes++; true }
+        }
+        model.add("More").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        toolbar.bindMenu(model)
+        drain()
+        fun resize(dp: Int) {
+            val width = (dp * activity.resources.displayMetrics.density).toInt()
+            toolbar.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST))
+            toolbar.layout(0, 0, width, toolbar.measuredHeight)
+        }
+        fun direct() = descendants(toolbar).filterIsInstance<NativeTopBarAction>().singleOrNull { it.id == R.id.delete && it.isShown }
+        resize(320)
+        val previous = requireNotNull(direct()).accessibilityAction
+        resize(168)
+        assertNull(direct())
+        previous.performClick()
+        assertEquals(0, deletes)
+        assertTrue(toolbar.showOverflowMenu())
+        val menu = ReflectionHelpers.getField<NativeMailMenu>(toolbar, "popup")
+        val root = ReflectionHelpers.getField<View>(menu, "popup")
+        assertTrue(descendants(root).filterIsInstance<ParagraphView>().any { it.getText() == "Delete" })
+        resize(344)
+        assertFalse(toolbar.isOverflowMenuShowing())
+        assertSame(item, model.findItem(R.id.delete))
+        requireNotNull(direct()).accessibilityAction.performClick()
+        assertEquals(1, deletes)
+    }
+
     private fun descendants(view: View): Sequence<View> = sequence {
         yield(view)
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))

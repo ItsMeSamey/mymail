@@ -315,7 +315,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals("Correspondent", heading.contentDescription)
         assertTrue(heading.isClickable && heading.isFocusable && heading.height >= 48)
         assertFalse(participants.isClickable || participants.isFocusable)
-        assertTrue(heading.width > 0 && heading.sender.width > 0)
+        assertTrue("Details touch width at ${width}px: ${heading.width}", heading.width >= 48)
+        assertTrue("Sender needs space for more than an ellipsis", heading.sender.width >= 48)
+        assertEquals("Delete placement at ${width}px", width != 168,
+            toolbar.descendants.any { it.id == R.id.delete && it.isShown })
         assertTrue(subject.width > 0 && star.width >= 48)
         assertTrue("Subject and star overlap in $mode: ${bounds(subject, star)}",
             if (rtl) subject.left >= star.right else subject.right <= star.left)
