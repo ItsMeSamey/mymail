@@ -260,6 +260,28 @@ class DefaultSpecialFolderUpdaterTest {
     }
 
     @Test
+    fun `automatic archive result should keep a different manual choice made during the query`() = runTest {
+        remoteFolderQueryRepository.remoteFolders = listOf(
+            createRemoteFolder(id = 2, type = FolderType.DRAFTS, serverId = "Drafts"),
+            createRemoteFolder(id = 5, type = FolderType.ARCHIVE, serverId = "Archive"),
+            createRemoteFolder(id = 7, type = FolderType.REGULAR, serverId = "MyArchive"),
+        )
+        remoteFolderQueryRepository.onGetAll = {
+            accountManager.updateSync(accountId) { current ->
+                current.copy(archiveFolderId = 7L, archiveFolderSelection = SpecialFolderSelection.MANUAL)
+            }
+        }
+
+        subject.updateSpecialFoldersSync()
+
+        val updated = checkNotNull(accountManager.findById(accountId))
+        assertThat(updated.archiveFolderId).isEqualTo(7L)
+        assertThat(updated.archiveFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+        assertThat(updated.draftsFolderId).isEqualTo(2L)
+        assertThat(updated.draftsFolderSelection).isEqualTo(SpecialFolderSelection.AUTOMATIC)
+    }
+
+    @Test
     fun `updateSpecialFoldersSync should show and sync a new inbox without touching the unified inbox setting`() =
         runTest {
             // Arrange
