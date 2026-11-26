@@ -4,12 +4,14 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.StringRes
 import app.smallthings.email.compat.core.ui.nativeui.common.R
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeButtonPalette
 import smallthingz.ui.components.NativeButtonRecipe
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.controls.ControlPalette
@@ -48,6 +50,7 @@ class NativeXmlButton private constructor(
     ) : this(context, attrs, defStyleAttr, initial, standaloneRecipe(initial))
 
     private var focusOutlinePalette: ControlPalette? = null
+    private var focusedLabelPalette: NativeButtonPalette? = null
     private var ready = false
     private var palette = initial.colors.buttonPalette
     private var value: CharSequence = ""
@@ -68,6 +71,7 @@ class NativeXmlButton private constructor(
         try {
             if (values.getBoolean(R.styleable.core_ui_common_NativeXmlButton_showKeyboardFocusOutline, false)) {
                 focusOutlinePalette = initial.focusOutlinePalette()
+                focusedLabelPalette = initial.focusedLabelPalette()
             }
             id = values.getResourceId(R.styleable.core_ui_common_NativeXmlButton_android_id, View.NO_ID)
             visibility = values.getInt(R.styleable.core_ui_common_NativeXmlButton_android_visibility, 0).let {
@@ -101,6 +105,7 @@ class NativeXmlButton private constructor(
         palette = ui.colors.buttonPalette
         if (focusOutlinePalette != null) {
             focusOutlinePalette = ui.focusOutlinePalette()
+            focusedLabelPalette = ui.focusedLabelPalette()
             bindFocusOutline(width, height)
         }
         bindTypography(ui.textDensity, ui.fontResolver)
@@ -126,8 +131,20 @@ class NativeXmlButton private constructor(
     private fun ReverbUiEnvironment.focusOutlinePalette(): ControlPalette =
         colors.pageControls.copy(accent = colors.buttonPalette.onTonal, selection = Color.TRANSPARENT)
 
+    private fun ReverbUiEnvironment.focusedLabelPalette(): NativeButtonPalette? =
+        if (darkTheme) null else colors.buttonPalette.copy(
+            tonalSurface = colors.inverseSurface,
+            onTonal = colors.inverseOnSurface,
+        )
+
+    override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        if (ready && focusedLabelPalette != null) bindCurrentState()
+    }
+
     private fun bindCurrentState() {
-        bind(value.toString(), isEnabled, palette, onClick = { performClick() })
+        val colors = if (isEnabled && isFocused) focusedLabelPalette ?: palette else palette
+        bind(value.toString(), isEnabled, colors, onClick = { performClick() })
     }
 
     override fun setEnabled(enabled: Boolean) {
