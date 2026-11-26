@@ -3,11 +3,18 @@ package app.smallthings.email.legacy.activity
 import android.database.sqlite.SQLiteFullException
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.loader.app.LoaderManager
 import androidx.loader.app.LoaderManager.LoaderCallbacks
 import androidx.loader.content.Loader
 import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -20,7 +27,11 @@ import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor
 import app.smallthings.email.legacy.ui.message.LocalMessageExtractorLoader
+import app.smallthings.email.legacy.ui.message.LocalMessageLoader
+import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
 import java.io.IOException
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -105,6 +116,208 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
         org.junit.Assert.assertSame(fresh, loader.loadInBackground())
         org.junit.Assert.assertEquals(cache.currentGeneration(), loader.readerGenerationFor(fresh))
         org.junit.Assert.assertEquals(-1L, loader.readerGenerationFor(old))
+    }
+
+    @Test
+    fun completedSelectedReadBindsHeaderAndCreatesDecoderDuringLoaderActivation() {
+        val owner = object : LifecycleOwner, ViewModelStoreOwner {
+            override val lifecycle = LifecycleRegistry(this)
+            override val viewModelStore = ViewModelStore()
+        }
+        owner.lifecycle.currentState = Lifecycle.State.STARTED
+        val lifecycleLoaders = LoaderManager.getInstance(owner)
+        val activeHelper = MessageLoaderHelper(
+            ApplicationProvider.getApplicationContext(), lifecycleLoaders, mock<FragmentManager>(),
+            callbacks, extractor, accounts,
+        )
+        val selected = complete()
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val read = InitialRead(generation) { selected }.apply { run() }
+        doAnswer {
+            assertNull(lifecycleLoaders.getLoader<MessageViewInfo>(2))
+            activeHelper.setIncludePlainText(true)
+            null
+        }.whenever(callbacks).onMessageDataLoadFinished(same(selected))
+
+        try {
+            activeHelper.startSelectedReader(reference, account, read, null)
+
+            val localLoader = lifecycleLoaders.getLoader<LocalMessage>(1) as LocalMessageLoader
+            assertEquals(generation, localLoader.readerGenerationFor(selected))
+            val decoder = lifecycleLoaders.getLoader<MessageViewInfo>(2) as LocalMessageExtractorLoader
+            assertTrue(decoder.isCreatedFor(selected, null, true))
+
+            owner.lifecycle.currentState = Lifecycle.State.CREATED
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+            assertSame(decoder, lifecycleLoaders.getLoader<MessageViewInfo>(2))
+            verify(callbacks).onMessageDataLoadFinished(same(selected))
+            verifyNoInteractions(controller)
+        } finally {
+            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+            owner.viewModelStore.clear()
+        }
+    }
+
+    @Test
+    fun detachingDuringSynchronousHeaderBindingDoesNotStartDecode() {
+        val selected = complete()
+        startLocalLoaderSynchronously()
+        doAnswer {
+            helper.onDestroy()
+            null
+        }.whenever(callbacks).onMessageDataLoadFinished(same(selected))
+
+        helper.startSelectedReader(reference, account, InitialRead { selected }.apply { run() }, null)
+
+        verify(callbacks).onMessageDataLoadFinished(same(selected))
+        assertEquals(0, decoderStarts)
+        verifyNoInteractions(controller)
+    }
+
+    @Test
+    fun completedDeletedReadStillFailsBeforePublishingHeaderOrStartingDecode() {
+        val selected = complete()
+        whenever(selected.isSet(Flag.DELETED)).thenReturn(true)
+        startLocalLoaderSynchronously()
+
+        helper.startSelectedReader(reference, account, InitialRead { selected }.apply { run() }, null)
+
+        verify(callbacks).onMessageDataLoadFailed()
+        verify(callbacks, never()).onMessageDataLoadFinished(any())
+        assertEquals(0, decoderStarts)
+        verifyNoInteractions(controller)
+    }
+
+    @Test
+    fun completedReadIsDeliveredImmediatelyAndInvalidationLoadsFreshStorage() {
+        val selected = complete()
+        val fresh = complete()
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val read = InitialRead(generation) { selected }.apply { run() }
+        val loader = RecordingLocalMessageLoader(read)
+        val delivered = mutableListOf<LocalMessage?>()
+        loader.registerListener(1) { _, result ->
+            delivered += result
+            if (result === selected) assertEquals(generation, loader.readerGenerationFor(selected))
+        }
+
+        loader.startLoading()
+
+        assertEquals(listOf(selected), delivered)
+        assertEquals(0, loader.loadRequests)
+        verifyNoInteractions(controller)
+
+        ReaderHtmlCache.shared.clear()
+        whenever(controller.loadMessage(accountId, reference.folderId, reference.uid)).thenReturn(fresh)
+        loader.onContentChanged()
+        assertEquals(1, loader.loadRequests)
+        loader.deliverResult(loader.loadInBackground())
+
+        assertEquals(listOf(selected, fresh), delivered)
+        assertEquals(-1L, loader.readerGenerationFor(selected))
+        assertEquals(ReaderHtmlCache.shared.currentGeneration(), loader.readerGenerationFor(fresh))
+        verify(controller).loadMessage(accountId, reference.folderId, reference.uid)
+    }
+
+    @Test
+    fun incompleteReadRemainsOnWorkerPath() {
+        val selected = complete()
+        val read = InitialRead { selected }
+        val loader = RecordingLocalMessageLoader(read)
+
+        loader.startLoading()
+        assertFalse(read.isDone)
+        assertEquals(1, loader.loadRequests)
+        assertSame(selected, loader.loadInBackground())
+        verifyNoInteractions(controller)
+    }
+
+    @Test
+    fun restartBeforeQueuedWorkerClaimsCompletedReadDoesNotDeliverTwice() {
+        val selected = complete()
+        val read = InitialRead { selected }
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val loader = LocalMessageLoader(context, controller, accountId, reference, false, read)
+        val delivered = mutableListOf<LocalMessage?>()
+        loader.registerListener(1) { _, result -> delivered += result }
+        // Keep AsyncTaskLoader's real work pending until both starts have run.
+        loader.setUpdateThrottle(SystemClock.uptimeMillis() + 30_000L)
+
+        try {
+            loader.startLoading()
+            assertFalse(read.isDone)
+            loader.stopLoading()
+            read.run()
+            loader.startLoading()
+            assertTrue(delivered.isEmpty())
+
+            val main = shadowOf(Looper.getMainLooper())
+            main.idleFor(Duration.ofSeconds(30))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (delivered.isEmpty() && System.nanoTime() < deadline) {
+                Thread.sleep(1)
+                main.idle()
+            }
+
+            assertEquals(listOf(selected), delivered)
+            verifyNoInteractions(controller)
+        } finally {
+            loader.cancelLoad()
+            loader.stopLoading()
+        }
+    }
+
+    @Test
+    fun dirtyStartRetainsTheWorkerPathForACompletedRead() {
+        val selected = complete()
+        val loader = RecordingLocalMessageLoader(InitialRead { selected }.apply { run() })
+        loader.onContentChanged()
+
+        loader.startLoading()
+
+        assertEquals(1, loader.loadRequests)
+        assertSame(selected, loader.loadInBackground())
+        verifyNoInteractions(controller)
+    }
+
+    @Test
+    fun unsuccessfulReadCompletionsRetainWorkerFailureHandling() {
+        val reads = listOf(
+            InitialRead { error("Cancelled read must never run") }.apply { cancel(false) },
+            InitialRead { null }.apply { run() },
+            InitialRead { throw IOException("Synthetic local read failure") }.apply { run() },
+        )
+
+        for (read in reads) {
+            val loader = RecordingLocalMessageLoader(read)
+
+            loader.startLoading()
+
+            assertEquals(1, loader.loadRequests)
+            assertNull(loader.loadInBackground())
+        }
+        verifyNoInteractions(controller)
+    }
+
+    private fun startLocalLoaderSynchronously() {
+        doAnswer { invocation ->
+            val sourceCallbacks = invocation.getArgument<LoaderCallbacks<LocalMessage?>>(2)
+            sourceCallbacks.onCreateLoader(1, null).apply {
+                registerListener(1) { source, result -> sourceCallbacks.onLoadFinished(source, result) }
+                startLoading()
+            }
+        }.whenever(loaders).restartLoader<LocalMessage?>(eq(1), isNull<Bundle>(), any())
+    }
+
+    private inner class RecordingLocalMessageLoader(read: InitialRead) : LocalMessageLoader(
+        ApplicationProvider.getApplicationContext(), controller, accountId, reference, false, read,
+    ) {
+        var loadRequests = 0
+            private set
+
+        override fun onForceLoad() {
+            loadRequests++
+        }
     }
 
     @Test
