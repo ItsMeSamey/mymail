@@ -1,0 +1,103 @@
+diff --git a/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/messageview/ReaderDelayedLoadingTest.kt b/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/messageview/ReaderDelayedLoadingTest.kt
+index bc3266e..ca36425 100644
+--- a/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/messageview/ReaderDelayedLoadingTest.kt
++++ b/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/messageview/ReaderDelayedLoadingTest.kt
+@@ -8,9 +8,11 @@ import android.os.Looper
+ import android.os.SystemClock
+ import android.view.Choreographer
+ import android.view.LayoutInflater
++import android.view.MenuItem
+ import android.view.View
+ import android.widget.FrameLayout
+ import android.widget.LinearLayout
++import android.widget.PopupMenu
+ import androidx.core.view.descendants
+ import androidx.fragment.app.FragmentActivity
+ import androidx.lifecycle.Lifecycle
+@@ -187,6 +189,32 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
+         verify(webView).displayReaderDocument(argThat { contains(noText) }, isNull(), any())
+     }
+ 
++    @Test
++    fun plainTextExtractionFailureKeepsPreviouslyReadableHtmlAndSelectedMessage() = exercise {
++        top.renderPlainFormat = false
++        startReader()
++        callbacks.onMessageDataLoadFinished(localMessage)
++        val readable = decodedBody()
++        callbacks.onMessageViewInfoLoadFinished(readable)
++        val body = animator.currentView as FrameLayout
++        assertEquals(2, animator.displayedChild)
++        assertSame(content, body.getChildAt(0))
++        verify(webView).displayReaderDocument(eq("<p>Body</p>"), isNull(), any())
++
++        selectReaderMenuItem(R.id.set_format_plain)
++        assertTrue(top.renderPlainFormat)
++        verifyPlainTextRequested()
++        assertSame(content, body.getChildAt(0))
++        callbacks.onMessageViewInfoLoadFailed(MessageViewInfo.createWithErrorState(localMessage, false))
++
++        assertEquals(2, animator.displayedChild)
++        assertSame("The readable HTML view should survive failed plain-text extraction", content, body.getChildAt(0))
++        assertSame(readable, currentDecodedMessage())
++        assertFalse(top.renderPlainFormat)
++        assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
++        verifySingleReaderStart()
++    }
++
+     @Test
+     fun cryptoNumericProgressCanTakeOverAtFiveHundredMilliseconds() = exercise {
+         startReader()
+@@ -409,8 +437,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
+         val localMessage = mock<LocalMessage> {
+             on { subject }.thenReturn("Synthetic reader subject")
+         }
+-        val content = MessageContainerView(host, null)
+         val webView = mock<MessageWebView>()
++        val content = contentWithRenderer(webView)
+         val callbacks = ReflectionHelpers.getField<MessageLoaderHelper.MessageLoaderCallbacks>(reader, "messageLoaderCallbacks")
+         private var selected = true
+ 
+@@ -423,9 +451,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
+             val bodyInflater = mock<LayoutInflater>()
+             whenever(bodyInflater.inflate(eq(R.layout.message_container), same(bodyFrame), eq(false)))
+                 .thenReturn(content)
++                .thenAnswer { contentWithRenderer(mock()) }
+             ReflectionHelpers.setField(top, "layoutInflater", bodyInflater)
+-            ReflectionHelpers.setField(content, "messageContentView", webView)
+-            ReflectionHelpers.setField(content, "attachmentsContainer", LinearLayout(host))
+             host.setContentView(top)
+             advance(16)
+             assertTrue(top.isAttachedToWindow)
+@@ -442,11 +469,32 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
+             verify(loader).startSelectedReader(eq(reference), isNull(), isNull())
+         }
+ 
++        fun verifyPlainTextRequested() {
++            verify(loader).setIncludePlainText(true)
++        }
++
+         fun clickRetry(button: NativeXmlButton) {
+             assertTrue(button.performClick())
+             verify(loader).retryReaderLoad(same(account))
+         }
+ 
++        fun selectReaderMenuItem(id: Int) {
++            val popup = PopupMenu(host, top).apply { inflate(R.menu.message_view_option_menu) }
++            val item = checkNotNull(popup.menu.findItem(id))
++            assertTrue(ReflectionHelpers.callInstanceMethod<Boolean>(
++                reader,
++                "selectMenuItem",
++                ReflectionHelpers.ClassParameter.from(MenuItem::class.java, item),
++            ))
++        }
++
++        fun currentDecodedMessage(): MessageViewInfo? = ReflectionHelpers.getField(reader, "mMessageViewInfo")
++
++        private fun contentWithRenderer(renderer: MessageWebView) = MessageContainerView(host, null).apply {
++            ReflectionHelpers.setField(this, "messageContentView", renderer)
++            ReflectionHelpers.setField(this, "attachmentsContainer", LinearLayout(host))
++        }
++
+         fun decodedBody(incomplete: Boolean = false) = MessageViewInfo(
+             localMessage, incomplete, null, "Synthetic reader subject", false, "<p>Body</p>", null, emptyList(),
+             null, null, null, emptyList(), null,

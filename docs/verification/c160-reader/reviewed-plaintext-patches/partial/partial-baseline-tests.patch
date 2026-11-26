@@ -1,0 +1,109 @@
+diff --git a/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/messageview/ReaderDelayedLoadingTest.kt b/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/messageview/ReaderDelayedLoadingTest.kt
+index c29e374..06e27d0 100644
+--- a/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/messageview/ReaderDelayedLoadingTest.kt
++++ b/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/ui/messageview/ReaderDelayedLoadingTest.kt
+@@ -361,6 +361,93 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
+         assertTrue("The replacement header should restore the indicator after the delivered frame", indicator.isShown)
+     }
+ 
++    @Test
++    fun partialPlainTextFailureKeepsReadableHtmlAndDownloadAvailable() = exercise {
++        val readable = openPartialHtml()
++        val download = top.findViewById<View>(R.id.download_remainder)
++        assertTrue(download.isShown && download.isEnabled)
++
++        failPartialPlainTextExtraction()
++
++        assertSamePartialBody(readable)
++        assertTrue(download.isShown && download.isEnabled)
++        assertNull(top.findViewById<View>(R.id.reader_load_failure_message))
++        assertFalse("The failed conversion should leave HTML selected", top.renderPlainFormat)
++        verifySingleReaderStart()
++    }
++
++    @Test
++    fun partialPlainTextFailureDoesNotFinishPendingRemainderDownload() = exercise {
++        val readable = openPartialHtml()
++        val download = top.findViewById<View>(R.id.download_remainder)
++        downloadRemainder()
++        assertFalse(download.isEnabled)
++
++        failPartialPlainTextExtraction()
++
++        assertSamePartialBody(readable)
++        assertFalse("Only a remainder result may reenable the Download button", download.isEnabled)
++        assertNull(top.findViewById<View>(R.id.reader_load_failure_message))
++        callbacks.onDownloadErrorNetworkError()
++        assertSamePartialBody(readable)
++        assertInlineRemainderError(R.string.status_network_error)
++        assertTrue(download.isShown && download.isEnabled)
++        assertFalse("A failed format conversion should not leave the reader in plain-text mode", top.renderPlainFormat)
++        verifySingleRemainderDownload()
++        verifySingleReaderStart()
++    }
++
++    @Test
++    fun partialPlainTextFailureKeepsExistingInlineRemainderError() = exercise {
++        val readable = openPartialHtml()
++        downloadRemainder()
++        callbacks.onDownloadErrorNetworkError()
++        val existingError = assertInlineRemainderError(R.string.status_network_error)
++
++        failPartialPlainTextExtraction()
++
++        assertSamePartialBody(readable)
++        assertSame(existingError, assertInlineRemainderError(R.string.status_network_error))
++        val download = top.findViewById<View>(R.id.download_remainder)
++        assertTrue(download.isShown && download.isEnabled)
++        assertFalse("The previous network error should not swallow format recovery", top.renderPlainFormat)
++        verifySingleRemainderDownload()
++        verifySingleReaderStart()
++    }
++
++    private fun Session.openPartialHtml(): MessageViewInfo {
++        top.renderPlainFormat = false
++        startReader()
++        callbacks.onMessageDataLoadFinished(localMessage)
++        val readable = decodedBody(incomplete = true)
++        callbacks.onMessageViewInfoLoadFinished(readable)
++        assertSamePartialBody(readable)
++        verify(webView).displayReaderDocument(eq("<p>Body</p>"), isNull(), any())
++        return readable
++    }
++
++    private fun Session.failPartialPlainTextExtraction() {
++        selectReaderMenuItem(R.id.set_format_plain)
++        assertTrue(top.renderPlainFormat)
++        verifyPlainTextRequested()
++        callbacks.onMessageViewInfoLoadFailed(MessageViewInfo.createWithErrorState(localMessage, true))
++    }
++
++    private fun Session.assertSamePartialBody(readable: MessageViewInfo) {
++        assertEquals(2, animator.displayedChild)
++        assertSame("The same previously readable HTML body should remain mounted",
++            content, (animator.currentView as FrameLayout).getChildAt(0))
++        assertSame(readable, currentDecodedMessage())
++    }
++
++    private fun Session.assertInlineRemainderError(reason: Int): NativeXmlTextView {
++        val error = checkNotNull(top.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message))
++        assertEquals(host.getString(reason), error.text.toString())
++        assertTrue(error.isShown)
++        assertEquals(View.GONE, top.findViewById<View>(R.id.reader_load_failure_retry).visibility)
++        return error
++    }
++
+     @Test
+     fun remainderProgressKeepsPreviouslyReadableBodyVisible() = exercise {
+         startReader()
+@@ -571,6 +658,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
+ 
+         fun downloadRemainder() {
+             ReflectionHelpers.callInstanceMethod<Unit>(reader, "onDownloadButtonClicked")
++            verifySingleRemainderDownload()
++        }
++
++        fun verifySingleRemainderDownload() {
+             verify(loader).downloadCompleteMessage()
+         }
+ 
