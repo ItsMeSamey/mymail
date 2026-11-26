@@ -1,5 +1,7 @@
 package app.smallthings.email.feature.mail.message.list.internal.domain.usecase
 
+import android.database.sqlite.SQLiteException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
@@ -7,6 +9,7 @@ import kotlinx.coroutines.withContext
 import app.smallthings.email.backend.api.BackendStorageFactory
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.LegacyAccountNotFoundException
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderType
@@ -27,35 +30,35 @@ internal class SetArchiveFolder(
         accountId: AccountId,
         folder: RemoteFolder,
     ): Outcome<SetAccountFolderOutcome.Success, SetAccountFolderOutcome.Error> {
-        withContext(ioDispatcher) {
-            accountManager.observeById(accountId).firstOrNull()
-        } ?: return Outcome.Failure(SetAccountFolderOutcome.Error.AccountNotFound)
-
-        val backend = backendStorageFactory.createBackendStorage(accountId)
-        val specialFolderUpdater = specialFolderUpdaterFactory.create(accountId)
         return try {
             withContext(ioDispatcher) {
-                backend
-                    .createFolderUpdater()
-                    .use { updater ->
-                        updater.changeFolder(
-                            folderServerId = folder.serverId,
-                            name = folder.name,
-                            type = LegacyFolderType.ARCHIVE,
-                        )
-                        specialFolderUpdater.setSpecialFolder(
-                            type = FolderType.ARCHIVE,
-                            folderId = folder.id,
-                            selection = SpecialFolderSelection.MANUAL,
-                        )
-                        // The special folder updater saves the account; saving the copy read above would undo that
-                        specialFolderUpdater.updateSpecialFolders()
-
-                        Outcome.success(SetAccountFolderOutcome.Success)
-                    }
+                if (accountManager.observeById(accountId).firstOrNull() == null) {
+                    return@withContext Outcome.failure(SetAccountFolderOutcome.Error.AccountNotFound)
+                }
+                val backend = backendStorageFactory.createBackendStorage(accountId)
+                backend.createFolderUpdater().use { updater ->
+                    updater.changeFolder(
+                        folderServerId = folder.serverId,
+                        name = folder.name,
+                        type = LegacyFolderType.ARCHIVE,
+                    )
+                }
+                // The backend refreshes automatic folders on close. Commit the user's manual choice last.
+                specialFolderUpdaterFactory.create(accountId).setSpecialFolderAndAwait(
+                    type = FolderType.ARCHIVE,
+                    folderId = folder.id,
+                    selection = SpecialFolderSelection.MANUAL,
+                )
+                Outcome.success(SetAccountFolderOutcome.Success)
             }
-        } catch (e: MessagingException) {
-            Outcome.Failure(SetAccountFolderOutcome.Error.UnhandledError(throwable = e))
+        } catch (e: Exception) {
+            when (e) {
+                is CancellationException -> throw e
+                is LegacyAccountNotFoundException -> Outcome.failure(SetAccountFolderOutcome.Error.AccountNotFound)
+                is MessagingException, is SQLiteException, is IllegalStateException ->
+                    Outcome.failure(SetAccountFolderOutcome.Error.UnhandledError(throwable = e))
+                else -> throw e
+            }
         }
     }
 }

@@ -10,6 +10,12 @@ import assertk.assertions.prop
 import kotlin.random.Random
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -62,7 +68,7 @@ class SetArchiveFolderTest {
                 ),
             )
         assertThat(fakeBackendStorageFactory.backendFolderUpdater.closeCalls).isEqualTo(1)
-        assertThat(fakeSpecialFolderUpdaterFactory.specialFolderUpdater.setSpecialFolderCalls)
+        assertThat(fakeSpecialFolderUpdaterFactory.specialFolderUpdater.awaitedSpecialFolderCalls)
             .containsExactly(
                 FakeSpecialFolderUpdater.SetSpecialFolderCall(
                     type = FolderType.ARCHIVE,
@@ -70,7 +76,8 @@ class SetArchiveFolderTest {
                     selection = SpecialFolderSelection.MANUAL,
                 ),
             )
-        assertThat(fakeSpecialFolderUpdaterFactory.specialFolderUpdater.updateSpecialFoldersCalls).isEqualTo(1)
+        assertThat(fakeSpecialFolderUpdaterFactory.specialFolderUpdater.setSpecialFolderCalls).isEmpty()
+        assertThat(fakeSpecialFolderUpdaterFactory.specialFolderUpdater.updateSpecialFoldersCalls).isEqualTo(0)
         // Saving the account read before the change would undo the archive folder set by the special folder updater
         assertThat(fakeAccountManager.savedAccounts).isEmpty()
     }
@@ -132,8 +139,62 @@ class SetArchiveFolderTest {
         assertThat(fakeBackendStorageFactory.backendFolderUpdater.closeCalls).isEqualTo(1)
 
         assertThat(fakeSpecialFolderUpdaterFactory.specialFolderUpdater.setSpecialFolderCalls).isEmpty()
+        assertThat(fakeSpecialFolderUpdaterFactory.specialFolderUpdater.awaitedSpecialFolderCalls).isEmpty()
         assertThat(fakeSpecialFolderUpdaterFactory.specialFolderUpdater.updateSpecialFoldersCalls).isEqualTo(0)
         assertThat(fakeAccountManager.savedAccounts).isEmpty()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `save waits for the selected account write after backend close and can retry the same folder`() = runTest {
+        val accountId = AccountIdFactory.create()
+        val accounts = FakeLegacyAccountManager(listOf(FakeLegacyAccount(id = accountId)))
+        val backend = FakeBackendStorageFactory()
+        val updaters = FakeSpecialFolderUpdaterFactory()
+        val updater = updaters.specialFolderUpdater
+        val folder = createRemoteFolder(id = 5L)
+        val subject = SetArchiveFolder(accounts, backend, updaters, StandardTestDispatcher(testScheduler))
+        val release = CompletableDeferred<Unit>()
+        val writeFailure = IllegalStateException("Synthetic account storage failure")
+        updater.awaitSave = {
+            assertThat(backend.backendFolderUpdater.closeCalls).isEqualTo(1)
+            release.await()
+            throw writeFailure
+        }
+        val failedSave = async { subject(accountId, folder) }
+        try {
+            runCurrent()
+            assertThat(updater.awaitedSpecialFolderCalls.size).isEqualTo(1)
+            assertThat(failedSave.isCompleted).isEqualTo(false)
+        } finally {
+            release.complete(Unit)
+        }
+        assertThat(failedSave.await())
+            .isInstanceOf<Outcome.Failure<SetAccountFolderOutcome.Error>>()
+            .prop("error") { it.error }
+            .isEqualTo(SetAccountFolderOutcome.Error.UnhandledError(writeFailure))
+
+        updater.awaitSave = { assertThat(backend.backendFolderUpdater.closeCalls).isEqualTo(2) }
+        assertThat(subject(accountId, folder)).isInstanceOf<Outcome.Success<SetAccountFolderOutcome.Success>>()
+        val expected = FakeBackendFolderUpdater.ChangeFolderCall(folder.serverId, folder.name, LegacyFolderType.ARCHIVE)
+        assertThat(backend.backendFolderUpdater.changeFolderCalls).containsExactly(expected, expected)
+        val selection = FakeSpecialFolderUpdater.SetSpecialFolderCall(
+            FolderType.ARCHIVE, folder.id, SpecialFolderSelection.MANUAL,
+        )
+        assertThat(updater.awaitedSpecialFolderCalls).containsExactly(selection, selection)
+        assertThat(updater.setSpecialFolderCalls).isEmpty()
+    }
+
+    @Test
+    fun `cancellation of the selected account write propagates`() = runTest {
+        val accountId = AccountIdFactory.create()
+        val updaters = FakeSpecialFolderUpdaterFactory()
+        updaters.specialFolderUpdater.awaitSave = { throw CancellationException("Synthetic cancellation") }
+        val subject = createTestSubject(listOf(FakeLegacyAccount(id = accountId)), specialFolderUpdaterFactory = updaters)
+
+        val result = runCatching { subject(accountId, createRemoteFolder(id = 5L)) }
+
+        assertThat(result.exceptionOrNull()).isInstanceOf<CancellationException>()
     }
 
     private fun createTestSubject(
