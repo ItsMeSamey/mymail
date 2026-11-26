@@ -121,6 +121,7 @@ sealed class MailMutation {
     }
     class Spam(val key: MailKey) : MailMutation() { override val accountId = key.accountId }
     sealed class ControllerRequest : MailMutation()
+    class CreateFolder(override val accountId: String, val name: String) : MailMutation()
     class RefreshFolders(override val accountId: String) : ControllerRequest()
     class SyncFolder(override val accountId: String, val folderId: Long) : ControllerRequest()
     class SearchRemote(

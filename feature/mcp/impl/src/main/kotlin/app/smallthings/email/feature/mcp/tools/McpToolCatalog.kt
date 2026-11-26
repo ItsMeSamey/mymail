@@ -101,6 +101,8 @@ object McpToolCatalog {
             setOf("screen"), Capability.APPLICATION),
         mail("accounts.list", "List permitted accounts in stable ID order.", page, emptySet()),
         mail("folders.list", "List folders in stable ID order.", account + page, account.keys),
+        mail("folders.create", "Create one regular IMAP folder. Reports created, already_exists, or rejected. Use folders.refresh to update the local list.",
+            account + mapOf("name" to string(255)), setOf("account_id", "name"), Capability.APPLICATION),
         mail("folders.refresh", "Request an account folder-list refresh in the background.",
             account, account.keys, Capability.APPLICATION),
         mail("folders.sync", "Request synchronization of one remote folder. Acceptance does not report sync completion.",

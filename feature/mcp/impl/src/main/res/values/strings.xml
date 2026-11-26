@@ -41,6 +41,7 @@
     <string name="mcp_disconnected">Disconnected</string>
     <string name="mcp_connect_broker">Connect %1$s?</string>
     <string name="mcp_broker_scope">Allow this app to request email connections.</string>
+    <string name="mcp_create_folder">Create folder</string>
     <string name="mcp_create_draft">Create draft</string>
     <string name="mcp_update_draft">Update draft</string>
     <string name="mcp_move">Move messages</string>

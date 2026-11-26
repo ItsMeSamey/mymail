@@ -13,6 +13,7 @@ import app.smallthings.email.legacy.mail.store.imap.FolderListItem
 import app.smallthings.email.legacy.mail.store.imap.ImapFolder
 import app.smallthings.email.legacy.mail.store.imap.ImapStore
 import kotlinx.coroutines.test.runTest
+import app.smallthings.email.backend.api.folder.RegularFolderCreation
 import app.smallthings.email.backend.api.folder.RemoteFolderCreationOutcome
 import app.smallthings.email.backend.api.folder.RemoteFolderCreationOutcome.Error.FailedToCreateRemoteFolder
 import net.thunderbird.components.core.logging.testing.TestLogger
@@ -21,6 +22,57 @@ import org.junit.Test
 
 class ImapRemoteFolderCreatorTest {
     private val logger = TestLogger()
+
+    @Test
+    fun `guarded creation only hands off a missing mailbox after admission`() = runTest {
+        val events = mutableListOf<String>()
+        var exists = true
+        val folder = object : TestImapFolder("Synthetic") {
+            override fun exists(): Boolean {
+                events.add("exists")
+                return exists
+            }
+            override fun create(folderType: FolderType): Boolean {
+                events.add("create")
+                return true
+            }
+        }
+        val subject = ImapRemoteFolderCreator(logger, FakeImapStore(folder))
+        val id = FolderServerId("Synthetic")
+        assertThat(subject.createRegular(id) { error("existing mailbox reached gate") }).isEqualTo(RegularFolderCreation.ALREADY_EXISTS)
+        exists = false
+        val denied = runCatching { subject.createRegular(id) { error("revoked") } }.exceptionOrNull()
+        assertThat(denied?.message).isEqualTo("revoked")
+        assertThat(subject.createRegular(id) { events.add("admit") }).isEqualTo(RegularFolderCreation.CREATED)
+        assertThat(events).isEqualTo(listOf("exists", "exists", "exists", "admit", "create"))
+    }
+
+    @Test
+    fun `only owned guarded creation closes its store on success and failure`() = runTest {
+        val id = FolderServerId("Synthetic")
+        var preflightFailure = false
+        val folder = object : TestImapFolder(id.serverId) {
+            override fun exists(): Boolean {
+                check(!preflightFailure) { "synthetic preflight failure" }
+                return false
+            }
+            override fun create(folderType: FolderType): Boolean = true
+        }
+        val store = FakeImapStore(folder)
+        val owned = ImapRemoteFolderCreator(logger, store, ownsStoreForRegularCreation = true)
+        assertThat(owned.createRegular(id) {}).isEqualTo(RegularFolderCreation.CREATED)
+        val denial = runCatching { owned.createRegular(id) { error("revoked") } }.exceptionOrNull()
+        assertThat(denial?.message).isEqualTo("revoked")
+        preflightFailure = true
+        val failure = runCatching { owned.createRegular(id) { error("unexpected admission") } }.exceptionOrNull()
+        assertThat(failure?.message).isEqualTo("synthetic preflight failure")
+        assertThat(store.closeCalls).isEqualTo(3)
+
+        preflightFailure = false
+        assertThat(owned.create(id, mustCreate = false, folderType = FolderType.ARCHIVE).isSuccess).isTrue()
+        assertThat(ImapRemoteFolderCreator(logger, store).createRegular(id) {}).isEqualTo(RegularFolderCreation.CREATED)
+        assertThat(store.closeCalls).isEqualTo(3)
+    }
 
     @Test
     fun `when mustCreate true and folder exists, should return Error AlreadyExists`() = runTest {
@@ -135,8 +187,11 @@ private class FakeImapStore(
         throw NotImplementedError("getFolders not implemented")
     }
 
+    var closeCalls = 0
+        private set
+
     override fun closeAllConnections() {
-        throw NotImplementedError("closeAllConnections not implemented")
+        closeCalls++
     }
 
     override fun fetchImapPrefix() {

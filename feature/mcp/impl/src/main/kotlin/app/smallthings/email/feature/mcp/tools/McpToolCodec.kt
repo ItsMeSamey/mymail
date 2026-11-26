@@ -133,6 +133,7 @@ object McpToolCodec {
             "messages.move" -> MailMutation.Move(a.key(), a.decimal("destination_folder_id")!!)
             "messages.copy" -> MailMutation.Copy(a.key(), a.decimal("destination_folder_id")!!)
             "messages.spam" -> MailMutation.Spam(a.key())
+            "folders.create" -> MailMutation.CreateFolder(a.id("account_id"), a.header("name", 255, empty = false))
             "folders.refresh" -> MailMutation.RefreshFolders(a.id("account_id"))
             "folders.sync" -> MailMutation.SyncFolder(a.id("account_id"), a.decimal("folder_id")!!)
             "messages.search_remote" -> MailMutation.SearchRemote(

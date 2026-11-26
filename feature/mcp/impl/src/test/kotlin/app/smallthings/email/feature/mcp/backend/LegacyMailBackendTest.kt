@@ -1,5 +1,8 @@
 package app.smallthings.email.feature.mcp.backend
 
+import app.smallthings.email.backend.api.folder.RegularFolderCreation
+import app.smallthings.email.backend.api.folder.RemoteFolderCreator
+import app.smallthings.email.legacy.mail.folders.FolderServerId
 import android.database.sqlite.SQLiteDatabase
 import app.smallthings.email.compat.legacy.mailstore.FolderDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.FolderMapper
@@ -157,6 +160,40 @@ class LegacyMailBackendTest {
             subject.execute(access, prepared, MailCommitGate { _, _ -> error("gate entered") })
         }
         verify(controller, never()).saveDraft(any(), any(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun regularFolderCreationRevalidatesAccountAndAuthorityAtTransportHandoff(): Unit = runBlocking {
+        val mutation = MailMutation.CreateFolder(id, "Research")
+        var writes = 0
+        var preflight: () -> Unit = {}
+        val creator = object : RemoteFolderCreator by mock<RemoteFolderCreator>() {
+            override suspend fun createRegular(folderServerId: FolderServerId, beforeCreate: () -> Unit): RegularFolderCreation {
+                assertEquals("Research", folderServerId.serverId)
+                preflight()
+                beforeCreate()
+                writes++
+                return RegularFolderCreation.CREATED
+            }
+        }
+        val factory = object : RemoteFolderCreator.Factory {
+            override suspend fun create(accountId: app.smallthings.email.feature.account.AccountId): RemoteFolderCreator = creator
+        }
+        subject = LegacyMailBackend(accountManager, stores, localStores, controller, codec, Dispatchers.Unconfined, factory)
+        val prepared = subject.prepare(access, mutation)
+        assertEquals("created", subject.execute(access, prepared, allow).status)
+        assertEquals(1, writes)
+        failure("revoked") {
+            subject.execute(access, prepared, MailCommitGate { _, _ -> throw MailBackendException("revoked") })
+        }
+        preflight = { account = account.updateFolderDelimiter(".") }
+        failure("folder_changed") {
+            subject.execute(access, prepared, MailCommitGate { _, _ -> error("stale target reached gate") })
+        }
+        assertEquals(1, writes)
+        failure("invalid_folder_name") { subject.prepare(access, MailMutation.CreateFolder(id, "parent.child")) }
+        account = account.copy(incomingServerSettings = account.incomingServerSettings.copy(type = "pop3"))
+        failure("folder_create_not_supported") { subject.prepare(access, mutation) }
     }
 
     @Test

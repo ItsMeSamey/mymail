@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.smallthings.email.backend.api.BackendFactory
+import app.smallthings.email.backend.api.folder.RegularFolderCreation
 import app.smallthings.email.backend.api.folder.RemoteFolderCreationOutcome
 import app.smallthings.email.backend.api.folder.RemoteFolderCreator
 import app.smallthings.email.core.common.exception.MessagingException
@@ -21,46 +22,56 @@ class ImapRemoteFolderCreator(
     private val logger: Logger,
     private val imapStore: ImapStore,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val ownsStoreForRegularCreation: Boolean = false,
 ) : RemoteFolderCreator {
     override suspend fun create(
         folderServerId: FolderServerId,
         mustCreate: Boolean,
         folderType: FolderType,
     ): Outcome<RemoteFolderCreationOutcome.Success, RemoteFolderCreationOutcome.Error> = withContext(ioDispatcher) {
-        val remoteFolder = imapStore.getFolder(name = folderServerId.serverId)
-        val outcome = try {
-            val folderExists = remoteFolder.exists()
-            when {
-                folderExists && mustCreate -> Outcome.failure(
-                    RemoteFolderCreationOutcome.Error.AlreadyExists,
+        try {
+            when (createIfMissing(folderServerId, folderType, beforeCreate = null)) {
+                RegularFolderCreation.CREATED -> Outcome.success(RemoteFolderCreationOutcome.Success.Created)
+                RegularFolderCreation.ALREADY_EXISTS -> if (mustCreate) {
+                    Outcome.failure(RemoteFolderCreationOutcome.Error.AlreadyExists)
+                } else {
+                    Outcome.success(RemoteFolderCreationOutcome.Success.AlreadyExists)
+                }
+                RegularFolderCreation.REJECTED -> Outcome.failure(
+                    RemoteFolderCreationOutcome.Error.FailedToCreateRemoteFolder("Failed to create folder on remote server."),
                 )
-
-                folderExists -> Outcome.success(RemoteFolderCreationOutcome.Success.AlreadyExists)
-
-                !folderExists && remoteFolder.create(folderType = folderType) -> Outcome.success(
-                    RemoteFolderCreationOutcome.Success.Created,
-                )
-
-                else -> Outcome.failure(
-                    RemoteFolderCreationOutcome.Error.FailedToCreateRemoteFolder(
-                        reason = "Failed to create folder on remote server.",
-                    ),
-                )
+                RegularFolderCreation.UNSUPPORTED -> Outcome.failure(RemoteFolderCreationOutcome.Error.NotSupportedOperation)
             }
         } catch (e: MessagingException) {
             logger.error(tag = TAG, throwable = e) {
                 "Failed to create remote folder '${folderServerId.serverId}'"
             }
             Outcome.failure(
-                RemoteFolderCreationOutcome.Error.FailedToCreateRemoteFolder(
-                    reason = e.message ?: "Unhandled exception. Please check the logs.",
-                ),
+                RemoteFolderCreationOutcome.Error.FailedToCreateRemoteFolder(e.message ?: "Unhandled exception. Please check the logs."),
             )
-        } finally {
-            remoteFolder.close()
+        }
+    }
+
+    override suspend fun createRegular(folderServerId: FolderServerId, beforeCreate: () -> Unit): RegularFolderCreation =
+        withContext(ioDispatcher) {
+            try {
+                createIfMissing(folderServerId, FolderType.REGULAR, beforeCreate)
+            } finally {
+                if (ownsStoreForRegularCreation) imapStore.closeAllConnections()
+            }
         }
 
-        outcome
+    private fun createIfMissing(
+        folderServerId: FolderServerId, folderType: FolderType, beforeCreate: (() -> Unit)?,
+    ): RegularFolderCreation {
+        val folder = imapStore.getFolder(name = folderServerId.serverId)
+        return try {
+            if (folder.exists()) return RegularFolderCreation.ALREADY_EXISTS
+            val created = if (beforeCreate == null) folder.create(folderType) else folder.create(folderType, beforeCreate)
+            if (created) RegularFolderCreation.CREATED else RegularFolderCreation.REJECTED
+        } finally {
+            folder.close()
+        }
     }
 }
 
@@ -76,6 +87,7 @@ class DefaultImapRemoteFolderCreatorFactory(
             logger = logger,
             imapStore = backend.imapStore,
             ioDispatcher = Dispatchers.IO,
+            ownsStoreForRegularCreation = true,
         )
     }
 }

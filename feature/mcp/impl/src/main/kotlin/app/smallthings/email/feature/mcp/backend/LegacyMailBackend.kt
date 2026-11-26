@@ -1,5 +1,9 @@
 package app.smallthings.email.feature.mcp.backend
 
+import app.smallthings.email.backend.api.folder.RegularFolderCreation
+import app.smallthings.email.backend.api.folder.RemoteFolderCreator
+import app.smallthings.email.core.common.mail.Protocols
+import app.smallthings.email.legacy.mail.folders.FolderServerId
 import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
@@ -30,6 +34,7 @@ class LegacyMailBackend(
     private val controller: MessagingController,
     private val codec: MailMimeCodec,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val folderCreators: RemoteFolderCreator.Factory? = null,
 ) : MailBackend {
     override suspend fun listAccounts(access: MailAccess): List<MailAccount> = io {
         accountManager.findAll().filter { it.id.toString() in access.accountIds && it.isFinishedSetup }.map { account ->
@@ -219,6 +224,9 @@ class LegacyMailBackend(
     ): MailMutationReceipt = io {
         val mutation = prepared.mutation
         val initialAccount = account(access, mutation.accountId)
+        if (mutation is MailMutation.CreateFolder) {
+            return@io createFolder(access, prepared, mutation, commitGate)
+        }
         if (mutation is MailMutation.ControllerRequest) {
             return@io controller.runLocalMessageTransaction(initialAccount.id) {
                 val validated = accountForCommit(access, prepared)
@@ -322,6 +330,45 @@ class LegacyMailBackend(
             }
         }
         receipt
+    }
+
+    private suspend fun createFolder(
+        access: MailAccess, prepared: PreparedMailOperation, mutation: MailMutation.CreateFolder, commitGate: MailCommitGate,
+    ): MailMutationReceipt {
+        val initialAccount = accountForCommit(access, prepared)
+        val creator = folderCreators?.create(initialAccount.id) ?: fail("folder_create_not_supported")
+        fun validateTarget() {
+            val current = account(access, mutation.accountId)
+            requireAccountVersion(current, prepared.accountVersion)
+            if (targetVersion(current, mutation) != prepared.targetVersion) fail("folder_changed")
+        }
+
+        var admitted = false
+        val outcome = creator.createRegular(FolderServerId(mutation.name)) {
+            // All connection and mailbox lookups precede this callback. The provider
+            // cannot send CREATE until the durable gate returns, and no network work
+            // runs while the policy lock is held.
+            validateTarget()
+            commitGate.commit(prepared.fingerprint) {
+                validateTarget()
+                admitted = true
+                MailMutationReceipt("admitted")
+            }
+        }
+        return when (outcome) {
+            RegularFolderCreation.UNSUPPORTED -> fail("folder_create_not_supported")
+            RegularFolderCreation.ALREADY_EXISTS -> {
+                validateTarget()
+                commitGate.commit(prepared.fingerprint) {
+                    validateTarget()
+                    MailMutationReceipt("already_exists")
+                }
+            }
+            RegularFolderCreation.CREATED, RegularFolderCreation.REJECTED -> {
+                if (!admitted) fail("invalid_preparation")
+                MailMutationReceipt(if (outcome == RegularFolderCreation.CREATED) "created" else "rejected")
+            }
+        }
     }
 
     private data class Resolved(val summary: MailSummary, val uid: String)
@@ -455,6 +502,13 @@ class LegacyMailBackend(
                 ) fail("spam_folder_invalid")
                 if (!controller.isMoveCapable(account.id)) fail("move_not_supported")
             }
+            is MailMutation.CreateFolder -> {
+                if (folderCreators == null || account.incomingServerSettings.type != Protocols.IMAP) fail("folder_create_not_supported")
+                singleLine(mutation.name, 255)
+                if (mutation.name.isBlank() || mutation.name.toByteArray(Charsets.UTF_8).size > 255 ||
+                    (account.folderPathDelimiter.isNotEmpty() && account.folderPathDelimiter in mutation.name)
+                ) fail("invalid_folder_name")
+            }
             is MailMutation.RefreshFolders, is MailMutation.SyncFolder -> Unit
             is MailMutation.SearchRemote -> {
                 singleLine(mutation.query, 512)
@@ -529,6 +583,10 @@ class LegacyMailBackend(
 
     private fun targetVersion(account: LegacyAccount, mutation: MailMutation): String? {
         val ids = when (mutation) {
+            is MailMutation.CreateFolder -> return digest(
+                account.folderPathDelimiter, account.incomingServerSettings.extra["autoDetectNamespace"],
+                account.incomingServerSettings.extra["pathPrefix"],
+            )
             is MailMutation.Copy -> listOf(mutation.key.folderId, mutation.destinationFolderId)
             is MailMutation.Spam -> listOf(mutation.key.folderId, account.spamFolderId ?: fail("spam_unavailable"))
             is MailMutation.SyncFolder -> listOf(mutation.folderId)
@@ -563,7 +621,7 @@ class LegacyMailBackend(
         is MailMutation.Move -> mutation.key
         is MailMutation.Copy -> mutation.key
         is MailMutation.Spam -> mutation.key
-        is MailMutation.ControllerRequest -> null
+        is MailMutation.CreateFolder, is MailMutation.ControllerRequest -> null
         is MailMutation.Archive -> mutation.key
         is MailMutation.Trash -> mutation.key
         is MailMutation.PermanentDelete -> mutation.key
@@ -590,6 +648,7 @@ class LegacyMailBackend(
         is MailMutation.Move -> "move"
         is MailMutation.Copy -> "copy"
         is MailMutation.Spam -> "spam"
+        is MailMutation.CreateFolder -> "create_folder"
         is MailMutation.RefreshFolders -> "refresh_folders"
         is MailMutation.SyncFolder -> "sync_folder"
         is MailMutation.SearchRemote -> "search_remote"
@@ -613,6 +672,7 @@ class LegacyMailBackend(
             is MailMutation.Move -> digest(*common, mutation.destinationFolderId.toString())
             is MailMutation.CreateFromMessage -> digest(*common, mutation.expectedVersion, mutation.mode.name, mutation.body)
             is MailMutation.Copy -> digest(*common, mutation.destinationFolderId.toString())
+            is MailMutation.CreateFolder -> digest(mutation.accountId, mutation.name)
             is MailMutation.SyncFolder -> digest(mutation.folderId.toString())
             is MailMutation.SearchRemote -> digest(mutation.folderId.toString(), mutation.query)
             is MailMutation.SaveDraft -> digest(

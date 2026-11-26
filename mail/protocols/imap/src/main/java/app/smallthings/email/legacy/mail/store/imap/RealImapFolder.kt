@@ -95,10 +95,10 @@ internal class RealImapFolder(
             } else {
                 ""
             }
-            val normalizedServerId = serverId.removePrefix(imapPrefix)
-
-            return "$imapPrefix$normalizedServerId"
+            return prefixedName(imapPrefix)
         }
+
+    private fun prefixedName(prefix: String): String = prefix + serverId.removePrefix(prefix)
 
     @get:Throws(MessagingException::class)
     private val encodedName: String
@@ -247,7 +247,12 @@ internal class RealImapFolder(
     }
 
     @Throws(MessagingException::class)
-    override fun create(folderType: FolderType): Boolean {
+    override fun create(folderType: FolderType): Boolean = createInternal(folderType, beforeCommand = null)
+
+    override fun create(folderType: FolderType, beforeCommand: () -> Unit): Boolean =
+        createInternal(folderType, beforeCommand)
+
+    private fun createInternal(folderType: FolderType, beforeCommand: (() -> Unit)?): Boolean {
         /*
          * This method needs to operate in the unselected mode as well as the selected mode
          * so we must get the connection ourselves if it's not there. We are specifically
@@ -257,10 +262,19 @@ internal class RealImapFolder(
             this.connection ?: connectionManager.getConnection()
         }
 
-        val hasSpecialUseCapability = connection.hasCapability(Capabilities.CREATE_SPECIAL_USE)
-
+        var readyToSend = false
         return try {
-            val escapedFolderName = ImapUtility.encodeString(encodedName)
+            val name = if (beforeCommand == null) {
+                encodedName
+            } else {
+                // An unselected connection may be newly allocated and not authenticated.
+                // Resolve the namespace on the same connection that will send CREATE.
+                connection.open()
+                val prefix = if (INBOX.equals(serverId, ignoreCase = true)) "" else internalImapStore.combinedPrefix.orEmpty()
+                folderNameCodec.encode(prefixedName(prefix))
+            }
+            val escapedFolderName = ImapUtility.encodeString(name)
+            val hasSpecialUseCapability = connection.hasCapability(Capabilities.CREATE_SPECIAL_USE)
 
             // https://www.rfc-editor.org/rfc/rfc6154.html#section-5.3
             val specialUseAttribute = folderType
@@ -275,13 +289,16 @@ internal class RealImapFolder(
 
             // https://datatracker.ietf.org/doc/html/rfc3501#section-6.3.3
             val command = "CREATE $escapedFolderName $specialUseAttribute".trim()
+            beforeCommand?.invoke()
+            readyToSend = true
             val responses = connection.executeSimpleCommand(command)
             responses.any { ImapResponseParser.equalsIgnoreCase(it[0], Responses.OK) }
         } catch (e: NegativeImapResponseException) {
+            if (beforeCommand != null && !readyToSend) throw e
             Log.e(TAG, e, "Unable to create folder for %s", logId)
             false
         } catch (ioe: IOException) {
-            throw ioExceptionHandler(this.connection, ioe)
+            throw ioExceptionHandler(connection, ioe)
         } finally {
             if (this.connection == null) {
                 connectionManager.releaseConnection(connection)
