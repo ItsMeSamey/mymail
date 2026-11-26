@@ -194,6 +194,40 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertNull(loadingIndicator())
     }
 
+    @Test
+    fun pausedAndReselectedReaderResumesSpinnerAtOriginalDeadline() = exercise {
+        startReader()
+        advance(250)
+        pauseReader()
+        advance(350)
+        assertTrue(top.isAttachedToWindow)
+        assertNull(loadingIndicator())
+
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.setLoadingProgress(1, 4)
+        advance(1)
+        assertEquals(0, animator.displayedChild)
+        assertNull(loadingIndicator())
+
+        resumeReader()
+        advance(1)
+        val indicator = checkNotNull(loadingIndicator())
+        assertTrue("Resume should use the already elapsed deadline", indicator.isShown)
+
+        pauseReader()
+        assertFalse(indicator.isShown)
+        callbacks.setLoadingProgress(2, 4)
+        advance(50)
+        assertEquals(0, animator.displayedChild)
+        assertFalse(indicator.isShown)
+
+        reselectReader()
+        advance(1)
+        assertSame(indicator, loadingIndicator())
+        assertTrue("Reselection should show the retained indicator without a new delay", indicator.isShown)
+        verifySingleReaderStart()
+    }
+
     private fun exercise(testBody: Session.() -> Unit) {
         val loader = mock<MessageLoaderHelper>()
         val factory = mock<MessageLoaderHelperFactory>()
@@ -276,6 +310,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         fun startReader() {
             ReflectionHelpers.callInstanceMethod<Unit>(reader, "startReaderLoad")
+            verifySingleReaderStart()
+        }
+
+        fun verifySingleReaderStart() {
             verify(loader).startSelectedReader(eq(reference), isNull(), isNull())
         }
 
@@ -297,6 +335,29 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         fun deselect() {
             selected = false
             reader.setMenuVisibility(false)
+        }
+
+        fun pauseReader() {
+            selected = false
+            reader.onPause()
+        }
+
+        fun resumeReader() = withSelectedParent { reader.onResume() }
+
+        fun reselectReader() = withSelectedParent { reader.setMenuVisibility(true) }
+
+        private fun withSelectedParent(callback: () -> Unit) {
+            // Supply the real pager's selected reference without mounting a second view in the fake host.
+            val parent = MessageViewContainerFragment.newInstance(reference, isShowAccountIndicator = false)
+            ReflectionHelpers.setField(parent, "messageReference", reference)
+            val previousParent = reader.parentFragment
+            selected = true
+            ReflectionHelpers.setField(reader, "mParentFragment", parent)
+            try {
+                callback()
+            } finally {
+                ReflectionHelpers.setField(reader, "mParentFragment", previousParent)
+            }
         }
 
         fun loadingIndicator(): NativeIndeterminateProgressView? =

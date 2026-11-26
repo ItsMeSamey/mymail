@@ -86,6 +86,7 @@ dependencies {
     testImplementation(projects.legacy.storage)
 
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.webkit)
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.robolectric)
 }
