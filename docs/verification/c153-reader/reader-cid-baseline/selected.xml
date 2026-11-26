@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" tests="10" skipped="0" failures="1" errors="0" timestamp="2026-11-26T10:55:09.079Z" hostname="63da7a34de92" time="9.131">
+  <properties/>
+  <testcase name="linkedDataImageKeepsLinkTitleWithoutUsingImagePayloadAsIntermediateTitle" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="7.07"/>
+  <testcase name="bodyDispatchDoesNotIndexCidActionsAndMenuUsesLastAddressableRecord" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.483">
+    <failure message="org.mockito.exceptions.verification.NeverWantedButInvoked: &#10;attachmentViewInfo.isUnavailable();&#10;Never wanted here:&#10;-&gt; at app.smallthings.email.legacy.mailstore.AttachmentViewInfo.isUnavailable(AttachmentViewInfo.kt:32)&#10;But invoked here:&#10;-&gt; at app.smallthings.email.legacy.ui.messageview.ReaderDocumentRequestKt.getHasReaderActions(ReaderDocumentRequest.kt:11) with arguments: []&#10;" type="org.mockito.exceptions.verification.NeverWantedButInvoked">org.mockito.exceptions.verification.NeverWantedButInvoked: 
+attachmentViewInfo.isUnavailable();
+Never wanted here:
+-&gt; at app.smallthings.email.legacy.mailstore.AttachmentViewInfo.isUnavailable(AttachmentViewInfo.kt:32)
+But invoked here:
+-&gt; at app.smallthings.email.legacy.ui.messageview.ReaderDocumentRequestKt.getHasReaderActions(ReaderDocumentRequest.kt:11) with arguments: []
+
+	at app.smallthings.email.legacy.mailstore.AttachmentViewInfo.isUnavailable(AttachmentViewInfo.kt:32)
+	at app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest.bodyDispatchDoesNotIndexCidActionsAndMenuUsesLastAddressableRecord(ReaderCidDispatchRegressionTest.kt:168)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunBefores.evaluate(RunBefores.java:26)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:542)
+	at org.robolectric.internal.SandboxTestRunner.lambda$executeInSandbox$4(SandboxTestRunner.java:429)
+	at org.robolectric.internal.SandboxTestRunner.runInSandbox(SandboxTestRunner.java:455)
+	at org.robolectric.internal.SandboxTestRunner.executeInSandbox(SandboxTestRunner.java:420)
+	at org.robolectric.internal.SandboxTestRunner$5.evaluate(SandboxTestRunner.java:405)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.robolectric.internal.SandboxTestRunner.access$000(SandboxTestRunner.java:64)
+	at org.robolectric.internal.SandboxTestRunner$4.evaluate(SandboxTestRunner.java:294)
+	at org.robolectric.internal.SandboxTestRunner$2.evaluate(SandboxTestRunner.java:260)
+	at org.robolectric.internal.SandboxTestRunner$3.lambda$evaluate$0(SandboxTestRunner.java:280)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThreadWithClassLoader$1(Sandbox.java:112)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+</failure>
+  </testcase>
+  <testcase name="unresolvedCidImageKeepsOnlyItsIndependentLinkActions" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.167"/>
+  <testcase name="emptyUriCannotOfferCidActionsEvenForAvailableContent" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.056"/>
+  <testcase name="ordinaryRemoteImageRetainsAddressTitleAndDownloadAction" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.067"/>
+  <testcase name="resolvedInlineImageUsesAttachmentActions" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.058"/>
+  <testcase name="unresolvedInlineImageHasNoExternalViewOrSaveMenu" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.06"/>
+  <testcase name="plainDocumentContentLeavesNativeWebViewSelectionAvailable" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.056"/>
+  <testcase name="dataSchemeIsCaseInsensitive" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.057"/>
+  <testcase name="reportedLargeDataImageUsesImageTitleAndPreservesViewAndCopyTargets" classname="app.smallthings.email.legacy.ui.messageview.ReaderCidDispatchRegressionTest" time="0.119"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (/tmp/byteBuddyAgent4188164909745144870.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

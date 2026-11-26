@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusDarkHostTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T11:07:34.834Z" hostname="63da7a34de92" time="9.351">
+  <properties/>
+  <testcase name="darkSelectedFolderGainsAndLosesAVisibleFocusOutline" classname="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSelectedFocusDarkHostTest" time="8.394"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
