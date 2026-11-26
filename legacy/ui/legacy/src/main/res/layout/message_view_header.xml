@@ -14,45 +14,21 @@
         android:layout_height="wrap_content"
         >
 
-        <app.smallthings.email.legacy.view.NativeReaderAccountBadge
-            android:id="@+id/account_name"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginTop="16dp"
-            android:layout_marginEnd="16dp"
-            android:clickable="false"
-            android:ellipsize="end"
-            android:paddingVertical="4sp"
-            android:textAppearance="?attr/textAppearanceLabelLarge"
-            android:singleLine="true"
-            app:layout_constrainedWidth="true"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintHorizontal_bias="0.0"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            android:paddingEnd="6sp"
-            android:paddingStart="8sp"
-            tools:text="Account name"
-            />
-
         <app.smallthings.email.legacy.ui.helper.BottomBaselineTextView
             android:id="@+id/subject"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_below="@id/account_name"
             android:layout_marginStart="16dp"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="12dp"
             android:layout_marginEnd="8dp"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="12dp"
             android:ellipsize="end"
             android:maxLines="3"
             android:textAppearance="?attr/textAppearanceTitleLarge"
-            app:layout_goneMarginTop="16dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@+id/flagged"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/account_name"
+            app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintVertical_bias="0.0"
             tools:text="Message subject"
             />
@@ -62,16 +38,42 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="?attr/controlBackground"
-            android:baseline="33dp"
             android:paddingHorizontal="12dp"
             android:src="@drawable/btn_select_star"
-            app:layout_constraintBaseline_toBaselineOf="@+id/subject"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintVertical_bias="0.0"
             app:layout_constraintEnd_toEndOf="parent"
             />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
     <include layout="@layout/message_view_participants" />
+
+    <app.smallthings.email.legacy.view.NativeReaderAccountBadge
+        android:id="@+id/account_name"
+        android:layout_width="wrap_content"
+        android:layout_gravity="start"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="8dp"
+        android:layout_marginEnd="16dp"
+        android:clickable="false"
+        android:ellipsize="end"
+        android:paddingVertical="4sp"
+        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:singleLine="true"
+        android:paddingEnd="6sp"
+        android:paddingStart="8sp"
+        tools:text="Account name"
+        />
+
+    <ViewStub
+        android:id="@+id/reader_show_pictures_stub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout="@layout/reader_show_pictures" />
 
     <ViewStub
         android:id="@+id/reader_attachment_summary_stub"

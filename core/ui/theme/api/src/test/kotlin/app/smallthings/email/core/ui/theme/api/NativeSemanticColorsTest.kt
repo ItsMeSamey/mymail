@@ -139,7 +139,7 @@ class NativeSemanticColorsTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun amoledPagesAndWindowsPaintUniformBlackAfterTheLightGrainIsReady() {
+    fun pagesAndWindowsDrawTheSharedGrainInBothThemes() {
         NoiseTexture.prepare()
         val deadline = System.nanoTime() + 5_000_000_000L
         while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null) {
@@ -165,10 +165,13 @@ class NativeSemanticColorsTest {
             val ui = ContextThemeWrapper(context, style).reverbUiEnvironment()
             assertEquals(dark, ui.darkTheme)
             val backdrops = ui.appearance.backdrops
-            for (drawable in listOf(backdrops.pageBackground(ui.colors), backdrops.windowBackground(ui.colors))) {
-                val painted = pixels(drawable)
-                if (dark) assertEquals(setOf(Color.BLACK), painted) else assertTrue(painted.size > 1)
-            }
+            val shared = NativeUiAppearance.Default.backdrops
+            val page = pixels(backdrops.pageBackground(ui.colors))
+            val window = pixels(backdrops.windowBackground(ui.colors))
+            assertEquals(pixels(shared.pageBackground(ui.colors)), page)
+            assertEquals(pixels(shared.windowBackground(ui.colors)), window)
+            assertTrue(page.size > 1)
+            assertTrue(window.size > 1)
         }
     }
 

@@ -45,7 +45,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         val recipe = ui.appearance.groupSurfaces.settingsGroup
         // Retained Android labels have no native animated-ink binding. Publish their palette and
         // the recipe surface atomically, avoiding a light/dark crossfade with unreadable text.
-        group.setPaletteImmediately(recipe.fillColor(ui.colors), recipe.borderColor(ui.colors))
+        recipe.bindImmediately(group, ui.colors)
         val inset = (16f * header.resources.displayMetrics.density).roundToInt()
         (group.layoutParams as LinearLayout.LayoutParams).apply {
             marginStart = inset

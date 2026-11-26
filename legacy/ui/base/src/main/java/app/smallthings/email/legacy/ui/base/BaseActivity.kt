@@ -25,11 +25,11 @@ import androidx.lifecycle.asLiveData
 import app.smallthings.email.legacy.controller.push.PushController
 import java.util.Locale
 import kotlin.math.max
-import app.smallthings.email.core.ui.theme.api.emailWindowAppearance
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import org.koin.android.ext.android.inject
 import smallthingz.ui.components.NativeUiAppearance
+import smallthingz.ui.graphics.NoiseDrawable
 
 abstract class BaseActivity(
     private val themeType: ThemeType,
@@ -41,6 +41,7 @@ abstract class BaseActivity(
     private val appLanguageManager: AppLanguageManager by inject()
 
     private var overrideLocaleOnLaunch: Locale? = null
+    private var windowBackdrop: NoiseDrawable? = null
 
     override fun attachBaseContext(baseContext: Context) {
         overrideLocaleOnLaunch = appLanguageManager.getOverrideLocale()
@@ -83,7 +84,13 @@ abstract class BaseActivity(
         )
         // Translucent dialog Activities keep their transparent window and owned modal surfaces.
         if (themeType == ThemeType.DEFAULT) {
-            window.setBackgroundDrawable(colors.emailWindowAppearance(darkTheme).backdrops.pageBackground(colors))
+            val backdrops = NativeUiAppearance.Default.backdrops
+            val current = windowBackdrop
+            if (current == null) {
+                windowBackdrop = backdrops.windowBackground(colors).also(window::setBackgroundDrawable)
+            } else {
+                backdrops.bindWindowBackground(current, colors)
+            }
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !darkTheme

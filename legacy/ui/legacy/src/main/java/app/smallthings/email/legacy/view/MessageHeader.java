@@ -15,6 +15,9 @@ import app.smallthings.email.legacy.ui.NativeContactAvatarView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Supplier;
 
 import androidx.annotation.DrawableRes;
@@ -26,7 +29,6 @@ import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.FontSizes;
 import app.smallthings.email.legacy.LegacyMail;
 import app.smallthings.email.legacy.activity.misc.ContactPicture;
-import app.smallthings.email.legacy.contacts.ContactPictureLoader;
 import app.smallthings.email.legacy.helper.ClipboardManager;
 import app.smallthings.email.legacy.helper.MessageHelper;
 import app.smallthings.email.legacy.mail.Address;
@@ -82,6 +84,11 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private ReplyActions replyActions;
     private MessageHeaderChrome reverbChrome;
     private NativeReaderMenu overflowMenu;
+    private View menuOverflowView;
+    private ReaderSenderHeading senderHeading;
+    private boolean senderInToolbar;
+    private Address boundSender;
+    private boolean showSenderAvatar;
     private DisplayRecipients boundRecipientNames;
 
 
@@ -122,7 +129,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         menuPrimaryActionView = findViewById(R.id.menu_primary_action);
         menuPrimaryActionView.setOnClickListener(this);
 
-        View menuOverflowView = findViewById(R.id.menu_overflow);
+        menuOverflowView = findViewById(R.id.menu_overflow);
         menuOverflowView.setOnClickListener(this);
         String menuOverflowDescription =
             getContext().getString(androidx.appcompat.R.string.abc_action_menu_overflow_description);
@@ -252,17 +259,9 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         Address[] fromAddresses = message.getFrom();
         Address fromAddress = fromAddresses.length > 0 ? fromAddresses[0] : null;
 
-        if (settings.isShowContactPicture()) {
-            contactPictureView.setVisibility(View.VISIBLE);
-            if (fromAddress != null) {
-                ContactPictureLoader contactsPictureLoader = ContactPicture.getContactPictureLoader();
-                contactsPictureLoader.setContactPicture(contactPictureView, fromAddress);
-            } else {
-                contactPictureView.setImageResource(Icons.Outlined.AccountCircle);
-            }
-        } else {
-            contactPictureView.setVisibility(View.GONE);
-        }
+        boundSender = fromAddress;
+        showSenderAvatar = settings.isShowContactPicture();
+        bindSenderAvatar();
 
         DisplayRecipientsExtractor extractor = new DisplayRecipientsExtractor(recipientFormatter,
             recipientNamesView.getMaxNumberOfRecipientNames());
@@ -274,7 +273,9 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
         if (showStar) {
             starView.setVisibility(View.VISIBLE);
-            starView.setSelected(message.isSet(Flag.FLAGGED));
+            boolean starred = message.isSet(Flag.FLAGGED);
+            starView.setSelected(starred);
+            starView.setContentDescription(getContext().getString(starred ? R.string.unflag_action : R.string.flag_action));
         } else {
             starView.setVisibility(View.GONE);
         }
@@ -315,6 +316,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         if (!fromView.getText().equals(names.getSender())) {
             fromView.setText(names.getSender());
         }
+        if (senderHeading != null) senderHeading.bindSender(names.getSender());
         DisplayRecipients displayRecipients = names.getRecipients();
         if (!displayRecipients.equals(boundRecipientNames)) {
             recipientNamesView.setRecipients(displayRecipients.getRecipientNames(),
@@ -331,7 +333,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     }
 
     private void setDefaultReplyAction(ReplyAction defaultAction) {
-        if (defaultAction == null) {
+        if (defaultAction == null || senderInToolbar) {
             menuPrimaryActionView.setVisibility(View.GONE);
         } else {
             int replyIconResource = getReplyImageResource(defaultAction);
@@ -341,6 +343,51 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
             TooltipCompat.setTooltipText(menuPrimaryActionView, replyActionName);
 
             menuPrimaryActionView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    public void setSenderInToolbar(boolean enabled) {
+        if (senderInToolbar == enabled) return;
+        senderInToolbar = enabled;
+        fromView.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        menuOverflowView.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        setDefaultReplyAction(replyActions == null ? null : replyActions.getDefaultAction());
+        if (enabled) closeOverflowMenu();
+        bindSenderAvatar();
+    }
+
+    @NonNull
+    public View senderHeading() {
+        if (senderHeading == null) {
+            senderHeading = new ReaderSenderHeading(getContext(),
+                view -> messageHeaderClickListener.onParticipantsContainerClick());
+            senderHeading.bindSender(fromView.getText());
+            bindSenderAvatar();
+        }
+        return senderHeading;
+    }
+
+    @NonNull
+    public List<ReplyAction> readerReplyActions() {
+        if (replyActions == null) return Collections.emptyList();
+        List<ReplyAction> actions = new ArrayList<>(replyActions.getAdditionalActions());
+        if (replyActions.getDefaultAction() != null) actions.add(0, replyActions.getDefaultAction());
+        return actions;
+    }
+
+    private void bindSenderAvatar() {
+        contactPictureView.setVisibility(!senderInToolbar && showSenderAvatar ? View.VISIBLE : View.GONE);
+        if (senderHeading != null) {
+            senderHeading.showAvatar(senderInToolbar && showSenderAvatar);
+        }
+        NativeContactAvatarView target = senderInToolbar
+            ? (senderHeading == null ? null : senderHeading.getAvatar())
+            : contactPictureView;
+        if (!showSenderAvatar || target == null) return;
+        if (boundSender != null) {
+            ContactPicture.getContactPictureLoader().setContactPicture(target, boundSender);
+        } else {
+            target.setImageResource(Icons.Outlined.AccountCircle);
         }
     }
 

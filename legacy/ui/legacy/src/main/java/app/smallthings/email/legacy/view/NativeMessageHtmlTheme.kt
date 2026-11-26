@@ -5,6 +5,8 @@ import smallthingz.ui.components.NativeColorScheme
 
 /** Display defaults for app-generated content and the transparent message reader canvas. */
 internal object NativeMessageHtmlTheme {
+    private const val READER_GUTTER = "16px"
+
     fun css(colors: NativeColorScheme, quoteBorderVariable: String, readerDarkTheme: Boolean? = null): String = """
         ${if (readerDarkTheme != null) "html" else ":where(html)"} {
           background-color: ${if (readerDarkTheme != null) "transparent" else colors.background.cssColor()};
@@ -23,16 +25,17 @@ internal object NativeMessageHtmlTheme {
         body {
           box-sizing: border-box;
           margin: 0;
-          padding: 0 16px;
+          padding-inline: $READER_GUTTER;
           font-family: sans-serif;
         }
-        pre { font-family: inherit; }
+        pre { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
     """.trimIndent()
 
     /** The transparent reader canvas lets the actual native backdrop draw its surface and grain. */
     fun readerCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean = false): String = """
         :where(html) { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
-        :where(body) { margin: 0; }
+        :where(body:not([marginwidth]):not([leftmargin]):not([rightmargin])) { margin: 0; }
+        :where(body[data-email-reader-prose]) { box-sizing: border-box; padding-inline: $READER_GUTTER; overflow-wrap: anywhere; }
         :where([data-email-reader-ink="black"]) { color: black; }
         :where([data-email-reader-ink="white"]) { color: white; }
         ${if (darkAuthoredDocument && colors.background ushr 24 == 0xff) whitePaperTreatment(colors) else ""}

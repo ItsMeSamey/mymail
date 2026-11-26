@@ -2,6 +2,7 @@ package app.smallthings.email.feature.mail.message.reader.impl.css
 
 import assertk.assertThat
 import assertk.assertions.contains
+import assertk.assertions.doesNotContain
 import kotlin.test.Test
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
@@ -22,18 +23,20 @@ class DefaultGlobalCssStyleProviderTest {
     }
 
     @Test
-    fun `style should preserve main content width and padding`() {
+    fun `preview keeps full width and padding while the reader uses the available inline size`() {
         // Arrange
         val testSubject = createTestSubject()
 
         // Act
         val style = testSubject.create(createHtmlSettings()).style
-        val mainContentRule = style.mainContentRule()
+        val shared = style.substringAfter("  .root.main-content {").substringBefore("}")
+        val preview = style.substringAfter(":where(html:not([data-email-reader])) .root.main-content {").substringBefore("}")
 
         // Assert
-        assertThat(mainContentRule).contains("width: 100%")
-        assertThat(style).contains(":where(html:not([data-email-reader]))")
-        assertThat(style).contains("padding: 0 8px")
+        assertThat(shared).doesNotContain("width:")
+        assertThat(shared).doesNotContain("padding:")
+        assertThat(preview).contains("width: 100%")
+        assertThat(preview).contains("padding: 0 8px")
     }
 
     @Test
@@ -60,11 +63,6 @@ class DefaultGlobalCssStyleProviderTest {
             useDarkMode = false,
             useFixedWidthFont = false,
         )
-    }
-
-    private fun String.mainContentRule(): String {
-        return substringAfter("  .root.main-content {")
-            .substringBefore("  .root.main-content pre {")
     }
 
     private object FakeCssClassNameProvider : CssClassNameProvider {

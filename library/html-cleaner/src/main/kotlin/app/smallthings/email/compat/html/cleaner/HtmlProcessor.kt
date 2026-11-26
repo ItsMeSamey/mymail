@@ -40,7 +40,7 @@ class HtmlProcessor(
     )
 
     private fun sanitizeForDisplay(html: String, generatedContent: Boolean, policy: HtmlDisplayPolicy): String =
-        htmlSanitizer.sanitize(html).apply {
+        htmlSanitizer.sanitize(html, identifyReaderProse = !generatedContent && policy.generatedPrefix != null).apply {
             if (generatedContent) policy.generatedPrefix?.let { head().prepend(it) }
             head().append(policy.head)
             policy.classes.forEach(body()::addClass)
