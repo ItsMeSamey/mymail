@@ -10,13 +10,19 @@ import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor
+import app.smallthings.email.legacy.ui.message.LocalMessageExtractorLoader
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
@@ -25,9 +31,12 @@ import org.mockito.Mockito.clearInvocations
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.same
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -49,8 +58,10 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     private val controller = mock<MessagingController>()
     private val callbacks = mock<MessageLoaderHelper.MessageLoaderCallbacks>()
     private val loaders = mock<LoaderManager>()
+    private val extractor = mock<MessageViewInfoExtractor>()
     private lateinit var helper: MessageLoaderHelper
     private lateinit var localCallbacks: LoaderCallbacks<LocalMessage?>
+    private lateinit var decodeCallbacks: LoaderCallbacks<MessageViewInfo>
     private var decoderStarts = 0
 
     @Before
@@ -65,10 +76,11 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
                 localCallbacks = invocation.getArgument(2)
             } else if (id == 2) {
                 decoderStarts++
+                decodeCallbacks = invocation.getArgument(2)
             }
             Loader<Any>(context).apply { registerListener(id) { _, _ -> } }
         }.whenever(loaders).restartLoader<Any>(any(), isNull<Bundle>(), any())
-        helper = MessageLoaderHelper(context, loaders, mock<FragmentManager>(), callbacks, mock(), accounts)
+        helper = MessageLoaderHelper(context, loaders, mock<FragmentManager>(), callbacks, extractor, accounts)
     }
 
     @Test
@@ -149,6 +161,63 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun firstDecodeFailureIsDeliveredOnceAndValidResultCanReplaceIt() {
+        val local = complete()
+        val decoded = MessageViewInfo(local, false, local, "Retried", false, "<p>Recovered body</p>",
+            "<pre>Recovered body</pre>", emptyList(), null, null, null, emptyList(), null)
+        whenever(extractor.extractMessageForView(same(local), isNull(), eq(false), isNull()))
+            .thenThrow(MessagingException("Synthetic MIME decode failure"))
+            .thenReturn(decoded)
+        helper.setIncludePlainText(true)
+        helper.startSelectedReader(reference, null, null)
+        deliverLocal(local)
+        val decoder = newDecoder()
+        val failure = decoder.loadInBackground()
+        assertNull(failure)
+        decodeCallbacks.onLoadFinished(decoder, failure)
+        decodeCallbacks.onLoadFinished(decoder, failure)
+        verify(callbacks).onMessageViewInfoLoadFailed(any())
+        verify(callbacks, never()).onMessageViewInfoLoadFinished(any())
+
+        val result = decoder.loadInBackground()
+        assertSame(decoded, result)
+        decodeCallbacks.onLoadFinished(decoder, result)
+        decodeCallbacks.onLoadFinished(decoder, result)
+
+        verify(callbacks).onMessageViewInfoLoadFinished(same(decoded))
+    }
+
+    @Test
+    fun replacementDecoderCanFailAndResetOfOldDecoderDoesNotRedeliverFailure() {
+        helper.startSelectedReader(reference, null, null)
+        deliverLocal(complete())
+        val first = newDecoder()
+        decodeCallbacks.onLoadFinished(first, null)
+
+        deliverLocal(complete())
+        val replacement = newDecoder()
+        decodeCallbacks.onLoadFinished(replacement, null)
+        decodeCallbacks.onLoaderReset(first)
+        decodeCallbacks.onLoadFinished(replacement, null)
+
+        assertEquals(2, decoderStarts)
+        verify(callbacks, times(2)).onMessageViewInfoLoadFailed(any())
+    }
+
+    @Test
+    fun retiredDraftSourceSuppressesAnUndeliveredDecoderFailure() {
+        helper.asyncStartOrResumeLoadingMessage(reference, null, true)
+        deliverLocal(complete())
+        val decoder = newDecoder()
+        helper.retireFailedComposeSource()
+        clearInvocations(callbacks)
+
+        decodeCallbacks.onLoadFinished(decoder, null)
+
+        verifyNoInteractions(callbacks)
+    }
+
+    @Test
     fun deletedDraftAccountFailsBeforeLoadingOrFetching() {
         whenever(accounts.findById(accountId)).thenReturn(null)
 
@@ -205,6 +274,11 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
         }
         localCallbacks.onLoadFinished(loader, message)
     }
+
+    private fun newDecoder(): LocalMessageExtractorLoader =
+        (decodeCallbacks.onCreateLoader(2, null) as LocalMessageExtractorLoader).apply {
+            registerListener(2) { _, _ -> }
+        }
 
     private fun finishDownload() {
         helper.downloadMessageListener.loadMessageRemoteFinished(accountId, reference.folderId, reference.uid)
