@@ -1,0 +1,95 @@
+diff --git a/legacy/core/src/test/java/app/smallthings/email/legacy/controller/MessagingControllerLocalTransactionTest.kt b/legacy/core/src/test/java/app/smallthings/email/legacy/controller/MessagingControllerLocalTransactionTest.kt
+index 4b34957..d6b7855 100644
+--- a/legacy/core/src/test/java/app/smallthings/email/legacy/controller/MessagingControllerLocalTransactionTest.kt
++++ b/legacy/core/src/test/java/app/smallthings/email/legacy/controller/MessagingControllerLocalTransactionTest.kt
+@@ -1,6 +1,7 @@
+ package app.smallthings.email.legacy.controller
+ 
+ import android.database.sqlite.SQLiteDatabase
++import android.database.sqlite.SQLiteException
+ import app.smallthings.email.compat.legacy.mailstore.MessageStore
+ import app.smallthings.email.compat.legacy.message.controller.MessagingListener
+ import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener
+@@ -192,6 +193,36 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
+         assertNoTransport()
+     }
+ 
++    @Test
++    fun failedDecryptedSubjectCacheWriteLeavesFlagsAndSubjectRetryable() {
++        val messageId = saveDraft("Synthetic original subject")
++        val message = loadDraft(messageId)
++        val originalFlags = message.flags.toSet()
++        val protectedSubject = "Synthetic protected subject"
++        assertFalse(message.hasCachedDecryptedSubject())
++        localStore.database.execute(true) {
++            it.execSQL("CREATE TRIGGER fail_subject_cache BEFORE UPDATE OF subject ON messages " +
++                "WHEN OLD.id = $messageId BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
++        }
++        try {
++            assertThrows(SQLiteException::class.java) { message.setCachedDecryptedSubject(protectedSubject) }
++            val persisted = loadDraft(messageId)
++            assertEquals(originalFlags, persisted.flags)
++            assertEquals("Synthetic original subject", persisted.subject)
++            assertEquals("The same message should still be eligible to cache", originalFlags, message.flags)
++        } finally {
++            localStore.database.execute(true) { it.execSQL("DROP TRIGGER fail_subject_cache") }
++        }
++
++        message.setCachedDecryptedSubject(protectedSubject)
++        val persisted = loadDraft(messageId)
++        val committedFlags = originalFlags + Flag.X_SUBJECT_DECRYPTED
++        assertEquals(committedFlags, message.flags)
++        assertEquals(committedFlags, persisted.flags)
++        assertEquals(protectedSubject, persisted.subject)
++        assertNoTransport()
++    }
++
+     @Test
+     fun composerReceiptFailureRollsBackQueueAndSeparateEditorsCannotClaimPreparedDraft() {
+         val draft = saveDraft("Source")
+diff --git a/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/activity/MessageLoaderHelperDraftTest.kt b/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/activity/MessageLoaderHelperDraftTest.kt
+index 4cc0572..f326498 100644
+--- a/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/activity/MessageLoaderHelperDraftTest.kt
++++ b/legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/activity/MessageLoaderHelperDraftTest.kt
+@@ -1,5 +1,6 @@
+ package app.smallthings.email.legacy.activity
+ 
++import android.database.sqlite.SQLiteFullException
+ import android.os.Bundle
+ import android.os.Looper
+ import androidx.fragment.app.FragmentManager
+@@ -190,6 +191,34 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
+         verify(controller, never()).loadMessageRemote(any(), any(), any(), any())
+     }
+ 
++    @Test
++    fun decryptedBodyIsDeliveredWhenSubjectCacheRaisesMessagingException() {
++        assertDecryptedBodyDeliveredAfterCacheFailure(MessagingException("Synthetic subject cache failure"))
++    }
++
++    @Test
++    fun decryptedBodyIsDeliveredWhenSubjectCacheDiskIsFull() {
++        assertDecryptedBodyDeliveredAfterCacheFailure(SQLiteFullException("Synthetic disk full"))
++    }
++
++    private fun assertDecryptedBodyDeliveredAfterCacheFailure(failure: Exception) {
++        val local = complete()
++        val protectedSubject = "Synthetic protected subject"
++        val decoded = MessageViewInfo(local, false, local, protectedSubject, true, "<p>Synthetic body</p>",
++            null, emptyList(), null, null, null, emptyList(), null)
++        doAnswer { throw failure }.whenever(local).setCachedDecryptedSubject(protectedSubject)
++
++        helper.startSelectedReader(reference, null, null)
++        deliverLocal(local)
++        val decoder = newDecoder()
++        decodeCallbacks.onLoadFinished(decoder, decoded)
++        decodeCallbacks.onLoadFinished(decoder, decoded)
++
++        verify(local).setCachedDecryptedSubject(protectedSubject)
++        verify(callbacks).onMessageViewInfoLoadFinished(same(decoded))
++        verify(callbacks, never()).onMessageViewInfoLoadFailed(any())
++    }
++
+     @Test
+     fun firstDecodeFailureIsDeliveredOnceAndValidResultCanReplaceIt() {
+         val local = complete()

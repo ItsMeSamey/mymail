@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-11-26T12:24:54.979Z" hostname="63da7a34de92" time="13.12">
+  <properties/>
+  <testcase name="encrypted native download action keeps original authentication callback" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="8.107"/>
+  <testcase name="transient detach with a live bound owner still accepts current completion" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.151"/>
+  <testcase name="switchingToPlainTextPassesTheGeneratedDocumentToTheReader" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.643"/>
+  <testcase name="detached destroyed view lifecycle rejects a completed attachment" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.11"/>
+  <testcase name="target refresh keeps the unchanged sibling View and Glide request attached" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.54"/>
+  <testcase name="reordered cards use the first exact current attachment and skip unmatched emissions" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.277"/>
+  <testcase name="same URI distinct Parts keep both original native callbacks and refresh identity" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.109"/>
+  <testcase name="attachmentOnlyReaderShowsMultipleUnavailablePartsWithoutAnEmptyCidEntry" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.276"/>
+  <testcase name="native open and save callbacks retain the original attachment metadata" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.099"/>
+  <testcase name="decodeErrorInPlainTextModeShowsLocalizedEmptyMessage" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.096"/>
+  <testcase name="refreshed image state mounts a real Glide target and reset cancels it without resurrection" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.13"/>
+  <testcase name="reader loading and locked content clear prior body actions" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.344"/>
+  <testcase name="late same URI null Part completion and retired card cannot target a new message" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.121"/>
+  <testcase name="attachmentSheetHidesSaveAllUntilThereIsAnActionablePrimaryAttachment" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.399"/>
+  <testcase name="only successful current completion is forwarded with original metadata and sibling untouched" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.089"/>
+  <testcase name="reader loads only the selected document and releases the WebView once" classname="app.smallthings.email.legacy.ui.messageview.NativeAttachmentRefreshTest" time="0.625"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (/tmp/byteBuddyAgent12536715930028875104.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

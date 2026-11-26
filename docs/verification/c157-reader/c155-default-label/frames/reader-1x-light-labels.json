@@ -1,0 +1,69 @@
+{
+  "theme": "light",
+  "fontScale": 1,
+  "viewport": [
+    0,
+    0,
+    320,
+    480
+  ],
+  "retryCallbacks": 1,
+  "labels": [
+    {
+      "name": "error",
+      "bounds": [
+        16,
+        16,
+        304,
+        38
+      ],
+      "paintPx": 16,
+      "glyphPixels": 690,
+      "peakContrast": 9.392762534393352,
+      "percentile90": 8.352714469249193,
+      "inkPixelsAt4p5": 228
+    },
+    {
+      "name": "retry-unfocused",
+      "bounds": [
+        142,
+        60,
+        178,
+        80
+      ],
+      "paintPx": 14,
+      "glyphPixels": 224,
+      "peakContrast": 4.911112653796628,
+      "percentile90": 4.7346475102482675,
+      "inkPixelsAt4p5": 47
+    },
+    {
+      "name": "retry-focused",
+      "bounds": [
+        142,
+        60,
+        178,
+        80
+      ],
+      "paintPx": 14,
+      "glyphPixels": 224,
+      "peakContrast": 3.983209406475714,
+      "percentile90": 3.8800896174096153,
+      "inkPixelsAt4p5": 0
+    },
+    {
+      "name": "numeric-label",
+      "bounds": [
+        130,
+        84,
+        190,
+        103
+      ],
+      "paintPx": 14,
+      "glyphPixels": 317,
+      "peakContrast": 16.320018435254312,
+      "percentile90": 12.612968043376199,
+      "inkPixelsAt4p5": 112
+    }
+  ]
+}
