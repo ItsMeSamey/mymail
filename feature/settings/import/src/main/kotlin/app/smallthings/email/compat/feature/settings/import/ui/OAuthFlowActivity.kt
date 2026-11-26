@@ -234,7 +234,7 @@ private class NativeOAuthContent(
     fun rebindAppearance() {
         if (closed) return
         ui = context.reverbUiEnvironment()
-        appearance.backdrops.bindPage(backdrop, ui.colors)
+        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
         toolbar.setBackgroundColor(appearance.toolbars.backgroundColor(ui.colors))
         title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)

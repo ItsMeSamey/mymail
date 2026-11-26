@@ -15,7 +15,7 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
  * Get the display name for a recipient to be shown in the message view screen.
  */
 internal interface MessageViewRecipientFormatter {
-    fun getDisplayName(address: Address, account: LegacyAccount): CharSequence
+    fun getDisplayName(address: Address, account: LegacyAccount, lookupContact: Boolean = true): CharSequence
 }
 
 internal class RealMessageViewRecipientFormatter(
@@ -25,7 +25,7 @@ internal class RealMessageViewRecipientFormatter(
     private val contactNameColor: Int?,
     private val meText: String,
 ) : MessageViewRecipientFormatter {
-    override fun getDisplayName(address: Address, account: LegacyAccount): CharSequence {
+    override fun getDisplayName(address: Address, account: LegacyAccount, lookupContact: Boolean): CharSequence {
         val identity = account.findIdentity(address)
         if (identity != null) {
             return getIdentityName(identity, account)
@@ -33,7 +33,7 @@ internal class RealMessageViewRecipientFormatter(
 
         return if (!showCorrespondentNames) {
             address.address
-        } else if (showContactNames) {
+        } else if (lookupContact && showContactNames) {
             getContactName(address)
         } else {
             buildDisplayName(address)

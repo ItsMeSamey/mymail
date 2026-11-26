@@ -13,8 +13,11 @@ import app.smallthings.email.legacy.ui.NativeContactAvatarView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
+import java.util.function.Supplier;
+
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.widget.TooltipCompat;
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons;
 import app.smallthings.email.compat.legacy.di.DI;
@@ -31,13 +34,16 @@ import app.smallthings.email.legacy.ui.helper.BottomBaselineTextView;
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter;
 import app.smallthings.email.legacy.ui.messageview.DisplayRecipients;
 import app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractor;
+import app.smallthings.email.legacy.ui.messageview.DisplayRecipientAddresses;
 import app.smallthings.email.legacy.ui.messageview.MessageHeaderClickListener;
 import app.smallthings.email.legacy.ui.messageview.MessageViewRecipientFormatter;
 import app.smallthings.email.legacy.ui.messageview.RecipientNamesView;
+import app.smallthings.email.legacy.ui.messageview.ReaderHeaderNames;
 import app.smallthings.email.legacy.ui.messageview.NativeReaderMenu;
 import android.widget.TextView;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.common.mail.Flag;
+import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings;
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat;
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager;
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction;
@@ -74,6 +80,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private ReplyActions replyActions;
     private MessageHeaderChrome reverbChrome;
     private NativeReaderMenu overflowMenu;
+    private DisplayRecipients boundRecipientNames;
 
 
     public MessageHeader(Context context, AttributeSet attrs) {
@@ -233,7 +240,8 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         starView.setOnClickListener(listener);
     }
 
-    public void populate(final Message message, final LegacyAccount account, boolean showStar,
+    @Nullable
+    public Supplier<ReaderHeaderNames> populate(final Message message, final LegacyAccount account, boolean showStar,
         boolean showAccountIndicator) {
         if (showAccountIndicator) {
             accountNameView.setVisibility(View.VISIBLE);
@@ -243,13 +251,11 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
             accountNameView.setVisibility(View.GONE);
         }
 
-        Address fromAddress = null;
+        DisplayMessageListSettings settings = messageListPreferencesManager.getConfig();
         Address[] fromAddresses = message.getFrom();
-        if (fromAddresses.length > 0) {
-            fromAddress = fromAddresses[0];
-        }
+        Address fromAddress = fromAddresses.length > 0 ? fromAddresses[0] : null;
 
-        if (messageListPreferencesManager.getConfig().isShowContactPicture()) {
+        if (settings.isShowContactPicture()) {
             contactPictureView.setVisibility(View.VISIBLE);
             if (fromAddress != null) {
                 ContactPictureLoader contactsPictureLoader = ContactPicture.getContactPictureLoader();
@@ -261,8 +267,13 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
             contactPictureView.setVisibility(View.GONE);
         }
 
-        CharSequence from = messageHelper.getSenderDisplayName(fromAddress);
-        fromView.setText(from);
+        DisplayRecipientsExtractor extractor = new DisplayRecipientsExtractor(recipientFormatter,
+            recipientNamesView.getMaxNumberOfRecipientNames());
+        DisplayRecipientAddresses recipients = extractor.selectDisplayRecipients(message, account);
+        bindNames(new ReaderHeaderNames(
+            messageHelper.getSenderDisplayName(fromAddress, false),
+            extractor.format(recipients, account, false)
+        ));
 
         if (showStar) {
             starView.setVisibility(View.VISIBLE);
@@ -283,21 +294,36 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
             dateView.setVisibility(View.GONE);
         }
 
-        setRecipientNames(message, account);
-
         setReplyActions(message, account);
 
         setVisibility(View.VISIBLE);
+        if (!allowsContactNames(settings)) {
+            return null;
+        }
+        return () -> new ReaderHeaderNames(
+            messageHelper.getSenderDisplayName(fromAddress),
+            extractor.format(recipients, account, true)
+        );
     }
 
-    private void setRecipientNames(Message message, LegacyAccount account) {
-        DisplayRecipientsExtractor displayRecipientsExtractor = new DisplayRecipientsExtractor(recipientFormatter,
-            recipientNamesView.getMaxNumberOfRecipientNames());
+    public boolean allowsContactNames() {
+        return allowsContactNames(messageListPreferencesManager.getConfig());
+    }
 
-        DisplayRecipients displayRecipients = displayRecipientsExtractor.extractDisplayRecipients(message, account);
+    private boolean allowsContactNames(DisplayMessageListSettings settings) {
+        return settings.isShowContactName() && settings.isShowCorrespondentNames();
+    }
 
-        recipientNamesView.setRecipients(displayRecipients.getRecipientNames(),
-            displayRecipients.getNumberOfRecipients());
+    public void bindNames(ReaderHeaderNames names) {
+        if (!fromView.getText().equals(names.getSender())) {
+            fromView.setText(names.getSender());
+        }
+        DisplayRecipients displayRecipients = names.getRecipients();
+        if (!displayRecipients.equals(boundRecipientNames)) {
+            recipientNamesView.setRecipients(displayRecipients.getRecipientNames(),
+                displayRecipients.getNumberOfRecipients());
+            boundRecipientNames = displayRecipients;
+        }
     }
 
     private void setReplyActions(Message message, LegacyAccount account) {

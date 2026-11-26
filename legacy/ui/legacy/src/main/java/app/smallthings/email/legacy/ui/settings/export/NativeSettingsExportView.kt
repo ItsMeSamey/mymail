@@ -115,7 +115,7 @@ internal class NativeSettingsExportView(
     fun bindAppearance() {
         if (closed) return
         ui = context.reverbUiEnvironment()
-        appearance.backdrops.bindPage(backdrop, ui.colors)
+        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         status.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
         val tone = when (state.statusText) {
             StatusText.EXPORT_SUCCESS -> NativeFeedbackTone.SUCCESS

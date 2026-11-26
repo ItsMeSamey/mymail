@@ -18,20 +18,22 @@ class MessageHelper(
 ) {
     val messageListPreferences get() = messageListPreferencesManager.getConfig()
 
-    fun getSenderDisplayName(address: Address?): CharSequence {
+    @JvmOverloads
+    fun getSenderDisplayName(address: Address?, lookupContact: Boolean = true): CharSequence {
         if (address == null) {
             return resourceProvider.contactUnknownSender()
         }
-        val repository = if (messageListPreferences.isShowContactName) {
+        val preferences = messageListPreferences
+        val repository = if (lookupContact && preferences.isShowContactName) {
             contactRepository
         } else {
             null
         }
         return toFriendly(
             address,
-            messageListPreferences.isShowCorrespondentNames,
-            messageListPreferences.isChangeContactNameColor,
-            messageListPreferences.contactNameColor,
+            preferences.isShowCorrespondentNames,
+            preferences.isChangeContactNameColor,
+            preferences.contactNameColor,
             repository,
         )
     }

@@ -15,6 +15,9 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import app.smallthings.email.compat.core.android.common.contact.ContactPermissionResolver
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
@@ -30,12 +33,19 @@ import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import smallthingz.ui.components.NativeTextRole
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.EmailAddress
 import app.smallthings.email.core.common.mail.toEmailAddressOrNull
 import app.smallthings.email.core.preference.BodyContentType
 import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettingsPreferenceManager
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
+import java.util.function.Supplier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -45,7 +55,10 @@ class MessageTopView(
 ) : LinearLayout(context, attrs), KoinComponent {
 
     private val contactRepository: ContactRepository by inject()
+    private val contactPermissionResolver: ContactPermissionResolver by inject()
+    private val accountManager: LegacyAccountManager by inject()
     private val visualSettingsPrefManager: DisplayVisualSettingsPreferenceManager by inject()
+    private val contactImageGate = ReaderContactImageGate()
 
     private lateinit var layoutInflater: LayoutInflater
 
@@ -64,9 +77,13 @@ class MessageTopView(
 
     private var isShowingProgress = false
     private var showPicturesButtonClicked = false
+    private var headerBinding = 0L
+    private var pendingHeaderNames: PendingHeaderNames? = null
+    private var headerNamesJob: Job? = null
     var renderPlainFormat = false
 
     internal var onBodyDrawn: (() -> Unit)? = null
+    internal var isSelectedReader: () -> Boolean = { false }
 
     private var showAccountIndicator = false
 
@@ -99,6 +116,12 @@ class MessageTopView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         bindNativePalette()
+        resolveSelectedContacts()
+    }
+
+    override fun onDetachedFromWindow() {
+        pauseContactLookups()
+        super.onDetachedFromWindow()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -123,8 +146,9 @@ class MessageTopView(
 
     private fun setShowPicturesButtonListener() {
         showPicturesButton.setOnClickListener {
-            showPicturesInAllContainerViews()
             showPicturesButtonClicked = true
+            contactImageGate.clear()
+            showPicturesInAllContainerViews()
         }
     }
 
@@ -148,6 +172,7 @@ class MessageTopView(
     }
 
     fun releaseMessageContent() {
+        contactImageGate.clear()
         val content = containerView.getChildAt(0) as? MessageContainerView
         containerView.removeAllViews()
         content?.release()
@@ -175,7 +200,7 @@ class MessageTopView(
             messageViewInfo,
             renderPlainFormat,
             allowRemotePictures = {
-                showPicturesButtonClicked || shouldAutomaticallyLoadPictures(account.showPictures, messageViewInfo.message)
+                showPicturesButtonClicked || account.showPictures == ShowPictures.ALWAYS
             },
             hideUnsignedTextDivider,
             attachmentCallback,
@@ -184,6 +209,9 @@ class MessageTopView(
 
         if (view.hasHiddenExternalImages && !showPicturesButtonClicked) {
             showShowPicturesButton()
+            if (account.showPictures == ShowPictures.ONLY_FROM_CONTACTS) {
+                deferContactPictures(account, messageViewInfo.message, view)
+            }
         } else {
             hideShowPicturesButton()
         }
@@ -291,8 +319,54 @@ class MessageTopView(
     }
 
     fun setHeaders(message: Message?, account: LegacyAccount?, showStar: Boolean) {
-        messageHeaderView.populate(message, account, showStar, showAccountIndicator)
+        clearHeaderContactNames()
+        val lookup = messageHeaderView.populate(message, account, showStar, showAccountIndicator)
+        if (lookup != null && account != null) {
+            pendingHeaderNames = PendingHeaderNames(account, lookup)
+        }
         messageHeaderView.visibility = VISIBLE
+        resolveHeaderContactNames()
+    }
+
+    private fun resolveHeaderContactNames() {
+        val request = pendingHeaderNames ?: return
+        if (!isAttachedToWindow || !isSelectedReader() || !messageHeaderView.allowsContactNames() ||
+            headerNamesJob?.isActive == true
+        ) {
+            return
+        }
+        val lifecycleOwner = findViewTreeLifecycleOwner() ?: return
+        val binding = headerBinding
+        headerNamesJob = lifecycleOwner.lifecycleScope.launch {
+            val names = withContext(Dispatchers.IO) {
+                try {
+                    if (contactPermissionResolver.hasContactPermission()) request.lookup.get() else null
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (_: RuntimeException) {
+                    null
+                }
+            }
+            if (binding != headerBinding || !isAttachedToWindow || !isSelectedReader()) return@launch
+            pendingHeaderNames = null
+            if (names != null && contactPermissionResolver.hasContactPermission() &&
+                allowsReaderContactNames(
+                    bound = request.account,
+                    current = accountManager.findById(request.account.id),
+                    isSelectedReader = isSelectedReader(),
+                    contactNamesEnabled = messageHeaderView.allowsContactNames(),
+                )
+            ) {
+                messageHeaderView.bindNames(names)
+            }
+        }
+    }
+
+    internal fun clearHeaderContactNames() {
+        headerBinding++
+        headerNamesJob?.cancel()
+        headerNamesJob = null
+        pendingHeaderNames = null
     }
 
     fun setSubject(subject: String) {
@@ -352,16 +426,42 @@ class MessageTopView(
         extraHeaderContainer.visibility = GONE
     }
 
-    private fun shouldAutomaticallyLoadPictures(showPicturesSetting: ShowPictures, message: Message): Boolean {
-        return showPicturesSetting === ShowPictures.ALWAYS || shouldShowPicturesFromSender(showPicturesSetting, message)
+    private fun deferContactPictures(account: LegacyAccount, message: Message, container: MessageContainerView) {
+        val sender = getSenderEmailAddress(message) ?: return
+        contactImageGate.defer(
+            lookup = {
+                contactPermissionResolver.hasContactPermission() && contactRepository.hasContactFor(sender)
+            },
+            isCurrent = {
+                isAttachedToWindow && isSelectedReader() && !showPicturesButtonClicked &&
+                    containerView.getChildAt(0) === container
+            },
+            canAllow = {
+                contactPermissionResolver.hasContactPermission() &&
+                    allowsAutomaticContactImages(account, accountManager.findById(account.id))
+            },
+            allow = {
+                container.showPictures()
+                hideShowPicturesButton()
+            },
+        )
+        resolveContactPictures()
     }
 
-    private fun shouldShowPicturesFromSender(showPicturesSetting: ShowPictures, message: Message): Boolean {
-        if (showPicturesSetting !== ShowPictures.ONLY_FROM_CONTACTS) {
-            return false
-        }
-        val senderEmailAddress = getSenderEmailAddress(message) ?: return false
-        return contactRepository.hasContactFor(senderEmailAddress)
+    internal fun resolveSelectedContacts() {
+        resolveContactPictures()
+        resolveHeaderContactNames()
+    }
+
+    private fun resolveContactPictures() {
+        val lifecycle = findViewTreeLifecycleOwner() ?: return
+        contactImageGate.resolve(lifecycle.lifecycleScope)
+    }
+
+    internal fun pauseContactLookups() {
+        contactImageGate.pause()
+        headerNamesJob?.cancel()
+        headerNamesJob = null
     }
 
     private fun getSenderEmailAddress(message: Message): EmailAddress? {
@@ -378,6 +478,7 @@ class MessageTopView(
     }
 
     fun setToLoadingState() {
+        contactImageGate.clear()
         hideContentActions()
         viewAnimator.displayedChild = 0
         progressBar.progress = 0
@@ -420,6 +521,8 @@ class MessageTopView(
             messageContainerViewCandidate.refreshAttachmentThumbnail(attachment)
         }
     }
+
+    private class PendingHeaderNames(val account: LegacyAccount, val lookup: Supplier<ReaderHeaderNames>)
 
     private class SavedState : BaseSavedState {
         var showPicturesButtonClicked = false

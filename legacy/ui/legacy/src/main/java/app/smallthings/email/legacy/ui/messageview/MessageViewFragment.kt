@@ -249,6 +249,10 @@ class MessageViewFragment :
 
     private fun initializeMessageTopView(messageTopView: MessageTopView) {
         messageTopView.setShowAccountIndicator(showAccountIndicator)
+        messageTopView.isSelectedReader = {
+            val pager = parentFragment as? MessageViewContainerFragment
+            isActive && isResumed && pager != null && pager.isActive && pager.messageReference == messageReference
+        }
 
         messageTopView.setAttachmentCallback(this)
         messageTopView.setMessageReaderViewModel(messageReaderViewModel)
@@ -377,6 +381,7 @@ class MessageViewFragment :
         nextPreparation?.cancel()
         nextPreparation = null
         messageTopView.onBodyDrawn = null
+        messageTopView.clearHeaderContactNames()
         messageTopView.releaseMessageContent()
         mMessageViewInfo = null
         attachmentMetadataLoadFailed = false
@@ -432,6 +437,7 @@ class MessageViewFragment :
             wasMessageMarkedAsOpened = false
             nextPreparation?.cancel()
             nextPreparation = null
+            if (::messageTopView.isInitialized) messageTopView.pauseContactLookups()
         }
     }
 
@@ -439,6 +445,11 @@ class MessageViewFragment :
         super.onResume()
         onReaderSelected()
         messageCryptoPresenter.onResume()
+    }
+
+    override fun onPause() {
+        if (::messageTopView.isInitialized) messageTopView.pauseContactLookups()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -1199,6 +1210,7 @@ class MessageViewFragment :
         val parent = parentFragment as? MessageViewContainerFragment ?: return
         if (parent.messageReference != messageReference) return
         startReaderLoad()
+        if (view != null) messageTopView.resolveSelectedContacts()
         markMessageAsOpened()
     }
 

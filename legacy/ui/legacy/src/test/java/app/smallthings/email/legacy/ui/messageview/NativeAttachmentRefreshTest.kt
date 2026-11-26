@@ -12,9 +12,10 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
+import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
-import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
@@ -22,6 +23,8 @@ import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.DefaultAttachmentViewInfoMapper
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.message.html.DisplayHtml
+import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.MessageWebView
@@ -35,6 +38,10 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.core.qualifier.named
+import org.koin.dsl.module
 import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
@@ -105,19 +112,35 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     @Test
     fun switchingToPlainTextPassesTheGeneratedDocumentToTheReader() {
-        val formatted = "<pre>Plain &amp; escaped</pre>"
-        val info = MessageViewInfo(mock(), false, null, null, false, "<p>HTML alternative</p>", formatted,
-            emptyList(), null, null, null, emptyList(), null)
-        container.displayMessageViewContainer(info, renderPlainFormat = true, allowRemotePictures = { false },
-            hideUnsignedTextDivider = false, attachmentCallback = callback, messageReaderViewModel = model)
+        val display = DisplayHtml(
+            HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            object : CssClassNameProvider {
+                override val defaultNamespaceClassName = "app"
+                override val rootClassName = "app-root"
+                override val mainContentClassName = "app-main"
+                override val plainTextMessagePreClassName = "app-plain"
+                override val signatureClassName = "app-signature"
+            },
+            emptyList(),
+        )
+        startKoin { modules(module { single(named("MessageView")) { display } }) }
+        try {
+            val formatted = "<pre>Plain &amp; escaped</pre>"
+            val info = MessageViewInfo(mock(), false, null, null, false, "<p>HTML alternative</p>", formatted,
+                emptyList(), null, null, null, emptyList(), null)
+            container.displayMessageViewContainer(info, renderPlainFormat = true, allowRemotePictures = { false },
+                hideUnsignedTextDivider = false, attachmentCallback = callback, messageReaderViewModel = model)
 
-        val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
-        val document = argumentCaptor<String>()
-        verify(web).displayReaderDocument(document.capture(), anyOrNull(), any())
-        val projected = MessageHtmlThemeSlot.projectReader(document.firstValue, "canvas") { "generated-text-style" }
-        assertTrue(projected.contains("<style>generated-text-style</style>"))
-        assertTrue(projected.contains(formatted))
-        assertFalse(projected.contains("HTML alternative"))
+            val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+            val document = argumentCaptor<String>()
+            verify(web).displayReaderDocument(document.capture(), anyOrNull(), any())
+            val projected = MessageHtmlThemeSlot.projectReader(document.firstValue, "canvas") { "generated-text-style" }
+            assertTrue(projected.contains("<style>generated-text-style</style>"))
+            assertTrue(projected.contains(formatted))
+            assertFalse(projected.contains("HTML alternative"))
+        } finally {
+            stopKoin()
+        }
     }
 
     @Test
