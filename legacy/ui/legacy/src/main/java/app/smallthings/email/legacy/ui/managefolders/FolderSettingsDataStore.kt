@@ -31,6 +31,19 @@ internal class FolderSettingsDataStore(
         }
     }
 
+    fun refresh(details: FolderDetails) {
+        check(details.folder.id == folder.folder.id)
+        val before = effectiveValues()
+        folder = details
+        if (before != effectiveValues()) writeUpdates.value = Unit
+    }
+
+    private fun effectiveValues() = listOf(
+        getBoolean("folder_settings_in_top_group", false), getBoolean("folder_settings_sync", false),
+        getBoolean("folder_settings_notifications", false), getBoolean("folder_settings_push", false),
+        getBoolean("folder_settings_visible", false),
+    )
+
     override fun putBoolean(key: String?, value: Boolean) {
         val settingKey = requireNotNull(key)
         val folderId = folder.folder.id
@@ -46,15 +59,12 @@ internal class FolderSettingsDataStore(
         val change = PendingChange(value)
         pending[settingKey] = change
         writer.save(accountId, update) { result ->
+            val before = effectiveValues()
             result.details?.let { folder = it }
-            if (pending[settingKey] === change) {
-                pending.remove(settingKey)
-                val committedValue = getBoolean(settingKey, defValue = false)
-                if (!result.saved || committedValue != value) {
-                    writeUpdates.value = Unit
-                }
-                if (!result.saved) writeFailures.value = Unit
-            }
+            val current = pending[settingKey] === change
+            if (current) pending.remove(settingKey)
+            if (before != effectiveValues() || current && !result.saved) writeUpdates.value = Unit
+            if (current && !result.saved) writeFailures.value = Unit
         }
     }
 

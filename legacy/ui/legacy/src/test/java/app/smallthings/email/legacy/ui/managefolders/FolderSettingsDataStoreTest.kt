@@ -8,6 +8,9 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.preference.CheckBoxPreference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceManager
+import app.smallthings.email.compat.legacy.mailstore.FolderSettingsChangedListener
+import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
+import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.folder.FolderType
@@ -23,6 +26,9 @@ import app.smallthings.email.legacy.controller.MessagingController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.times
+import org.mockito.kotlin.whenever
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -33,6 +39,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import net.thunderbird.components.core.outcome.Outcome
 import net.thunderbird.components.core.logging.testing.TestLogger
@@ -53,6 +60,8 @@ class FolderSettingsDataStoreTest {
     }
 
     private val accountId = AccountIdFactory.of("00000000-0000-4000-8000-000000000001")
+    private val stores = mock<MessageStoreManager>()
+    private val folderStore = mock<ListenableMessageStore>()
     private val folderId = 42L
     private val initial = FolderDetails(
         folder = Folder(folderId, "Test Folder", FolderType.REGULAR, isLocalOnly = false),
@@ -86,6 +95,148 @@ class FolderSettingsDataStoreTest {
                 verifyNoMoreInteractions(controller)
             } finally {
                 data.removeObserver(observer)
+                advanceUntilIdle()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `open screen refreshes in place and resumes from a fresh snapshot without leaking its listener`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repo = Repository(initial)
+            val vm = FolderSettingsViewModel(writer(repo), mock())
+            val live = vm.getFolderSettingsLiveData(accountId, folderId)
+            val states = mutableListOf<FolderSettingsResult>()
+            val view = Observer<FolderSettingsResult> { states.add(it) }
+            live.observeForever(view)
+            try {
+                advanceUntilIdle()
+                val store = (states.single() as FolderSettingsData).dataStore
+                val events = argumentCaptor<FolderSettingsChangedListener>()
+                verify(folderStore).addFolderSettingsChangedListener(events.capture())
+                repo.stored = initial.copy(isSyncEnabled = true)
+                events.firstValue.onFolderSettingsChanged()
+                advanceUntilIdle()
+                assertThat(store.getBoolean(KEY_SYNC, false)).isEqualTo(true)
+                assertThat(states.size).isEqualTo(1)
+                assertThat(repo.writes.size).isEqualTo(0)
+
+                live.removeObserver(view)
+                advanceUntilIdle()
+                verify(folderStore).removeFolderSettingsChangedListener(events.firstValue)
+                repo.stored = initial.copy(isVisible = false)
+                events.firstValue.onFolderSettingsChanged()
+                advanceUntilIdle()
+                assertThat(store.getBoolean(KEY_VISIBLE, false)).isEqualTo(true)
+                live.observeForever(view)
+                advanceUntilIdle()
+                verify(folderStore, times(2)).addFolderSettingsChangedListener(events.capture())
+                assertThat((states.last() as FolderSettingsData).dataStore === store).isEqualTo(true)
+                assertThat(store.getBoolean(KEY_VISIBLE, true)).isEqualTo(false)
+                repo.stored = null
+                events.lastValue.onFolderSettingsChanged()
+                advanceUntilIdle()
+                assertThat(states.last()).isEqualTo(FolderNotFound)
+                assertThat(vm.showClearFolderInMenu).isEqualTo(false)
+            } finally {
+                live.removeObserver(view)
+                advanceUntilIdle()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `transient first lookup recovers without another notification`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repo = Repository(initial).apply { failNextRead = true }
+            val live = FolderSettingsViewModel(writer(repo), mock()).getFolderSettingsLiveData(accountId, folderId)
+            val view = Observer<FolderSettingsResult> {}
+            live.observeForever(view)
+            try {
+                runCurrent()
+                verify(folderStore).addFolderSettingsChangedListener(org.mockito.kotlin.any())
+                assertThat(live.value).isEqualTo(null)
+                advanceUntilIdle()
+                val store = (live.value as FolderSettingsData).dataStore
+                assertThat(store.getBoolean(KEY_VISIBLE, false)).isEqualTo(true)
+                assertThat(repo.writes.size).isEqualTo(0)
+            } finally {
+                live.removeObserver(view)
+                runCurrent()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `initial listener failure still displays the snapshot and retries while observed`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repo = Repository(initial)
+            val live = FolderSettingsViewModel(writer(repo), mock()).getFolderSettingsLiveData(accountId, folderId)
+            whenever(stores.getMessageStore(accountId)).thenThrow(IllegalStateException()).thenReturn(folderStore)
+            val view = Observer<FolderSettingsResult> {}
+            live.observeForever(view)
+            val events = argumentCaptor<FolderSettingsChangedListener>()
+            try {
+                runCurrent()
+                val store = (live.value as FolderSettingsData).dataStore
+                verifyNoInteractions(folderStore)
+                advanceUntilIdle()
+                verify(folderStore).addFolderSettingsChangedListener(events.capture())
+                repo.stored = initial.copy(isSyncEnabled = true)
+                events.firstValue.onFolderSettingsChanged()
+                runCurrent()
+                assertThat(store.getBoolean(KEY_SYNC, false)).isEqualTo(true)
+                assertThat(repo.writes.size).isEqualTo(0)
+            } finally {
+                live.removeObserver(view)
+                runCurrent()
+            }
+            verify(folderStore).removeFolderSettingsChangedListener(events.firstValue)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `external update while a partial save is pending preserves the pending value and rebinds other fields`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val finish = CompletableDeferred<Unit>()
+        try {
+            val repo = Repository(initial)
+            val started = CompletableDeferred<Unit>()
+            repo.beforeWrite = { started.complete(Unit); finish.await() }
+            val live = FolderSettingsViewModel(writer(repo), mock()).getFolderSettingsLiveData(accountId, folderId)
+            val view = Observer<FolderSettingsResult> {}
+            live.observeForever(view)
+            try {
+                advanceUntilIdle()
+                val store = (live.value as FolderSettingsData).dataStore
+                val events = argumentCaptor<FolderSettingsChangedListener>()
+                verify(folderStore).addFolderSettingsChangedListener(events.capture())
+                store.putBoolean(KEY_SYNC, true)
+                started.await()
+                repo.stored = initial.copy(isVisible = false)
+                events.firstValue.onFolderSettingsChanged()
+                assertThat(store.getBoolean(KEY_SYNC, false)).isEqualTo(true)
+                finish.complete(Unit)
+                advanceUntilIdle()
+                assertThat(store.getBoolean(KEY_VISIBLE, true)).isEqualTo(false)
+                assertThat(store.getBoolean(KEY_SYNC, false)).isEqualTo(true)
+                assertThat(store.updates.value).isEqualTo(Unit)
+                assertThat(repo.writes).isEqualTo(listOf(PartialUpdatableFolderDetails(folderId, syncEnabled = true)))
+            } finally {
+                finish.complete(Unit)
+                live.removeObserver(view)
+                advanceUntilIdle()
             }
         } finally {
             Dispatchers.resetMain()
@@ -262,18 +413,23 @@ class FolderSettingsDataStoreTest {
 
     private fun TestScope.writer(repository: FolderDetailsRepository): FolderSettingsWriter {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        return FolderSettingsWriter(repository, this, ioDispatcher = dispatcher, mainDispatcher = dispatcher)
+        whenever(stores.getMessageStore(accountId)).thenReturn(folderStore)
+        return FolderSettingsWriter(repository, this, stores, ioDispatcher = dispatcher, mainDispatcher = dispatcher)
     }
 
     private class Repository(var stored: FolderDetails?) : FolderDetailsRepository {
         val writes = mutableListOf<PartialUpdatableFolderDetails>()
         var beforeWrite: suspend () -> Unit = {}
         var removedAccount = false
+        var failNextRead = false
 
         override suspend fun findById(
             accountId: AccountId,
             folderId: Long,
-        ): Outcome<FolderDetails?, FolderError> = if (removedAccount) {
+        ): Outcome<FolderDetails?, FolderError> = if (failNextRead) {
+            failNextRead = false
+            Outcome.failure(FolderError.Unavailable)
+        } else if (removedAccount) {
             Outcome.failure(FolderError.AccountNotFound(IllegalStateException()))
         } else {
             Outcome.success(stored)
