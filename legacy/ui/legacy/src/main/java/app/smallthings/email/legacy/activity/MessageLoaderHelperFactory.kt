@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import androidx.fragment.app.FragmentManager
@@ -72,15 +73,18 @@ class MessageLoaderHelperFactory(
     suspend fun prepareLocalReaderDocument(reference: MessageReference) {
         val sourceGeneration = ReaderHtmlCache.shared.currentGeneration()
         withContext(readerPreparation) {
+            val job = currentCoroutineContext().job
             try {
                 if (accountManager.findById(reference.accountId) == null) return@withContext
                 val store = localStoreProvider.existingInstance(reference.accountId) ?: return@withContext
                 val message = store.getFolder(reference.folderId).getSmallCachedHtmlForReader(reference.uid)
                     ?: return@withContext
-                currentCoroutineContext().ensureActive()
+                job.ensureActive()
                 val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create()).forReader()
                 val owner = extractor.beginReaderDocument(message, sourceGeneration) ?: return@withContext
-                if (accountManager.findById(reference.accountId) != null) extractor.prepareReaderDocument(message, owner)
+                if (accountManager.findById(reference.accountId) != null) {
+                    extractor.prepareReaderDocument(message, owner) { job.isActive }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

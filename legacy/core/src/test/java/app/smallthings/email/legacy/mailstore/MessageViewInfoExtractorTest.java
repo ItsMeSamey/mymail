@@ -4,6 +4,7 @@ package app.smallthings.email.legacy.mailstore;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,7 +12,9 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import android.app.Application;
 import android.content.res.Configuration;
@@ -96,6 +99,102 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         attachmentInfoExtractor = spy(DI.get(AttachmentInfoExtractor.class));
         messageViewInfoExtractor = new MessageViewInfoExtractor(attachmentInfoExtractor, htmlProcessor,
                 new TestCoreResourceProvider());
+    }
+
+    @Test
+    public void eligibleReaderLookaheadMatchesNormalMimeDecodeAndSanitizedDisplay() throws Exception {
+        String source = "<p>R\u00e9sum\u00e9</p><script>alert(1)</script>";
+        LocalMessage message = readerHtmlMessage(new BinaryMemoryBody(source.getBytes(StandardCharsets.UTF_8), ENC_8BIT));
+        HtmlProcessor processor = new HtmlProcessor(Set.of("reader"), () -> "");
+        MessageViewInfoExtractor extractor = new MessageViewInfoExtractor(attachmentInfoExtractor, processor,
+                new TestCoreResourceProvider()).forReader();
+        ReaderHtmlCache cache = ReaderHtmlCache.shared;
+        cache.clear();
+        try {
+            ReaderHtmlCache.Message owner = cache.messageAtGeneration(cache.currentGeneration(), "lookahead", 1, 2, "neighbor");
+            List<String> phases = new ArrayList<>();
+            String uncached = extractor.extractMessageForView(message, null, false).text;
+            extractor.prepareReaderDocument(message, owner, () -> true);
+            String cached = extractor.extractMessageForView(message, null, false,
+                    owner.withQaObserver(phase -> { phases.add(phase); return kotlin.Unit.INSTANCE; })).text;
+
+            assertEquals(uncached, cached);
+            assertTrue(cached.contains("R\u00e9sum\u00e9"));
+            assertFalse(cached.contains("<script"));
+            assertTrue(phases.contains("cache-hit"));
+        } finally {
+            cache.clear();
+        }
+    }
+
+    @Test
+    public void readerLookaheadCannotEvictSelectedDocumentWithDifferentDisplayPolicy() throws Exception {
+        String selectedHtml = "<p>Selected message</p>";
+        String neighborHtml = "<p>Adjacent message</p>";
+        LocalMessage neighbor = readerHtmlMessage(new BinaryMemoryBody(neighborHtml.getBytes(StandardCharsets.UTF_8), ENC_8BIT));
+        HtmlProcessor selectedProcessor = new HtmlProcessor(Set.of("selected"), () -> "");
+        HtmlProcessor lookaheadProcessor = new HtmlProcessor(Set.of("lookahead"), () -> "");
+        MessageViewInfoExtractor lookahead = new MessageViewInfoExtractor(attachmentInfoExtractor, lookaheadProcessor,
+                new TestCoreResourceProvider()).forReader();
+        ReaderHtmlCache cache = ReaderHtmlCache.shared;
+        cache.clear();
+        try {
+            long generation = cache.currentGeneration();
+            ReaderHtmlCache.Message selected = cache.messageAtGeneration(generation, "lookahead", 1, 2, "selected");
+            ReaderHtmlCache.Message adjacent = cache.messageAtGeneration(generation, "lookahead", 1, 3, "neighbor");
+            String initial = selectedProcessor.processForDisplay(selectedHtml, false, selected);
+
+            lookahead.prepareReaderDocument(neighbor, adjacent, () -> true);
+
+            assertSame(initial, selectedProcessor.processForDisplay(selectedHtml, false, selected));
+        } finally {
+            cache.clear();
+        }
+    }
+
+    @Test
+    public void readerLookaheadRetiredDuringMimeDecodeDoesNotPopulateCache() throws Exception {
+        AtomicBoolean eligible = new AtomicBoolean(true);
+        String source = "<p>Adjacent message</p>";
+        BinaryMemoryBody body = new BinaryMemoryBody(source.getBytes(StandardCharsets.UTF_8), ENC_8BIT) {
+            @Override
+            public InputStream getInputStream() throws MessagingException {
+                eligible.set(false);
+                return super.getInputStream();
+            }
+        };
+        LocalMessage message = readerHtmlMessage(body);
+        HtmlProcessor processor = new HtmlProcessor(Set.of("reader"), () -> "");
+        MessageViewInfoExtractor extractor = new MessageViewInfoExtractor(attachmentInfoExtractor, processor,
+                new TestCoreResourceProvider()).forReader();
+        ReaderHtmlCache cache = ReaderHtmlCache.shared;
+        cache.clear();
+        try {
+            ReaderHtmlCache.Message owner = cache.messageAtGeneration(cache.currentGeneration(), "lookahead", 1, 2, "neighbor");
+            List<String> phases = new ArrayList<>();
+            extractor.prepareReaderDocument(message, owner, eligible::get);
+            assertFalse(eligible.get());
+
+            String selected = extractor.extractMessageForView(message, null, false,
+                    owner.withQaObserver(phase -> { phases.add(phase); return kotlin.Unit.INSTANCE; })).text;
+            assertTrue(selected.contains("Adjacent message"));
+            assertTrue(phases.contains("cache-new-preparation"));
+            assertFalse(phases.contains("cache-hit"));
+        } finally {
+            cache.clear();
+        }
+    }
+
+    private LocalMessage readerHtmlMessage(BinaryMemoryBody body) {
+        LocalMessage message = new LocalMessage(null, "neighbor", null, null, null) {
+            @Override
+            public String getMimeType() {
+                return "text/html";
+            }
+        };
+        message.setHeader(MimeHeader.HEADER_CONTENT_TYPE, "text/html; charset=utf-8");
+        message.setBody(body);
+        return message;
     }
 
     @Test

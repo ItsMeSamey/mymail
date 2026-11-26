@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.view.ContextThemeWrapper
 import androidx.appcompat.R as AppCompatR
 import androidx.core.graphics.ColorUtils
@@ -17,8 +20,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.components.NativeFeedbackTone
+import smallthingz.ui.graphics.NoiseDrawable
+import smallthingz.ui.graphics.NoiseTexture
 import smallthingz.ui.graphics.hct.Cam16Color
 
 @RunWith(RobolectricTestRunner::class)
@@ -119,6 +125,7 @@ class NativeSemanticColorsTest {
                 else AppCompatR.style.Theme_AppCompat_Light_NoActionBar)
             val expected = NativeUiAppearance.Default.resolveColorScheme(window, dark)
             assertEquals(expected, window.nativeColorScheme())
+            if (dark) assertEquals("Dark pages use the AMOLED black background", Color.BLACK, window.nativeColorScheme().background)
             assertEquals(expected.pageControls, window.nativePalette())
             assertEquals(expected.buttonPalette, window.nativeButtonPalette())
             assertEquals(expected.switchPalette, window.nativeSwitchPalette())
@@ -127,6 +134,41 @@ class NativeSemanticColorsTest {
             assertEquals(expected.onSecondary, window.nativeOnSecondaryColor())
             assertEquals(expected.error, window.nativeErrorColor())
             assertEquals(expected, window.reverbUiEnvironment().colors)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun amoledPagesAndWindowsPaintUniformBlackAfterTheLightGrainIsReady() {
+        NoiseTexture.prepare()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null) {
+            check(System.nanoTime() < deadline) { "Background grain did not become ready" }
+            Thread.sleep(10)
+        }
+
+        fun pixels(drawable: Drawable): Set<Int> {
+            val tile = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            try {
+                drawable.setBounds(0, 0, tile.width, tile.height)
+                drawable.draw(Canvas(tile))
+                val values = IntArray(tile.width * tile.height)
+                tile.getPixels(values, 0, tile.width, 0, 0, tile.width, tile.height)
+                return values.toSet()
+            } finally {
+                tile.recycle()
+            }
+        }
+
+        for (dark in listOf(false, true)) {
+            val style = if (dark) AppCompatR.style.Theme_AppCompat else AppCompatR.style.Theme_AppCompat_Light
+            val ui = ContextThemeWrapper(context, style).reverbUiEnvironment()
+            assertEquals(dark, ui.darkTheme)
+            val backdrops = ui.appearance.backdrops
+            for (drawable in listOf(backdrops.pageBackground(ui.colors), backdrops.windowBackground(ui.colors))) {
+                val painted = pixels(drawable)
+                if (dark) assertEquals(setOf(Color.BLACK), painted) else assertTrue(painted.size > 1)
+            }
         }
     }
 

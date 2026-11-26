@@ -28,6 +28,9 @@ class DisplayHtml(
         )
     }
 
+    /** [formattedText] is the escaped fragment produced by the plain-text MIME formatter. */
+    fun wrapPlainTextForReader(formattedText: String): String = wrapMessageContent(formattedText, headPrefixHtml)
+
     @Language("HTML")
     fun wrapMessageContent(messageContent: CharSequence): String = wrapMessageContent(messageContent, "")
 

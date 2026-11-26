@@ -1,6 +1,7 @@
 package app.smallthings.email.core.ui.theme.api
 
 import android.content.Context
+import android.graphics.Color
 import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.text.font.FontFamily
@@ -16,6 +17,14 @@ class ReverbUiEnvironment internal constructor(
     val darkTheme: Boolean,
 )
 
+private val blackPageAppearance = NativeUiAppearance.Default.run {
+    copy(backdrops = backdrops.copy(pageGrainSeed = null, windowGrainSeed = null))
+}
+
+/** Keep the shared AMOLED backdrop pixel-black while preserving raised surfaces and controls. */
+fun NativeColorScheme.emailWindowAppearance(darkTheme: Boolean): NativeUiAppearance =
+    if (darkTheme && background == Color.BLACK && surface == Color.BLACK) blackPageAppearance else NativeUiAppearance.Default
+
 /**
  * Resolves the Reverb appearance from the actual app-themed Activity or sheet window context.
  * The window's explicit light/dark choice selects the native scheme's mode.
@@ -28,11 +37,11 @@ class ReverbUiEnvironment internal constructor(
  * typography bindings. The window's real font scale is preserved.
  */
 fun Context.reverbUiEnvironment(): ReverbUiEnvironment {
-    val appearance = NativeUiAppearance.Default
     val darkTheme = nativeThemeIsDark()
+    val colors = NativeUiAppearance.Default.resolveColorScheme(this, darkTheme)
     return ReverbUiEnvironment(
-        appearance = appearance,
-        colors = appearance.resolveColorScheme(this, darkTheme),
+        appearance = colors.emailWindowAppearance(darkTheme),
+        colors = colors,
         textDensity = Density(this),
         fontResolver = createFontFamilyResolver(this),
         darkTheme = darkTheme,

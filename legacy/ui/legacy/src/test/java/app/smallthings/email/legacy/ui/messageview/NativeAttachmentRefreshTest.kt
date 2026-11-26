@@ -14,6 +14,7 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
+import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
@@ -100,6 +101,23 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     fun tearDown() {
         reset()
         if (!activity.isDestroyed) controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun switchingToPlainTextPassesTheGeneratedDocumentToTheReader() {
+        val formatted = "<pre>Plain &amp; escaped</pre>"
+        val info = MessageViewInfo(mock(), false, null, null, false, "<p>HTML alternative</p>", formatted,
+            emptyList(), null, null, null, emptyList(), null)
+        container.displayMessageViewContainer(info, renderPlainFormat = true, allowRemotePictures = { false },
+            hideUnsignedTextDivider = false, attachmentCallback = callback, messageReaderViewModel = model)
+
+        val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+        val document = argumentCaptor<String>()
+        verify(web).displayReaderDocument(document.capture(), anyOrNull(), any())
+        val projected = MessageHtmlThemeSlot.projectReader(document.firstValue, "canvas") { "generated-text-style" }
+        assertTrue(projected.contains("<style>generated-text-style</style>"))
+        assertTrue(projected.contains(formatted))
+        assertFalse(projected.contains("HTML alternative"))
     }
 
     @Test

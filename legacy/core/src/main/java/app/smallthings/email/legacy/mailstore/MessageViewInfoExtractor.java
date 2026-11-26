@@ -29,6 +29,7 @@ import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor;
 import app.smallthings.email.legacy.message.html.HtmlConverter;
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor;
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
+import kotlin.jvm.functions.Function0;
 import org.openintents.openpgp.util.OpenPgpUtils;
 import app.smallthings.email.legacy.logging.Log;
 
@@ -88,20 +89,24 @@ public class MessageViewInfoExtractor {
 
     @WorkerThread
     public void prepareSelectedReaderHtml(String html, ReaderHtmlCache.Message owner,
-            kotlin.jvm.functions.Function0<Boolean> isStillEligible) {
+            Function0<Boolean> isStillEligible) {
         htmlProcessor.prepareReaderHtml(html, owner, isStillEligible);
     }
 
     /** Prepare only the stored single HTML part; never decrypt, resolve attachments or start a download. */
     @WorkerThread
-    public void prepareReaderDocument(LocalMessage message, ReaderHtmlCache.Message owner) throws MessagingException {
+    public void prepareReaderDocument(LocalMessage message, ReaderHtmlCache.Message owner,
+            Function0<Boolean> isStillEligible) throws MessagingException {
+        if (!isStillEligible.invoke()) return;
         List<Part> extra = new ArrayList<>();
         if (MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extra) != null) return;
         List<Viewable> viewables = new ArrayList<>();
         List<Part> attachments = new ArrayList<>();
         MessageExtractor.findViewablesAndAttachments(message, viewables, attachments);
         if (attachments.isEmpty() && viewables.size() == 1 && viewables.get(0) instanceof Html) {
-            extractTextFromViewables(viewables, false, owner);
+            Html html = (Html) viewables.get(0);
+            String source = getTextFromPart(html.getPart());
+            htmlProcessor.prepareReaderHtml(asHtml(html, source), owner, isStillEligible);
         }
     }
 
