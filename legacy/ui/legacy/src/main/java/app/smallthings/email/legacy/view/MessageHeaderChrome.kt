@@ -78,13 +78,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         text(R.id.recipient_count, NativeTypographyRole.BODY_MEDIUM, fonts.messageViewRecipients)
         text(R.id.attachment_summary_text, NativeTypographyRole.BODY_MEDIUM)
         text(R.id.view_all_attachments, NativeTypographyRole.LABEL_LARGE)
-        listOf(R.id.subject, R.id.from).forEach { id ->
-            header.findViewById<NativeXmlTextView>(id).bindNativeTextRole(NativeTextRole.CONTENT)
-        }
-        listOf(R.id.date, R.id.recipient_names, R.id.recipient_count, R.id.attachment_summary_text).forEach { id ->
-            header.findViewById<NativeXmlTextView>(id).bindNativeTextRole(NativeTextRole.MUTED)
-        }
-        header.findViewById<NativeXmlTextView>(R.id.view_all_attachments).bindNativeTextRole(NativeTextRole.ACCENT)
+        NativeXmlTextView.bindNativeTextRoles(header, ui, headerTextRoles)
         listOf(R.id.menu_primary_action, R.id.menu_overflow).forEach { id ->
             header.findViewById<ImageView>(id).setColorFilter(ui.colors.ink)
         }
@@ -104,5 +98,17 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
             (summary.getChildAt(index) as? ImageView)?.imageTintList = ColorStateList.valueOf(ui.colors.muted)
         }
         // Account chip, star selection and crypto icon retain their existing semantic colors.
+    }
+
+    private companion object {
+        val headerTextRoles = mapOf(
+            R.id.subject to NativeTextRole.CONTENT,
+            R.id.from to NativeTextRole.CONTENT,
+            R.id.date to NativeTextRole.MUTED,
+            R.id.recipient_names to NativeTextRole.MUTED,
+            R.id.recipient_count to NativeTextRole.MUTED,
+            R.id.attachment_summary_text to NativeTextRole.MUTED,
+            R.id.view_all_attachments to NativeTextRole.ACCENT,
+        )
     }
 }

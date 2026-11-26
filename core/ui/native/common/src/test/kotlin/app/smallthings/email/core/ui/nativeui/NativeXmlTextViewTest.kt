@@ -21,8 +21,10 @@ import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import org.junit.Assert.*
 import org.junit.Test
@@ -346,6 +348,64 @@ class NativeXmlTextViewTest {
         view.bindNativeTextRole(NativeTextRole.ACCENT)
         assertEquals(context.nativeColorScheme().primary, view.currentTextColor)
         assertSame(span, (view.text as Spanned).getSpans(0, view.text.length, StyleSpan::class.java).single())
+    }
+
+    @Test
+    fun groupRoleBindMatchesIndividualRolesAcrossWindowThemeChangesAndChildOverlays() {
+        val themed = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        val overlay = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        val owner = FrameLayout(themed)
+        fun label(context: Context): NativeXmlTextView {
+            val attrs = Robolectric.buildAttributeSet()
+                .addAttribute(android.R.attr.textColorHint, "?android:attr/textColorPrimaryInverse")
+                .build()
+            return NativeXmlTextView(context, attrs).apply { id = View.generateViewId() }
+        }
+        val content = label(themed)
+        val muted = label(themed)
+        val overlayAccent = label(overlay)
+        val labels = listOf(content to label(themed), muted to label(themed), overlayAccent to label(overlay))
+        val roles = listOf(NativeTextRole.CONTENT, NativeTextRole.MUTED, NativeTextRole.ACCENT)
+        val entries = labels.indices.associate { i -> labels[i].first.id to roles[i] }
+        val link = android.content.res.ColorStateList.valueOf(Color.MAGENTA)
+        for ((actual, individual) in labels) {
+            owner.addView(actual)
+            actual.setExplicitLinkTextColor(link)
+            individual.setExplicitLinkTextColor(link)
+        }
+
+        val lightPalette = themed.reverbUiEnvironment().colors.pageControls
+        val lightOverlayAccent = overlay.reverbUiEnvironment().colors.pageControls.accent
+        for (dark in listOf(false, true)) {
+            themed.setTheme(if (dark) ThemeColorsR.style.Theme2_Main_Dark else ThemeColorsR.style.Theme2_Main_Light)
+            val window = themed.reverbUiEnvironment()
+            assertEquals(dark, window.darkTheme)
+            assertFalse(overlay.reverbUiEnvironment().darkTheme)
+            for ((actual, individual) in labels) {
+                actual.isEnabled = true
+                individual.isEnabled = true
+            }
+            NativeXmlTextView.bindNativeTextRoles(owner, window, entries)
+            assertEquals(window.colors.pageControls.content, content.currentTextColor)
+            assertEquals(window.colors.pageControls.muted, muted.currentTextColor)
+            assertEquals(lightOverlayAccent, overlayAccent.currentTextColor)
+            if (dark) {
+                assertNotEquals(lightPalette.content, content.currentTextColor)
+                assertNotEquals(lightPalette.muted, muted.currentTextColor)
+            }
+            for ((i, pair) in labels.withIndex()) {
+                val (actual, individual) = pair
+                individual.bindNativeTextRole(roles[i])
+                for (enabled in listOf(true, false)) {
+                    individual.isEnabled = enabled
+                    actual.isEnabled = enabled
+                    assertEquals(individual.currentTextColor, actual.currentTextColor)
+                    assertEquals(individual.currentHintTextColor, actual.currentHintTextColor)
+                    assertSame(link, actual.linkTextColors)
+                    assertEquals(individual.highlightColor, actual.highlightColor)
+                }
+            }
+        }
     }
 
     @Test
