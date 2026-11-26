@@ -5,21 +5,111 @@ import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
+import androidx.constraintlayout.widget.ConstraintSet
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.messageview.RecipientNamesView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import kotlin.math.roundToInt
 
 @Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 class NativeReaderParticipantsLayoutTest : RobolectricTest() {
+    private fun participants() = LayoutInflater.from(
+        ContextThemeWrapper(ApplicationProvider.getApplicationContext<Context>(), R.style.Theme_Legacy_Test),
+    ).inflate(R.layout.message_view_participants, null) as NativeReaderParticipantsLayout
+
+    private fun NativeReaderParticipantsLayout.render(dp: Int) {
+        val width = (dp * resources.displayMetrics.density).roundToInt()
+        measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        layout(0, 0, width, measuredHeight)
+    }
+
+    @Test
+    fun regularWidthNeverBuildsConstraintSnapshotsAndCompactReusesThem() {
+        val layout = participants()
+        fun snapshot(name: String): ConstraintSet? = ReflectionHelpers.getField(layout, name)
+        assertNull(snapshot("regular"))
+        assertNull(snapshot("compact"))
+        layout.render(420)
+        assertNull(snapshot("regular"))
+        assertNull(snapshot("compact"))
+        layout.render(168)
+        val regular = snapshot("regular")
+        val compact = snapshot("compact")
+        assertNotNull(regular)
+        assertNotNull(compact)
+        layout.render(420)
+        layout.render(168)
+        assertSame(regular, snapshot("regular"))
+        assertSame(compact, snapshot("compact"))
+    }
+
+    @Test
+    fun paneSwitchesPreserveLivePresentationAndRestoreLogicalGeometryAfterRebind() {
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            val layout = participants()
+            layout.layoutDirection = direction
+            val from = layout.findViewById<TextView>(R.id.from)
+            val date = layout.findViewById<TextView>(R.id.date)
+            val recipients = layout.findViewById<RecipientNamesView>(R.id.recipients)
+            val crypto = layout.findViewById<View>(R.id.crypto_status_icon)
+            val overflow = layout.findViewById<View>(R.id.menu_overflow)
+            fun assertOverflowAtTrailingEdge() {
+                assertEquals(direction, layout.layoutDirection)
+                if (direction == View.LAYOUT_DIRECTION_RTL) {
+                    assertEquals("RTL overflow must be flush with the left edge", 0, overflow.left)
+                } else {
+                    assertEquals("LTR overflow must be flush with the right edge", layout.width, overflow.right)
+                }
+            }
+            recipients.setRecipients(listOf("First"), 1)
+            date.text = "16/06/2023"
+            layout.render(420)
+            assertOverflowAtTrailingEdge()
+            val initial = listOf(from.left, from.right, date.left, date.right, overflow.left, overflow.top)
+            assertTrue(overflow.top < recipients.bottom)
+            from.alpha = 0.42f
+            overflow.translationY = 3f
+            crypto.visibility = View.VISIBLE
+            layout.render(168)
+            assertOverflowAtTrailingEdge()
+            assertTrue(overflow.top >= recipients.bottom)
+            assertEquals(0.42f, from.alpha, 0f)
+            assertEquals(3f, overflow.translationY, 0f)
+            assertEquals(View.VISIBLE, crypto.visibility)
+
+            recipients.setRecipients(listOf("Second"), 1)
+            date.text = "17/06/2023"
+            from.alpha = 0.73f
+            overflow.translationY = 5f
+            crypto.visibility = View.GONE
+            layout.render(420)
+            assertOverflowAtTrailingEdge()
+            assertEquals(initial, listOf(from.left, from.right, date.left, date.right, overflow.left, overflow.top))
+            assertEquals(0.73f, from.alpha, 0f)
+            assertEquals(5f, overflow.translationY, 0f)
+            assertEquals(View.GONE, crypto.visibility)
+            val names = layout.findViewById<TextView>(R.id.recipient_names).text.toString()
+            assertTrue(names.contains("Second"))
+            assertFalse(names.contains("First"))
+        }
+    }
+
     @Test
     fun narrowPaneKeepsMetadataLegibleAndPreservesTheWideArrangement() {
         val context = ContextThemeWrapper(
