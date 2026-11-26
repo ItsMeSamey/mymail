@@ -1,8 +1,14 @@
 # Current verification increment
 
-## Installed C157 reader feedback and recovery
+## Installed C160 reader format recovery
 
-Email application producer `4119171` with shared UI `416229b` is published, installed on CM and independently read back. The reader now gives delayed native loading feedback, shows a visible numeric progress track and fill, and improves Retry focus and label contrast. It reuses fixed WebView touch capability across retained bindings and continues body delivery when the decrypted-subject cache write fails.
+Email application producer `35fbf33` with shared UI `416229b` is published, installed on CM and independently read back. Initial decoder failures offer persistent Retry, and failed plain-text re-extraction preserves the readable HTML of complete and partial messages. All 27 selected reader checks passed at this producer. A separate earlier Archive host check exercised nested folder-list scrolling on unchanged Archive paths and produced three reviewed frames.
+
+The optimized APK passed static qualification. The update and readback confirmed the existing certificate, package identity, data directories and grants. Foreground matched across signing and installation, then differed at independent readback. The cause is unknown, and no UI action or restoration was attempted. Device rendering, latency, spoken accessibility and provider consent remain open. [Source, tests and delivery evidence](c160-reader/README.md)
+
+## C157 reader feedback and recovery
+
+Email application producer `4119171` with shared UI `416229b` was published, installed on CM and independently read back before C160. The reader now gives delayed native loading feedback, shows a visible numeric progress track and fill, and improves Retry focus and label contrast. It reuses fixed WebView touch capability across retained bindings and continues body delivery when the decrypted-subject cache write fails.
 
 The optimized APK passed static qualification, and the preserving update and readback confirmed the existing certificate, package identity, data directories, grants and foreground state. Forty host checks passed across the scoped `02435ed` and `4119171` runs. The earlier stalled avatar check and other failures remain documented. Physical rendering, spoken accessibility, measured device latency and provider consent remain open. [Source, tests and delivery evidence](c157-reader/README.md)
 

@@ -1,0 +1,225 @@
+{
+  "frames": [
+    {
+      "phase": "list-top",
+      "actionAccepted": null,
+      "fontScale": 2,
+      "errorPaintPx": 26,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "visible": "[0,0][320,480]"
+      },
+      "sheetOffset": 0,
+      "sheetCurrent": "EXPANDED",
+      "sheetTarget": "EXPANDED",
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "visible": "[0,41][320,480]"
+      },
+      "scroll": 161,
+      "range": 161,
+      "doneControl": {
+        "bounds": "[186,402][296,456]",
+        "visible": "[186,402][296,456]"
+      },
+      "doneLabel": {
+        "bounds": "[210,410][272,448]",
+        "visible": "[210,410][272,448]"
+      },
+      "doneEnabled": true,
+      "firstRow": {
+        "bounds": "[24,90][296,138]",
+        "visible": "[24,90][296,138]"
+      },
+      "firstRowChecked": true,
+      "error": {
+        "bounds": "[24,-16][296,90]",
+        "visible": "[24,0][296,90]"
+      },
+      "folderList": {
+        "bounds": "[24,90][296,330]",
+        "visible": "[24,90][296,330]"
+      },
+      "folderListScrollY": 0,
+      "folderListRange": 144,
+      "listNodeClass": "android.widget.ScrollView",
+      "listActions": [
+        4,
+        8,
+        1,
+        64,
+        16908342,
+        4096,
+        16908346
+      ],
+      "lastRow": {
+        "bounds": "[24,426][296,474]",
+        "visible": null
+      },
+      "alternative": {
+        "bounds": "[24,138][296,186]",
+        "visible": "[24,138][296,186]"
+      },
+      "sameErrorState": true,
+      "eventCount": 0,
+      "focusClass": null,
+      "focusIdentity": null,
+      "sampledJvmNs": 193860334949790,
+      "deliveredFrameNs": 193864854000000,
+      "pixels": {
+        "x160y20": -2039834,
+        "x160y200": -2368799,
+        "x160y350": -2237213,
+        "x160y450": -2303007
+      }
+    },
+    {
+      "phase": "list-bottom",
+      "actionAccepted": true,
+      "fontScale": 2,
+      "errorPaintPx": 26,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "visible": "[0,0][320,480]"
+      },
+      "sheetOffset": 0,
+      "sheetCurrent": "EXPANDED",
+      "sheetTarget": "EXPANDED",
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "visible": "[0,41][320,480]"
+      },
+      "scroll": 161,
+      "range": 161,
+      "doneControl": {
+        "bounds": "[186,402][296,456]",
+        "visible": "[186,402][296,456]"
+      },
+      "doneLabel": {
+        "bounds": "[210,410][272,448]",
+        "visible": "[210,410][272,448]"
+      },
+      "doneEnabled": true,
+      "firstRow": {
+        "bounds": "[24,-54][296,-6]",
+        "visible": null
+      },
+      "firstRowChecked": true,
+      "error": {
+        "bounds": "[24,-16][296,90]",
+        "visible": "[24,0][296,90]"
+      },
+      "folderList": {
+        "bounds": "[24,90][296,330]",
+        "visible": "[24,90][296,330]"
+      },
+      "folderListScrollY": 144,
+      "folderListRange": 144,
+      "listNodeClass": "android.widget.ScrollView",
+      "listActions": [
+        4,
+        8,
+        1,
+        64,
+        16908342,
+        8192,
+        16908344
+      ],
+      "lastRow": {
+        "bounds": "[24,282][296,330]",
+        "visible": "[24,282][296,330]"
+      },
+      "alternative": {
+        "bounds": "[24,-6][296,42]",
+        "visible": null
+      },
+      "sameErrorState": true,
+      "eventCount": 0,
+      "focusClass": null,
+      "focusIdentity": null,
+      "sampledJvmNs": 193860706831765,
+      "deliveredFrameNs": 193866326000000,
+      "pixels": {
+        "x160y20": -2039834,
+        "x160y200": -2368799,
+        "x160y350": -2237213,
+        "x160y450": -2303007
+      }
+    },
+    {
+      "phase": "list-top-restored",
+      "actionAccepted": true,
+      "fontScale": 2,
+      "errorPaintPx": 26,
+      "sheet": {
+        "bounds": "[0,0][320,480]",
+        "visible": "[0,0][320,480]"
+      },
+      "sheetOffset": 0,
+      "sheetCurrent": "EXPANDED",
+      "sheetTarget": "EXPANDED",
+      "viewport": {
+        "bounds": "[0,41][320,480]",
+        "visible": "[0,41][320,480]"
+      },
+      "scroll": 161,
+      "range": 161,
+      "doneControl": {
+        "bounds": "[186,402][296,456]",
+        "visible": "[186,402][296,456]"
+      },
+      "doneLabel": {
+        "bounds": "[210,410][272,448]",
+        "visible": "[210,410][272,448]"
+      },
+      "doneEnabled": true,
+      "firstRow": {
+        "bounds": "[24,90][296,138]",
+        "visible": "[24,90][296,138]"
+      },
+      "firstRowChecked": true,
+      "error": {
+        "bounds": "[24,-16][296,90]",
+        "visible": "[24,0][296,90]"
+      },
+      "folderList": {
+        "bounds": "[24,90][296,330]",
+        "visible": "[24,90][296,330]"
+      },
+      "folderListScrollY": 0,
+      "folderListRange": 144,
+      "listNodeClass": "android.widget.ScrollView",
+      "listActions": [
+        4,
+        8,
+        1,
+        64,
+        16908342,
+        4096,
+        16908346
+      ],
+      "lastRow": {
+        "bounds": "[24,426][296,474]",
+        "visible": null
+      },
+      "alternative": {
+        "bounds": "[24,138][296,186]",
+        "visible": "[24,138][296,186]"
+      },
+      "sameErrorState": true,
+      "eventCount": 0,
+      "focusClass": null,
+      "focusIdentity": null,
+      "sampledJvmNs": 193860900274213,
+      "deliveredFrameNs": 193867798000000,
+      "pixels": {
+        "x160y20": -2039834,
+        "x160y200": -2368799,
+        "x160y350": -2237213,
+        "x160y450": -2303007
+      }
+    }
+  ],
+  "selectedFolderEventId": 2,
+  "finalEventCount": 1
+}

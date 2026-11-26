@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "label": "C160",
+  "source_commit": "35fbf3375bb35b229399f041be56afb046b6de16",
+  "source_tree": "d5ae2e5e2da118262e7937819b3e310dce4bd762",
+  "native_ui_commit": "416229b3cbc62a1c03affe50f4ae6197e8cf8507",
+  "unsigned_apk": {
+    "bytes": 13545036,
+    "sha256": "933ab903e11a929f61a155eb7ed590e42c0d7dc340f186a19612c33af9740697"
+  },
+  "source_publication": {
+    "published": "35fbf3375bb35b229399f041be56afb046b6de16",
+    "tree": "d5ae2e5e2da118262e7937819b3e310dce4bd762",
+    "delivery_source": "35fbf3375bb35b229399f041be56afb046b6de16",
+    "normal_push": true,
+    "source_only_no_build": true
+  },
+  "signing": {
+    "signed_sha256": "ea172094ecf8a469cadca40b1559693bbdb34222c3c61ed5a22acef091465819",
+    "signed_bytes": 13554298,
+    "payload_sha256": "dd5857f088432fb37b8b96fcbe0d9462af683d8923cb609a7197a59816045b17",
+    "zip_entries": 767,
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "foreground_unchanged": true,
+    "source_commit": "35fbf3375bb35b229399f041be56afb046b6de16",
+    "sign_receipt_sha256": "da95c468024f7c562b72beada76d4286214d6ebba3842d8ab64e66cd484fc0e4"
+  },
+  "installation": {
+    "source_commit": "35fbf3375bb35b229399f041be56afb046b6de16",
+    "installed_sha256": "ea172094ecf8a469cadca40b1559693bbdb34222c3c61ed5a22acef091465819",
+    "installed_bytes": 13554298,
+    "package": "app.smallthings.email.debug",
+    "version": "0.1.0",
+    "version_code": "4",
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "same_app_id": true,
+    "same_first_install": true,
+    "same_ce_directory": true,
+    "same_de_directory": true,
+    "same_grants": true,
+    "foreground_unchanged": true,
+    "receipt_sha256": "e64e0def89a91391f22a821682fc2c4b1e16f155d5f12a83a2d87592d6daa404"
+  },
+  "readback": {
+    "installed_sha256": "ea172094ecf8a469cadca40b1559693bbdb34222c3c61ed5a22acef091465819",
+    "installed_bytes": 13554298,
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "identity_data_grants_match_install_receipt": true,
+    "foreground_unchanged_since_install": false,
+    "read_only": true
+  },
+  "receipts": {
+    "source_exit": 0,
+    "sign_exit": 0,
+    "install_exit": 0,
+    "readback_exit": 0,
+    "all_original_processes_drained": true,
+    "replayed_operations": false,
+    "foreground_note": "Foreground matched across signing and installation, but differed at independent readback. No foreground action or restoration was attempted; cause was not established."
+  },
+  "scope": {
+    "foreground_testing": false,
+    "provider_sign_in": false,
+    "credentials_copied": false,
+    "email_sent": false,
+    "physical_rendering_speed_qualified": false
+  }
+}

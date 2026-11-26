@@ -1,0 +1,174 @@
+diff --git a/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/MessageLoaderHelper.java b/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/MessageLoaderHelper.java
+index 4dee5cb..4f984ba 100644
+--- a/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/MessageLoaderHelper.java
++++ b/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/MessageLoaderHelper.java
+@@ -27,6 +27,7 @@ import app.smallthings.email.core.android.account.LegacyAccount;
+ import app.smallthings.email.core.android.account.LegacyAccountManager;
+ import app.smallthings.email.core.common.mail.Flag;
+ import app.smallthings.email.core.common.exception.MessagingException;
++import app.smallthings.email.legacy.mail.Message;
+ import app.smallthings.email.legacy.mailstore.LocalMessage;
+ import app.smallthings.email.legacy.mailstore.MessageCryptoAnnotations;
+ import app.smallthings.email.legacy.mailstore.MessageViewInfo;
+@@ -190,6 +191,19 @@ public class MessageLoaderHelper {
+         }
+     }
+ 
++    @UiThread
++    public boolean retryFailedPlainTextExtraction(Message expectedMessage) {
++        if (!includePlainText || localMessage == null || localMessage != expectedMessage) return false;
++        LocalMessageExtractorLoader loader =
++                (LocalMessageExtractorLoader) loaderManager.<MessageViewInfo>getLoader(DECODE_MESSAGE_LOADER_ID);
++        if (loader == null || !loader.isCreatedFor(localMessage, messageCryptoAnnotations, true) ||
++                !decodeMessageLoaderCallback.failedFor(loader)) {
++            return false;
++        }
++        loaderManager.restartLoader(DECODE_MESSAGE_LOADER_ID, null, decodeMessageLoaderCallback);
++        return true;
++    }
++
+     @UiThread
+     public void asyncReloadMessage() {
+         startOrResumeLocalMessageLoader();
+@@ -520,10 +534,16 @@ public class MessageLoaderHelper {
+         loaderManager.destroyLoader(DECODE_MESSAGE_LOADER_ID);
+     }
+ 
+-    private LoaderCallbacks<MessageViewInfo> decodeMessageLoaderCallback = new LoaderCallbacks<MessageViewInfo>() {
++    private final DecodeMessageLoaderCallbacks decodeMessageLoaderCallback = new DecodeMessageLoaderCallbacks();
++
++    private class DecodeMessageLoaderCallbacks implements LoaderCallbacks<MessageViewInfo> {
+         private Loader<MessageViewInfo> lastResultLoader;
+         private MessageViewInfo messageViewInfo;
+ 
++        private boolean failedFor(Loader<MessageViewInfo> loader) {
++            return loader == lastResultLoader && messageViewInfo == null;
++        }
++
+         @Override
+         public Loader<MessageViewInfo> onCreateLoader(int id, Bundle args) {
+             if (id != DECODE_MESSAGE_LOADER_ID) {
+@@ -569,7 +589,7 @@ public class MessageLoaderHelper {
+                 messageViewInfo = null;
+             }
+         }
+-    };
++    }
+ 
+ 
+     // download missing body
+diff --git a/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageTopView.kt b/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageTopView.kt
+index 08cb8b9..745a84a 100644
+--- a/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageTopView.kt
++++ b/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageTopView.kt
+@@ -202,6 +202,9 @@ class MessageTopView(
+     internal fun allowsRemoteImagesForPrint(message: MessageViewInfo): Boolean =
+         (containerView.getChildAt(0) as? MessageContainerView)?.allowsRemoteImagesForPrint(message) == true
+ 
++    internal fun hasDisplayedMessageBody(): Boolean =
++        viewAnimator.currentView === containerView && containerView.getChildAt(0) is MessageContainerView
++
+     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
+ 
+     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) {
+diff --git a/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageViewFragment.kt b/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageViewFragment.kt
+index 5697cde..0c6e13e 100644
+--- a/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageViewFragment.kt
++++ b/legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/ui/messageview/MessageViewFragment.kt
+@@ -161,6 +161,7 @@ class MessageViewFragment :
+     private lateinit var messageLoaderHelper: MessageLoaderHelper
+     private lateinit var messageCryptoPresenter: MessageCryptoPresenter
+     private var mMessageViewInfo: MessageViewInfo? = null
++    private var pendingPlainTextBody: MessageViewInfo? = null
+     private var preferredUnsubscribeUri: UnsubscribeUri? = null
+ 
+     private val confirmedMessageExport: ConfirmedMessageExport by inject()
+@@ -387,6 +388,7 @@ class MessageViewFragment :
+         messageTopView.onBodyDrawn = null
+         messageTopView.clearHeaderContactNames()
+         messageTopView.releaseMessageContent()
++        pendingPlainTextBody = null
+         mMessageViewInfo = null
+         attachmentMetadataLoadFailed = false
+         super.onDestroyView()
+@@ -724,9 +726,17 @@ class MessageViewFragment :
+     }
+ 
+     private fun onDisplayPlainText() {
++        val readableBody = mMessageViewInfo?.takeIf {
++            !it.isMessageIncomplete && it.text != null && it.textPlainFormatted == null &&
++                messageTopView.hasDisplayedMessageBody()
++        }
++        pendingPlainTextBody = readableBody
+         messageTopView.renderPlainFormat = true
+         invalidateMenu()
+-        messageLoaderHelper.setIncludePlainText(true)
++        if (readableBody == null || !messageLoaderHelper.retryFailedPlainTextExtraction(readableBody.message)) {
++            messageLoaderHelper.setIncludePlainText(true)
++        }
++        if (readableBody != null) return
+         val info = mMessageViewInfo
+         if (info != null && (info.textPlainFormatted != null || info.text == null)) {
+             showMessage(info)
+@@ -736,7 +746,7 @@ class MessageViewFragment :
+     private fun onDisplayHTML() {
+         messageTopView.renderPlainFormat = false
+         invalidateMenu()
+-        mMessageViewInfo?.let { showMessage(it) }
++        mMessageViewInfo?.takeUnless { it === pendingPlainTextBody }?.let { showMessage(it) }
+     }
+ 
+     private fun isRenderPlainFormat(): Boolean {
+@@ -1246,6 +1256,7 @@ class MessageViewFragment :
+         }
+ 
+         override fun restartMessageCryptoProcessing() {
++            pendingPlainTextBody = null
+             messageTopView.setToLoadingState()
+             messageLoaderHelper.asyncRestartMessageCryptoProcessing()
+         }
+@@ -1273,6 +1284,7 @@ class MessageViewFragment :
+         replacementHeader = null
+         remainderDownloadPending = false
+         message = null
++        pendingPlainTextBody = null
+         mMessageViewInfo = null
+         preferredUnsubscribeUri = null
+         attachmentMetadataLoadFailed = true
+@@ -1313,6 +1325,7 @@ class MessageViewFragment :
+                 return
+             }
+             remainderFailureReason = null
++            pendingPlainTextBody = null
+             mMessageViewInfo = null
+             preferredUnsubscribeUri = null
+             readerQaTrace?.mark("header-bind-start")
+@@ -1342,6 +1355,7 @@ class MessageViewFragment :
+                 displayHeaderForLoadingMessage(replacement)
+             }
+             readerQaTrace?.mark("extract-delivered")
++            pendingPlainTextBody = null
+             mMessageViewInfo = messageViewInfo
+             attachmentMetadataLoadFailed = false
+             showMessage(messageViewInfo)
+@@ -1356,6 +1370,20 @@ class MessageViewFragment :
+                 onReaderDownloadFailure(R.string.status_loading_error)
+                 return
+             }
++            val readableBody = pendingPlainTextBody
++            if (readableBody != null && readableBody === mMessageViewInfo &&
++                readableBody.message === messageViewInfo.message
++            ) {
++                pendingPlainTextBody = null
++                if (messageTopView.renderPlainFormat) {
++                    messageTopView.renderPlainFormat = false
++                    invalidateMenu()
++                    if (messageTopView.isSelectedReader()) {
++                        Toast.makeText(requireContext(), R.string.status_loading_error, Toast.LENGTH_SHORT).show()
++                    }
++                }
++                return
++            }
+             if (mMessageViewInfo == null) {
+                 showReaderLoadFailure(R.string.status_loading_error)
+                 return
