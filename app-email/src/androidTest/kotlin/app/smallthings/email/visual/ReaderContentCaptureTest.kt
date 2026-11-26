@@ -172,10 +172,25 @@ class ReaderContentCaptureTest {
                         val before = scroll.scrollY
                         // Ask the production reader to reveal all attachments together.
                         block.requestRectangleOnScreen(Rect(0, 0, block.width, block.height), true)
-                        scroll.postOnAnimation { scroll.postOnAnimation { settled.countDown() } }
+                        scroll.postOnAnimation {
+                            scroll.postOnAnimation {
+                                val fadeWaitMs = if (scroll.isVerticalScrollBarEnabled && scroll.isScrollbarFadingEnabled) {
+                                    // An initially hidden scrollbar stays visible for at least 750 ms on API 35.
+                                    maxOf(750L, scroll.scrollBarDefaultDelayBeforeFade.toLong()) +
+                                        scroll.scrollBarFadeDuration.toLong()
+                                } else {
+                                    0L
+                                }
+                                scroll.postDelayed({
+                                    scroll.postOnAnimation { scroll.postOnAnimation { settled.countDown() } }
+                                }, fadeWaitMs)
+                            }
+                        }
                         before
                     }
-                    check(settled.await(5, TimeUnit.SECONDS)) { "Reader scroll did not draw for ${phase.suffix}." }
+                    check(settled.await(5, TimeUnit.SECONDS)) {
+                        "Reader scroll and scrollbar fade did not settle for ${phase.suffix}."
+                    }
                     instrumentation.waitForIdleSync()
                     capture.onMain {
                         assertAttachmentWitness(activity, checkNotNull(fixture), info, phase, checkNotNull(theme), initialScrollY)

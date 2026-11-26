@@ -35,12 +35,10 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
         val fromParams = findViewById<View>(R.id.from).layoutParams as LayoutParams
         val overflowWidth = findViewById<View>(R.id.menu_overflow).layoutParams.width
         fixedInlineWidth = fromParams.marginStart + fromParams.marginEnd + overflowWidth
-        regular = ConstraintSet().apply {
-            clone(this@NativeReaderParticipantsLayout)
-            for (index in 0 until childCount) {
-                setVisibilityMode(getChildAt(index).id, ConstraintSet.VISIBILITY_MODE_IGNORE)
-            }
-        }
+    }
+
+    private fun preparePaneConstraints() {
+        regular = ConstraintSet().apply { clone(this@NativeReaderParticipantsLayout) }
         compact = ConstraintSet().apply {
             clone(regular)
             for (id in intArrayOf(R.id.from, R.id.date, R.id.recipients)) {
@@ -56,7 +54,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        if (::regular.isInitialized && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+        if (::date.isInitialized && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             val contentWidth = MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
             val measuredDate = if (date.visibility == GONE) 0 else {
                 ceil(date.paint.measureText(date.text, 0, date.length())).toInt()
@@ -67,7 +65,15 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
             val useCompact = contentWidth < leadingWidth + fixedInlineWidth + replyWidth + minMetadataWidth
             if (isCompact != useCompact) {
                 isCompact = useCompact
-                (if (useCompact) compact else regular).applyTo(this)
+                if (!::regular.isInitialized) preparePaneConstraints()
+                val constraints = if (useCompact) compact else regular
+                // Only geometry belongs to the pane. Header binding owns live visibility, alpha and transforms.
+                for (id in paneChildIds) {
+                    val child = findViewById<View>(id)
+                    val params = child.layoutParams as LayoutParams
+                    constraints.applyToLayoutParams(id, params)
+                    child.layoutParams = params
+                }
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -76,6 +82,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
     private companion object {
+        val paneChildIds = intArrayOf(R.id.from, R.id.date, R.id.recipients, R.id.contact_picture, R.id.menu_overflow)
         const val END = ConstraintSet.END
         const val TOP = ConstraintSet.TOP
         const val BOTTOM = ConstraintSet.BOTTOM
