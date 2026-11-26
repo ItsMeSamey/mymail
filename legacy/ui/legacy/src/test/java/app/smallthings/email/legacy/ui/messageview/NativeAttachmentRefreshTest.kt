@@ -80,6 +80,17 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     private lateinit var callback: AttachmentViewCallback
     private lateinit var model: RecordingAttachmentModel
     private val mapper = DefaultAttachmentViewInfoMapper { "$it bytes" }
+    private val readerDisplayHtml = DisplayHtml(
+        HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+        object : CssClassNameProvider {
+            override val defaultNamespaceClassName = "app"
+            override val rootClassName = "app-root"
+            override val mainContentClassName = "app-main"
+            override val plainTextMessagePreClassName = "app-plain"
+            override val signatureClassName = "app-signature"
+        },
+        emptyList(),
+    )
 
     @Before
     fun setUp() {
@@ -112,18 +123,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     @Test
     fun switchingToPlainTextPassesTheGeneratedDocumentToTheReader() {
-        val display = DisplayHtml(
-            HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
-            object : CssClassNameProvider {
-                override val defaultNamespaceClassName = "app"
-                override val rootClassName = "app-root"
-                override val mainContentClassName = "app-main"
-                override val plainTextMessagePreClassName = "app-plain"
-                override val signatureClassName = "app-signature"
-            },
-            emptyList(),
-        )
-        startKoin { modules(module { single(named("MessageView")) { display } }) }
+        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
         try {
             val formatted = "<pre>Plain &amp; escaped</pre>"
             val info = MessageViewInfo(mock(), false, null, null, false, "<p>HTML alternative</p>", formatted,
@@ -138,6 +138,24 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             assertTrue(projected.contains("<style>generated-text-style</style>"))
             assertTrue(projected.contains(formatted))
             assertFalse(projected.contains("HTML alternative"))
+        } finally {
+            stopKoin()
+        }
+    }
+
+    @Test
+    fun decodeErrorInPlainTextModeShowsLocalizedEmptyMessage() {
+        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        try {
+            val info = MessageViewInfo.createWithErrorState(mock(), false)
+            container.displayMessageViewContainer(
+                info, renderPlainFormat = true, allowRemotePictures = { false },
+                hideUnsignedTextDivider = false, attachmentCallback = callback, messageReaderViewModel = model,
+            )
+
+            val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+            val expected = readerDisplayHtml.wrapStatusMessage(activity.getString(R.string.webview_empty_message))
+            verify(web).displayReaderDocument(eq(expected), anyOrNull(), any())
         } finally {
             stopKoin()
         }

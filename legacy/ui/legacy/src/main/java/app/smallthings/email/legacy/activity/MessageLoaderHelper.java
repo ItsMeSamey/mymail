@@ -505,6 +505,7 @@ public class MessageLoaderHelper {
     }
 
     private LoaderCallbacks<MessageViewInfo> decodeMessageLoaderCallback = new LoaderCallbacks<MessageViewInfo>() {
+        private Loader<MessageViewInfo> lastResultLoader;
         private MessageViewInfo messageViewInfo;
 
         @Override
@@ -531,10 +532,12 @@ public class MessageLoaderHelper {
                 throw new IllegalStateException("loader id must be message decoder id");
             }
 
-            if (messageViewInfo == this.messageViewInfo) {
+            // A decoder's first null result is a failure, not a duplicate delivery.
+            if (loader == lastResultLoader && messageViewInfo == this.messageViewInfo) {
                 return;
             }
 
+            lastResultLoader = loader;
             this.messageViewInfo = messageViewInfo;
             onDecodeMessageFinished(messageViewInfo);
         }
@@ -545,7 +548,10 @@ public class MessageLoaderHelper {
                 throw new IllegalStateException("loader id must be message decoder id");
             }
 
-            messageViewInfo = null;
+            if (lastResultLoader == loader) {
+                lastResultLoader = null;
+                messageViewInfo = null;
+            }
         }
     };
 
