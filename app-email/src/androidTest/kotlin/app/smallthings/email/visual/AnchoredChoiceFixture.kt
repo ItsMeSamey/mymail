@@ -70,7 +70,14 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         check(attached.single() === decor) { "Unexpected window on the owned dropdown display" }
     }
 
-    private fun open(label: String): Pair<ViewGroup, Rect> {
+    private fun scrimAtRest(pane: ViewGroup, expectedOpacity: Float): Boolean {
+        val scrim = (0 until pane.childCount).map(pane::getChildAt).singleOrNull {
+            it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        } ?: return false
+        return abs(scrim.alpha - expectedOpacity) <= .0001f
+    }
+
+    private fun open(label: String, requireSettledScrim: Boolean = false): Pair<ViewGroup, Rect> {
         val trigger = await(label) {
             check(decor.hasWindowFocus())
             val target = field(label)
@@ -83,13 +90,21 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
                 null
             }
         }
-        val slot = capture.onMain {
+        val (slot, terminalScrimOpacity) = capture.onMain {
             guard()
-            bounds(trigger).also { check(trigger.performClick()) }
+            val opacity = if (requireSettledScrim) {
+                decor.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity
+            } else {
+                null
+            }
+            bounds(trigger).also { check(trigger.performClick()) } to opacity
         }
         val shown = await("selected row at the anchor for " + label) {
             pane(label)?.takeIf { p ->
-                selected(p)?.let { row -> bounds(row) == slot && row.windowToken === decor.windowToken } == true
+                val atAnchor = selected(p)?.let { row ->
+                    bounds(row) == slot && row.windowToken === decor.windowToken
+                } == true
+                atAnchor && (terminalScrimOpacity == null || scrimAtRest(p, terminalScrimOpacity))
             }
         }
         return shown to slot
@@ -184,10 +199,7 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         }
         fun cue(): Pair<Float, Float>? {
             check(pane(label) === menu && menu.windowToken === decor.windowToken)
-            val scrim = (0 until menu.childCount).map(menu::getChildAt).singleOrNull {
-                it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            } ?: return null
-            if (abs(scrim.alpha - scrimOpacity) > .0001f) return null
+            if (!scrimAtRest(menu, scrimOpacity)) return null
             val choice = target() ?: return null
             val screen = bounds(decor)
             val view = clip()
@@ -303,9 +315,10 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
             tapOutside(untouched)
             check(originalValue == readValue?.let { capture.onMain(it) })
         }
-        val (first, slot) = open(label)
+        val accountCapture = id == "dropdown-account"
+        val (first, slot) = open(label, requireSettledScrim = accountCapture)
         val original = capture.onMain { name(checkNotNull(selected(first))) }
-        capture.captureActivity(host, id)
+        if (accountCapture) capture.captureAccountDropdown(host) else capture.captureActivity(host, id)
         val newLabel = browse(first, slot)
         check(originalValue == readValue?.let { capture.onMain(it) })
         cancel(first)
