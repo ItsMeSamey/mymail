@@ -79,11 +79,11 @@ class MessageTopView(
     lateinit var messageHeaderView: MessageHeader
 
     private lateinit var containerView: ViewGroup
-    private lateinit var downloadRemainderButton: View
+    private var downloadRemainderButton: View? = null
+    private var downloadClickListener: OnClickListener? = null
     private lateinit var attachmentCallback: AttachmentViewCallback
     private lateinit var messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>
-    private lateinit var extraHeaderContainer: View
-    private lateinit var showPicturesButton: View
+    private var extraHeaderContainer: View? = null
 
     private var loadFailurePane: View? = null
     private var remainderError: View? = null
@@ -119,13 +119,6 @@ class MessageTopView(
         viewAnimator = findViewById(R.id.message_layout_animator)
         progressSlot = findViewById(R.id.message_progress)
         progressText = findViewById(R.id.message_progress_text)
-
-        downloadRemainderButton = findViewById(R.id.download_remainder)
-        downloadRemainderButton.visibility = GONE
-
-        extraHeaderContainer = findViewById(R.id.extra_header_container)
-        showPicturesButton = findViewById(R.id.show_pictures)
-        setShowPicturesButtonListener()
 
         containerView = findViewById(R.id.message_container)
 
@@ -167,14 +160,6 @@ class MessageTopView(
 
     fun setShowAccountIndicator(showAccountIndicator: Boolean) {
         this.showAccountIndicator = showAccountIndicator
-    }
-
-    private fun setShowPicturesButtonListener() {
-        showPicturesButton.setOnClickListener {
-            showPicturesButtonClicked = true
-            contactImageGate.clear()
-            showPicturesInAllContainerViews()
-        }
     }
 
     private fun showPicturesInAllContainerViews() {
@@ -417,7 +402,8 @@ class MessageTopView(
     }
 
     fun setOnDownloadButtonClickListener(listener: OnClickListener?) {
-        downloadRemainderButton.setOnClickListener(listener)
+        downloadClickListener = listener
+        downloadRemainderButton?.setOnClickListener(listener)
     }
 
     fun setAttachmentCallback(callback: AttachmentViewCallback) {
@@ -433,29 +419,43 @@ class MessageTopView(
     }
 
     fun enableDownloadButton() {
-        downloadRemainderButton.isEnabled = true
+        downloadRemainderButton?.isEnabled = true
     }
 
     fun disableDownloadButton() {
         clearRemainderError()
-        downloadRemainderButton.isEnabled = false
+        downloadRemainderButton?.isEnabled = false
     }
 
     private fun setShowDownloadButton(messageViewInfo: MessageViewInfo) {
         if (messageViewInfo.isMessageIncomplete) {
-            downloadRemainderButton.isEnabled = true
-            downloadRemainderButton.visibility = VISIBLE
+            val button = downloadRemainderButton ?: findViewById<ViewStub>(R.id.reader_download_remainder_stub)
+                .inflate().also {
+                    it.setOnClickListener(downloadClickListener)
+                    downloadRemainderButton = it
+                }
+            button.isEnabled = true
+            button.visibility = VISIBLE
         } else {
-            downloadRemainderButton.visibility = GONE
+            downloadRemainderButton?.visibility = GONE
         }
     }
 
     private fun showShowPicturesButton() {
-        extraHeaderContainer.visibility = VISIBLE
+        val header = extraHeaderContainer ?: findViewById<ViewStub>(R.id.reader_show_pictures_stub)
+            .inflate().also {
+                it.findViewById<View>(R.id.show_pictures).setOnClickListener {
+                    showPicturesButtonClicked = true
+                    contactImageGate.clear()
+                    showPicturesInAllContainerViews()
+                }
+                extraHeaderContainer = it
+            }
+        header.visibility = VISIBLE
     }
 
     private fun hideShowPicturesButton() {
-        extraHeaderContainer.visibility = GONE
+        extraHeaderContainer?.visibility = GONE
     }
 
     private fun deferContactPictures(account: LegacyAccount, message: Message, container: MessageContainerView) {
@@ -518,7 +518,7 @@ class MessageTopView(
         clearHeaderContactNames()
         hideHeaderView()
         hideContentActions()
-        downloadRemainderButton.visibility = GONE
+        downloadRemainderButton?.visibility = GONE
         val pane = LayoutInflater.from(context).inflate(R.layout.reader_load_failure, viewAnimator, false)
         pane.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message).setText(reason)
         val button = pane.findViewById<View>(R.id.reader_load_failure_retry)

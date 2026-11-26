@@ -27,25 +27,11 @@
             <!-- Header area -->
             <include layout="@layout/message_view_header" />
 
-            <FrameLayout
-                android:id="@+id/extra_header_container"
+            <ViewStub
+                android:id="@+id/reader_show_pictures_stub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingVertical="4dp"
-                android:visibility="gone"
-                tools:visibility="visible"
-                >
-
-                <app.smallthings.email.core.ui.nativeui.NativeXmlButton
-                    android:id="@+id/show_pictures"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:text="@string/message_view_show_remote_images_action"
-                    android:drawableStart="@drawable/ic_image"
-                    />
-
-            </FrameLayout>
+                android:layout="@layout/reader_show_pictures" />
 
             <app.smallthings.email.legacy.view.ToolableViewAnimator
                 android:id="@+id/message_layout_animator"
@@ -104,14 +90,11 @@
 
     </app.smallthings.email.legacy.view.NonLockingScrollView>
 
-    <app.smallthings.email.core.ui.nativeui.NativeXmlButton
-        android:id="@+id/download_remainder"
-        android:layout_marginHorizontal="16dp"
-        android:text="@string/message_view_download_remainder"
+    <ViewStub
+        android:id="@+id/reader_download_remainder_stub"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:visibility="gone"
-        android:layout_width="fill_parent"
-        tools:visibility="visible"
-        />
+        android:layout_marginHorizontal="16dp"
+        android:layout="@layout/reader_download_remainder" />
 
 </app.smallthings.email.legacy.ui.messageview.MessageTopView>
