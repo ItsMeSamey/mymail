@@ -1,0 +1,42 @@
+{
+  "suites": [
+    {
+      "suite": "app.smallthings.email.legacy.mail.store.imap.RealImapFolderTest",
+      "module": "mail/protocols/imap",
+      "tests": 131,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "suite": "app.smallthings.email.backend.imap.ImapRemoteFolderCreatorTest",
+      "module": "backend/imap",
+      "tests": 6,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "suite": "app.smallthings.email.feature.mcp.tools.McpToolCodecTest",
+      "module": "feature/mcp/impl",
+      "tests": 20,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "suite": "app.smallthings.email.feature.mcp.backend.LegacyMailBackendTest",
+      "module": "feature/mcp/impl",
+      "tests": 35,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "totals": {
+    "tests": 192,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}
