@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.html.cleaner
 
 import kotlin.math.pow
+import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -74,14 +75,46 @@ internal class BodyCleaner {
         val cleanedDocument = cleaner.clean(dirtyDocument)
         copyDocumentType(dirtyDocument, cleanedDocument)
         copyBodyAttributes(dirtyDocument, cleanedDocument)
-        if (dirtyDocument.selectFirst("style") != null) {
+        val stylesheets = dirtyDocument.getElementsByTag("style")
+        if (stylesheets.isNotEmpty()) {
             moveStyleTagsOutOfAnchors(cleanedDocument)
-        } else {
-            // Sender stylesheets can supply inherited ink or change backgrounds via the cascade.
-            // Only annotate unambiguous inline/HTML paint. The reader alone styles these private attributes.
+        }
+        // Sender CSS can change both paint and inherited ink. Only add implicit ink when we
+        // can establish that every stylesheet contains layout declarations alone.
+        if (areLayoutOnlyStylesheets(stylesheets)) {
             markSolidBackgrounds(cleanedDocument.body())
         }
         return cleanedDocument
+    }
+
+    private fun areLayoutOnlyStylesheets(stylesheets: List<Element>): Boolean {
+        if (stylesheets.isEmpty()) return true
+        if (stylesheets.size > MAX_LAYOUT_STYLESHEETS) return false
+        // Establish the cumulative budget before splitting any stylesheet into rules.
+        val sources = ArrayList<String>(stylesheets.size)
+        var remaining = MAX_LAYOUT_CSS_CHARS
+        for (stylesheet in stylesheets) {
+            if (stylesheet.childNodeSize() == 0) continue
+            // A parsed style has one raw data node. Read it without copying large CSS strings.
+            if (stylesheet.childNodeSize() != 1) return false
+            val css = (stylesheet.childNode(0) as? DataNode)?.wholeData ?: return false
+            if (css.length > remaining) return false
+            remaining -= css.length
+            sources.add(css)
+        }
+        return sources.all(::isLayoutOnlyStylesheet)
+    }
+
+    private fun isLayoutOnlyStylesheet(css: String): Boolean {
+        val rules = css.split('}')
+        if (rules.last().isNotBlank()) return false
+        return rules.dropLast(1).all { rule ->
+            val opening = rule.indexOf('{')
+            if (opening < 0 || !LAYOUT_SELECTOR.matches(rule.substring(0, opening).trim())) return@all false
+            rule.substring(opening + 1).split(';').all { declaration ->
+                declaration.isBlank() || LAYOUT_DECLARATION.matches(declaration.trim())
+            }
+        }
     }
 
     private fun markSolidBackgrounds(body: Element) {
@@ -136,6 +169,14 @@ internal class BodyCleaner {
     }
 
     private companion object {
+        const val MAX_LAYOUT_STYLESHEETS = 16
+        const val MAX_LAYOUT_CSS_CHARS = 8_192
+        const val LAYOUT_LENGTH = """(?:auto|[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)?)"""
+        val LAYOUT_SELECTOR = Regex("""[a-zA-Z0-9_.*#>,+~ \t\r\n-]+""")
+        val LAYOUT_DECLARATION = Regex(
+            """(?:margin|padding)(?:-top|-right|-bottom|-left)?\s*:\s*$LAYOUT_LENGTH(?:\s+$LAYOUT_LENGTH){0,3}""",
+            RegexOption.IGNORE_CASE,
+        )
         const val COMPLEX_CSS = "'\"\\/(){}"
         val FOREGROUND = Regex("""(?:^|;)\s*(?:color|all|-webkit-text-fill-color)\s*:""", RegexOption.IGNORE_CASE)
         val BACKGROUND = Regex("""(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)""", RegexOption.IGNORE_CASE)
