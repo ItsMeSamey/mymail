@@ -8,15 +8,15 @@ The optimized APK passed static qualification. The update preserved the certific
 
 ## C151 reader and sheet recovery fixes
 
-Email `e788851` with shared UI `811bebc` is installed and independently read back on CM. Initial decoder failures now leave loading through the error path, and absent plain text reaches the localized status document. Sheet accessibility/keyboard paging stays within its content, and software viewport clipping prevents text painting over the handle. The checks include 32 reader cases, 47 shared paging tests, a failing/passing parent-draw comparison and four final host cases with 19 reviewed captures. The optimized APK passed static audits; installation preserved certificate, app identity, data directories and grants. [Exact failures, passing checks and delivery evidence](c151-reader/README.md)
+Email `e788851` with shared UI `811bebc` was installed and independently read back on CM before C152. Initial decoder failures now leave loading through the error path, and absent plain text reaches the localized status document. Sheet accessibility/keyboard paging stays within its content, and software viewport clipping prevents text painting over the handle. The checks include 32 reader cases, 47 shared paging tests, a failing/passing parent-draw comparison and four final host cases with 19 reviewed captures. The optimized APK passed static audits; installation preserved certificate, app identity, data directories and grants. [Exact failures, passing checks and delivery evidence](c151-reader/README.md)
 
 C151 was the installed baseline for C152. Its test scope and limits are retained in the linked evidence.
 
-## Installed C150 launcher icon
+## C150 launcher icon
 
-Email source `02cca526` is installed on CM with a new folded-envelope vector on the actual shared Reverb dark plate. Android API 28/35 host renders passed in light/night mode, with a separate themed-icon silhouette. Independent review found the mark legible at 24 px. The locally optimized artifact passed static audits; signing, in-place installation and independent byte readback preserved app identity, data directories and permissions. The source was published by ordinary push. Physical launcher appearance and the broader UI/performance/provider limits remain unqualified. [Rendered previews and delivery evidence](c150-icon/README.md)
+Email source `02cca526` was installed on CM with a new folded-envelope vector on the actual shared Reverb dark plate. Android API 28/35 host renders passed in light/night mode, with a separate themed-icon silhouette. Independent review found the mark legible at 24 px. The locally optimized artifact passed static audits; signing, in-place installation and independent byte readback preserved app identity, data directories and permissions. The source was published by ordinary push. Physical launcher appearance and the broader UI/performance/provider limits remain unqualified. [Rendered previews and delivery evidence](c150-icon/README.md)
 
-The older installed-package statements below are historical and superseded by C150; their unresolved checks remain open.
+The older installed-package statements below are historical and superseded by C152; their unresolved checks remain open.
 
 ## Installed C149
 
