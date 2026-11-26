@@ -727,8 +727,14 @@ class MessageViewFragment :
 
     private fun onDisplayPlainText() {
         val readableBody = mMessageViewInfo?.takeIf {
-            !it.isMessageIncomplete && it.text != null && it.textPlainFormatted == null &&
+            it.text != null && it.textPlainFormatted == null &&
                 messageTopView.hasDisplayedMessageBody()
+        }
+        if (readableBody?.isMessageIncomplete == true && messageLoaderHelper.isReaderSourceUnavailableFor(readableBody.message)) {
+            if (messageTopView.isSelectedReader()) {
+                Toast.makeText(requireContext(), R.string.status_loading_error, Toast.LENGTH_SHORT).show()
+            }
+            return
         }
         pendingPlainTextBody = readableBody
         messageTopView.renderPlainFormat = true
@@ -740,6 +746,14 @@ class MessageViewFragment :
         val info = mMessageViewInfo
         if (info != null && (info.textPlainFormatted != null || info.text == null)) {
             showMessage(info)
+        }
+    }
+
+    private fun restoreReadableFormat() {
+        pendingPlainTextBody = null
+        if (messageTopView.renderPlainFormat) {
+            messageTopView.renderPlainFormat = false
+            invalidateMenu()
         }
     }
 
@@ -1339,6 +1353,7 @@ class MessageViewFragment :
 
         override fun onMessageDataLoadFailed() {
             if (remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true) {
+                if (pendingPlainTextBody != null) restoreReadableFormat()
                 onReaderDownloadFailure(R.string.status_loading_error)
             } else {
                 showReaderLoadFailure(R.string.status_loading_error)
@@ -1347,12 +1362,19 @@ class MessageViewFragment :
 
         override fun onMessageViewInfoLoadFinished(messageViewInfo: MessageViewInfo) {
             if (remainderDownloadPending) {
-                val replacement = replacementHeader ?: return
-                if (messageViewInfo.message !== replacement) return
-                remainderDownloadPending = false
-                replacementHeader = null
-                message = replacement
-                displayHeaderForLoadingMessage(replacement)
+                val replacement = replacementHeader
+                if (replacement != null && messageViewInfo.message === replacement) {
+                    remainderDownloadPending = false
+                    replacementHeader = null
+                    message = replacement
+                    displayHeaderForLoadingMessage(replacement)
+                } else {
+                    val requested = pendingPlainTextBody
+                    if (replacement != null || requested == null || requested !== mMessageViewInfo ||
+                        requested.message !== messageViewInfo.message || messageViewInfo.textPlainFormatted == null
+                    ) return
+                    // A format result for the displayed partial body leaves the remote fetch outstanding.
+                }
             }
             readerQaTrace?.mark("extract-delivered")
             pendingPlainTextBody = null
@@ -1364,26 +1386,27 @@ class MessageViewFragment :
         }
 
         override fun onMessageViewInfoLoadFailed(messageViewInfo: MessageViewInfo) {
-            if (remainderFailureReason != null && messageViewInfo.message === mMessageViewInfo?.message) return
-            if (remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true) {
-                if (replacementHeader == null || messageViewInfo.message !== replacementHeader) return
+            val readableBody = pendingPlainTextBody
+            val awaitingRemainder = remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true
+            if (awaitingRemainder && replacementHeader != null && messageViewInfo.message === replacementHeader) {
+                // The replacement's decoder owns this failure. Its predecessor can no longer finish the format change.
+                if (readableBody != null && readableBody === mMessageViewInfo) restoreReadableFormat()
                 onReaderDownloadFailure(R.string.status_loading_error)
                 return
             }
-            val readableBody = pendingPlainTextBody
             if (readableBody != null && readableBody === mMessageViewInfo &&
                 readableBody.message === messageViewInfo.message
             ) {
-                pendingPlainTextBody = null
-                if (messageTopView.renderPlainFormat) {
-                    messageTopView.renderPlainFormat = false
-                    invalidateMenu()
-                    if (messageTopView.isSelectedReader()) {
-                        Toast.makeText(requireContext(), R.string.status_loading_error, Toast.LENGTH_SHORT).show()
-                    }
+                val reportFailure = messageTopView.renderPlainFormat && messageTopView.isSelectedReader()
+                restoreReadableFormat()
+                if (reportFailure) {
+                    Toast.makeText(requireContext(), R.string.status_loading_error, Toast.LENGTH_SHORT).show()
                 }
                 return
             }
+            if (awaitingRemainder ||
+                (remainderFailureReason != null && messageViewInfo.message === mMessageViewInfo?.message)
+            ) return
             if (mMessageViewInfo == null) {
                 showReaderLoadFailure(R.string.status_loading_error)
                 return

@@ -415,6 +415,91 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         verifySingleReaderStart()
     }
 
+    @Test
+    fun replacementDecodeFailureOwnsRemainderAndRetiresPendingPlainText() = exercise {
+        val readable = openPartialHtml()
+        downloadRemainder()
+        selectReaderMenuItem(R.id.set_format_plain)
+        assertTrue(top.renderPlainFormat)
+        verifyPlainTextRequested()
+        val toastCount = ShadowToast.shownToastCount()
+
+        val replacement = mock<LocalMessage> {
+            on { subject }.thenReturn("Synthetic full replacement")
+        }
+        callbacks.onMessageDataLoadFinished(replacement)
+        assertSamePartialBody(readable)
+        callbacks.onMessageViewInfoLoadFailed(MessageViewInfo.createWithErrorState(replacement, false))
+
+        assertSamePartialBody(readable)
+        val error = assertInlineRemainderError(R.string.status_loading_error)
+        val download = top.findViewById<View>(R.id.download_remainder)
+        assertTrue(download.isShown && download.isEnabled)
+        assertFalse(top.renderPlainFormat)
+        assertEquals("The replacement's inline error owns this failure", toastCount, ShadowToast.shownToastCount())
+
+        disallowPlainTextForReplacedSource()
+        selectReaderMenuItem(R.id.set_format_plain)
+        assertSamePartialBody(readable)
+        assertSame(error, assertInlineRemainderError(R.string.status_loading_error))
+        assertTrue(download.isEnabled)
+        assertFalse(top.renderPlainFormat)
+        assertEquals(toastCount + 1, ShadowToast.shownToastCount())
+        verifyPlainTextRequested()
+        verifySingleRemainderDownload()
+        verifySingleReaderStart()
+    }
+
+    @Test
+    fun successfulPartialPlainTextConversionKeepsRemainderDownloadPending() = exercise {
+        openPartialHtml()
+        val download = top.findViewById<View>(R.id.download_remainder)
+        downloadRemainder()
+        selectReaderMenuItem(R.id.set_format_plain)
+        assertTrue(top.renderPlainFormat)
+        verifyPlainTextRequested()
+        val plain = "<pre>Synthetic partial plain representation</pre>"
+        val converted = decodedBody(incomplete = true, plain = plain)
+
+        callbacks.onMessageViewInfoLoadFinished(converted)
+
+        assertEquals(2, animator.displayedChild)
+        val plainContent = checkNotNull((animator.currentView as FrameLayout).getChildAt(0))
+        assertSame(converted, currentDecodedMessage())
+        verify(currentBodyRenderer()).displayReaderDocument(argThat { contains(plain) }, isNull(), any())
+        assertFalse(download.isEnabled)
+        assertNull(top.findViewById<View>(R.id.reader_load_failure_message))
+        callbacks.onDownloadErrorNetworkError()
+        assertSame(plainContent, (animator.currentView as FrameLayout).getChildAt(0))
+        assertSame(converted, currentDecodedMessage())
+        assertTrue(top.renderPlainFormat)
+        assertInlineRemainderError(R.string.status_network_error)
+        assertTrue(download.isShown && download.isEnabled)
+        verifySingleRemainderDownload()
+        verifySingleReaderStart()
+    }
+
+    @Test
+    fun remainderLocalReadFailureRetiresPendingPlainTextWithoutAnExtraNotice() = exercise {
+        val readable = openPartialHtml()
+        downloadRemainder()
+        selectReaderMenuItem(R.id.set_format_plain)
+        assertTrue(top.renderPlainFormat)
+        verifyPlainTextRequested()
+        val toastCount = ShadowToast.shownToastCount()
+
+        callbacks.onMessageDataLoadFailed()
+
+        assertSamePartialBody(readable)
+        assertInlineRemainderError(R.string.status_loading_error)
+        val download = top.findViewById<View>(R.id.download_remainder)
+        assertTrue(download.isShown && download.isEnabled)
+        assertFalse(top.renderPlainFormat)
+        assertEquals(toastCount, ShadowToast.shownToastCount())
+        verifySingleRemainderDownload()
+        verifySingleReaderStart()
+    }
+
     private fun Session.openPartialHtml(): MessageViewInfo {
         top.renderPlainFormat = false
         startReader()
@@ -615,6 +700,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         fun verifyPlainTextRequested() {
             verify(loader).setIncludePlainText(true)
+        }
+
+        fun disallowPlainTextForReplacedSource() {
+            whenever(loader.isReaderSourceUnavailableFor(same(localMessage))).thenReturn(true)
         }
 
         fun admitPlainTextRetry() {
