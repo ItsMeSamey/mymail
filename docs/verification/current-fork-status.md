@@ -1,5 +1,22 @@
 # Current fork status
 
+## C165 newsletter theme and launcher candidate
+
+Email producer `6f09862` pins shared UI `31d5ecc1`, preserves bounded authored
+newsletter root classes, and replaces the stacked launcher mark with a single
+folded envelope on the shared dark grain plate. It includes C164's compact reader,
+prose gutters and bounded adjacent-message preparation. The optimized unsigned APK
+is 8,032,326 bytes; the matching isolated QA pair built and passed static checks.
+Focused host recovery runs and rendered comparisons qualify the recorded cases,
+not physical WebView speed or whole-app readiness.
+
+The last verified CM installation remains `5337d0e`. CM APK transfer previously
+returned `permission_denied`, and cloud Git publication lacks authentication.
+The separately reviewed Mail library section remains unpublished. No device action,
+provider access, credential handling or migration occurred in this increment; those
+account operations are outside the current goal. [Exact sources, artifacts, failures,
+rendered evidence and remaining dependencies](c165-reader/README.md)
+
 ## C164 compact reader and bounded loading candidate
 
 Email `27b3434` pins shared UI `f7846096`, adds readable prose gutters and shared
