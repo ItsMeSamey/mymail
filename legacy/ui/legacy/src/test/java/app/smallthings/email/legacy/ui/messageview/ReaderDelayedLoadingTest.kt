@@ -429,9 +429,11 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     private fun Session.prepareAction(button: NativeXmlButton) {
+        val bounds = host.windowManager.currentWindowMetrics.bounds
+        assertTrue("The host window needs nonempty bounds", bounds.width() > 0 && bounds.height() > 0)
         host.window.decorView.apply {
-            measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
+            measure(View.MeasureSpec.makeMeasureSpec(bounds.width(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(bounds.height(), View.MeasureSpec.EXACTLY))
             layout(0, 0, measuredWidth, measuredHeight)
         }
         assertTrue(button.isShown && button.hasWindowFocus())
@@ -439,7 +441,24 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertTrue("Enabled action must be keyboard-focusable", button.isEnabled && button.isFocusable)
         assertTrue("Leave touch mode and focus the actual action", button.requestFocusFromTouch())
         assertSame(button, host.window.decorView.findFocus())
-        assertTrue(button.mergedRowAccessibility.isNodePresent())
+        if (!button.mergedRowAccessibility.isNodePresent()) {
+            val frame = Rect().also(button::getWindowVisibleDisplayFrame)
+            val chain = generateSequence<View>(button) { it.parent as? View }.joinToString("\n") { view ->
+                val visibleRect = Rect()
+                val visible = view.getGlobalVisibleRect(visibleRect)
+                val screen = IntArray(2).also(view::getLocationOnScreen)
+                val group = view as? android.view.ViewGroup
+                "${view.javaClass.simpleName}#${view.id} " +
+                    "layout=${Rect(view.left, view.top, view.right, view.bottom)} measured=${view.measuredWidth}x${view.measuredHeight} " +
+                    "screen=${screen.contentToString()} globalVisible=$visible:$visibleRect " +
+                    "visibility=${view.visibility} window=${view.windowVisibility} shown=${view.isShown} " +
+                    "attached=${view.isAttachedToWindow} laidOut=${view.isLaidOut} requested=${view.isLayoutRequested} " +
+                    "alpha=${view.alpha} transitionAlpha=${view.transitionAlpha} " +
+                    "translation=(${view.translationX},${view.translationY}) scroll=(${view.scrollX},${view.scrollY}) " +
+                    "clipBounds=${view.clipBounds} clipChildren=${group?.clipChildren} clipToPadding=${group?.clipToPadding}"
+            }
+            org.junit.Assert.fail("Focused native reader action is missing its merged node. Window frame=$frame\n$chain")
+        }
     }
 
     @Test
