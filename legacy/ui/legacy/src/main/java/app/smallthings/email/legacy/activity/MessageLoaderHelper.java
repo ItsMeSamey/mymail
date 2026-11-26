@@ -27,6 +27,7 @@ import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
 import app.smallthings.email.core.common.mail.Flag;
 import app.smallthings.email.core.common.exception.MessagingException;
+import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.legacy.mailstore.LocalMessage;
 import app.smallthings.email.legacy.mailstore.MessageCryptoAnnotations;
 import app.smallthings.email.legacy.mailstore.MessageViewInfo;
@@ -188,6 +189,19 @@ public class MessageLoaderHelper {
         if (localMessage != null && loaderManager.getLoader(DECODE_MESSAGE_LOADER_ID) != null) {
             startOrResumeDecodeMessage();
         }
+    }
+
+    @UiThread
+    public boolean retryFailedPlainTextExtraction(Message expectedMessage) {
+        if (!includePlainText || localMessage == null || localMessage != expectedMessage) return false;
+        LocalMessageExtractorLoader loader =
+                (LocalMessageExtractorLoader) loaderManager.<MessageViewInfo>getLoader(DECODE_MESSAGE_LOADER_ID);
+        if (loader == null || !loader.isCreatedFor(localMessage, messageCryptoAnnotations, true) ||
+                !decodeMessageLoaderCallback.failedFor(loader)) {
+            return false;
+        }
+        loaderManager.restartLoader(DECODE_MESSAGE_LOADER_ID, null, decodeMessageLoaderCallback);
+        return true;
     }
 
     @UiThread
@@ -520,9 +534,15 @@ public class MessageLoaderHelper {
         loaderManager.destroyLoader(DECODE_MESSAGE_LOADER_ID);
     }
 
-    private LoaderCallbacks<MessageViewInfo> decodeMessageLoaderCallback = new LoaderCallbacks<MessageViewInfo>() {
+    private final DecodeMessageLoaderCallbacks decodeMessageLoaderCallback = new DecodeMessageLoaderCallbacks();
+
+    private class DecodeMessageLoaderCallbacks implements LoaderCallbacks<MessageViewInfo> {
         private Loader<MessageViewInfo> lastResultLoader;
         private MessageViewInfo messageViewInfo;
+
+        private boolean failedFor(Loader<MessageViewInfo> loader) {
+            return loader == lastResultLoader && messageViewInfo == null;
+        }
 
         @Override
         public Loader<MessageViewInfo> onCreateLoader(int id, Bundle args) {
@@ -569,7 +589,7 @@ public class MessageLoaderHelper {
                 messageViewInfo = null;
             }
         }
-    };
+    }
 
 
     // download missing body

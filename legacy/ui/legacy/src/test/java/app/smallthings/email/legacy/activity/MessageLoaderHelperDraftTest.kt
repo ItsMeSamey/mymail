@@ -22,8 +22,10 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor
 import app.smallthings.email.legacy.ui.message.LocalMessageExtractorLoader
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
@@ -244,6 +246,61 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
         decodeCallbacks.onLoadFinished(decoder, result)
 
         verify(callbacks).onMessageViewInfoLoadFinished(same(decoded))
+    }
+
+    @Test
+    fun explicitPlainTextRetryRestartsOnlyFailedDecoderForSameSource() {
+        val local = complete()
+        val htmlExtractor = mock<MessageViewInfoExtractor>()
+        val html = MessageViewInfo(local, false, local, "Synthetic HTML", false, "<p>Body</p>",
+            null, emptyList(), null, null, null, emptyList(), null)
+        val plain = MessageViewInfo(local, false, local, "Synthetic plain", false, "<p>Body</p>",
+            "<pre>Plain</pre>", emptyList(), null, null, null, emptyList(), null)
+        whenever(extractor.forHtmlDisplayOnly()).thenReturn(htmlExtractor)
+        whenever(htmlExtractor.extractMessageForView(same(local), isNull(), eq(false), isNull())).thenReturn(html)
+        whenever(extractor.extractMessageForView(same(local), isNull(), eq(false), isNull()))
+            .thenThrow(MessagingException("Synthetic plain extraction failure"))
+            .thenReturn(plain)
+
+        helper.setIncludePlainText(false)
+        helper.startSelectedReader(reference, null, null)
+        deliverLocal(local)
+        val htmlDecoder = newDecoder()
+        whenever(loaders.getLoader<MessageViewInfo>(2)).thenReturn(htmlDecoder)
+        assertSame(html, htmlDecoder.loadInBackground())
+        htmlDecoder.deliverResult(html)
+        decodeCallbacks.onLoadFinished(htmlDecoder, html)
+        assertFalse(helper.retryFailedPlainTextExtraction(local))
+        helper.setIncludePlainText(true)
+        assertEquals(2, decoderStarts)
+
+        val plainDecoder = newDecoder()
+        whenever(loaders.getLoader<MessageViewInfo>(2)).thenReturn(plainDecoder)
+        assertFalse(helper.retryFailedPlainTextExtraction(local))
+        assertNull(plainDecoder.loadInBackground())
+        plainDecoder.deliverResult(null)
+        decodeCallbacks.onLoadFinished(plainDecoder, null)
+        assertFalse(helper.retryFailedPlainTextExtraction(complete()))
+        val otherDecoder = newDecoder()
+        whenever(loaders.getLoader<MessageViewInfo>(2)).thenReturn(otherDecoder)
+        assertFalse(helper.retryFailedPlainTextExtraction(local))
+        assertEquals(2, decoderStarts)
+
+        whenever(loaders.getLoader<MessageViewInfo>(2)).thenReturn(plainDecoder)
+        assertTrue(helper.retryFailedPlainTextExtraction(local))
+        assertEquals(3, decoderStarts)
+        val retriedDecoder = newDecoder()
+        whenever(loaders.getLoader<MessageViewInfo>(2)).thenReturn(retriedDecoder)
+        assertSame(plain, retriedDecoder.loadInBackground())
+        retriedDecoder.deliverResult(plain)
+        decodeCallbacks.onLoadFinished(retriedDecoder, plain)
+        assertFalse(helper.retryFailedPlainTextExtraction(local))
+
+        verify(loaders).restartLoader<LocalMessage?>(eq(1), isNull<Bundle>(), same(localCallbacks))
+        verify(callbacks).onMessageDataLoadFinished(same(local))
+        verify(callbacks).onMessageViewInfoLoadFailed(any())
+        verify(callbacks).onMessageViewInfoLoadFinished(same(plain))
+        verifyNoInteractions(controller)
     }
 
     @Test

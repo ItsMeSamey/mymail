@@ -202,6 +202,9 @@ class MessageTopView(
     internal fun allowsRemoteImagesForPrint(message: MessageViewInfo): Boolean =
         (containerView.getChildAt(0) as? MessageContainerView)?.allowsRemoteImagesForPrint(message) == true
 
+    internal fun hasDisplayedMessageBody(): Boolean =
+        viewAnimator.currentView === containerView && containerView.getChildAt(0) is MessageContainerView
+
     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
 
     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) {

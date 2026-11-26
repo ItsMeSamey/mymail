@@ -161,6 +161,7 @@ class MessageViewFragment :
     private lateinit var messageLoaderHelper: MessageLoaderHelper
     private lateinit var messageCryptoPresenter: MessageCryptoPresenter
     private var mMessageViewInfo: MessageViewInfo? = null
+    private var pendingPlainTextBody: MessageViewInfo? = null
     private var preferredUnsubscribeUri: UnsubscribeUri? = null
 
     private val confirmedMessageExport: ConfirmedMessageExport by inject()
@@ -387,6 +388,7 @@ class MessageViewFragment :
         messageTopView.onBodyDrawn = null
         messageTopView.clearHeaderContactNames()
         messageTopView.releaseMessageContent()
+        pendingPlainTextBody = null
         mMessageViewInfo = null
         attachmentMetadataLoadFailed = false
         super.onDestroyView()
@@ -724,9 +726,17 @@ class MessageViewFragment :
     }
 
     private fun onDisplayPlainText() {
+        val readableBody = mMessageViewInfo?.takeIf {
+            !it.isMessageIncomplete && it.text != null && it.textPlainFormatted == null &&
+                messageTopView.hasDisplayedMessageBody()
+        }
+        pendingPlainTextBody = readableBody
         messageTopView.renderPlainFormat = true
         invalidateMenu()
-        messageLoaderHelper.setIncludePlainText(true)
+        if (readableBody == null || !messageLoaderHelper.retryFailedPlainTextExtraction(readableBody.message)) {
+            messageLoaderHelper.setIncludePlainText(true)
+        }
+        if (readableBody != null) return
         val info = mMessageViewInfo
         if (info != null && (info.textPlainFormatted != null || info.text == null)) {
             showMessage(info)
@@ -736,7 +746,7 @@ class MessageViewFragment :
     private fun onDisplayHTML() {
         messageTopView.renderPlainFormat = false
         invalidateMenu()
-        mMessageViewInfo?.let { showMessage(it) }
+        mMessageViewInfo?.takeUnless { it === pendingPlainTextBody }?.let { showMessage(it) }
     }
 
     private fun isRenderPlainFormat(): Boolean {
@@ -1246,6 +1256,7 @@ class MessageViewFragment :
         }
 
         override fun restartMessageCryptoProcessing() {
+            pendingPlainTextBody = null
             messageTopView.setToLoadingState()
             messageLoaderHelper.asyncRestartMessageCryptoProcessing()
         }
@@ -1273,6 +1284,7 @@ class MessageViewFragment :
         replacementHeader = null
         remainderDownloadPending = false
         message = null
+        pendingPlainTextBody = null
         mMessageViewInfo = null
         preferredUnsubscribeUri = null
         attachmentMetadataLoadFailed = true
@@ -1313,6 +1325,7 @@ class MessageViewFragment :
                 return
             }
             remainderFailureReason = null
+            pendingPlainTextBody = null
             mMessageViewInfo = null
             preferredUnsubscribeUri = null
             readerQaTrace?.mark("header-bind-start")
@@ -1342,6 +1355,7 @@ class MessageViewFragment :
                 displayHeaderForLoadingMessage(replacement)
             }
             readerQaTrace?.mark("extract-delivered")
+            pendingPlainTextBody = null
             mMessageViewInfo = messageViewInfo
             attachmentMetadataLoadFailed = false
             showMessage(messageViewInfo)
@@ -1354,6 +1368,20 @@ class MessageViewFragment :
             if (remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true) {
                 if (replacementHeader == null || messageViewInfo.message !== replacementHeader) return
                 onReaderDownloadFailure(R.string.status_loading_error)
+                return
+            }
+            val readableBody = pendingPlainTextBody
+            if (readableBody != null && readableBody === mMessageViewInfo &&
+                readableBody.message === messageViewInfo.message
+            ) {
+                pendingPlainTextBody = null
+                if (messageTopView.renderPlainFormat) {
+                    messageTopView.renderPlainFormat = false
+                    invalidateMenu()
+                    if (messageTopView.isSelectedReader()) {
+                        Toast.makeText(requireContext(), R.string.status_loading_error, Toast.LENGTH_SHORT).show()
+                    }
+                }
                 return
             }
             if (mMessageViewInfo == null) {
