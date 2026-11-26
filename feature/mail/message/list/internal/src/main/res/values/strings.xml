@@ -12,6 +12,7 @@
     <string name="setup_archive_folder_dialog_cancel">Cancel</string>
     <string name="setup_archive_folder_dialog_create_and_set_new_folder"><![CDATA[Create & set new folder]]></string>
     <string name="setup_archive_folder_set_archive_error_account_not_found">Couldn\'t find an account associated to the \'%1$s\' UUID</string>
+    <string name="setup_archive_folder_account_unavailable">This account is no longer available.</string>
     <string name="setup_archive_folder_unhandled_error">Unhandled error: %1$s</string>
     <string name="setup_archive_folder_create_archive_folder_syncing">Syncing…</string>
     <string name="setup_archive_folder_create_archive_folder_local_folder_created">Local folder created. Starting synchronization…</string>

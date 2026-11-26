@@ -173,7 +173,10 @@ class SetArchiveFolderTest {
         assertThat(failedSave.await())
             .isInstanceOf<Outcome.Failure<SetAccountFolderOutcome.Error>>()
             .prop("error") { it.error }
-            .isEqualTo(SetAccountFolderOutcome.Error.UnhandledError(writeFailure))
+            .isInstanceOf<SetAccountFolderOutcome.Error.UnhandledError>()
+            .prop("throwable") { it.throwable }
+            .isInstanceOf<IllegalStateException>()
+            .hasMessage(writeFailure.message)
 
         updater.awaitSave = { assertThat(backend.backendFolderUpdater.closeCalls).isEqualTo(2) }
         assertThat(subject(accountId, folder)).isInstanceOf<Outcome.Success<SetAccountFolderOutcome.Success>>()
