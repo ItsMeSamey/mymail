@@ -194,6 +194,21 @@ public class MessageLoaderHelper {
         startOrResumeLocalMessageLoader();
     }
 
+    /** An explicit reader retry must query storage again, even after a cached null or incomplete result. */
+    @UiThread
+    public void retryReaderLoad(@Nullable LegacyAccount refreshedAccount) {
+        cancelAndClearLocalMessageLoader();
+        cancelAndClearDecodeLoader();
+        cancelAndClearCryptoOperation();
+        localMessage = null;
+        account = refreshedAccount;
+        if (account == null) {
+            onLoadMessageFromDatabaseFailed();
+            return;
+        }
+        loaderManager.restartLoader(LOCAL_MESSAGE_LOADER_ID, null, localMessageLoaderCallback);
+    }
+
     public void resumeCryptoOperationIfNecessary() {
         if (messageCryptoHelper != null) {
             messageCryptoHelper.resumeCryptoOperationIfNecessary();

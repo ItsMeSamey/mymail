@@ -75,6 +75,8 @@ class MessageTopView(
     private lateinit var extraHeaderContainer: View
     private lateinit var showPicturesButton: View
 
+    private var loadFailurePane: View? = null
+    private var remainderError: View? = null
     private var isShowingProgress = false
     private var showPicturesButtonClicked = false
     private var headerBinding = 0L
@@ -172,6 +174,7 @@ class MessageTopView(
     }
 
     fun releaseMessageContent() {
+        clearLoadFailure()
         contactImageGate.clear()
         val content = containerView.getChildAt(0) as? MessageContainerView
         containerView.removeAllViews()
@@ -406,6 +409,7 @@ class MessageTopView(
     }
 
     fun disableDownloadButton() {
+        clearRemainderError()
         downloadRemainderButton.isEnabled = false
     }
 
@@ -477,7 +481,51 @@ class MessageTopView(
         viewAnimator.displayedChild = 2
     }
 
+    internal fun showLoadFailure(reason: Int, retry: () -> Unit) {
+        releaseMessageContent()
+        clearHeaderContactNames()
+        hideHeaderView()
+        hideContentActions()
+        downloadRemainderButton.visibility = GONE
+        val pane = LayoutInflater.from(context).inflate(R.layout.reader_load_failure, viewAnimator, false)
+        pane.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message).setText(reason)
+        val button = pane.findViewById<View>(R.id.reader_load_failure_retry)
+        button.setOnClickListener {
+            if (viewAnimator.currentView === pane && loadFailurePane === pane && isSelectedReader()) retry()
+        }
+        viewAnimator.addView(pane)
+        loadFailurePane = pane
+        viewAnimator.displayedChild = viewAnimator.indexOfChild(pane)
+    }
+
+    internal fun showRemainderFailure(reason: Int) {
+        showContent()
+        isShowingProgress = false
+        clearRemainderError()
+        val column = viewAnimator.parent as ViewGroup
+        val pane = LayoutInflater.from(context).inflate(R.layout.reader_load_failure, column, false)
+        pane.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message).setText(reason)
+        pane.findViewById<View>(R.id.reader_load_failure_retry).visibility = GONE
+        column.addView(pane, column.indexOfChild(viewAnimator) + 1)
+        remainderError = pane
+        enableDownloadButton()
+    }
+
+    private fun clearRemainderError() {
+        remainderError?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        remainderError = null
+    }
+
+    private fun clearLoadFailure() {
+        clearRemainderError()
+        val pane = loadFailurePane ?: return
+        loadFailurePane = null
+        pane.findViewById<View>(R.id.reader_load_failure_retry).setOnClickListener(null)
+        viewAnimator.removeView(pane)
+    }
+
     fun setToLoadingState() {
+        clearLoadFailure()
         contactImageGate.clear()
         hideContentActions()
         viewAnimator.displayedChild = 0
@@ -487,12 +535,12 @@ class MessageTopView(
 
     @SuppressLint("ObjectAnimatorBinding")
     fun setLoadingProgress(progress: Int, max: Int) {
+        if (loadFailurePane != null || remainderError != null || max <= 0) return
         if (!isShowingProgress) {
             viewAnimator.displayedChild = 1
             isShowingProgress = true
-            return
         }
-        val newPosition = (progress / max.toFloat() * PROGRESS_MAX).toInt()
+        val newPosition = (progress.coerceIn(0, max) / max.toFloat() * PROGRESS_MAX).toInt()
         val currentPosition = progressBar.progress
         if (newPosition > currentPosition) {
             ObjectAnimator.ofInt(progressBar, "progress", currentPosition, newPosition)

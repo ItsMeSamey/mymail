@@ -154,6 +154,9 @@ class MessageViewFragment :
     private lateinit var messageTopView: MessageTopView
 
     private var message: LocalMessage? = null
+    private var remainderDownloadPending = false
+    private var replacementHeader: LocalMessage? = null
+    private var remainderFailureReason: Int? = null
     private var readerLoadStarted = false
     private var nextPreparation: kotlinx.coroutines.Job? = null
     private lateinit var messageLoaderHelper: MessageLoaderHelper
@@ -378,6 +381,9 @@ class MessageViewFragment :
         readToggleIcons = null
         dismissReaderDialog()
         readerLoadStarted = false
+        remainderFailureReason = null
+        replacementHeader = null
+        remainderDownloadPending = false
         nextPreparation?.cancel()
         nextPreparation = null
         messageTopView.onBodyDrawn = null
@@ -467,7 +473,7 @@ class MessageViewFragment :
         menu.findItem(R.id.delete).apply {
             isVisible = generalSettingsManager.getConfig()
                 .display.visualSettings.isMessageViewDeleteActionVisible
-            isEnabled = !isDeleteMenuItemDisabled
+            isEnabled = message != null && !isDeleteMenuItemDisabled
         }
 
         val showToggleUnread = message != null && !isOutbox
@@ -618,6 +624,8 @@ class MessageViewFragment :
             }
         }
 
+        if (remainderDownloadPending) messageTopView.disableDownloadButton()
+        remainderFailureReason?.let(messageTopView::showRemainderFailure)
         if (messageViewInfo.subject != null) {
             displaySubject(messageViewInfo.subject)
         }
@@ -692,6 +700,10 @@ class MessageViewFragment :
     }
 
     private fun onDownloadButtonClicked() {
+        if (remainderDownloadPending || mMessageViewInfo?.isMessageIncomplete != true || !messageTopView.isSelectedReader()) return
+        remainderFailureReason = null
+        replacementHeader = null
+        remainderDownloadPending = true
         messageTopView.disableDownloadButton()
         messageLoaderHelper.downloadCompleteMessage()
     }
@@ -700,7 +712,7 @@ class MessageViewFragment :
      * Called from UI thread when user select Delete
      */
     fun onDelete() {
-        val message = checkNotNull(message)
+        val message = message ?: return
 
         if (interactionSettings.isConfirmDelete ||
             interactionSettings.isConfirmDeleteStarred &&
@@ -798,7 +810,7 @@ class MessageViewFragment :
     }
 
     fun onReplyAll() {
-        val message = checkNotNull(this.message)
+        val message = this.message ?: return
 
         fragmentListener.onReplyAll(
             messageReference = message.makeMessageReference(),
@@ -807,7 +819,7 @@ class MessageViewFragment :
     }
 
     fun onForward() {
-        val message = checkNotNull(this.message)
+        val message = this.message ?: return
 
         fragmentListener.onForward(
             messageReference = message.makeMessageReference(),
@@ -816,7 +828,7 @@ class MessageViewFragment :
     }
 
     private fun onForwardAsAttachment() {
-        val message = checkNotNull(this.message)
+        val message = this.message ?: return
 
         fragmentListener.onForwardAsAttachment(
             messageReference = message.makeMessageReference(),
@@ -825,14 +837,14 @@ class MessageViewFragment :
     }
 
     private fun onEditAsNewMessage() {
-        val message = checkNotNull(this.message)
+        val message = this.message ?: return
 
         fragmentListener.onEditAsNewMessage(message.makeMessageReference())
     }
 
     fun onMove() {
+        if (message == null) return
         check(messagingController.isMoveCapable(account.id))
-        checkNotNull(message)
 
         if (!messagingController.isMoveCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
@@ -850,8 +862,8 @@ class MessageViewFragment :
     }
 
     fun onCopy() {
+        if (message == null) return
         check(messagingController.isCopyCapable(account.id))
-        checkNotNull(message)
 
         if (!messagingController.isCopyCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
@@ -876,7 +888,7 @@ class MessageViewFragment :
     }
 
     fun onArchive() {
-        if (!account.hasArchiveFolder()) return
+        if (message == null || !account.hasArchiveFolder()) return
 
         if (!messagingController.isMoveCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
@@ -1029,7 +1041,7 @@ class MessageViewFragment :
     }
 
     private fun onSendAlternate() {
-        val message = checkNotNull(message)
+        val message = message ?: return
 
         val privacyAccount = accountManager.findById(account.id) ?: return
         val shareIntent = shareIntentBuilder.createShareIntent(message, privacyAccount.isHideTimeZone)
@@ -1040,7 +1052,7 @@ class MessageViewFragment :
     }
 
     fun onToggleRead() {
-        val message = checkNotNull(this.message)
+        val message = this.message ?: return
         val isMarkAsUnreadAction = message.isSet(Flag.SEEN)
 
         toggleFlag(Flag.SEEN)
@@ -1055,8 +1067,8 @@ class MessageViewFragment :
     }
 
     private fun toggleFlag(flag: Flag) {
+        val message = this.message ?: return
         check(!isOutbox)
-        val message = checkNotNull(this.message)
 
         val newState = !message.isSet(flag)
         if (flag == Flag.SEEN) {
@@ -1255,8 +1267,56 @@ class MessageViewFragment :
         fun performNavigationAfterMarkAsUnread()
     }
 
+    private fun showReaderLoadFailure(reason: Int) {
+        val owner = view ?: return
+        val reference = messageReference
+        remainderFailureReason = null
+        replacementHeader = null
+        remainderDownloadPending = false
+        showProgressThreshold = null
+        message = null
+        mMessageViewInfo = null
+        preferredUnsubscribeUri = null
+        attachmentMetadataLoadFailed = true
+        completePendingDocument()
+        messageTopView.showLoadFailure(reason) {
+            if (view === owner && messageReference == reference) {
+                attachmentMetadataLoadFailed = false
+                messageTopView.setToLoadingState()
+                val refreshed = accountManager.findById(reference.accountId)
+                if (refreshed != null) account = refreshed
+                messageLoaderHelper.retryReaderLoad(refreshed)
+            }
+        }
+        dismissReaderDialog()
+        if (readerLoadStarted && messageReaderViewModel.state.value.showReaderActionsBottomSheet) {
+            messageReaderViewModel.event(Event.CloseMessageReaderBottomSheet())
+        }
+        attachmentListBottomSheetState.update { persistentListOf() }
+        invalidateMenu()
+    }
+
+    private fun onReaderDownloadFailure(reason: Int) {
+        if (view == null) return
+        if (remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true) {
+            replacementHeader = null
+            remainderDownloadPending = false
+            remainderFailureReason = reason
+            messageTopView.showRemainderFailure(reason)
+        } else if (mMessageViewInfo == null) {
+            showReaderLoadFailure(reason)
+        }
+    }
+
     private val messageLoaderCallbacks: MessageLoaderCallbacks = object : MessageLoaderCallbacks {
         override fun onMessageDataLoadFinished(message: LocalMessage) {
+            if (remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true) {
+                replacementHeader = message
+                return
+            }
+            remainderFailureReason = null
+            mMessageViewInfo = null
+            preferredUnsubscribeUri = null
             readerQaTrace?.mark("header-bind-start")
             this@MessageViewFragment.message = message
 
@@ -1269,13 +1329,22 @@ class MessageViewFragment :
         }
 
         override fun onMessageDataLoadFailed() {
-            Toast.makeText(activity, R.string.status_loading_error, Toast.LENGTH_LONG).show()
-            showProgressThreshold = null
-            attachmentMetadataLoadFailed = true
-            completePendingDocument()
+            if (remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true) {
+                onReaderDownloadFailure(R.string.status_loading_error)
+            } else {
+                showReaderLoadFailure(R.string.status_loading_error)
+            }
         }
 
         override fun onMessageViewInfoLoadFinished(messageViewInfo: MessageViewInfo) {
+            if (remainderDownloadPending) {
+                val replacement = replacementHeader ?: return
+                if (messageViewInfo.message !== replacement) return
+                remainderDownloadPending = false
+                replacementHeader = null
+                message = replacement
+                displayHeaderForLoadingMessage(replacement)
+            }
             readerQaTrace?.mark("extract-delivered")
             mMessageViewInfo = messageViewInfo
             attachmentMetadataLoadFailed = false
@@ -1286,6 +1355,13 @@ class MessageViewFragment :
         }
 
         override fun onMessageViewInfoLoadFailed(messageViewInfo: MessageViewInfo) {
+            if (remainderFailureReason != null && messageViewInfo.message === mMessageViewInfo?.message) return
+            if (remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true) {
+                if (replacementHeader == null || messageViewInfo.message !== replacementHeader) return
+                onReaderDownloadFailure(R.string.status_loading_error)
+                return
+            }
+            mMessageViewInfo = null
             attachmentMetadataLoadFailed = true
             showMessage(messageViewInfo)
             preferredUnsubscribeUri = null
@@ -1305,13 +1381,11 @@ class MessageViewFragment :
         }
 
         override fun onDownloadErrorMessageNotFound() {
-            messageTopView.enableDownloadButton()
-            Toast.makeText(requireContext(), R.string.status_invalid_id_error, Toast.LENGTH_LONG).show()
+            onReaderDownloadFailure(R.string.status_invalid_id_error)
         }
 
         override fun onDownloadErrorNetworkError() {
-            messageTopView.enableDownloadButton()
-            Toast.makeText(requireContext(), R.string.status_network_error, Toast.LENGTH_LONG).show()
+            onReaderDownloadFailure(R.string.status_network_error)
         }
 
         override fun startIntentSenderForMessageLoaderHelper(intentSender: IntentSender, requestCode: Int): Boolean {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+        android:id="@+id/reader_load_failure_message"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:textSize="16sp"
+        android:gravity="center" />
+
+    <app.smallthings.email.core.ui.nativeui.NativeXmlButton
+        android:id="@+id/reader_load_failure_retry"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/message_list_retry" />
+</LinearLayout>
