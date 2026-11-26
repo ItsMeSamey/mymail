@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -125,7 +126,7 @@ class DefaultSpecialFolderUpdaterTest {
                 subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
             }
 
-            assertThat(result.exceptionOrNull()).isInstanceOf<LegacyAccountNotFoundException>()
+            assertThat(result.exceptionOrNull()).isNotNull().isInstanceOf<LegacyAccountNotFoundException>()
             assertThat(accountManager.findById(accountId)).isNull()
         }
 
@@ -142,7 +143,7 @@ class DefaultSpecialFolderUpdaterTest {
                 subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
             }
 
-            assertThat(result.exceptionOrNull()).isInstanceOf<MessagingException>()
+            assertThat(result.exceptionOrNull()).isNotNull().isInstanceOf<MessagingException>()
             assertThat(folderDetailsRepository.partialUpdates)
                 .containsExactly(PartialUpdatableFolderDetails(folderId = archive.id, visible = true))
         }
@@ -153,7 +154,7 @@ class DefaultSpecialFolderUpdaterTest {
             subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, 5L, SpecialFolderSelection.MANUAL)
         }
 
-        assertThat(result.exceptionOrNull()).isInstanceOf<MessagingException>()
+        assertThat(result.exceptionOrNull()).isNotNull().isInstanceOf<MessagingException>()
         assertThat(folderDetailsRepository.partialUpdates.size).isEqualTo(0)
         assertThat(checkNotNull(accountManager.findById(accountId)).archiveFolderId).isNull()
     }
