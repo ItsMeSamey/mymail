@@ -1,0 +1,19 @@
+{
+  "source_bundle_upload": {
+    "first_receipt_poll": "CM job tool returned Internal error -32603; upload outcome unknown at that instant",
+    "reconciliation": "Read original job receipt; upload completed; operation was not resubmitted",
+    "status": "ok",
+    "sha256": "162fac290725cde6bf28ae569da1c787857b06fd6e3cfea46a3b5ae44439f9e1",
+    "bytes": 2088865
+  },
+  "installed_baseline": {
+    "installed_sha256": "484f2b5f11d480df452db04cb8086523d8776ff78cf200919ba36771a3d9db16",
+    "installed_bytes": 13541845,
+    "certificate": "2bf6936539754cf9c4454feaae31c6d89907cfb53fb2541dc74f837176f92987",
+    "identity_data_checks_pass": true,
+    "email_resumed": false,
+    "read_only": true,
+    "exit_code": 0,
+    "drained": true
+  }
+}

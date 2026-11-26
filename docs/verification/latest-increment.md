@@ -1,10 +1,16 @@
 # Current verification increment
 
-## Installed C151 reader and sheet recovery fixes
+## Installed C152 shared UI update
+
+Email application source `df945c0` with shared UI pin `f9d29bd` is published, installed on CM and independently read back. The menu regression failed before the pin update because cancelled Enter still activated a row. It passed after the update, along with six checks covering menu behavior, Archive accessibility paging and software clipping. Three reviewed light 2× Archive frames preserved the expanded sheet while content paged.
+
+The optimized APK passed static qualification. The update preserved the certificate, package identity, data directories and grants. Foreground matched across installation and differed at independent readback. No foreground takeover or app action followed. Physical rendering, device latency, foreground accessibility and provider consent remain open. [Source, tests and delivery evidence](c152-ui/README.md)
+
+## C151 reader and sheet recovery fixes
 
 Email `e788851` with shared UI `811bebc` is installed and independently read back on CM. Initial decoder failures now leave loading through the error path, and absent plain text reaches the localized status document. Sheet accessibility/keyboard paging stays within its content, and software viewport clipping prevents text painting over the handle. The checks include 32 reader cases, 47 shared paging tests, a failing/passing parent-draw comparison and four final host cases with 19 reviewed captures. The optimized APK passed static audits; installation preserved certificate, app identity, data directories and grants. [Exact failures, passing checks and delivery evidence](c151-reader/README.md)
 
-C151 supersedes the older installed-package statements below. Shared main has since advanced to `f9d29bd`; that update is under separate qualification. Physical latency and foreground/provider-consent dependencies remain open.
+C151 was the installed baseline for C152. Its test scope and limits are retained in the linked evidence.
 
 ## Installed C150 launcher icon
 
