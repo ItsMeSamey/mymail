@@ -97,12 +97,12 @@ internal object PerformanceReaderFixture {
     }
 
     fun measure(home: MessageHomeActivity, session: HomeOverviewVisualFixtures.Session, mail: PerfMail,
-        capture: WindowCapture, frames: PerfWindowFrames, timing: ReaderOpenTiming? = null) {
+        capture: WindowCapture, frames: PerfWindowFrames, timing: ReaderOpenTiming? = null, artSamples: SettingsArtMethodSamples? = null) {
         val decor = home.window.decorView
         if (timing != null) check(android.os.Build.VERSION.SDK_INT >= 29)
         timing?.awaitRequestedReadiness()
         var previousWeb: WeakReference<WebView>? = null
-        repeat(3) { pass ->
+        repeat(if (artSamples == null) 3 else 1) { pass ->
             session.assertOwnedAccountsOnly()
             val rowDeadline = SystemClock.uptimeMillis() + 12_000
             while (capture.onMain { row(home, mail) == null || !decor.hasWindowFocus() }) {
@@ -133,6 +133,7 @@ internal object PerformanceReaderFixture {
                 }
             }
             try {
+                artSamples?.begin(SettingsArtMethodSamples.Opening.READER)
                 capture.onMain {
                     val target = checkNotNull(row(home, mail))
                     IsolatedVisualDisplay.beforeLocalInput(home, decor)
@@ -213,6 +214,7 @@ internal object PerformanceReaderFixture {
                     decor.postOnAnimation { observe() }
                 }
                 check(done.await(16, TimeUnit.SECONDS)) { "Synthetic body did not match and reach a drawable frame: " + mail.name }
+                artSamples?.finish(start, end, verified)
             } catch (failure: Throwable) {
                 measurementFailure = failure
                 throw failure
@@ -240,7 +242,8 @@ internal object PerformanceReaderFixture {
             }
             InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
                 putString("emailPerfMailbox", JSONObject().put("case", mail.name).put("pass", pass + 1)
-                    .put("readerPages", pagerCount).put("webViewInstanceVsPreviousPass", instanceComparison).toString())
+                    .put("readerPages", pagerCount).put("webViewInstanceVsPreviousPass", instanceComparison)
+                    .apply { if (artSamples != null) put("timingCohort", "art-method-diagnostic").put("baselineComparable", false) }.toString())
             })
             frames.report("reader-" + mail.name.lowercase(), pass + 1, start, verified, end,
                 mapOf("clickHandlerReturnMs" to clickReturned, "headerMs" to firstHeader, "webAttachedUnderMatchingHeaderMs" to attachedWeb,
@@ -263,7 +266,8 @@ internal object PerformanceReaderFixture {
         check(message.subject == mail.subject)
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
             putString("emailPerfLocalRead", JSONObject().put("case", mail.name)
-                .put("fullCachedMessageLoadMs", (System.nanoTime() - dbStart) / 1_000_000.0).put("remoteFetchesRequired", 0).toString())
+                .put("fullCachedMessageLoadMs", (System.nanoTime() - dbStart) / 1_000_000.0).put("remoteFetchesRequired", 0)
+                .apply { if (artSamples != null) put("timingCohort", "art-method-diagnostic").put("baselineComparable", false) }.toString())
         })
     }
 }

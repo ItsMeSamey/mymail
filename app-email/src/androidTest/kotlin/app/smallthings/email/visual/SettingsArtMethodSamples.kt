@@ -13,7 +13,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-/** App-process method samples for just the two initial Settings openings. */
+/** App-process method samples for the explicitly requested isolated diagnostic route. */
 internal class SettingsArtMethodSamples(
     private val instrumentation: Instrumentation,
     args: Bundle,
@@ -21,6 +21,7 @@ internal class SettingsArtMethodSamples(
     enum class Opening(val route: String, val milestone: String) {
         SETTINGS("settings-launch", "launchReturnedNanos"),
         ACCOUNT("account-open", "focusedActivityNanos"),
+        READER("reader-plain", "verifiedDrawableBodyNanos"),
     }
 
     private enum class Completion { READY, TIMEOUT, ABORTED }
@@ -31,6 +32,13 @@ internal class SettingsArtMethodSamples(
     private val context = instrumentation.targetContext
     private val nonce = requireNotNull(args.getString("visualRouteNonce"))
     private val sourceRevision = requireNotNull(args.getString("visualSourceRevision"))
+    private val reader = args.getString("visualReaderSampling") == "art-method"
+    private val openings = if (reader) listOf(Opening.READER) else listOf(Opening.SETTINGS, Opening.ACCOUNT)
+    private val prefix = if (reader) "reader-art" else "settings-art"
+    private val statusKey = if (reader) "emailReaderArtTrace" else "emailSettingsArtTrace"
+    private val intervalUs = if (reader) 2_000 else 8_000
+    private val bufferBytes = if (reader) 8 * 1024 * 1024 else 2 * 1024 * 1024
+    private val fileCapBytes = bufferBytes + 2 * 1024 * 1024
     private val pid = Process.myPid()
     private val uid = Process.myUid()
     private val watchdog = Executors.newSingleThreadScheduledExecutor { task ->
@@ -41,7 +49,12 @@ internal class SettingsArtMethodSamples(
     private var handedToCollector = false
 
     init {
-        check(args.getString("visualFixture") == "perf-settings" && args.getString("visualSettingsSampling") == "art-method")
+        if (reader) {
+            check(args.getString("visualFixture") == "perf-reader-plain" && args.getString("visualReaderTiming") == "fast-open")
+            check(args.getString("visualSettingsSampling") == null)
+        } else {
+            check(args.getString("visualFixture") == "perf-settings" && args.getString("visualSettingsSampling") == "art-method")
+        }
         check(args.getString("visualFixtureScope") == "isolated-demo-performance")
         check(args.getString("visualDisplayIsolation") == "private-own-focus" && Build.VERSION.SDK_INT == 36)
         check(nonce.matches(Regex("[a-f0-9]{16}")) && sourceRevision.matches(Regex("[a-f0-9]{40}")))
@@ -59,7 +72,7 @@ internal class SettingsArtMethodSamples(
         @Synchronized
         fun start() {
             val call = System.nanoTime()
-            Debug.startMethodTracingSampling(file.path, EVENT_BUFFER_BYTES, INTERVAL_US)
+            Debug.startMethodTracingSampling(file.path, bufferBytes, intervalUs)
             val returned = System.nanoTime()
             started = Start(call, returned)
             val remaining = (MAX_CAPTURE_NS - (returned - call)).coerceAtLeast(0)
@@ -88,9 +101,9 @@ internal class SettingsArtMethodSamples(
                 .put("routeStartNanos", routeStart).put(opening.milestone, milestone).put("readyNanos", ready)
                 .put("stopCallNanos", end.called).put("stopReturnNanos", end.returned)
                 .put("completion", end.completion.name.lowercase()).put("timedOut", timedOut)
-            if (end.completion != Completion.READY || end.result.isFailure) send("emailSettingsArtTraceDiscard", record)
+            if (end.completion != Completion.READY || end.result.isFailure) send("${statusKey}Discard", record)
             end.result.getOrThrow()
-            check(!timedOut && end.completion == Completion.READY) { "The Settings ART capture reached its time bound" }
+            check(!timedOut && end.completion == Completion.READY) { "The ART capture reached its time bound" }
             check(start.called <= start.returned && start.returned <= routeStart && routeStart <= milestone &&
                 milestone <= ready && ready <= end.called && end.called <= end.returned)
             receipt = record
@@ -99,11 +112,11 @@ internal class SettingsArtMethodSamples(
 
     fun begin(opening: Opening) {
         check(IsolatedVisualDisplay.isActive() && !instrumentation.isProfiling && !Debug.isDebuggerConnected())
-        check(active == null && attempts.size == opening.ordinal)
+        check(active == null && openings.getOrNull(attempts.size) == opening)
         val directory = context.codeCacheDir.canonicalFile
         check(directory == File(context.dataDir.canonicalFile, "code_cache"))
-        val file = File(directory, "settings-art-$nonce-${opening.route}.trace")
-        check(file.canonicalFile == file && !file.exists()) { "The Settings ART capture path is occupied" }
+        val file = File(directory, "$prefix-$nonce-${opening.route}.trace")
+        check(file.canonicalFile == file && !file.exists()) { "The ART capture path is occupied" }
         val attempt = Attempt(opening, file)
         attempts.add(attempt)
         active = attempt
@@ -126,11 +139,11 @@ internal class SettingsArtMethodSamples(
 
     /** Publish paths only after the test has closed its isolated display and synthetic account. */
     fun handToCollector() {
-        check(!IsolatedVisualDisplay.isActive() && active == null && attempts.size == Opening.entries.size)
+        check(!IsolatedVisualDisplay.isActive() && active == null && attempts.size == openings.size)
         val reports = attempts.map { attempt ->
             val file = attempt.file
             val size = file.length()
-            check(file.isFile && size in 1L..FILE_CAP_BYTES.toLong()) { "Settings ART trace size outside bounds" }
+            check(file.isFile && size in 1L..fileCapBytes.toLong()) { "ART trace size outside bounds" }
             val clock = checkTraceHeader(file)
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
@@ -138,27 +151,27 @@ internal class SettingsArtMethodSamples(
                 var remaining = size
                 while (remaining > 0) {
                     val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                    check(read > 0) { "Settings ART trace ended before its expected size" }
+                    check(read > 0) { "ART trace ended before its expected size" }
                     digest.update(buffer, 0, read)
                     remaining -= read
                 }
-                check(input.read() == -1) { "Settings ART trace changed size after sampling stopped" }
+                check(input.read() == -1) { "ART trace changed size after sampling stopped" }
             }
             checkNotNull(attempt.receipt).put("relativeTracePath", "code_cache/${file.name}")
                 .put("traceClock", clock).put("sizeBytes", size)
                 .put("sha256", digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) })
         }
-        reports.forEach { send("emailSettingsArtTrace", it) }
+        reports.forEach { send(statusKey, it) }
         handedToCollector = true
     }
 
     private fun checkTraceHeader(file: File): String = file.bufferedReader(Charsets.US_ASCII).use { reader ->
-        check(reader.readLine() == "*version") { "Unsupported Settings ART trace format" }
+        check(reader.readLine() == "*version") { "Unsupported ART trace format" }
         val version = reader.readLine()
-        check(reader.readLine() == "data-file-overflow=false") { "Settings ART trace overflowed or lacks a complete header" }
+        check(reader.readLine() == "data-file-overflow=false") { "ART trace overflowed or lacks a complete header" }
         val clock = reader.readLine()
         check((version == "2" && clock == "clock=wall") || (version == "3" && clock == "clock=dual")) {
-            "Settings ART trace lacks a supported wall clock"
+            "ART trace lacks a supported wall clock"
         }
         // The exact binary header, identity, thread table, and record boundaries are validated offline.
         checkNotNull(clock).removePrefix("clock=")
@@ -167,8 +180,8 @@ internal class SettingsArtMethodSamples(
     private fun baseRecord(opening: Opening) = JSONObject()
         .put("route", opening.route).put("pass", 1).put("pid", pid).put("uid", uid).put("mainLinuxTid", pid)
         .put("nonce", nonce).put("sourceRevision", sourceRevision).put("scope", "owned-app-art-method-sampling")
-        .put("clock", "system-nano-time").put("requestedIntervalUs", INTERVAL_US).put("eventBufferBytes", EVENT_BUFFER_BYTES)
-        .put("fileCapBytes", FILE_CAP_BYTES).put("maxCaptureNanos", MAX_CAPTURE_NS).put("baselineComparable", false)
+        .put("clock", "system-nano-time").put("requestedIntervalUs", intervalUs).put("eventBufferBytes", bufferBytes)
+        .put("fileCapBytes", fileCapBytes).put("maxCaptureNanos", MAX_CAPTURE_NS).put("baselineComparable", false)
 
     private fun send(key: String, value: JSONObject) {
         instrumentation.sendStatus(0, Bundle().apply { putString(key, value.toString()) })
@@ -183,17 +196,14 @@ internal class SettingsArtMethodSamples(
         }
         attempts.forEach { attempt -> release { attempt.stop(Completion.ABORTED)?.result?.getOrThrow() } }
         release { watchdog.shutdownNow() }
-        release { check(watchdog.awaitTermination(2, TimeUnit.SECONDS)) { "Settings ART watchdog did not stop" } }
+        release { check(watchdog.awaitTermination(2, TimeUnit.SECONDS)) { "ART watchdog did not stop" } }
         if (!handedToCollector || failure != null) attempts.forEach { attempt ->
-            release { check(!attempt.file.exists() || attempt.file.delete()) { "Could not remove the owned Settings ART trace" } }
+            release { check(!attempt.file.exists() || attempt.file.delete()) { "Could not remove the owned ART trace" } }
         }
         failure?.let { throw it }
     }
 
     private companion object {
-        const val INTERVAL_US = 8000
-        const val EVENT_BUFFER_BYTES = 2 * 1024 * 1024
-        const val FILE_CAP_BYTES = 4 * 1024 * 1024
         const val MAX_CAPTURE_NS = 1_250_000_000L
     }
 }
