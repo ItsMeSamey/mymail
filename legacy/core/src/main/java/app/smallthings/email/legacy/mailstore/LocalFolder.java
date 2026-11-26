@@ -10,6 +10,7 @@ import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages;
 import app.smallthings.email.compat.legacy.message.controller.MessageReference;
 import app.smallthings.email.legacy.helper.Utility;
+import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.mail.Body;
 import app.smallthings.email.legacy.mail.BodyPart;
 import app.smallthings.email.legacy.mail.BoundaryGenerator;
@@ -26,6 +27,7 @@ import app.smallthings.email.legacy.mail.Part;
 import app.smallthings.email.legacy.mail.filter.CountingOutputStream;
 import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody;
 import app.smallthings.email.legacy.mail.internet.MimeHeader;
+import app.smallthings.email.legacy.mail.internet.MimeMessage;
 import app.smallthings.email.legacy.mail.internet.MimeMultipart;
 import app.smallthings.email.legacy.mail.internet.MimeUtility;
 import app.smallthings.email.legacy.mail.internet.SizeAware;
@@ -351,22 +353,50 @@ public class LocalFolder {
         });
     }
 
-    /** Read-only lookahead. SQL bounds the selected blob before it enters an Android cursor window. */
-    @Nullable
-    public LocalMessage getSmallCachedHtmlForReader(String uid) throws MessagingException {
-        LocalMessage message = getMessage(uid);
-        if (message == null || !message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
-                message.hasAttachments() || !"text/html".equalsIgnoreCase(message.getMimeType())) return null;
+    /** A detached MIME part for advisory rendering. It cannot modify the stored message. */
+    public static final class CachedReaderHtml extends MimeMessage {
+        public final long databaseId;
 
+        private CachedReaderHtml(long databaseId, String senderList) {
+            this.databaseId = databaseId;
+            // Match LocalMessage's envelope sender for the MIME decoder's JIS variant selection.
+            Address[] from = Address.unpack(senderList);
+            if (from.length > 0) {
+                mFrom = new Address[] { from[0] };
+            }
+        }
+    }
+
+    /** Filter and bind a single root in the account store before copying anything into the cursor window. */
+    @Nullable
+    public CachedReaderHtml getSmallCachedHtmlForReader(String uid) throws MessagingException {
+        if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
+        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data FROM messages m " +
+                "JOIN folders f ON f.id = m.folder_id JOIN message_parts p ON p.id = m.message_part_id " +
+                "WHERE m.folder_id = ? AND m.uid = ? AND (m.account_id IS NULL OR m.account_id = ?) " +
+                "AND (f.account_id IS NULL OR f.account_id = ?) AND coalesce(m.attachment_count, 0) = 0 " +
+                "AND coalesce(m.deleted, 0) = 0 AND coalesce(m.empty, 0) = 0 " +
+                "AND m.mime_type = 'text/html' COLLATE NOCASE AND p.mime_type = 'text/html' COLLATE NOCASE " +
+                "AND length(CAST(m.flags AS BLOB)) <= 1024 " +
+                "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_FULL,') > 0 " +
+                "AND (m.sender_list IS NULL OR length(CAST(m.sender_list AS BLOB)) <= 4096) " +
+                "AND p.root = p.id AND p.parent = -1 AND p.data_location = ? " +
+                "AND length(CAST(p.header AS BLOB)) BETWEEN 1 AND 32768 " +
+                "AND length(CAST(p.encoding AS BLOB)) BETWEEN 1 AND 64 " +
+                "AND p.decoded_body_size BETWEEN 1 AND 131072 AND typeof(p.data) = 'blob' AND length(p.data) BETWEEN 1 AND 131072 " +
+                "AND NOT EXISTS (SELECT 1 FROM messages other WHERE other.folder_id = m.folder_id " +
+                "AND other.uid = m.uid AND other.id != m.id) " +
+                "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.parent = p.id) LIMIT 1";
+        String account = getAccountId().toString();
+        String[] args = { Long.toString(databaseId), uid, account, account, Integer.toString(DataLocation.IN_DATABASE) };
         return localStore.getDatabase().execute(false, db -> {
-            String match = "id = ? AND root = id AND lower(mime_type) = 'text/html' AND data_location = ? " +
-                    "AND decoded_body_size BETWEEN 1 AND 131072 AND length(data) BETWEEN 1 AND 131072 " +
-                    "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.parent = message_parts.id)";
-            String[] args = { Long.toString(message.getMessagePartId()), Integer.toString(DataLocation.IN_DATABASE) };
-            try (Cursor cursor = db.query("message_parts", new String[] { "data", "encoding" }, match, args, null, null, null)) {
+            try (Cursor cursor = db.rawQuery(query, args)) {
                 if (!cursor.moveToFirst()) return null;
-                message.setBody(new BinaryMemoryBody(cursor.getBlob(0), cursor.getString(1)));
-                return message;
+                CachedReaderHtml part = new CachedReaderHtml(cursor.getLong(0), cursor.getString(1));
+                parseHeaderBytes(part, cursor.getBlob(2));
+                if (!part.isMimeType("text/html")) return null;
+                part.setBody(new BinaryMemoryBody(cursor.getBlob(4), cursor.getString(3)));
+                return part;
             }
         });
     }

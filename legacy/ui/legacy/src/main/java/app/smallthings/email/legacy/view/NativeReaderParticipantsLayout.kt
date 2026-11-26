@@ -22,6 +22,11 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     private lateinit var avatar: View
     private lateinit var reply: View
     private lateinit var overflow: View
+    private lateinit var recipients: View
+    private var fullscreen = false
+    private var metadataOnOneLine: Boolean? = null
+    private var inlineDateParams: LayoutParams? = null
+    private var inlineRecipientParams: LayoutParams? = null
     private var avatarWidth = 0
     private var fixedInlineWidth = 0
     private var isCompact = false
@@ -30,6 +35,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
         super.onFinishInflate()
         date = findViewById(R.id.date)
         avatar = findViewById(R.id.contact_picture)
+        recipients = findViewById(R.id.recipients)
         reply = findViewById(R.id.menu_primary_action)
         val avatarParams = avatar.layoutParams as LayoutParams
         avatarWidth = avatarParams.width + avatarParams.marginStart
@@ -37,6 +43,49 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
         overflow = findViewById(R.id.menu_overflow)
         val overflowWidth = overflow.layoutParams.width
         fixedInlineWidth = fromParams.marginStart + fromParams.marginEnd + overflowWidth
+    }
+
+    fun setFullscreenMetadata(enabled: Boolean) {
+        if (fullscreen == enabled) return
+        fullscreen = enabled
+        if (!enabled) {
+            inlineDateParams?.let { date.layoutParams = it }
+            inlineRecipientParams?.let { recipients.layoutParams = it }
+            inlineDateParams = null
+            inlineRecipientParams = null
+            metadataOnOneLine = null
+        }
+        requestLayout()
+    }
+
+    private fun bindFullscreenMetadata(oneLine: Boolean) {
+        if (metadataOnOneLine == oneLine) return
+        if (inlineDateParams == null) {
+            inlineDateParams = LayoutParams(date.layoutParams as LayoutParams)
+            inlineRecipientParams = LayoutParams(recipients.layoutParams as LayoutParams)
+        }
+        metadataOnOneLine = oneLine
+        date.layoutParams = (date.layoutParams as LayoutParams).apply {
+            width = if (oneLine) LayoutParams.WRAP_CONTENT else 0
+            startToStart = if (oneLine) LayoutParams.UNSET else PARENT_ID
+            endToStart = LayoutParams.UNSET
+            endToEnd = PARENT_ID
+            topToBottom = if (oneLine) LayoutParams.UNSET else R.id.recipients
+            topToTop = if (oneLine) R.id.recipients else LayoutParams.UNSET
+            marginStart = dp(16)
+            marginEnd = dp(16)
+            topMargin = 0
+        }
+        recipients.layoutParams = (recipients.layoutParams as LayoutParams).apply {
+            endToStart = if (oneLine) R.id.date else LayoutParams.UNSET
+            endToEnd = if (oneLine) LayoutParams.UNSET else PARENT_ID
+            topToBottom = R.id.from
+            topToTop = LayoutParams.UNSET
+            bottomToBottom = LayoutParams.UNSET
+            topMargin = 0
+            bottomMargin = 0
+            marginEnd = if (oneLine) dp(8) else dp(16)
+        }
     }
 
     private fun preparePaneConstraints() {
@@ -64,7 +113,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
             val leadingWidth = if (avatar.visibility == GONE) 0 else avatarWidth
             val replyWidth = if (reply.visibility == GONE) 0 else reply.layoutParams.width
             val minMetadataWidth = maxOf(dp(96), measuredDate)
-            val useCompact = overflow.visibility != GONE &&
+            val useCompact = !fullscreen && overflow.visibility != GONE &&
                 contentWidth < leadingWidth + fixedInlineWidth + replyWidth + minMetadataWidth
             if (isCompact != useCompact) {
                 isCompact = useCompact
@@ -78,6 +127,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
                     child.layoutParams = params
                 }
             }
+            if (fullscreen) bindFullscreenMetadata(date.visibility != GONE && contentWidth >= measuredDate + dp(160))
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }

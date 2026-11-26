@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,7 +10,9 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
+import android.view.ContextThemeWrapper
 import android.view.KeyEvent
+import android.view.Menu
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
@@ -53,6 +57,7 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import java.time.Duration
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -92,6 +97,65 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         override fun onCreate(savedInstanceState: Bundle?) {
             setTheme(ThemeR.style.Theme2_Main_DayNight)
             super.onCreate(savedInstanceState)
+        }
+    }
+
+    @Test
+    fun retainedFullscreenPagesKeepTheirOwnSenderUntilTheirHeadingOwnsTheToolbar() = exercise {
+        val first = top.findViewById<MessageHeader>(R.id.header_container)
+        val content = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
+        (first.parent as ViewGroup).removeView(first)
+        val second = LayoutInflater.from(first.context).inflate(R.layout.message_view_header, content, false) as MessageHeader
+        val toolbar = NativeMailToolbar(first.context)
+        content.addView(toolbar)
+        content.addView(first)
+        content.addView(second)
+        host.setContentView(content)
+        advance(32)
+
+        fun setup(header: MessageHeader, name: String): View {
+            header.visibility = View.VISIBLE
+            header.findViewById<TextView>(R.id.from).text = name
+            header.setSenderInToolbar(true)
+            return header.senderHeading()
+        }
+        val a = setup(first, "First")
+        val b = setup(second, "Second")
+        fun expect(active: View, inactive: View, owner: MessageHeader, neighbor: MessageHeader, local: String) {
+            assertTrue(active.isAttachedToWindow)
+            assertFalse(inactive.isAttachedToWindow)
+            assertEquals(View.GONE, owner.findViewById<View>(R.id.from).visibility)
+            val from = neighbor.findViewById<TextView>(R.id.from)
+            assertEquals(View.VISIBLE, from.visibility)
+            assertEquals(local, from.text.toString())
+            assertFalse(from.isClickable)
+            for (page in listOf(owner, neighbor)) {
+                val participants = page.findViewById<View>(R.id.participants_container)
+                assertFalse(participants.isClickable)
+                assertFalse(participants.isFocusable)
+                assertEquals(View.GONE, page.findViewById<View>(R.id.menu_primary_action).visibility)
+                assertEquals(View.GONE, page.findViewById<View>(R.id.menu_overflow).visibility)
+            }
+        }
+
+        toolbar.setHeadingView(a)
+        expect(a, b, first, second, "Second")
+        toolbar.setHeadingView(b)
+        toolbar.clearHeadingView(a) // A late pause from the previous page cannot dislodge the new owner.
+        expect(b, a, second, first, "First")
+        toolbar.setHeadingView(a)
+        expect(a, b, first, second, "Second")
+        toolbar.clearHeadingView(a)
+        assertEquals(View.VISIBLE, first.findViewById<View>(R.id.from).visibility)
+        assertEquals(View.VISIBLE, second.findViewById<View>(R.id.from).visibility)
+        for (page in listOf(first, second)) {
+            val participants = page.findViewById<View>(R.id.participants_container)
+            assertFalse(participants.isClickable)
+            assertFalse(participants.isFocusable)
+            page.setSenderInToolbar(false)
+            assertTrue(participants.isClickable)
+            assertTrue(participants.isFocusable)
+            assertEquals(View.VISIBLE, page.findViewById<View>(R.id.from).visibility)
         }
     }
 
@@ -167,73 +231,110 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     @Test
     fun compactHeaderRendersInLightAndDarkWithNarrowRtlGeometry() = exercise {
-        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        renderCompactHeader(ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Light), "light", 344, false)
+        renderCompactHeader(ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Dark), "dark", 344, false)
+        val configuration = Configuration(host.resources.configuration).apply {
+            fontScale = 2f
+            setLocale(Locale.forLanguageTag("ar"))
+        }
+        val context = ContextThemeWrapper(host.createConfigurationContext(configuration), ThemeR.style.Theme2_Main_Dark)
+        renderCompactHeader(context, "dark-2x-rtl", 168, true)
+    }
+
+    private fun Session.renderCompactHeader(context: Context, mode: String, width: Int, rtl: Boolean) {
+        val direction = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        val header = LayoutInflater.from(context).inflate(R.layout.message_view_header, null) as MessageHeader
         val subject = header.findViewById<TextView>(R.id.subject)
         val star = header.findViewById<View>(R.id.flagged)
         val from = header.findViewById<TextView>(R.id.from)
         val badge = header.findViewById<NativeReaderAccountBadge>(R.id.account_name)
+        val date = header.findViewById<TextView>(R.id.date)
+        val participants = header.findViewById<View>(R.id.participants_container)
+        val recipients = header.findViewById<RecipientNamesView>(R.id.recipients)
         from.text = "Correspondent"
         header.setSubject("A synthetic message with a subject")
-        header.findViewById<TextView>(R.id.date).text = "26 November"
-        header.findViewById<RecipientNamesView>(R.id.recipients).setRecipients(listOf("Recipient"), 1)
+        date.text = "26 November"
+        recipients.setRecipients(listOf("Recipient"), 1)
         badge.text = "Receiving account"
         badge.setAccountColor(Color.rgb(86, 115, 150))
         star.isSelected = true
         val pictures = header.findViewById<ViewStub>(R.id.reader_show_pictures_stub).inflate()
-        header.visibility = View.VISIBLE
-        val content = LinearLayout(header.context).apply { orientation = LinearLayout.VERTICAL }
-        (header.parent as ViewGroup).removeView(header)
-        val toolbar = NativeMailToolbar(header.context)
-        content.addView(toolbar)
-        content.addView(header)
+        val toolbar = NativeMailToolbar(context)
+        val palette = context.reverbUiEnvironment().colors
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = direction
+            setBackgroundColor(palette.background)
+            addView(toolbar)
+            addView(header)
+        }
         toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
         toolbar.navigationContentDescription = "Back"
+        toolbar.setNavigationOnClickListener { }
         val menu = toolbar.menu
-        menu.add("Delete").setIcon(app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons.Outlined.Delete)
+        menu.add(Menu.NONE, R.id.delete, Menu.NONE, "Delete")
+            .setIcon(app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons.Outlined.Delete)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add("More").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(Menu.NONE, R.id.toggle_unread, Menu.NONE, "Mark as unread")
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         toolbar.bindMenu(menu)
         host.setContentView(content)
         advance(32)
 
-        fun layoutAt(width: Int) {
+        fun layout() {
             content.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             content.layout(0, 0, width, content.measuredHeight)
         }
 
-        for ((mode, theme) in listOf("light" to ThemeR.style.Theme2_Main_Light, "dark" to ThemeR.style.Theme2_Main_Dark)) {
-            header.context.setTheme(theme)
-            header.dispatchConfigurationChanged(header.resources.configuration)
-            toolbar.rebindEnvironment()
-            advance(32)
-            content.setBackgroundColor(header.context.reverbUiEnvironment().colors.background)
-            header.setSenderInToolbar(false)
-            toolbar.setHeadingView(null)
-            layoutAt(344)
-            assertEquals(View.VISIBLE, from.visibility)
-            recordCompactHeader(content, "inline", mode)
-
-            header.setSenderInToolbar(true)
-            val heading = header.senderHeading() as ReaderSenderHeading
-            heading.showAvatar(true)
-            heading.avatar.setImageResource(android.R.drawable.ic_menu_myplaces)
-            toolbar.setHeadingView(heading)
-            heading.dispatchConfigurationChanged(header.resources.configuration)
-            layoutAt(344)
-            assertEquals(View.GONE, from.visibility)
-            assertEquals(View.GONE, header.findViewById<View>(R.id.menu_overflow).visibility)
-            assertEquals("Correspondent", heading.contentDescription)
-            assertTrue(heading.width > 0 && heading.sender.width > 0)
-            assertTrue(subject.width > star.width && star.width >= 48)
-            assertTrue(badge.bottom <= pictures.top)
-            recordCompactHeader(content, "compact", mode)
+        fun bounds(vararg views: View): String = views.joinToString("\t") {
+            val location = IntArray(2).also(it::getLocationInWindow)
+            "${location[0]},${location[1]},${it.width},${it.height}"
         }
-        content.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        layoutAt(168)
-        assertTrue(subject.width > 0 && badge.width > 0)
-        assertTrue(subject.left >= star.right)
-        assertTrue(badge.right <= header.width)
+
+        layout()
+        assertEquals(View.VISIBLE, from.visibility)
+        assertTrue(participants.isClickable && participants.isFocusable)
+        val inlineHeight = content.height
+        val inlineMetrics = bounds(toolbar, header, subject, star, date, recipients, badge, pictures)
+        recordCompactHeader(content, "inline", mode)
+
+        header.setSenderInToolbar(true)
+        val heading = header.senderHeading() as ReaderSenderHeading
+        heading.showAvatar(true)
+        heading.avatar.setImageResource(android.R.drawable.ic_menu_myplaces)
+        toolbar.setHeadingView(heading)
+        layout()
+
+        assertEquals(direction, subject.layoutDirection)
+        assertEquals("Host must exercise actual RTL ConstraintLayout geometry", direction, (star.parent as View).layoutDirection)
+        assertEquals(View.GONE, from.visibility)
+        assertEquals(View.GONE, header.findViewById<View>(R.id.menu_overflow).visibility)
+        assertEquals("Correspondent", heading.contentDescription)
+        assertTrue(heading.isClickable && heading.isFocusable && heading.height >= 48)
+        assertFalse(participants.isClickable || participants.isFocusable)
+        assertTrue(heading.width > 0 && heading.sender.width > 0)
+        assertTrue(subject.width > 0 && star.width >= 48)
+        assertTrue("Subject and star overlap in $mode: ${bounds(subject, star)}",
+            if (rtl) subject.left >= star.right else subject.right <= star.left)
+        assertTrue(badge.width > 0 && badge.right <= header.width && badge.bottom <= pictures.top)
+        assertTrue(toolbar.descendants.any {
+            it.isShown && it.contentDescription == context.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description)
+        })
+        if (rtl) {
+            assertEquals(2f, context.resources.configuration.fontScale, 0f)
+            assertTrue("Date must stack below recipient details at 168 px and 2×", date.top >= recipients.bottom)
+        } else {
+            assertEquals("Date shares the recipient row at normal width", recipients.top, date.top)
+            assertTrue(recipients.right <= date.left)
+            assertTrue("Compact header removes a line of height", inlineHeight - content.height >= 48)
+        }
+        recordCompactHeader(content, "compact", mode)
+        val evidenceDirectory = System.getProperty("emailGraphicsEvidenceDir") ?: return
+        val destination = Paths.get(evidenceDirectory).toRealPath().resolve("reader-header-$mode.tsv")
+        Files.writeString(destination, "layout\ttoolbar\theader\tsubject\tstar\tdate\trecipients\tbadge\timages\n" +
+            "inline\t$inlineMetrics\ncompact\t${bounds(toolbar, header, subject, star, date, recipients, badge, pictures)}\n",
+            StandardOpenOption.CREATE_NEW)
     }
 
     private fun recordCompactHeader(view: View, layout: String, mode: String) {

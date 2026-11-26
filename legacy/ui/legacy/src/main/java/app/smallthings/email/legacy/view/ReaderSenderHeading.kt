@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
+import app.smallthings.email.legacy.ui.base.toolbar.ToolbarHeadingInk
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.controls.ControlStyle
@@ -16,7 +17,7 @@ import smallthingz.ui.text.NativeTypographyRole
 import kotlin.math.roundToInt
 
 /** Sender presentation for the selected full-screen reader's existing navigation toolbar. */
-internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener) : LinearLayout(context) {
+internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener) : LinearLayout(context), ToolbarHeadingInk {
     private var showAvatar = false
     val avatar = NativeContactAvatarView(context).apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -53,6 +54,10 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
+    override fun setToolbarHeadingInk(color: Int) {
+        if (sender.currentTextColor != color) sender.setTextColor(color)
+    }
+
     fun bindSender(value: CharSequence) {
         sender.text = value
         contentDescription = value
@@ -71,7 +76,6 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
     private fun bindAppearance() {
         val ui = context.reverbUiEnvironment()
         val style = ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM]
-        sender.applyPalette(ui.colors.pageControls)
         sender.applyStyle(NativeTextStyle(
             sizeSp = style.fontSize.value,
             lineHeightSp = style.lineHeight.value,

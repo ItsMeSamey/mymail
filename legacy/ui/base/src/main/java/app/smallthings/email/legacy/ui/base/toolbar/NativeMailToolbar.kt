@@ -29,6 +29,8 @@ import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeTopBarAction
+import smallthingz.ui.controls.textSurfaceForeground
+import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.style.TextOverflow
@@ -40,6 +42,11 @@ import kotlin.math.roundToInt
  * Native toolbar presentation over AppCompat's retained navigation/menu model.
  * Existing MenuProviders still decide visibility, enabled state and command handling.
  */
+/** A caller heading whose ink follows the toolbar's actual painted surface. */
+interface ToolbarHeadingInk {
+    fun setToolbarHeadingInk(color: Int)
+}
+
 @Suppress("RestrictedApi")
 class NativeMailToolbar @JvmOverloads constructor(
     context: Context,
@@ -81,7 +88,8 @@ class NativeMailToolbar @JvmOverloads constructor(
     private val actionsHost = FrameLayout(context).apply { addView(actions) }
     private val expandedBack = action()
     private val backdrop = NativeToolbarBackground(this, ui.appearance.toolbars,
-        ui.appearance.toolbars.backgroundColor(ui.colors)) {
+        ui.colors) {
+        publishHeadingInk()
         titleLabel.invalidate()
         subtitleLabel.invalidate()
     }
@@ -147,12 +155,19 @@ class NativeMailToolbar @JvmOverloads constructor(
         selectionWrapper = true, sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink,
         actionStyle = ui.appearance.toolbars.action)
 
+    private fun publishHeadingInk() {
+        val target = callerHeading as? ToolbarHeadingInk ?: return
+        val surface = (background as? NoiseDrawable)?.paintedTextSurface ?: 0L
+        target.setToolbarHeadingInk(textSurfaceForeground(surface, ui.appearance.toolbars.contentColor(ui.colors)))
+    }
+
     /** A retained caller-owned selector may replace the textual heading. This toolbar never closes it. */
     fun setHeadingView(view: View?) {
         if (callerHeading === view) return
         callerHeading?.let { if (it.parent === headingHost) headingHost.removeView(it) }
         callerHeading = view
         view?.let { (it.parent as? ViewGroup)?.removeView(it); headingHost.addView(it) }
+        publishHeadingInk()
         bindHeading()
         requestLayout()
     }
@@ -471,7 +486,8 @@ class NativeMailToolbar @JvmOverloads constructor(
             (4 * ui.textDensity.density).roundToInt(), 0)
         heading.setPaddingRelative((8 * ui.textDensity.density).roundToInt(),
             (8 * ui.textDensity.density).roundToInt(), 0, (8 * ui.textDensity.density).roundToInt())
-        backdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
+        backdrop.bind(ui.appearance.toolbars, ui.colors)
+        publishHeadingInk()
         titleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_LARGE], ui.textDensity, ui.fontResolver)
         subtitleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM], ui.textDensity, ui.fontResolver)
         titleLabel.animateTextColor(ui.colors.ink)
