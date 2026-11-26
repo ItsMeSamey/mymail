@@ -14,6 +14,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
+import androidx.core.view.descendants
 import androidx.fragment.app.FragmentContainerView
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.android.testing.RobolectricTest
@@ -28,6 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import smallthingz.ui.text.view.ParagraphView
 
 @Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
@@ -85,6 +87,8 @@ class SettingsRootMeasureTest : RobolectricTest() {
         )
         val expected = mutableListOf<List<Specs>>()
         val actual = mutableListOf<List<Specs>>()
+        val title = if (layout == R.layout.activity_settings) "Settings" else "Account settings"
+        val titleSizes = mutableMapOf<Pair<Int, Float>, Float>()
         for (window in windows) {
             inflate(layout, window).use { fixture ->
                 val density = fixture.root.resources.displayMetrics.density
@@ -122,9 +126,36 @@ class SettingsRootMeasureTest : RobolectricTest() {
                 )
                 expected += listOf(Specs(exact(width), exact(bodyHeight)))
                 actual += fixture.body.measures.toList()
+
+                val titleView = fixture.bar.descendants.filterIsInstance<ParagraphView>()
+                    .single { it.getText() == title }
+                val resourceScale = titleView.resources.configuration.fontScale
+                val intrinsics = checkNotNull(titleView.currentParagraph).paragraphIntrinsics
+                val paragraphScale = intrinsics.density.fontScale
+                val fontSizePx = with(intrinsics.density) { intrinsics.style.fontSize.toPx() }
+                val direction = if (window.direction == View.LAYOUT_DIRECTION_LTR) "LTR" else "RTL"
+                println(
+                    "$title $direction ${window.width}dp requestedScale=${window.fontScale} " +
+                        "resourceScale=$resourceScale paragraphScale=$paragraphScale fontSizePx=$fontSizePx",
+                )
+                assertEquals("$title resource scale for $window", window.fontScale, resourceScale, 0f)
+                assertEquals("$title paragraph scale for $window", window.fontScale, paragraphScale, 0f)
+                titleSizes[window.direction to window.fontScale] = fontSizePx
             }
         }
         assertEquals("Body measure specs for $windows", expected, actual)
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            val regular = titleSizes.getValue(direction to 1f)
+            val large = titleSizes.getValue(direction to 2f)
+            assertTrue(
+                "$title font size at scale 1 in direction $direction is $regular",
+                regular.isFinite() && regular > 0f,
+            )
+            assertTrue(
+                "$title font size at scale 2 in direction $direction must exceed $regular, got $large",
+                large.isFinite() && large > regular,
+            )
+        }
     }
 
     private fun inflate(layout: Int, window: WindowSize): Fixture {
