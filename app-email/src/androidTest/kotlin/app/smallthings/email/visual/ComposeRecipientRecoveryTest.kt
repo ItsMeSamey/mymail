@@ -3,6 +3,9 @@ package app.smallthings.email.visual
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Process
@@ -16,13 +19,17 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.legacy.activity.MessageCompose
+import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.RecipientSelectView
+import com.tokenautocomplete.ViewSpan
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import java.io.File
+import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class ComposeRecipientRecoveryTest {
@@ -146,7 +153,21 @@ class ComposeRecipientRecoveryTest {
                                 to.error == null && errorRecoveryLabel(root, detail) == null
                         }
                     }
-                    capture.captureActivity(owner, "compose-recipient-corrected")
+                    val corrected = capture.captureActivity(owner, "compose-recipient-corrected")
+                    val (editorBounds, avatarColor, avatarDiameter) = capture.onMain {
+                        check(to.isHardwareAccelerated)
+                        val text = to.editableText
+                        val span = text.getSpans(0, text.length, ViewSpan::class.java).single()
+                        val metrics = Paint.FontMetricsInt()
+                        span.getSize(to.paint, text, text.getSpanStart(span), text.getSpanEnd(span), metrics)
+                        val location = IntArray(2).also(to::getLocationInWindow)
+                        val origin = IntArray(2).also(root::getLocationInWindow)
+                        val bounds = Rect().also { check(to.getLocalVisibleRect(it)) }
+                        bounds.offset(location[0] - origin[0] - to.scrollX, location[1] - origin[1] - to.scrollY)
+                        val color = koin.get<ContactLetterBitmapCreator>().calcUnknownContactColor(to.addresses.single())
+                        Triple(bounds, color, metrics.descent - metrics.ascent)
+                    }
+                    assertRoundedRecipientAvatar(corrected, editorBounds, avatarColor, avatarDiameter)
                     check(drafts.messages.isEmpty() && outbox.messages.isEmpty())
 
                     val replyTo = owner.findViewById<RecipientSelectView>(R.id.reply_to)
@@ -204,6 +225,51 @@ class ComposeRecipientRecoveryTest {
                     pm.setComponentEnabledSetting(component, previous, PackageManager.DONT_KILL_APP)
                 }
             }
+        }
+    }
+
+    private fun assertRoundedRecipientAvatar(
+        screenshot: File,
+        editorBounds: Rect,
+        avatarColor: Int,
+        avatarDiameter: Int,
+    ) {
+        val bitmap = checkNotNull(BitmapFactory.decodeFile(screenshot.path))
+        try {
+            check(!editorBounds.isEmpty && Rect(0, 0, bitmap.width, bitmap.height).contains(editorBounds))
+            fun isAvatarPixel(x: Int, y: Int): Boolean {
+                val pixel = bitmap.getPixel(x, y)
+                return abs(Color.red(pixel) - Color.red(avatarColor)) <= 6 &&
+                    abs(Color.green(pixel) - Color.green(avatarColor)) <= 6 &&
+                    abs(Color.blue(pixel) - Color.blue(avatarColor)) <= 6
+            }
+
+            // The synthetic address has a solid-color letter tile. Its extrema locate the avatar
+            // with either a square or circular mask in the real compositor's captured frame.
+            val avatarBounds = Rect()
+            for (y in editorBounds.top until editorBounds.bottom) {
+                for (x in editorBounds.left until editorBounds.right) {
+                    if (isAvatarPixel(x, y)) avatarBounds.union(x, y, x + 1, y + 1)
+                }
+            }
+            check(
+                avatarDiameter >= 16 && abs(avatarBounds.width() - avatarDiameter) <= 2 &&
+                    abs(avatarBounds.height() - avatarDiameter) <= 2,
+            ) {
+                "Expected a ${avatarDiameter}px recipient letter tile, found $avatarBounds"
+            }
+            val inset = avatarDiameter / 8
+            val left = avatarBounds.left + inset
+            val right = avatarBounds.right - 1 - inset
+            val top = avatarBounds.top + inset
+            val bottom = avatarBounds.bottom - 1 - inset
+            check(isAvatarPixel(left, avatarBounds.centerY())) { "Recipient avatar lost its solid fill" }
+            check(
+                !isAvatarPixel(left, top) && !isAvatarPixel(left, bottom) &&
+                    !isAvatarPixel(right, top) && !isAvatarPixel(right, bottom),
+            ) { "Recipient avatar filled its outer corners on the hardware canvas" }
+        } finally {
+            bitmap.recycle()
         }
     }
 
