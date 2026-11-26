@@ -24,11 +24,6 @@ internal class SettingsArtMethodSamples(
         READER("reader-plain", "verifiedDrawableBodyNanos"),
     }
 
-    private enum class Completion { READY, TIMEOUT, ABORTED }
-
-    private data class Start(val called: Long, val returned: Long)
-    private data class Stop(val called: Long, val returned: Long, val completion: Completion, val result: Result<Unit>)
-
     private val context = instrumentation.targetContext
     private val nonce = requireNotNull(args.getString("visualRouteNonce"))
     private val sourceRevision = requireNotNull(args.getString("visualSourceRevision"))
@@ -36,7 +31,7 @@ internal class SettingsArtMethodSamples(
     private val openings = if (reader) listOf(Opening.READER) else listOf(Opening.SETTINGS, Opening.ACCOUNT)
     private val prefix = if (reader) "reader-art" else "settings-art"
     private val statusKey = if (reader) "emailReaderArtTrace" else "emailSettingsArtTrace"
-    private val intervalUs = if (reader) 2_000 else 8_000
+    private val intervalUs = 8_000
     private val bufferBytes = if (reader) 8 * 1024 * 1024 else 2 * 1024 * 1024
     private val fileCapBytes = bufferBytes + 2 * 1024 * 1024
     private val pid = Process.myPid()
@@ -63,8 +58,7 @@ internal class SettingsArtMethodSamples(
     }
 
     private inner class Attempt(val opening: Opening, val file: File) {
-        private var started: Start? = null
-        private var stopped: Stop? = null
+        private var started: ArtCaptureWindow? = null
         private var deadlineTask: ScheduledFuture<*>? = null
         var receipt: JSONObject? = null
             private set
@@ -74,36 +68,46 @@ internal class SettingsArtMethodSamples(
             val call = System.nanoTime()
             Debug.startMethodTracingSampling(file.path, bufferBytes, intervalUs)
             val returned = System.nanoTime()
-            started = Start(call, returned)
-            val remaining = (MAX_CAPTURE_NS - (returned - call)).coerceAtLeast(0)
-            deadlineTask = watchdog.schedule(Runnable { stop(Completion.TIMEOUT) }, remaining, TimeUnit.NANOSECONDS)
+            val window = ArtCaptureWindow(call, returned, reader)
+            started = window
+            val remaining = window.remainingNanos()
+            if (reader && remaining == 0L) {
+                val end = checkNotNull(stop(ArtCompletion.TIMEOUT))
+                send("${statusKey}Discard", record(window, end).put("routeStarted", false))
+                end.result.getOrThrow()
+                error("The ART startup consumed its capture budget")
+            }
+            deadlineTask = watchdog.schedule(Runnable { stop(ArtCompletion.TIMEOUT) }, remaining, TimeUnit.NANOSECONDS)
         }
 
         @Synchronized
-        fun stop(completion: Completion): Stop? {
-            stopped?.let { return it }
-            val start = started ?: return null
-            val call = System.nanoTime()
-            val outcome = if (call - start.called >= MAX_CAPTURE_NS) Completion.TIMEOUT else completion
-            val result = runCatching { Debug.stopMethodTracing() }
-            val end = Stop(call, System.nanoTime(), outcome, result)
-            stopped = end
-            deadlineTask?.cancel(false)
-            return end
+        fun stop(completion: ArtCompletion): ArtStop? {
+            val window = started ?: return null
+            return window.stop(completion, Debug::stopMethodTracing).also { deadlineTask?.cancel(false) }
         }
 
+        private fun record(window: ArtCaptureWindow, end: ArtStop): JSONObject = baseRecord(opening)
+            .put("startCallNanos", window.called).put("startReturnNanos", window.returned)
+            .put("stopCallNanos", end.called).put("stopReturnNanos", end.returned)
+            .put("completion", end.completion.name.lowercase()).put("timedOut", end.completion == ArtCompletion.TIMEOUT)
+            .put("maxCaptureNanos", window.totalLimit)
+            .apply {
+                if (reader) {
+                    put("maxPostStartNanos", ArtCaptureWindow.READER_POST_START_NS)
+                    put("stopDeadlineNanos", window.deadline)
+                    put("limitingBudget", if (window.limitedByPostReturn) "post_start" else "total")
+                }
+            }
+
         fun finish(routeStart: Long, ready: Long, milestone: Long) {
-            val end = checkNotNull(stop(Completion.READY))
+            val end = checkNotNull(stop(ArtCompletion.READY))
             val start = checkNotNull(started)
-            val timedOut = end.completion == Completion.TIMEOUT
-            val record = baseRecord(opening)
-                .put("startCallNanos", start.called).put("startReturnNanos", start.returned)
+            val timedOut = end.completion == ArtCompletion.TIMEOUT
+            val record = record(start, end)
                 .put("routeStartNanos", routeStart).put(opening.milestone, milestone).put("readyNanos", ready)
-                .put("stopCallNanos", end.called).put("stopReturnNanos", end.returned)
-                .put("completion", end.completion.name.lowercase()).put("timedOut", timedOut)
-            if (end.completion != Completion.READY || end.result.isFailure) send("${statusKey}Discard", record)
+            if (end.completion != ArtCompletion.READY || end.result.isFailure) send("${statusKey}Discard", record)
             end.result.getOrThrow()
-            check(!timedOut && end.completion == Completion.READY) { "The ART capture reached its time bound" }
+            check(!timedOut && end.completion == ArtCompletion.READY) { "The ART capture reached its time bound" }
             check(start.called <= start.returned && start.returned <= routeStart && routeStart <= milestone &&
                 milestone <= ready && ready <= end.called && end.called <= end.returned)
             receipt = record
@@ -133,7 +137,7 @@ internal class SettingsArtMethodSamples(
             block()
         } finally {
             // Tear down the sampler before the enclosing activity and account cleanup.
-            active?.stop(Completion.ABORTED)
+            active?.stop(ArtCompletion.ABORTED)
         }
     }
 
@@ -181,7 +185,7 @@ internal class SettingsArtMethodSamples(
         .put("route", opening.route).put("pass", 1).put("pid", pid).put("uid", uid).put("mainLinuxTid", pid)
         .put("nonce", nonce).put("sourceRevision", sourceRevision).put("scope", "owned-app-art-method-sampling")
         .put("clock", "system-nano-time").put("requestedIntervalUs", intervalUs).put("eventBufferBytes", bufferBytes)
-        .put("fileCapBytes", fileCapBytes).put("maxCaptureNanos", MAX_CAPTURE_NS).put("baselineComparable", false)
+        .put("fileCapBytes", fileCapBytes).put("baselineComparable", false)
 
     private fun send(key: String, value: JSONObject) {
         instrumentation.sendStatus(0, Bundle().apply { putString(key, value.toString()) })
@@ -194,7 +198,7 @@ internal class SettingsArtMethodSamples(
             val earlier = failure
             if (earlier == null) failure = problem else if (earlier !== problem) earlier.addSuppressed(problem)
         }
-        attempts.forEach { attempt -> release { attempt.stop(Completion.ABORTED)?.result?.getOrThrow() } }
+        attempts.forEach { attempt -> release { attempt.stop(ArtCompletion.ABORTED)?.result?.getOrThrow() } }
         release { watchdog.shutdownNow() }
         release { check(watchdog.awaitTermination(2, TimeUnit.SECONDS)) { "ART watchdog did not stop" } }
         if (!handedToCollector || failure != null) attempts.forEach { attempt ->
@@ -203,7 +207,4 @@ internal class SettingsArtMethodSamples(
         failure?.let { throw it }
     }
 
-    private companion object {
-        const val MAX_CAPTURE_NS = 1_250_000_000L
-    }
 }

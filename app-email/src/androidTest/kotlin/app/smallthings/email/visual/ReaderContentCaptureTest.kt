@@ -64,6 +64,14 @@ class ReaderContentCaptureTest {
         check(id in ReaderContentVisualFixtures.ids)
         val recovery = id == ReaderContentVisualFixtures.attachmentRecoveryId
         val largeText = args.getString("visualReaderLargeText") == "true"
+        val badgeAccent = args.getString("visualReaderBadgeAccent")
+        val badgeColor = when (badgeAccent) {
+            null -> null
+            "white" -> Color.WHITE
+            "navy" -> Color.rgb(35, 55, 75)
+            else -> error("Expected a synthetic white or navy badge accent")
+        }
+        check(badgeColor == null || (largeText && id == "reader-content-plain"))
         val systemScale = Resources.getSystem().configuration.fontScale
         if (largeText) {
             check(IsolatedVisualDisplay.isActive() && !recovery)
@@ -132,7 +140,9 @@ class ReaderContentCaptureTest {
                 val expectedRows = info?.attachments.orEmpty().count { !it.inlineAttachment }
                 capture.onMain {
                     val created = ReaderContentVisualFixtures.create(
-                        activity, id, info, stressPlainWrapping = largeText && id == "reader-content-plain",
+                        activity, id, info,
+                        stressPlainWrapping = largeText && id == "reader-content-plain",
+                        badgeColor = badgeColor,
                     )
                     fixture = created
                     mountFixture(activity, created.view)
@@ -147,6 +157,7 @@ class ReaderContentCaptureTest {
                 }
                 instrumentation.waitForIdleSync()
                 val captureId = when {
+                    badgeColor != null -> "$id-badge-$badgeAccent-$theme"
                     largeText && theme == "dark" -> "$id-font-scale-2-dark"
                     largeText -> "$id-font-scale-2"
                     phase == null -> id
@@ -186,11 +197,28 @@ class ReaderContentCaptureTest {
                     null
                 }
                 val png = capture.captureActivity(activity, captureId)
+                if (badgeColor != null) {
+                    val witness = capture.onMain {
+                        val badge = checkNotNull(fixture).view.findViewById<android.widget.TextView>(R.id.account_name)
+                        val bounds = fullyVisibleBounds(badge) { "Reader account badge" }
+                        val node = badge.createAccessibilityNodeInfo()
+                        check(node.text.toString() == "Preview account" && !node.isClickable && node.childCount == 0)
+                        val ratio = androidx.core.graphics.ColorUtils.calculateContrast(badge.currentTextColor, badgeColor)
+                        JSONObject()
+                            .put("fillArgb", badgeColor)
+                            .put("inkArgb", badge.currentTextColor)
+                            .put("bounds", bounds.toShortString())
+                            .put("contrast", ratio)
+                            .put("capture", png.name)
+                    }
+                    instrumentation.sendStatus(0, Bundle().apply { putString("readerBadgeWitness", witness.toString()) })
+                    check(witness.getDouble("contrast") >= 4.5)
+                }
                 if (bodyBounds != null) {
                     val palette = capture.onMain {
                         val reader = checkNotNull(fixture).view
                         val body = reader.findViewById<MessageWebView>(R.id.message_content)
-                        InkPalette(reader.context.nativeColorScheme().surface, body.context.nativeColorScheme().onSurface)
+                        InkPalette(reader.context.nativeColorScheme().background, body.context.nativeColorScheme().onSurface)
                     }
                     val gutters = measureInkGutters(png, bodyBounds, palette)
                     val density = capture.onMain { activity.resources.displayMetrics.density }

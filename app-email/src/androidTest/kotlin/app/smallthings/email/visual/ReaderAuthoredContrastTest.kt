@@ -41,6 +41,8 @@ class ReaderAuthoredContrastTest {
         check(args.getString("visualFixtureScope") == "isolated-demo-reader-contrast")
         check(args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
         val id = checkNotNull(args.getString("visualFixture"))
+        val variant = AuthoredVariant.fromArgument(args.getString("visualAuthoredVariant"))
+        val captureId = if (variant == AuthoredVariant.HEX) id else "$id-${variant.argument}"
         val theme = when (id) { "reader-authored-dark" -> AppTheme.DARK; "reader-authored-light" -> AppTheme.LIGHT; else -> error("Unrecognized theme") }
         val context = ins.targetContext
         VisualFixtureAdapter.assertIsolatedPackage(context)
@@ -56,8 +58,10 @@ class ReaderAuthoredContrastTest {
             val implicit = "Implicit sample"
             val explicit = "Explicit sample"
             // The colored cells mark each row's raster bounds, independent of font metrics.
-            val html = "<html><body><table width='100%' cellpadding='8' cellspacing='0' border='0'>" +
-                "<tr><td bgcolor='#ffffff' style='background-color:#ffffff' height='48'><b>" + implicit +
+            val head = variant.head.takeIf(String::isNotEmpty)?.let { "<head>$it</head>" }.orEmpty()
+            val legacyPaint = if (variant.paint == "#ffffff") " bgcolor='#ffffff'" else ""
+            val html = "<html>$head<body><table width='100%' cellpadding='8' cellspacing='0' border='0'>" +
+                "<tr><td$legacyPaint style='background-color:${variant.paint}' height='48'><b>" + implicit +
                 "</b></td><td width='14%' bgcolor='#ff00ff' style='background-color:#ff00ff'>&nbsp;</td></tr>" +
                 "<tr><td bgcolor='#253749' style='background-color:#253749;color:#ffffff' height='48'><font color='#ffffff'><b>" + explicit +
                 "</b></font></td><td bgcolor='#00c8c8' style='background-color:#00c8c8'>&nbsp;</td></tr></table></body></html>"
@@ -124,13 +128,13 @@ class ReaderAuthoredContrastTest {
                 }) }
                 check(fence.await(3, TimeUnit.SECONDS))
                 SystemClock.sleep(320)
-                val png = c.captureActivity(home, id)
+                val png = c.captureActivity(home, captureId)
                 val bounds = c.onMain {
                     val xy = IntArray(2).also(web::getLocationInWindow)
                     val base = IntArray(2).also(home.window.decorView::getLocationInWindow)
                     Rect(xy[0] - base[0], xy[1] - base[1], xy[0] - base[0] + web.width, xy[1] - base[1] + web.height)
                 }
-                ins.sendStatus(0, Bundle().apply { putString("emailAuthoredContrast", JSONObject().put("mode", theme.name)
+                ins.sendStatus(0, Bundle().apply { putString("emailAuthoredContrast", JSONObject().put("mode", theme.name).put("variant", variant.argument)
                     .put("webLeft", bounds.left).put("webTop", bounds.top).put("webRight", bounds.right).put("webBottom", bounds.bottom)
                     .put("bothBranchesFound", true).put("png", png.name).toString()) })
             }
@@ -138,6 +142,25 @@ class ReaderAuthoredContrastTest {
             settings.save(settings.getConfig().copy(appTheme = original))
             check(settings.getConfig().appTheme == original)
             session.close()
+        }
+    }
+
+    private enum class AuthoredVariant(val argument: String, val paint: String, val head: String = "") {
+        HEX("hex", "#ffffff"),
+        NAMED("named", "white"),
+        RGB("rgb", "rgb(255, 255, 255)"),
+        STYLESHEET("stylesheet", "#ffffff", "<style>.unrelated { margin: 0 }</style>"),
+        AUTHOR_SCHEME(
+            "author-scheme",
+            "#ffffff",
+            "<meta name='color-scheme' content='light dark'><style>.unrelated { margin: 0 }</style>",
+        ),
+        ;
+
+        companion object {
+            fun fromArgument(value: String?): AuthoredVariant =
+                entries.singleOrNull { it.argument == (value ?: HEX.argument) }
+                    ?: error("Unrecognized authored variant")
         }
     }
 

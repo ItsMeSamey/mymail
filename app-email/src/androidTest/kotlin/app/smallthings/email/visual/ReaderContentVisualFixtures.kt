@@ -86,10 +86,11 @@ object ReaderContentVisualFixtures {
         id: String,
         attachmentInfo: MessageViewInfo? = null,
         stressPlainWrapping: Boolean = false,
+        badgeColor: Int? = null,
     ): Session {
         requireMainThread()
         require(id in ids && (id == attachmentRecoveryId) == (attachmentInfo != null))
-        val session = Session(host, id, attachmentInfo, stressPlainWrapping)
+        val session = Session(host, id, attachmentInfo, stressPlainWrapping, badgeColor)
         try {
             session.start()
             return session
@@ -108,6 +109,7 @@ object ReaderContentVisualFixtures {
         private val id: String,
         private val attachmentInfo: MessageViewInfo?,
         private val stressPlainWrapping: Boolean,
+        private val badgeColor: Int?,
     ) : AutoCloseable {
         internal val openClicks = mutableListOf<AttachmentViewInfo>()
         internal val saveClicks = mutableListOf<AttachmentViewInfo>()
@@ -174,7 +176,7 @@ object ReaderContentVisualFixtures {
                 koin.get(named("MessageView")),
                 plainBody,
             )
-            val account = readerAccount()
+            val account = readerAccount(badgeColor)
             root.setHeaders(info.message, account, true)
             root.setSubject(SUBJECT)
             root.messageHeaderView.hideCryptoStatus()
@@ -463,7 +465,7 @@ object ReaderContentVisualFixtures {
     }
 
     @OptIn(ExperimentalUuidApi::class)
-    private fun readerAccount(): LegacyAccount {
+    private fun readerAccount(badgeColor: Int? = null): LegacyAccount {
         val id = AccountId(Uuid.parse("33333333-3333-4333-8333-333333333333"))
         fun server(type: String, port: Int) = ServerSettings(
             type, "$type.example.invalid", port, ConnectionSecurity.SSL_TLS_REQUIRED,
@@ -472,7 +474,7 @@ object ReaderContentVisualFixtures {
         return LegacyAccount(
             id = id, name = "Preview account", email = EMAIL,
             profile = ProfileDto(
-                id, "Preview account", 0xff4b6cb7.toInt(),
+                id, "Preview account", badgeColor ?: 0xff4b6cb7.toInt(),
                 AvatarDto(id, AvatarTypeDto.MONOGRAM, "PU", null, null),
             ),
             incomingServerSettings = server("imap", 993),

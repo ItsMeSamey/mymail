@@ -22,6 +22,7 @@ import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
@@ -48,13 +49,7 @@ class ScrollRoutePerformanceTest {
         check(route in setOf("scroll-inbox", "scroll-reader", "scroll-account"))
         val context = ins.targetContext
         VisualFixtureAdapter.assertIsolatedPackage(context)
-        fun noLiveActivity() = ins.runOnMainSync {
-            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
-            check(Stage.values().filter { it != Stage.DESTROYED }.all { stage ->
-                monitor.getActivitiesInStage(stage).none { it.packageName == context.packageName }
-            })
-        }
-        noLiveActivity()
+        noLiveActivity(context)
         val session = HomeOverviewVisualFixtures.seed(context)
         try {
             if (route == "scroll-inbox") seedInbox(session)
@@ -116,9 +111,13 @@ class ScrollRoutePerformanceTest {
                 }
             }
         } finally {
-            noLiveActivity()
+            noLiveActivity(context)
             session.close()
         }
+    }
+
+    internal fun dragReader(capture: WindowCapture, home: MessageHomeActivity, scroll: ScrollView, direction: Int) {
+        Swipe(capture, home, scroll, direction == 1, false) { scroll.scrollY }.measure()
     }
 
     private fun seedInbox(session: HomeOverviewVisualFixtures.Session) {
@@ -139,23 +138,29 @@ class ScrollRoutePerformanceTest {
         check(folder.getMessageServerIds().count { it.startsWith("qa-scroll-") } == 72)
     }
 
-    private fun reader(home: MessageHomeActivity, c: WindowCapture): ScrollView {
+    internal fun reader(
+        home: MessageHomeActivity,
+        c: WindowCapture,
+        subject: String = PerfMail.LARGE.subject,
+        marker: String = PerfMail.LARGE.text,
+        minimumHeight: Int = 3000,
+    ): ScrollView {
         val row = await("long real synthetic mail row", c) {
             val list = home.findViewById<RecyclerView>(R.id.message_list) ?: return@await null
             (0 until list.childCount).map(list::getChildAt).filterIsInstance<ViewGroup>().firstOrNull { r ->
-                r.descendants.filterIsInstance<TextView>().any { it.text.toString().contains(PerfMail.LARGE.subject) }
+                r.descendants.filterIsInstance<TextView>().any { it.text.toString().contains(subject) }
             }?.getChildAt(0)?.takeIf { it.isShown && it.isClickable && home.window.decorView.hasWindowFocus() }
         }
         c.onMain { IsolatedVisualDisplay.beforeLocalInput(home, home.window.decorView); check(row.performClick()) }
         val web = await("full long local document", c) {
             home.findViewById<ViewGroup>(R.id.message_view_container)?.descendants?.filterIsInstance<WebView>()?.singleOrNull {
-                it.id == R.id.message_content && it.isShown && it.progress == 100 && it.contentHeight > 3000 && it.getGlobalVisibleRect(Rect()) }
+                it.id == R.id.message_content && it.isShown && it.progress == 100 && it.contentHeight > minimumHeight && it.getGlobalVisibleRect(Rect()) }
         }
         val result = CountDownLatch(1)
         var verified = false
         c.onMain { web.setFindListener { _, count, finished -> if (finished) {
             web.setFindListener(null); web.clearMatches(); verified = count > 0; result.countDown()
-        } }; web.findAllAsync(PerfMail.LARGE.text) }
+        } }; web.findAllAsync(marker) }
         check(result.await(4, TimeUnit.SECONDS) && verified)
         return await("actual scrolling reader parent", c) {
             generateSequence(web.parent as? View) { it.parent as? View }.filterIsInstance<ScrollView>()
@@ -238,5 +243,58 @@ class ScrollRoutePerformanceTest {
             SystemClock.sleep(16)
         }
         error("Timed out waiting for " + label)
+    }
+}
+
+private fun noLiveActivity(context: android.content.Context) = InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        check(Stage.values().filter { it != Stage.DESTROYED }.all { stage ->
+            monitor.getActivitiesInStage(stage).none { it.packageName == context.packageName }
+        })
+    }
+
+@RunWith(AndroidJUnit4::class)
+class ReaderTilePixelsRouteTest {
+    private val ins = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun verifyOwnedReaderTilePixels() {
+        val routes = ScrollRoutePerformanceTest()
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualCapture") == "true")
+        check(android.os.Build.VERSION.SDK_INT >= 29)
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(args.getString("visualFixtureScope") == "isolated-demo-scroll-performance")
+        check(args.getString("visualFixture") == "scroll-reader-pixels")
+        check(args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
+        val context = ins.targetContext
+        VisualFixtureAdapter.assertIsolatedPackage(context)
+        noLiveActivity(context)
+        val session = HomeOverviewVisualFixtures.seed(context)
+        try {
+            ReaderTileFixture.seed(session)
+            IsolatedVisualDisplay.runIfRequested {
+                val capture = WindowCapture(ins, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
+                val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
+                val scroll = routes.reader(home, capture, ReaderTileFixture.subject, ReaderTileFixture.marker, 600)
+                val web = capture.onMain {
+                    val target = (scroll as ViewGroup).descendants.filterIsInstance<MessageWebView>()
+                        .single { it.id == R.id.message_content && it.isShown && it.committedReaderDocumentUrl != null }
+                    IsolatedVisualDisplay.beforeLocalInput(home, home.window.decorView)
+                    scroll.scrollTo(0, scroll.height)
+                    target
+                }
+                val sampler = ReaderTileSampler(home, scroll, web, capture, session)
+                try {
+                    sampler.calibrate()
+                    for (direction in listOf(1, -1)) {
+                        sampler.measure(direction) {
+                            routes.dragReader(capture, home, scroll, direction)
+                        }
+                    }
+                } finally { sampler.close() }
+            }
+        } finally {
+            try { noLiveActivity(context) } finally { session.close() }
+        }
     }
 }
