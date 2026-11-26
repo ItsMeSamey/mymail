@@ -1,5 +1,64 @@
 # Current verification increment
 
+## Candidate 147 and local follow-ups
+
+Email remains version **0.1.0**, code **4**. Email main contains application source `cc82def0a3beb7c9ae41e15d1b4c74bcf6519841`, tree `a2854c58f65c90aa893b61629f56942de4bc06e2`. The exact source passed all 13 selected host cases. The optimized production APK and unminified visual pair passed their static audits, and the build lane was released. CM signing-only preparation completed. C51 remains the last verified personal installation. Development and compilation run under `/workspace`. CM retains private authorization and signing material.
+
+The ordinary Email fast-forward and exact main readback succeeded. CM's clean delivery checkout fast-forwarded to the same source for the unchanged signing helper. CM performed no compilation or installation. An inline bundle request was rejected before a job was created. A native upload verified the 28,258-byte bundle before publication.
+
+The local handoff verified Email `18fcfccd54991faccc0f64eed0dbcc843930fb1a`, tree `1613ce4c116854a50e48ff7da7bd3885786bcbf3`, then imported C146 `8dfcec98720438c3b82b19ce3c53cea4190642c9`, tree `c81e0e9b597a01b9035c8a75305089a7f12e2235`. C146 added instrumentation for actual Settings, Account Settings and Compose at 2× font scale, including a Compose case with the live keyboard. Physical execution remains pending. [Large-text fixture](../../app-email/src/androidTest/kotlin/app/smallthings/email/visual/PhysicalLargeTextViewsTest.kt)
+
+### Recipient avatar and native pin
+
+The C145 hardware run showed the recipient avatar as square. That compositor check failed, superseding the earlier queued status. The original hardware files are unavailable after deletion of the former PC workspace. The observed failure remains part of the verification history.
+
+The local parent-draw regression found that a backgroundless ViewGroup could skip its manual clipping draw path. The `a10ad749` baseline showed child color at rounded corner pixel (3,3) during a parent draw. Test candidate `ab68c3f` passed the same case with manual clipping kept in the draw path. Its clipping source blob matches published `eeaec693da26d192d577942fd4df0da8bb497e03`, tree `279a9b70f5b0a84fd95f4a9bb908fb7b94f95ace`. The native commit adds a two-line correction to `97230768ade93320a3b2642c2264763207bf1d7d`. An ordinary push, exact readback and cold public source preparation verified the native pin. The manifest contains 1,166 inputs and has SHA-256 `3eeadc55189d3ffb393005e98129a8ba2d06d9061b30999dc2570cca546339a3`. [Source manifest](../../third_party/native-ui/source.json)
+
+Five offline checks exercised the actual Email settings verifier, including the generator entry. The final clean pin passed. Missing and modified exporter inputs failed at the expected checks. Both the restored final pin and the earlier clean pin passed. At exact Email `cfb2b551d4738fbca4b78e5d48b7a03eee0a6005`, tree `c7853dabb0a0cf0a919ed4a908a5636ad9848572`, the focused application run passed the parent-draw and account-name validation cases with zero failures, errors or skips. The host regression covers the clipping mechanism. The C147 hardware compositor result remains open. [Settings verifier](../../gradle/native-ui.settings.gradle)
+
+### Archive and reader follow-ups
+
+The test-only archive baseline `121e8dfbd6dc136ee749ee4746fbbbd9fb511b8a`, tree `169facbb45d60c0b251c7b103ebc3fc345e64111`, ran three cases and failed all three at their assertions. A save failure showed the lookup-failure heading despite a successful lookup, a lookup error with null detail lacked its localized heading, and repeated Save during an in-flight operation issued two attempts instead of one. Reviewed change `6690d62ebd872d522782b49fccfd680d8d4294b2` separates lookup and save errors, retains the loaded choices after a save failure, and guards in-flight saves and dismissal. [Archive regression fixture](../../feature/mail/message/list/internal/src/test/kotlin/app/smallthings/email/feature/mail/message/list/internal/ui/dialog/NativeArchiveMotionTest.kt)
+
+Reviewed reader change `cc82def0` captures selected-message metadata first. Optional cache-file stat and open now run on an advisory worker, and the lazy loader factory stays on the worker. Eligibility and cancellation checks bound optional preparation. This moves optional file access out of the selected-message delivery path. A comparable physical opening measurement remains pending. [Reader loader](../../legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/activity/MessageLoaderHelperFactory.kt) · [Reader host fixture](../../legacy/ui/legacy/src/test/java/app/smallthings/email/legacy/activity/SelectedReaderHtmlSourceTest.kt)
+
+The exact `cc82def0` candidate passed the three archive regression cases, one archive lookup case, seven selected-reader cases and two loader generation and draft cases. All four reports recorded zero failures, errors or skips.
+
+### Production and signing
+
+The optimized `app.smallthings.email.debug` production APK built from `cc82def0` is 13,516,884 bytes, SHA-256 `bf98b214441ec3183653ad6c5f53d6c74eec4895c3809cb9a5fdbdd8d2095a08`. The build and static audit exited 0. Independent review verified the 13 passes across four test reports, 762 ZIP entry CRCs and the notices audit for 160 runtime archives.
+
+The unchanged CM helper signed the verified payload with the existing certificate. The signed APK is 13,525,188 bytes, SHA-256 `3cd878886bb6ef05c94975e005a8a06d9a86b379add17458a30a2120938c9b75`. The signing receipt records 762 preserved payload entries. Installed C51 and foreground focus remained unchanged. Installation was not attempted.
+
+### Visual APK qualification
+
+| Unminified C147 artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Visual target | 61,307,688 | `fddb7d4e517f9a162f84558fc227a234b195fbefb21ce57617ef998474a4540f` |
+| Visual companion | 9,442,342 | `edbdced3913c1725998ed506212b4055436e4503e60150f5bb44d45e9c3ad606` |
+
+The audit verified the packaged manifests and isolation, runner and component factory, three non-exported activities, and compiled selectors for the 2× Settings and Compose cases, live keyboard, Compose recipient recovery and reader capture. No device execution occurred. The pair's QA certificate SHA-256 `9bd8f43327109b713e2baea9498d1de817dd03f42f7753b3fb0bec8e9fc9fa19` differs from the deployed C145 QA certificate `8f5ae8…`, so this pair cannot replace the existing QA installation in place.
+
+| Retained local evidence | SHA-256 |
+| --- | --- |
+| Parent-draw baseline and candidate qualification seal | `7920bddcd448ce5328e3115951d98e6ec95d7008d41d1bbedc4b0e98ff4f642b` |
+| Native publication and cold public preparation receipt | `300f6f37a95e6b148f304c38e4c2e4dce79a08ea62fa05791b4645a154b716a1` |
+| Five offline pin-verifier cases | `8f8a7f03b580e6626414938cb9928b06e48ac2e620ee2ff9da29a795a6a301e6` |
+| `cfb2b551` focused host qualification seal | `871d3ab185fbbb728e875c8ddf4330b88085bb69d58e63bc0f2e1bd3bc54ed43` |
+| Test-only archive baseline seal | `b93b54aa037fda734e3c96e46c6194e1125bccba4eba06edbc4153b1b533981a` |
+| `cc82def0` archive and reader qualification seal | `046d9aad86f816ef2cc5c5054dd20c344b7fb53c39813e83ec1eec4d5fd69e56` |
+| Email main publication and CM delivery-source handoff | `276aa173e0987150a399859d75fdfee1ccdc6ed59e42354c4a5331efb86a889f` |
+| Optimized production APK qualification seal | `9c5e0e17b449347dc93ebae4bb432bf8dcb99879afbaae33e217b4c2bc1dc916` |
+| Sanitized CM signing-only receipt | `960572788981a3af8826eab5e15609bd9c45043f81983122130e222bf91eb761` |
+| Unminified visual pair qualification seal | `31cd525843b03acef98f7eb2ee5d9eaf5682cb13fc81556c7df2acf3322d4da9` |
+| Combined exact artifact seal | `04ab6eee6df0f86c5a45c7e4309326e5b8a5c88b231705988231124e6a997fde` |
+
+### Outstanding verification
+
+Physical qualification and personal installation remain open. The physical custody question is unanswered, and the stopped DC/RD connection cannot be used to check the queue. The avatar compositor regression, 2× large-text and live-keyboard cases, spoken accessibility and comparable ordinary openings still need a currently authorized physical path. There is no new physical timing or full-screen result.
+
+The donor release and Email debug Google client IDs and callbacks differ. Existing grant binding and validity remain unknown. Any needed fresh grant requires private destination sign-in and provider consent. No provider grant was copied and no real mail was sent. The source, host and artifact reviews cover the cases and audits listed here.
+
 ## Candidate 145 verification
 
 Email main contains the published C145 application source,
