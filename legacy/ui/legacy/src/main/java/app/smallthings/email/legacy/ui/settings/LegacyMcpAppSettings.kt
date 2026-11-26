@@ -25,7 +25,7 @@ internal class LegacyMcpAppSettings(
         val field = field(accountId, key)
         val store = store(accountId)
         return when (field) {
-            Setting.Toggle -> store.getBoolean(key, false).toString()
+            Setting.FixedOn, Setting.Toggle -> store.getBoolean(key, false).toString()
             is Setting.Integer -> store.getInt(key, 0).toString()
             is Setting.MultiChoice -> store.getStringSet(key, emptySet()).orEmpty().sorted().joinToString(",")
             else -> checkNotNull(store.getString(key, null))
@@ -35,6 +35,7 @@ internal class LegacyMcpAppSettings(
     override fun write(accountId: String?, key: String, value: String, commit: (() -> String) -> String): String {
         val field = field(accountId, key)
         when (field) {
+            Setting.FixedOn -> require(value == "true")
             Setting.Toggle -> require(value == "true" || value == "false")
             is Setting.Choice -> require(value in resources.getStringArray(field.array))
             is Setting.Integer -> require(value.toIntOrNull()?.let { it in field.range } == true)
@@ -48,6 +49,7 @@ internal class LegacyMcpAppSettings(
         return commit {
             val store = store(accountId)
             when (field) {
+                Setting.FixedOn -> Unit
                 Setting.Toggle -> store.putBoolean(key, value.toBooleanStrict())
                 is Setting.Integer -> store.putInt(key, value.toInt())
                 is Setting.MultiChoice -> store.putStringSet(key, parseSelection(value).toMutableSet())
@@ -71,6 +73,7 @@ internal class LegacyMcpAppSettings(
 }
 
 private sealed interface Setting {
+    data object FixedOn : Setting
     data object Toggle : Setting
     data class Choice(val array: Int) : Setting
     data class Text(val maxLength: Int) : Setting
@@ -115,7 +118,7 @@ private val generalSettings = mapOf(
 )
 
 private val accountSettings = mapOf(
-    "mark_message_as_read_on_view" to Setting.Toggle,
+    "mark_message_as_read_on_view" to Setting.FixedOn,
     "mark_message_as_read_on_delete" to Setting.Toggle,
     "account_sync_remote_deletetions" to Setting.Toggle,
     "always_show_cc_bcc" to Setting.Toggle,

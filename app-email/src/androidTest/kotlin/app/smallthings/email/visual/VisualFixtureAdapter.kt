@@ -10,7 +10,9 @@ import org.koin.core.context.GlobalContext
 internal object VisualFixtureAdapter {
     const val sourceKind = "fork"
     const val baseCommit = "2d881297d9005af4d8035d382f078d07aaa0e079"
-    const val expectedPackage = "app.smallthings.email.visual"
+    val expectedPackage = app.smallthings.email.android.BuildConfig.APPLICATION_ID.also {
+        require(it.matches(Regex("""app\.smallthings\.email\.visual(?:\.[a-z][a-z0-9]{0,23})?""")))
+    }
     const val launcherActivity = "app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity"
     const val settingsActivity = "app.smallthings.email.legacy.ui.settings.SettingsActivity"
     const val generalSettingsActivity = "app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity"

@@ -22,7 +22,6 @@ import smallthingz.ui.components.NativeDropdownColors
 import smallthingz.ui.components.NativeDropdownContent
 import smallthingz.ui.components.NativeDropdownIcon
 import smallthingz.ui.components.NativeMenuChoices
-import smallthingz.ui.components.NativeMenuColors
 import smallthingz.ui.components.NativeMenuIcons
 import smallthingz.ui.components.NativePopupMenu
 import smallthingz.ui.platform.AndroidUiFrameClock
@@ -184,8 +183,8 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         }
         lateinit var opened: NativePopupMenu<Unit>
         opened = NativePopupMenu(
-            anchor, ui.textDensity, ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.fontResolver,
-            menuColors(), scrollState, AndroidUiFrameClock(Choreographer.getInstance()), scope, icons,
+            anchor, ui.textDensity, ui.appearance.typography, ui.fontResolver,
+            ui.colors, scrollState, AndroidUiFrameClock(Choreographer.getInstance()), scope, icons,
             ui.appearance.modals.anchoredPanel,
             onDismissRequest = {
                 if (popup === opened && !dismissing) {
@@ -219,6 +218,7 @@ class AccountSelectionSpinner @JvmOverloads constructor(
 
     private fun bindPopup(opened: NativePopupMenu<Unit>) {
         val selectedId = selectedAccount?.id?.takeIf { it in accounts } ?: return
+        opened.bindTheme(ui.colors)
         opened.bindChoices(
             NativeMenuChoices(selectedId, accounts.keys.toList()) { id ->
                 accounts[id]?.let { account ->
@@ -226,7 +226,6 @@ class AccountSelectionSpinner @JvmOverloads constructor(
                         ?: account.email
                 }.orEmpty()
             },
-            menuColors(),
         ) { id ->
             // Refresh or backgrounding can retire an option after its row was pressed.
             if (!closed && hostStarted && !dismissing && popup === opened && isAttachedToWindow &&
@@ -249,10 +248,6 @@ class AccountSelectionSpinner @JvmOverloads constructor(
 
     private fun dropdownColors() = NativeDropdownColors(
         ui.colors.field, ui.colors.raised, ui.colors.muted, ui.colors.ink, ui.colors.border,
-    )
-
-    private fun menuColors() = NativeMenuColors(
-        ui.colors.raised, ui.colors.surfaceContainerHigh, ui.colors.ink, ui.colors.muted, ui.colors.primary,
     )
 
     override fun onConfigurationChanged(newConfig: Configuration) {

@@ -179,7 +179,7 @@ class ComposerLocalHandoffBehaviorTest {
         val pm = context.packageManager
         val target = context.packageName
         val testPackage = instrumentation.context.packageName
-        check(target == "app.smallthings.email.visual" && testPackage == target + ".tests")
+        check(target == VisualFixtureAdapter.expectedPackage && testPackage == target + ".tests")
         for (pkg in listOf(target, testPackage)) {
             check(pm.checkPermission(Manifest.permission.INTERNET, pkg) == PackageManager.PERMISSION_DENIED)
             check(Manifest.permission.INTERNET !in pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty())

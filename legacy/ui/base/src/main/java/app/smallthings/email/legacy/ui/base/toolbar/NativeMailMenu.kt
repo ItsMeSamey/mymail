@@ -22,13 +22,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import smallthingz.ui.components.NativeMenuAction
+import smallthingz.ui.components.NativeMenuActionRole
 import smallthingz.ui.components.NativeMenuCheckState
-import smallthingz.ui.components.NativeMenuColors
 import smallthingz.ui.components.NativeCheckableMenuIcons
 import smallthingz.ui.components.NativePopupMenu
 import smallthingz.ui.platform.AndroidUiFrameClock
 import smallthingz.ui.scroll.NativeVerticalScrollState
-import smallthingz.ui.text.NativeTypographyRole
 
 /** Native presentation of the existing framework Menu; it never owns mail commands. */
 class NativeMailMenu @JvmOverloads constructor(
@@ -91,12 +90,9 @@ class NativeMailMenu @JvmOverloads constructor(
             close()
             return
         }
-        val colors = NativeMenuColors(
-            ui.colors.raised, ui.colors.surfaceContainerHigh, ui.colors.ink, ui.colors.muted, ui.colors.primary,
-        )
         val window = NativePopupMenu(
-            anchor, ui.textDensity, ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.fontResolver,
-            colors, NativeVerticalScrollState(), AndroidUiFrameClock(Choreographer.getInstance()), scope,
+            anchor, ui.textDensity, ui.appearance.typography, ui.fontResolver,
+            ui.colors, NativeVerticalScrollState(), AndroidUiFrameClock(Choreographer.getInstance()), scope,
             object : NativeCheckableMenuIcons<MenuIcon?> {
                 override fun checkState(icon: MenuIcon?): NativeMenuCheckState? = icon?.checkState
                 override val check = MenuIcon(
@@ -155,14 +151,12 @@ class NativeMailMenu @JvmOverloads constructor(
         if (rows == presentedRows && back == presentedBack) return
         presentedRows = rows
         presentedBack = back
-        val colors = ui.colors
         current.bindActions(
             buildList {
                 if (back != null) {
                     add(NativeMenuAction<MenuIcon?>(
                         label = back,
                         icon = MenuIcon(anchor.context.nativeBackIcon()),
-                        textColor = colors.ink, iconColor = colors.ink,
                     ) {
                         if (!closed && !dismissing && popup?.hasWindowFocus() == true && validPath()) {
                             path.removeAt(path.lastIndex)
@@ -171,23 +165,17 @@ class NativeMailMenu @JvmOverloads constructor(
                     })
                 }
                 rows.forEach { row ->
-                    val ink = when {
-                        !row.enabled -> colors.muted
-                        row.item.groupId == R.id.native_menu_destructive -> colors.error
-                        else -> colors.ink
-                    }
                     add(NativeMenuAction<MenuIcon?>(
                         label = row.label,
                         icon = MenuIcon(row.icon, if (row.checkable) NativeMenuCheckState(
                             checked = row.checked, exclusive = row.item.groupId == R.id.native_menu_single_choice,
                         ) else null),
-                        textColor = ink,
-                        iconColor = if (row.enabled && row.checkable && row.checked) colors.primary else ink,
+                        role = if (row.item.groupId == R.id.native_menu_destructive)
+                            NativeMenuActionRole.DESTRUCTIVE else NativeMenuActionRole.NORMAL,
                         enabled = row.enabled,
                     ) { admit(row.item) })
                 }
             },
-            NativeMenuColors(colors.raised, colors.surfaceContainerHigh, colors.ink, colors.muted, colors.primary),
         )
     }
 
