@@ -6,8 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.util.AttributeSet
 import androidx.annotation.ColorInt
+import androidx.core.graphics.ColorUtils
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.controls.textSurfaceForeground
+import smallthingz.ui.controls.textSurfaceRange
 
 /** An inert account label with the native group surface and the original account-color identity. */
 class NativeReaderAccountBadge @JvmOverloads constructor(
@@ -17,6 +21,8 @@ class NativeReaderAccountBadge @JvmOverloads constructor(
     // Keep the surface off-hierarchy: the label remains the sole text/accessibility/input owner.
     private val surface = context.reverbUiEnvironment().appearance.groupSurfaces.settingsChoices.create(context)
 
+    @ColorInt private var accountColor = Color.TRANSPARENT
+
     init {
         isClickable = false
         isFocusable = false
@@ -24,7 +30,20 @@ class NativeReaderAccountBadge @JvmOverloads constructor(
     }
 
     fun setAccountColor(@ColorInt color: Int) {
-        surface.setPaletteImmediately(color, Color.TRANSPARENT)
+        accountColor = color
+        updateAccountPalette()
+    }
+
+    private fun updateAccountPalette() {
+        // Account colors restored from existing settings can include alpha. Paint the same
+        // opaque fill we use for contrast so the label never depends on an unknown underlay.
+        val fill = if (Color.alpha(accountColor) == 255) {
+            accountColor
+        } else {
+            ColorUtils.compositeColors(accountColor, context.nativeColorScheme().surface)
+        }
+        surface.setPaletteImmediately(fill, Color.TRANSPARENT)
+        setTextColor(textSurfaceForeground(textSurfaceRange(fill), Color.WHITE))
         invalidate()
     }
 
@@ -41,7 +60,7 @@ class NativeReaderAccountBadge @JvmOverloads constructor(
         super.onConfigurationChanged(newConfig)
         surface.setCornerRadiusDp(context.reverbUiEnvironment().appearance.groupSurfaces.settingsChoices.cornerRadiusDp)
         surface.dispatchConfigurationChanged(newConfig)
-        invalidate()
+        updateAccountPalette()
     }
 
     override fun onDraw(canvas: Canvas) {

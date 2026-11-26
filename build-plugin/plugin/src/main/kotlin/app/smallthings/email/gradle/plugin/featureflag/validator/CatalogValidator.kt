@@ -58,6 +58,7 @@ internal class CatalogValidator {
     private fun EmailOverrides.checkOverrides(keyRegistry: KeyRegistry): Map<String, OverrideErrors> =
         buildMap {
             debug.putIfInvalid(map = this, overrideName = "debug", keyRegistry = keyRegistry)
+            delivery.putIfInvalid(map = this, overrideName = "delivery", keyRegistry = keyRegistry)
             daily.putIfInvalid(map = this, overrideName = "daily", keyRegistry = keyRegistry)
             beta.putIfInvalid(map = this, overrideName = "beta", keyRegistry = keyRegistry)
             release.putIfInvalid(map = this, overrideName = "release", keyRegistry = keyRegistry)

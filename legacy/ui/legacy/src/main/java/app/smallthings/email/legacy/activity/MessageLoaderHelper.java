@@ -337,7 +337,9 @@ public class MessageLoaderHelper {
             throw new IllegalStateException("unexpected call when callback is already detached");
         }
 
-        callback.onMessageDataLoadFinished(localMessage);
+        LocalMessage deliveredMessage = localMessage;
+        callback.onMessageDataLoadFinished(deliveredMessage);
+        if (callback == null || retiredComposeSource || localMessage != deliveredMessage) return;
 
         boolean downloadedCompletely = localMessage.isSet(Flag.X_DOWNLOADED_FULL);
         if (requireCompleteMessage && !downloadedCompletely) {
@@ -392,8 +394,11 @@ public class MessageLoaderHelper {
                 throw new IllegalStateException("loader id must be message loader id");
             }
 
+            LocalMessageLoader.InitialRead selectedRead = initialReaderRead;
+            initialReaderRead = null;
             MessagingController messagingController = MessagingController.getInstance();
-            return new LocalMessageLoader(context, messagingController, account.getId(), messageReference, onlyLoadMetadata, initialReaderRead, requireCompleteMessage);
+            return new LocalMessageLoader(context, messagingController, account.getId(), messageReference,
+                    onlyLoadMetadata, selectedRead, requireCompleteMessage);
         }
 
         @Override

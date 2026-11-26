@@ -24,7 +24,6 @@
             android:clickable="false"
             android:ellipsize="end"
             android:paddingVertical="4sp"
-            android:textColor="@android:color/white"
             android:textAppearance="?attr/textAppearanceLabelLarge"
             android:singleLine="true"
             app:layout_constrainedWidth="true"
