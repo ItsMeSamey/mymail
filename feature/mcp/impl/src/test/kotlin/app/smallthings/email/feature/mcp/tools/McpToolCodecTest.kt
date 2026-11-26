@@ -159,6 +159,28 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun folderSettingWritesBindOneScopedVersionedBoolean() {
+        val args = base - "message_id" + mapOf("expected_version" to "a".repeat(64), "key" to "visible", "value" to false)
+        for (key in listOf("visible", "in_top_group", "sync_enabled", "push_enabled", "notifications_enabled")) {
+            val decoded = parse("folders.set_setting", args + ("key" to key)) as MailCommand.Mutate
+            val restored = McpToolCodec.restoreMail(decoded.canonicalCommand) as MailCommand.Mutate
+            val mutation = restored.mutation as MailMutation.SetFolderSetting
+            assertEquals(setOf("account-1"), restored.accountIds)
+            assertEquals(key, (decoded.mutation as MailMutation.SetFolderSetting).setting.key)
+            assertEquals(key, mutation.setting.key)
+            assertFalse(mutation.value)
+            assertEquals(decoded.canonicalCommand, restored.canonicalCommand)
+        }
+        rejects("folders.set_setting", args + ("key" to "notifications_enabled_extra"))
+        rejects("folders.set_setting", args - "operation_id")
+        rejects("folders.set_setting", args + ("value" to "false"))
+        rejects("folders.set_setting", args + ("key" to "server_id"))
+        rejects("folders.set_setting", args + ("expected_version" to "short"))
+        val query = parse("folders.get_settings", base - "message_id" - "operation_id") as MailCommand.FolderSettings
+        assertEquals(setOf("account-1"), query.accountIds)
+    }
+
+    @Test
     fun folderCreationBindsSingleAccountAndNameToDurableOperation() {
         val args = base - "message_id" - "folder_id" + ("name" to "Research 2026")
         val command = parse("folders.create", args) as MailCommand.Mutate
@@ -306,7 +328,7 @@ class McpToolCodecTest {
 
     @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(31, McpToolCatalog.entries.size)
+        assertEquals(33, McpToolCatalog.entries.size)
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })
         for (entry in McpToolCatalog.entries) {

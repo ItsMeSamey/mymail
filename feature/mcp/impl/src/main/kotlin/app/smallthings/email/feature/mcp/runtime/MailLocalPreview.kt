@@ -34,6 +34,8 @@ internal fun MailCommand.targetKey(): MailKey? = when (this) {
     else -> null
 }
 
+internal fun MailCommand.isTargetedRead() = targetKey() != null || this is MailCommand.FolderSettings
+
 /** Local-only approval content. It is never returned by operations.status or any MCP tool. */
 internal object MailLocalPreview {
     fun readFingerprint(
@@ -43,16 +45,16 @@ internal object MailLocalPreview {
         targetResult: Map<String, Any?>? = null,
     ): String {
         requireRead(command, allowedAccountIds)
-        if (command.targetKey() != null) {
+        if (command.isTargetedRead()) {
             if (targetReadRevision?.matches(Regex("[0-9a-f]{64}")) != true || targetResult == null) invalid()
         } else if (targetReadRevision != null || targetResult != null) invalid()
         // List/search approval authorizes this bounded query over current authorized accounts.
         // A targeted read authorizes the exact account/message snapshot instead.
         val value = McpJson.encode(mapOf(
-            "domain" to if (command.targetKey() != null) "email-mcp-target-read-v2" else "email-mcp-read-v1",
+            "domain" to if (command.isTargetedRead()) "email-mcp-target-read-v2" else "email-mcp-read-v1",
             "command" to command.canonicalCommand,
             "account_ids" to allowedAccountIds.sorted(),
-        ) + if (command.targetKey() != null) mapOf(
+        ) + if (command.isTargetedRead()) mapOf(
             "target_revision" to targetReadRevision, "target_result" to targetResult,
         ) else emptyMap(),
             canonical = true)
@@ -76,7 +78,7 @@ internal object MailLocalPreview {
         if (command !is MailCommand.Mutate) {
             if (prepared != null) invalid()
             requireRead(command, allowedAccountIds)
-            val fingerprint = if (command.targetKey() != null) {
+            val fingerprint = if (command.isTargetedRead()) {
                 labels.targetReadFingerprint?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: invalid()
             } else readFingerprint(command, allowedAccountIds)
             return McpLocalPreview(
@@ -129,6 +131,7 @@ internal object MailLocalPreview {
                 is MailMutation.EditDraftAttachment -> McpUiOperationKind.UPDATE_DRAFT
                 is MailMutation.SetFlag -> McpUiOperationKind.EDIT_MESSAGES
                 is MailMutation.Move, is MailMutation.Spam -> McpUiOperationKind.MOVE
+                is MailMutation.SetFolderSetting -> McpUiOperationKind.EDIT_FOLDER_SETTINGS
                 is MailMutation.CreateFolder -> McpUiOperationKind.CREATE_FOLDER
                 is MailMutation.Copy, is MailMutation.ControllerRequest -> McpUiOperationKind.EDIT_MESSAGES
                 is MailMutation.Archive -> McpUiOperationKind.ARCHIVE
@@ -166,6 +169,7 @@ internal object MailLocalPreview {
                 add("List accounts")
                 addAll(allowedAccountIds.mapNotNull(labels.accounts::get).sorted())
             }
+            is MailCommand.FolderSettings -> add("Read settings for " + labels.folder(command.folderId))
             is MailCommand.ListFolders -> add("List folders in " + labels.account(command.accountId))
             is MailCommand.Search -> {
                 val scope = command.query.folderId?.let(labels::folder) ?: labels.account(command.accountId)

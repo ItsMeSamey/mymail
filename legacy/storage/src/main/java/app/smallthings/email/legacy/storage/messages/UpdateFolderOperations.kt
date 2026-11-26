@@ -1,5 +1,8 @@
 package app.smallthings.email.legacy.storage.messages
 
+import app.smallthings.email.compat.legacy.mailstore.FolderSetting
+import app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot
+import app.smallthings.email.compat.legacy.mailstore.FolderSettingWrite
 import android.content.ContentValues
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.legacy.mail.FolderType
@@ -30,6 +33,50 @@ internal class UpdateFolderOperations(private val lockableDatabase: LockableData
             }
 
             db.update("folders", contentValues, "id = ?", arrayOf(folderDetails.folder.id.toString()))
+        }
+    }
+
+    fun folderSettingSnapshot(folderId: Long): FolderSettingSnapshot? = lockableDatabase.execute(false) { db ->
+        db.rawQuery(
+            "SELECT revision, local_only, visible, top_group, sync_enabled, push_enabled, notifications_enabled " +
+                "FROM folders JOIN folder_setting_revisions ON folder_setting_revisions.folder_id = folders.id WHERE folders.id = ?",
+            arrayOf(folderId.toString()),
+        ).use { row ->
+            if (!row.moveToFirst()) return@execute null
+            val localOnly = row.getInt(1) != 0
+            val values = buildMap {
+                put(FolderSetting.VISIBLE, row.getInt(2) != 0)
+                put(FolderSetting.IN_TOP_GROUP, row.getInt(3) != 0)
+                if (!localOnly) {
+                    put(FolderSetting.SYNC, row.getInt(4) != 0)
+                    put(FolderSetting.PUSH, row.getInt(5) != 0)
+                    put(FolderSetting.NOTIFICATIONS, row.getInt(6) != 0)
+                }
+            }
+            FolderSettingSnapshot(row.getString(0), values)
+        }
+    }
+
+    fun setFolderSettingIfCurrent(
+        folderId: Long, revision: String, setting: FolderSetting, value: Boolean, admit: () -> Unit,
+    ): FolderSettingWrite? {
+        // ListenableMessageStore publishes on return; this operation owns the transaction it reports.
+        check(!lockableDatabase.execute(false) { it.inTransaction() })
+        return lockableDatabase.execute(true) {
+            val current = folderSettingSnapshot(folderId) ?: return@execute null
+            if (current.revision != revision || setting !in current.values) return@execute null
+            admit()
+            if (current.values.getValue(setting) == value) return@execute FolderSettingWrite(current, false)
+            when (setting) {
+                FolderSetting.VISIBLE -> setVisible(folderId, value)
+                FolderSetting.IN_TOP_GROUP -> setInTopGroup(folderId, value)
+                FolderSetting.SYNC -> setSyncEnabled(folderId, value)
+                FolderSetting.PUSH -> setPushEnabled(folderId, value)
+                FolderSetting.NOTIFICATIONS -> setNotificationsEnabled(folderId, value)
+            }
+            val updated = checkNotNull(folderSettingSnapshot(folderId))
+            check(updated.revision != revision && updated.values[setting] == value)
+            FolderSettingWrite(updated, true)
         }
     }
 

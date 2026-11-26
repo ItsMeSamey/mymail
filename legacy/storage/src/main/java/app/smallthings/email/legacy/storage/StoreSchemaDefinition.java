@@ -49,6 +49,26 @@ class StoreSchemaDefinition implements SchemaDefinition {
     public void ensureCurrentExtensions(SQLiteDatabase db) {
         ensureComposeActions(db);
         ensureOutboxSubmission(db);
+        ensureFolderSettingRevisions(db);
+    }
+
+    // A folder row ID can be reused after deletion. A fresh token also distinguishes identical recreated folders.
+    private static void ensureFolderSettingRevisions(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS folder_setting_revisions " +
+                "(folder_id INTEGER PRIMARY KEY, revision TEXT NOT NULL)");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS folder_setting_created AFTER INSERT ON folders BEGIN " +
+                "INSERT OR REPLACE INTO folder_setting_revisions VALUES (NEW.id, lower(hex(randomblob(32)))); END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS folder_setting_deleted AFTER DELETE ON folders BEGIN " +
+                "DELETE FROM folder_setting_revisions WHERE folder_id=OLD.id; END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS folder_setting_changed AFTER UPDATE OF " +
+                "server_id,local_only,type,name,visible,top_group,sync_enabled,push_enabled,notifications_enabled ON folders " +
+                "WHEN NEW.server_id IS NOT OLD.server_id OR NEW.local_only IS NOT OLD.local_only OR NEW.type IS NOT OLD.type " +
+                "OR NEW.name IS NOT OLD.name OR NEW.visible IS NOT OLD.visible OR NEW.top_group IS NOT OLD.top_group " +
+                "OR NEW.sync_enabled IS NOT OLD.sync_enabled OR NEW.push_enabled IS NOT OLD.push_enabled " +
+                "OR NEW.notifications_enabled IS NOT OLD.notifications_enabled BEGIN " +
+                "INSERT OR REPLACE INTO folder_setting_revisions VALUES (NEW.id, lower(hex(randomblob(32)))); END");
+        db.execSQL("INSERT INTO folder_setting_revisions SELECT id, lower(hex(randomblob(32))) FROM folders " +
+                "WHERE NOT EXISTS (SELECT 1 FROM folder_setting_revisions r WHERE r.folder_id=folders.id)");
     }
 
     // Account-local receipts intentionally survive deletion of the queued message.

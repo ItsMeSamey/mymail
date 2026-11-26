@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.storage.messages
 
 import android.database.sqlite.SQLiteDatabase
+import app.smallthings.email.compat.legacy.mailstore.FolderSetting
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -32,6 +33,55 @@ class UpdateFolderOperationsTest : RobolectricTest() {
     @After
     fun tearDown() {
         sqliteDatabase.close()
+    }
+
+    @Test
+    fun `folder setting revision covers native edits deletion reuse local restrictions and rollback`() {
+        val directory = java.nio.file.Files.createTempDirectory("folder-setting-store").toFile()
+        val fixture = AttachmentDatabaseFixture(directory)
+        try {
+            val db = fixture.sqlite
+            val owner = UpdateFolderOperations(fixture.database)
+            val id = db.createFolder(serverId = "synthetic", isLocalOnly = false, visible = true, syncEnabled = false)
+            val original = checkNotNull(owner.folderSettingSnapshot(id))
+            assertThat(original.values.keys).isEqualTo(FolderSetting.entries.toSet())
+            val written = checkNotNull(owner.setFolderSettingIfCurrent(id, original.revision, FolderSetting.SYNC, true) {
+                check(db.inTransaction())
+            })
+            assertThat(written.changed).isEqualTo(true)
+            assertThat(written.snapshot.values[FolderSetting.VISIBLE]).isEqualTo(true)
+            assertThat(written.snapshot.values[FolderSetting.SYNC]).isEqualTo(true)
+            assertThat(written.snapshot.revision != original.revision).isEqualTo(true)
+            val unchanged = checkNotNull(owner.setFolderSettingIfCurrent(id, written.snapshot.revision, FolderSetting.SYNC, true) {})
+            assertThat(unchanged.changed).isEqualTo(false)
+            assertThat(unchanged.snapshot).isEqualTo(written.snapshot)
+
+            owner.setVisible(id, false)
+            val concurrent = checkNotNull(owner.folderSettingSnapshot(id))
+            assertThat(owner.setFolderSettingIfCurrent(id, written.snapshot.revision, FolderSetting.SYNC, false) {
+                error("stale request reached admission")
+            } == null).isEqualTo(true)
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                owner.setFolderSettingIfCurrent(id, concurrent.revision, FolderSetting.SYNC, false) { error("revoked") }
+            }
+            assertThat(owner.folderSettingSnapshot(id)).isEqualTo(concurrent)
+            db.execSQL("DELETE FROM folders WHERE id=?", arrayOf(id))
+            val replacement = db.createFolder(serverId = "synthetic", isLocalOnly = false, visible = false, syncEnabled = true)
+            assertThat(replacement).isEqualTo(id)
+            assertThat(owner.setFolderSettingIfCurrent(id, concurrent.revision, FolderSetting.SYNC, false) {
+                error("reused folder reached admission")
+            } == null).isEqualTo(true)
+
+            val local = db.createFolder(isLocalOnly = true)
+            val localSettings = checkNotNull(owner.folderSettingSnapshot(local))
+            assertThat(localSettings.values.keys).isEqualTo(setOf(FolderSetting.VISIBLE, FolderSetting.IN_TOP_GROUP))
+            assertThat(owner.setFolderSettingIfCurrent(local, localSettings.revision, FolderSetting.PUSH, true) {
+                error("unsupported local action reached admission")
+            } == null).isEqualTo(true)
+        } finally {
+            fixture.close()
+            directory.deleteRecursively()
+        }
     }
 
     @Test

@@ -732,6 +732,37 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun folderSettingNotifiesAfterCommitOnlyWhenChanged() {
+        val folder = remoteDrafts()
+        val owner = stores.getMessageStore(accountId)
+        val setting = app.smallthings.email.compat.legacy.mailstore.FolderSetting.VISIBLE
+        val original = checkNotNull(owner.folderSettingSnapshot(folder))
+        val value = !original.values.getValue(setting)
+        val event = CountDownLatch(1)
+        val observed = java.util.concurrent.atomic.AtomicInteger()
+        val listener = app.smallthings.email.compat.legacy.mailstore.FolderSettingsChangedListener {
+            assertFalse(localStore.database.execute(false) { it.inTransaction() })
+            assertEquals(value, owner.folderSettingSnapshot(folder)?.values?.get(setting))
+            observed.incrementAndGet()
+            event.countDown()
+        }
+        // Drain folder creation notifications before observing this write.
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        owner.addFolderSettingsChangedListener(listener)
+        try {
+            val saved = checkNotNull(owner.setFolderSettingIfCurrent(folder, original.revision, setting, value) {})
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertTrue(event.await(5, TimeUnit.SECONDS))
+            assertFalse(checkNotNull(owner.setFolderSettingIfCurrent(folder, saved.snapshot.revision, setting, value) {}).changed)
+            assertNull(owner.setFolderSettingIfCurrent(folder, original.revision, setting, !value) { error("stale admission") })
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals(1, observed.get())
+        } finally {
+            owner.removeFolderSettingsChangedListener(listener)
+        }
+    }
+
+    @Test
     fun rollbackDiscardsNotificationAndRepositoryCallbacksAndCommitPublishesAfterUnlock() {
         val trash = localStore.createLocalFolder("Synthetic Trash", FolderType.TRASH)
         account = account.copy(trashFolderId = trash)
