@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <title>Email stacked envelope launcher mark</title>
-  <path fill="#D0BCFF" d="M20,12H48C52.4,12 56,15.6 56,20V39C56,42 54.5,44.3 52,45.5V23C52,19.7 49.3,17 46,17H20C17.8,17 15.7,17.6 14,18.8C14.5,15 17,12 20,12Z"/>
-  <path fill="#E6E0E9" d="M15,21H43Q47,21 48.5,24.5L32.4,36.6Q29,39.2 25.6,36.6L9.5,24.5Q11,21 15,21Z
-    M9,29.5L23.1,40.1Q29,44.5 34.9,40.1L49,29.5V46Q49,51 44,51H14Q9,51 9,46Z"/>
+  <title>Email launcher envelope</title>
+  <g>
+    <path fill="#D0BCFF" fill-rule="evenodd" d="M14,16H50Q55,16 56.8,20L34.5,34Q32,35.6 29.5,34L7.2,20Q9,16 14,16Z"/>
+    <path fill="#E6E0E9" fill-rule="evenodd" d="M7,25.5L27.3,38.3Q32,41.3 36.7,38.3L57,25.5V42Q57,48 51,48H13Q7,48 7,42Z"/>
+  </g>
 </svg>
