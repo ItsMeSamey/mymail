@@ -1678,9 +1678,9 @@ class MessagingController internal constructor(
             LocalMessageAction.COPY, LocalMessageAction.SPAM -> {
                 val isCopy = action == LocalMessageAction.COPY
                 val destination = if (isCopy) {
-                    requireNotNull(destinationFolderId)
+                    kotlin.requireNotNull(destinationFolderId)
                 } else {
-                    val spamFolderId = requireNotNull(account.spamFolderId)
+                    val spamFolderId = kotlin.requireNotNull(account.spamFolderId)
                     check(destinationFolderId == spamFolderId) { "Spam folder changed" }
                     spamFolderId
                 }
