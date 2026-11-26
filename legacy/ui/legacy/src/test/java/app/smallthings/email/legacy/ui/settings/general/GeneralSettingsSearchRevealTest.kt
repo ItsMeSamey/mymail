@@ -53,8 +53,13 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
         var primaryFailure: Throwable? = null
         try {
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            // Bootstrap the window, then let the bounded looper steps drive real frame work.
             ShadowChoreographer.setPaused(false)
-            controller.setup().visible().windowFocusChanged(true)
+            try {
+                controller.setup().visible().windowFocusChanged(true)
+            } finally {
+                ShadowChoreographer.setPaused(true)
+            }
             val activity = controller.get()
             val decor = activity.window.decorView
             val looper = shadowOf(Looper.getMainLooper())

@@ -38,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -162,7 +163,8 @@ class FolderSettingsDataStoreTest {
                 runCurrent()
                 verify(folderStore).addFolderSettingsChangedListener(org.mockito.kotlin.any())
                 assertThat(live.value).isEqualTo(null)
-                advanceUntilIdle()
+                advanceTimeBy(1_000L)
+                runCurrent()
                 val store = (live.value as FolderSettingsData).dataStore
                 assertThat(store.getBoolean(KEY_VISIBLE, false)).isEqualTo(true)
                 assertThat(repo.writes.size).isEqualTo(0)
@@ -189,7 +191,8 @@ class FolderSettingsDataStoreTest {
                 runCurrent()
                 val store = (live.value as FolderSettingsData).dataStore
                 verifyNoInteractions(folderStore)
-                advanceUntilIdle()
+                advanceTimeBy(1_000L)
+                runCurrent()
                 verify(folderStore).addFolderSettingsChangedListener(events.capture())
                 repo.stored = initial.copy(isSyncEnabled = true)
                 events.firstValue.onFolderSettingsChanged()
