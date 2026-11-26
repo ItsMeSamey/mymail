@@ -6,8 +6,11 @@ import android.content.res.Configuration
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.View
 import android.widget.TextView
 import app.smallthings.email.compat.core.ui.nativeui.common.R
+import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeTextStyle
@@ -160,10 +163,28 @@ open class NativeXmlTextView private constructor(
 
     /** Retains the owner's semantic role across palette/configuration changes. */
     fun bindNativeTextRole(role: NativeTextRole) {
+        bindNativeTextRole(role, NativeXmlTextColors(context))
+    }
+
+    private fun bindNativeTextRole(role: NativeTextRole, colors: NativeXmlTextColors) {
         explicitColors = null
         boundNativeRole = role
         refreshing { setRole(role) }
-        bindWindowPalette()
+        bindNativePalette(colors.windowScheme.pageControls, colors)
+    }
+
+    companion object {
+        /** Pass the window freshly resolved from owner.context for this bind. Child theme overlays resolve independently. */
+        fun bindNativeTextRoles(owner: View, window: ReverbUiEnvironment, roles: Map<Int, NativeTextRole>) {
+            val context = owner.context
+            val sources = NativeXmlTextColors(context) { dark ->
+                if (dark == window.darkTheme) window.colors else NativeUiAppearance.Default.resolveColorScheme(context, dark)
+            }
+            for ((id, role) in roles) {
+                val label = owner.findViewById<NativeXmlTextView>(id)
+                if (label.context === context) label.bindNativeTextRole(role, sources) else label.bindNativeTextRole(role)
+            }
+        }
     }
 
     override fun setTextSize(unit: Int, size: Float) {
