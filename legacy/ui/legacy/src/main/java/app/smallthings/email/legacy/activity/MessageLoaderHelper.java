@@ -4,6 +4,7 @@ package app.smallthings.email.legacy.activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
+import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -501,8 +502,8 @@ public class MessageLoaderHelper {
         if (messageViewInfo.isSubjectEncrypted && !localMessage.hasCachedDecryptedSubject()) {
             try {
                 localMessage.setCachedDecryptedSubject(messageViewInfo.subject);
-            } catch (MessagingException e) {
-                throw new AssertionError(e);
+            } catch (MessagingException | SQLiteException e) {
+                Log.w(TAG, "Unable to persist decrypted subject cache");
             }
         }
 
