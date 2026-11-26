@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.activity
 
+import android.database.sqlite.SQLiteFullException
 import android.os.Bundle
 import android.os.Looper
 import androidx.fragment.app.FragmentManager
@@ -188,6 +189,34 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
 
         assertEquals(1, decoderStarts)
         verify(controller, never()).loadMessageRemote(any(), any(), any(), any())
+    }
+
+    @Test
+    fun decryptedBodyIsDeliveredWhenSubjectCacheRaisesMessagingException() {
+        assertDecryptedBodyDeliveredAfterCacheFailure(MessagingException("Synthetic subject cache failure"))
+    }
+
+    @Test
+    fun decryptedBodyIsDeliveredWhenSubjectCacheDiskIsFull() {
+        assertDecryptedBodyDeliveredAfterCacheFailure(SQLiteFullException("Synthetic disk full"))
+    }
+
+    private fun assertDecryptedBodyDeliveredAfterCacheFailure(failure: Exception) {
+        val local = complete()
+        val protectedSubject = "Synthetic protected subject"
+        val decoded = MessageViewInfo(local, false, local, protectedSubject, true, "<p>Synthetic body</p>",
+            null, emptyList(), null, null, null, emptyList(), null)
+        doAnswer { throw failure }.whenever(local).setCachedDecryptedSubject(protectedSubject)
+
+        helper.startSelectedReader(reference, null, null)
+        deliverLocal(local)
+        val decoder = newDecoder()
+        decodeCallbacks.onLoadFinished(decoder, decoded)
+        decodeCallbacks.onLoadFinished(decoder, decoded)
+
+        verify(local).setCachedDecryptedSubject(protectedSubject)
+        verify(callbacks).onMessageViewInfoLoadFinished(same(decoded))
+        verify(callbacks, never()).onMessageViewInfoLoadFailed(any())
     }
 
     @Test
