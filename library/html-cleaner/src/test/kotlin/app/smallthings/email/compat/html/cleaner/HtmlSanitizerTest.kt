@@ -84,6 +84,51 @@ class HtmlSanitizerTest {
     }
 
     @Test
+    fun readerMarksOnlyProvenPlainWhitePaperInDarkAwareMail() {
+        val source = """
+            <html><head><meta name="color-scheme" content="light dark"><style>.unrelated { margin: 0 }</style></head>
+            <body><table width="100%" cellpadding="8" cellspacing="0" border="0"><tr>
+                <td id="paper" bgcolor="#ffffff" style="background-color: #fff"><b>Implicit sample</b></td>
+                <td id="navy" bgcolor="#253749" style="background-color:#253749;color:#fff">Explicit</td>
+                <td id="descendant" bgcolor="white"><span style="color:black">Sender ink</span></td>
+                <td id="link" bgcolor="white"><a href="https://example.invalid/">Sender link</a></td>
+                <td id="image" bgcolor="white"><img src="cid:logo">Logo</td>
+                <td id="force" style="background-color:#fff !important">Explicit priority</td>
+                <td id="other-paint" style="background:#fff; box-shadow:0 0 #fff">Other paint</td>
+                <td id="forged" data-email-reader-white-paper>Sender marker</td>
+                <td id="swatch" bgcolor="#fff"><b> &nbsp; </b></td>
+            </tr></table>
+            <table bgcolor="#123"><tr><td id="painted-parent" bgcolor="#fff">Sender surface</td></tr></table>
+            <table background="cid:paper"><tr><td id="image-parent" bgcolor="#fff">Sender image surface</td></tr></table>
+            <div style="color:navy"><table><tr><td id="ink-parent" bgcolor="#fff">Inherited</td></tr></table></div>
+            </body></html>
+        """.trimIndent()
+        val document = htmlSanitizer.sanitize(source)
+        assertThat(document.select("[data-email-reader-white-paper]").map { it.id() }).isEqualTo(listOf("paper"))
+        assertThat(document.selectFirst("#paper")?.attr("style")).isEqualTo("background-color: #fff")
+        assertThat(document.selectFirst("#navy")?.attr("style")).isEqualTo("background-color:#253749;color:#fff")
+        assertThat(document.selectFirst("#descendant")?.attr("data-email-reader-ink")).isEqualTo("black")
+    }
+
+    @Test
+    fun readerDeclinesWhitePaperWithoutCompleteAuthorAndTraversalProof() {
+        val scheme = """<meta name="color-scheme" content="light dark">"""
+        val cell = """<table><tr><td bgcolor="#fff">Paper</td></tr></table>"""
+        val sources = listOf(
+            cell,
+            scheme + scheme + cell,
+            """<meta name="color-scheme" content="light dark" media="(prefers-color-scheme: light)">""" + cell,
+            scheme + cell + """<table><tr><td bgcolor="#fff">${" ".repeat(8_193)}</td></tr></table>""",
+            scheme + "<style>body { color: navy }</style>" + cell,
+            """<html style="color: black"><head>$scheme</head><body>$cell</body></html>""",
+            scheme + cell + "<div></div>".repeat(2_050),
+        )
+        for (source in sources) {
+            assertThat(htmlSanitizer.sanitize(source).select("[data-email-reader-white-paper]").size).isEqualTo(0)
+        }
+    }
+
+    @Test
     fun readerWithoutStylesheetsPreservesLegacyPaintAndStripsUntrustedAttributes() {
         val source = """
             <body bgcolor="#fff" onclick="ignored">

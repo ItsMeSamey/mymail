@@ -83,6 +83,7 @@ internal class BodyCleaner {
         // can establish that every stylesheet contains layout declarations alone.
         if (areLayoutOnlyStylesheets(stylesheets)) {
             markSolidBackgrounds(cleanedDocument.body())
+            ReaderWhitePaper.mark(dirtyDocument, cleanedDocument.body())
         }
         return cleanedDocument
     }

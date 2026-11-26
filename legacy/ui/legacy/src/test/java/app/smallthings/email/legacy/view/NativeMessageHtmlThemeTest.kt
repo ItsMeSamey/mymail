@@ -49,6 +49,28 @@ class NativeMessageHtmlThemeTest {
     }
 
     @Test
+    fun darkAuthoredCanvasUsesNativeColorsOnlyForProvenWhitePaper() {
+        val colors = NativeColorScheme.fallback(true).copy(
+            background = 0xff123456.toInt(),
+            surface = 0xff654321.toInt(),
+            onSurface = 0xfffedcba.toInt(),
+        )
+        val dark = NativeMessageHtmlTheme.readerCanvas(colors, darkAuthoredDocument = true)
+        val default = NativeMessageHtmlTheme.readerCanvas(colors)
+        val paper = dark.substringAfter("data-email-reader-white-paper")
+        assertTrue(paper.contains("background-color: #123456ff !important;"))
+        assertTrue(paper.contains("color: #fedcbaff;"))
+        assertFalse(paper.contains("#654321ff"))
+        assertTrue(dark.indexOf("data-email-reader-ink") < dark.indexOf("data-email-reader-white-paper"))
+        assertFalse(default.contains("data-email-reader-white-paper"))
+        assertFalse(default.contains("!important"))
+        val translucent = NativeMessageHtmlTheme.readerCanvas(
+            colors.copy(background = 0x80123456.toInt()), darkAuthoredDocument = true,
+        )
+        assertFalse(translucent.contains("data-email-reader-white-paper"))
+    }
+
+    @Test
     fun `default roles use supplied current scheme including alpha rather than another palette`() {
         val colors = NativeColorScheme.fallback(false).copy(
             background = 0x11010203,
