@@ -16,6 +16,7 @@ import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewStub
 import android.view.ViewGroup
 import android.webkit.WebView
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
@@ -75,9 +76,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var pendingAttachmentRender: (() -> Unit)? = null
     private lateinit var messageContentView: MessageWebView
     private lateinit var attachmentsContainer: ViewGroup
-    private lateinit var unsignedTextContainer: View
-    private lateinit var unsignedTextDivider: View
-    private lateinit var unsignedText: NativeXmlTextView
+    private var unsignedTextDivider: View? = null
 
     private var released = false
     private var contextRequest = 0L
@@ -120,9 +119,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         addView(messageContentView, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         attachmentsContainer = findViewById(R.id.attachments_container)
-        unsignedTextContainer = findViewById(R.id.message_unsigned_container)
-        unsignedTextDivider = findViewById(R.id.message_unsigned_divider)
-        unsignedText = findViewById(R.id.message_unsigned_text)
     }
 
     private fun showContextActions(webView: MessageWebView): Boolean {
@@ -524,21 +520,25 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         currentHtmlText = textToDisplay
         currentAttachmentResolver = messageViewInfo.attachmentResolver
         pendingAttachmentRender = { renderAttachments(messageReaderViewModel, messageViewInfo) }
-        refreshDisplayedContent()
-
-        if (!messageViewInfo.extraText.isNullOrEmpty()) {
-            unsignedTextContainer.isVisible = true
-            unsignedTextDivider.isGone = hideUnsignedTextDivider
+        val extraText = messageViewInfo.extraText
+        if (!extraText.isNullOrEmpty()) {
+            // Publish unsigned content in the same bind, before dispatching the body to WebView.
+            val section = findViewById<ViewStub>(R.id.reader_unsigned_content_stub).inflate()
+            unsignedTextDivider = section.findViewById<View>(R.id.message_unsigned_divider).also {
+                it.isGone = hideUnsignedTextDivider
+            }
+            section.findViewById<NativeXmlTextView>(R.id.message_unsigned_text).text = extraText
             bindUnsignedDividerPalette()
-            unsignedText.text = messageViewInfo.extraText
         }
+        refreshDisplayedContent()
     }
 
     private fun bindUnsignedDividerPalette() {
-        if (!unsignedTextContainer.isVisible || !unsignedTextDivider.isVisible) return
+        val divider = unsignedTextDivider ?: return
+        if (!divider.isVisible) return
         val warningInk = context.nativeColorScheme().error
-        unsignedTextDivider.findViewById<View>(R.id.unsigned_divider_start).setBackgroundColor(warningInk)
-        unsignedTextDivider.findViewById<View>(R.id.unsigned_divider_end).setBackgroundColor(warningInk)
+        divider.findViewById<View>(R.id.unsigned_divider_start).setBackgroundColor(warningInk)
+        divider.findViewById<View>(R.id.unsigned_divider_end).setBackgroundColor(warningInk)
     }
 
     private fun refreshDisplayedContent() {

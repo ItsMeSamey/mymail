@@ -1,6 +1,9 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -8,12 +11,17 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.core.android.webkit.WebViewConfig
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeR
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
@@ -28,6 +36,7 @@ import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
+import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import com.bumptech.glide.request.target.DrawableImageViewTarget
@@ -43,10 +52,10 @@ import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
-import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -105,10 +114,6 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         container.addView(host)
         ReflectionHelpers.setField(container, "attachmentsContainer", host)
         ReflectionHelpers.setField(container, "messageContentView", mock<MessageWebView>())
-        ReflectionHelpers.setField(container, "unsignedTextContainer", View(activity))
-        // The adjacent native-text retirement owns this type; keep unrelated text rendering inert.
-        val textType = MessageContainerView::class.java.getDeclaredField("unsignedText").type
-        ReflectionHelpers.setField(container, "unsignedText", Mockito.mock(textType))
         callback = mock()
         ReflectionHelpers.setField(container, "attachmentCallback", callback)
         model = RecordingAttachmentModel()
@@ -120,6 +125,96 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     fun tearDown() {
         reset()
         if (!activity.isDestroyed) controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun unsignedSectionIsAbsentForPlainBodyBeforeAndAfterConfigurationRefresh() {
+        checkUnsignedBody(extra = null, hideDivider = false)
+    }
+
+    @Test
+    fun unsignedTextAndWarningArePublishedDuringBindAndRecoloredOnRefresh() {
+        checkUnsignedBody(extra = "Unsigned footer", hideDivider = false)
+    }
+
+    @Test
+    fun signOnlyPreferenceHidesTheDividerAndKeepsTheUnsignedText() {
+        checkUnsignedBody(extra = "Unsigned footer", hideDivider = true)
+    }
+
+    private fun checkUnsignedBody(extra: String?, hideDivider: Boolean) {
+        val config = mock<WebViewConfigProvider>()
+        whenever(config.createForMessageView()).thenReturn(WebViewConfig(useDarkMode = false, autoFitWidth = true, textZoom = 100))
+        startKoin { modules(module { single { config } }) }
+        try {
+            val themed = ContextThemeWrapper(activity, ThemeR.style.Theme2_Main_Light)
+            val page = LayoutInflater.from(activity).cloneInContext(themed)
+                .inflate(R.layout.message_container, null) as MessageContainerView
+            assertFalse(page.context.nativeThemeIsDark())
+            val originalWeb = page.findViewById<MessageWebView>(R.id.message_content)
+            val renderer = mock<MessageWebView>()
+            try {
+                activity.setContentView(page)
+                ReflectionHelpers.setField(page, "messageContentView", renderer)
+                if (extra == null) assertNull(page.findViewById<View>(R.id.message_unsigned_container))
+                val info = MessageViewInfo(mock(), false, null, null, false, "Body", null, emptyList(),
+                    null, null, extra, emptyList(), null)
+                fun assertDisclosure() {
+                    val section = page.findViewById<View>(R.id.message_unsigned_container)
+                    if (extra == null) {
+                        assertNull(section)
+                        return
+                    }
+                    checkNotNull(section)
+                    assertTrue(section.isShown)
+                    assertEquals(0, page.indexOfChild(originalWeb))
+                    assertEquals(1, page.indexOfChild(section))
+                    assertEquals(2, page.indexOfChild(page.findViewById(R.id.attachments_container)))
+                    val text = section.findViewById<TextView>(R.id.message_unsigned_text)
+                    assertTrue(text.isShown)
+                    assertEquals(extra, text.text.toString())
+                    val divider = section.findViewById<View>(R.id.message_unsigned_divider)
+                    assertEquals(if (hideDivider) View.GONE else View.VISIBLE, divider.visibility)
+                    val warningLabel = descendants(divider).filterIsInstance<TextView>().single()
+                    assertEquals(page.context.getString(R.string.unsigned_text_divider_label), warningLabel.text.toString())
+                    assertEquals(!hideDivider, warningLabel.isShown)
+                    if (!hideDivider) {
+                        val ink = page.context.nativeColorScheme().error
+                        for (id in listOf(R.id.unsigned_divider_start, R.id.unsigned_divider_end)) {
+                            val stripe = divider.findViewById<View>(id)
+                            assertEquals(ink, (stripe.background as ColorDrawable).color)
+                        }
+                    }
+                }
+                // Check both the initial publication and the configuration rebind inside renderer dispatch.
+                doAnswer {
+                    assertDisclosure()
+                    null
+                }.whenever(renderer).displayReaderDocument(eq("Body"), anyOrNull(), any())
+                page.displayMessageViewContainer(info, false, { false }, hideDivider, callback, model)
+                verify(renderer).displayReaderDocument(eq("Body"), anyOrNull(), any())
+                val section = page.findViewById<View>(R.id.message_unsigned_container)
+                themed.setTheme(ThemeR.style.Theme2_Main_Dark)
+                assertTrue(page.context.nativeThemeIsDark())
+                if (extra != null && !hideDivider) {
+                    val wrongInk = page.context.nativeColorScheme().error xor 0x00ffffff
+                    section.findViewById<View>(R.id.unsigned_divider_start).setBackgroundColor(wrongInk)
+                    section.findViewById<View>(R.id.unsigned_divider_end).setBackgroundColor(wrongInk)
+                }
+                val night = Configuration(page.resources.configuration).apply {
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+                }
+                page.dispatchConfigurationChanged(night)
+                assertSame(section, page.findViewById<View>(R.id.message_unsigned_container))
+                assertDisclosure()
+                verify(renderer, times(2)).displayReaderDocument(eq("Body"), anyOrNull(), any())
+            } finally {
+                ReflectionHelpers.setField(page, "messageContentView", originalWeb)
+                page.release()
+            }
+        } finally {
+            stopKoin()
+        }
     }
 
     @Test
