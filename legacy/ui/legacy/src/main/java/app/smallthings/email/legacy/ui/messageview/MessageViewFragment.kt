@@ -409,7 +409,9 @@ class MessageViewFragment :
         readerQaTrace = trace
         messageTopView.readerQaTrace = readerQaTrace
         messageTopView.beginLoadingFeedback()
-        messageLoaderHelper.startSelectedReader(messageReference, parent?.takeInitialRead(messageReference), readerQaTrace)
+        messageLoaderHelper.startSelectedReader(
+            messageReference, account, parent?.takeInitialRead(messageReference), readerQaTrace,
+        )
 
         invalidateMenu()
     }
