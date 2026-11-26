@@ -1,0 +1,322 @@
+package app.smallthings.email.legacy.ui.messageview
+
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.Looper
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.core.view.descendants
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeR
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.ui.nativeui.NativeXmlButton
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
+import app.smallthings.email.legacy.FakeLegacyAccount
+import app.smallthings.email.legacy.LegacyMailRobolectricTest
+import app.smallthings.email.legacy.activity.MessageLoaderHelper
+import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
+import app.smallthings.email.legacy.mail.Part
+import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.ToolableViewAnimator
+import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.koin.core.context.loadKoinModules
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.same
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.util.ReflectionHelpers
+
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h480dp-notnight-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
+    class Host : FragmentActivity(),
+        MessageViewFragment.MessageViewFragmentListener by mock<MessageViewFragment.MessageViewFragmentListener>() {
+        override fun onCreate(savedInstanceState: Bundle?) {
+            setTheme(ThemeR.style.Theme2_Main_DayNight)
+            super.onCreate(savedInstanceState)
+        }
+    }
+
+    @Test
+    fun slowInitialReaderShowsNativeProgressAtDeadlineDespiteHeaderArrival() = exercise {
+        startReader()
+        advance(250)
+        callbacks.onMessageDataLoadFinished(localMessage)
+        advance(249)
+        assertNull(loadingIndicator())
+        val before = animatorBounds()
+
+        advance(1)
+
+        val indicator = loadingIndicator()
+        assertNotNull("Reader was still blank at the 500 ms loading deadline", indicator)
+        assertTrue(checkNotNull(indicator).isShown)
+        val node = checkNotNull(indicator.createAccessibilityNodeInfo())
+        assertEquals("android.widget.ProgressBar", node.className.toString())
+        assertEquals(before, animatorBounds())
+        callbacks.onMessageDataLoadFailed()
+        assertFalse(indicator.isShown)
+    }
+
+    @Test
+    fun fastBodySettlesBeforeFeedbackIsInflated() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        advance(150)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody())
+        advance(500)
+
+        assertEquals(2, animator.displayedChild)
+        assertSame(content, (animator.currentView as FrameLayout).getChildAt(0))
+        assertNull(loadingIndicator())
+        callbacks.setLoadingProgress(1, 4)
+        advance(500)
+        callbacks.setLoadingProgress(2, 4)
+        assertEquals(2, animator.displayedChild)
+    }
+
+    @Test
+    fun retryAfterFailureStartsANewDelayAndDeselectStopsFeedback() = exercise {
+        startReader()
+        advance(300)
+        callbacks.onDownloadErrorNetworkError()
+        val errorPane = animator.currentView
+        val retry = errorPane.findViewById<NativeXmlButton>(R.id.reader_load_failure_retry)
+        advance(500)
+        assertSame(errorPane, animator.currentView)
+        assertNull(loadingIndicator())
+
+        clickRetry(retry)
+        advance(499)
+        assertNull(loadingIndicator())
+        advance(1)
+        val indicator = loadingIndicator()
+        assertNotNull("Retry was still blank at its new 500 ms deadline", indicator)
+        assertTrue(checkNotNull(indicator).isShown)
+
+        deselect()
+        advance(500)
+        assertFalse(indicator.isShown)
+    }
+
+    @Test
+    fun cryptoNumericProgressCanTakeOverAtFiveHundredMilliseconds() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.setLoadingProgress(1, 4)
+        advance(499)
+        callbacks.setLoadingProgress(2, 4)
+        assertEquals(0, animator.displayedChild)
+        advance(1)
+
+        callbacks.setLoadingProgress(3, 4)
+
+        assertEquals(1, animator.displayedChild)
+        assertFalse(loadingIndicator()?.isShown == true)
+    }
+
+    @Test
+    fun replacementHeaderAfterNumericProgressResumesElapsedLoadingFeedback() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.setLoadingProgress(1, 4)
+        advance(500)
+        callbacks.setLoadingProgress(2, 4)
+        assertEquals("Numeric progress should take over first", 1, animator.displayedChild)
+        assertFalse(loadingIndicator()?.isShown == true)
+
+        val replacement = mock<LocalMessage> {
+            on { subject }.thenReturn("Replacement synthetic subject")
+        }
+        callbacks.onMessageDataLoadFinished(replacement)
+        assertEquals(0, animator.displayedChild)
+        advance(1)
+
+        assertTrue("The replacement header should reuse the elapsed deadline", loadingIndicator()?.isShown == true)
+    }
+
+    @Test
+    fun remainderProgressKeepsPreviouslyReadableBodyVisible() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(incomplete = true))
+        downloadRemainder()
+        callbacks.setLoadingProgress(1, 4)
+        advance(600)
+        callbacks.setLoadingProgress(2, 4)
+
+        assertEquals(2, animator.displayedChild)
+        assertSame(content, (animator.currentView as FrameLayout).getChildAt(0))
+        assertNull(loadingIndicator())
+    }
+
+    @Test
+    fun detachedOrReleasedLoadingViewDoesNotCreateIndicatorAfterDeadline() = exercise {
+        startReader()
+        advance(250)
+        host.setContentView(FrameLayout(host))
+        advance(500)
+        assertFalse(top.isAttachedToWindow)
+        assertNull(loadingIndicator())
+
+        top.releaseMessageContent()
+        host.setContentView(top)
+        advance(500)
+        assertTrue(top.isAttachedToWindow)
+        assertNull(loadingIndicator())
+    }
+
+    private fun exercise(testBody: Session.() -> Unit) {
+        val loader = mock<MessageLoaderHelper>()
+        val factory = mock<MessageLoaderHelperFactory>()
+        val accounts = mock<LegacyAccountManager>()
+        val account = FakeLegacyAccount.create()
+        val readerModel = FixtureReaderViewModel()
+        val reference = MessageReference(account.id, 9L, "reader-loading-fixture")
+        whenever(factory.createForMessageView(any(), any(), any(), any())).thenReturn(loader)
+        whenever(accounts.findById(account.id)).thenReturn(account)
+        loadKoinModules(module {
+            single<MessageLoaderHelperFactory> { factory }
+            single<LegacyAccountManager> { accounts }
+            viewModel<MessageReaderViewContract.ViewModel<Part>> { readerModel }
+        })
+        val oldPaused = ShadowChoreographer.isPaused()
+        val oldDelay = ShadowChoreographer.getFrameDelay()
+        try {
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
+                val host = controller.get()
+                val reader = MessageViewFragment.newInstance(reference, false)
+                host.supportFragmentManager.beginTransaction()
+                    .add(reader, "reader")
+                    .setMaxLifecycle(reader, Lifecycle.State.CREATED)
+                    .commitNow()
+                val session = Session(host, reader, loader, reference, account, readerModel)
+                try {
+                    session.testBody()
+                } finally {
+                    session.close()
+                }
+            }
+        } finally {
+            ShadowChoreographer.setFrameDelay(oldDelay)
+            ShadowChoreographer.setPaused(oldPaused)
+        }
+    }
+
+    private class FixtureReaderViewModel :
+        MessageReaderViewContract.ViewModel<Part>(MessageReaderViewContract.State()) {
+        override fun event(event: MessageReaderViewContract.Event<Part>) = Unit
+    }
+
+    private class Session(
+        val host: Host,
+        private val reader: MessageViewFragment,
+        private val loader: MessageLoaderHelper,
+        private val reference: MessageReference,
+        private val account: LegacyAccount,
+        readerModel: MessageReaderViewContract.ViewModel<Part>,
+    ) {
+        val top = LayoutInflater.from(host).inflate(R.layout.message, null) as MessageTopView
+        val animator = top.findViewById<ToolableViewAnimator>(R.id.message_layout_animator)
+        val localMessage = mock<LocalMessage> {
+            on { subject }.thenReturn("Synthetic reader subject")
+        }
+        val content = MessageContainerView(host, null)
+        val callbacks = ReflectionHelpers.getField<MessageLoaderHelper.MessageLoaderCallbacks>(reader, "messageLoaderCallbacks")
+        private var selected = true
+
+        init {
+            top.messageHeaderView = mock()
+            top.setAttachmentCallback(mock())
+            top.setMessageReaderViewModel(readerModel)
+            top.isSelectedReader = { selected }
+            val bodyFrame = top.findViewById<FrameLayout>(R.id.message_container)
+            val bodyInflater = mock<LayoutInflater>()
+            whenever(bodyInflater.inflate(eq(R.layout.message_container), same(bodyFrame), eq(false)))
+                .thenReturn(content)
+            ReflectionHelpers.setField(top, "layoutInflater", bodyInflater)
+            ReflectionHelpers.setField(content, "messageContentView", mock<MessageWebView>())
+            ReflectionHelpers.setField(content, "attachmentsContainer", LinearLayout(host))
+            host.setContentView(top)
+            advance(16)
+            assertTrue(top.isAttachedToWindow)
+            ReflectionHelpers.setField(reader, "messageTopView", top)
+            ReflectionHelpers.setField(reader, "mView", top)
+        }
+
+        fun startReader() {
+            ReflectionHelpers.callInstanceMethod<Unit>(reader, "startReaderLoad")
+            verify(loader).startSelectedReader(eq(reference), isNull(), isNull())
+        }
+
+        fun clickRetry(button: NativeXmlButton) {
+            assertTrue(button.performClick())
+            verify(loader).retryReaderLoad(same(account))
+        }
+
+        fun decodedBody(incomplete: Boolean = false) = MessageViewInfo(
+            localMessage, incomplete, null, "Synthetic reader subject", false, "<p>Body</p>", null, emptyList(),
+            null, null, null, emptyList(), null,
+        )
+
+        fun downloadRemainder() {
+            ReflectionHelpers.callInstanceMethod<Unit>(reader, "onDownloadButtonClicked")
+            verify(loader).downloadCompleteMessage()
+        }
+
+        fun deselect() {
+            selected = false
+            reader.setMenuVisibility(false)
+        }
+
+        fun loadingIndicator(): NativeIndeterminateProgressView? =
+            top.descendants.filterIsInstance<NativeIndeterminateProgressView>().singleOrNull()
+
+        fun animatorBounds(): Rect {
+            val width = View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY)
+            val height = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY)
+            top.measure(width, height)
+            top.layout(0, 0, 320, 480)
+            return Rect(animator.left, animator.top, animator.right, animator.bottom)
+        }
+
+        fun advance(millis: Long) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+        }
+
+        fun close() {
+            top.releaseMessageContent()
+            ReflectionHelpers.setField(reader, "mView", null)
+        }
+    }
+}

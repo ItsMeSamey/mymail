@@ -7,11 +7,12 @@ MCP controls using the actual SmallThingz native library. No Jetpack Compose.
 
 ## Source of truth
 
-The library is pinned by `third_party/native-ui/source.json` to
-`9d7f65cd3aebea36526e8734202d3c0b086aacca`. This revision builds on the updated
-Common dropdown and adds the retained Email component namespace, including
-cached wrapping for long mail choices and sender identities. Builds fetch
-the pinned source under `$GRADLE_USER_HOME/caches/rc-kotlin-ui/<commit>/` on RD.
+The exact library revision and verified source hashes are recorded in
+`third_party/native-ui/source.json`. Use that manifest as the source of truth;
+builds fetch its pinned source under
+`$GRADLE_USER_HOME/caches/rc-kotlin-ui/<commit>/` in the connected cloud environment.
+The library provides the retained Email component namespace, including cached
+wrapping for long mail choices and sender identities.
 
 Read these library files before adding a local control replica:
 

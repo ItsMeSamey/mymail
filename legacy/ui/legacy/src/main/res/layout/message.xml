@@ -59,10 +59,18 @@ the 'message view theme' setting).
                 app:previewInitialChild="1"
                 >
 
-                <View
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    />
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp">
+
+                    <ViewStub
+                        android:id="@+id/reader_loading_stub"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_gravity="center"
+                        android:layout="@layout/reader_loading_indicator" />
+
+                </FrameLayout>
 
                 <RelativeLayout
                     android:layout_width="match_parent"
