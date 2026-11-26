@@ -20,6 +20,6 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        app:showKeyboardFocusOutline="true"
+        app:core_ui_common_showKeyboardFocusOutline="true"
         android:text="@string/message_list_retry" />
 </LinearLayout>
