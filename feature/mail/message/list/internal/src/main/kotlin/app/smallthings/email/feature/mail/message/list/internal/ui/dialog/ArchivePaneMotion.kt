@@ -57,6 +57,8 @@ internal class ArchivePaneMotion(
 
     init { clipChildren = true; clipToPadding = true }
 
+    val isResizingContent: Boolean get() = resizing
+
     fun currentContent(): View? = current?.pane?.content
 
     fun owns(content: View): Boolean = !closed && active && current?.pane?.content === content

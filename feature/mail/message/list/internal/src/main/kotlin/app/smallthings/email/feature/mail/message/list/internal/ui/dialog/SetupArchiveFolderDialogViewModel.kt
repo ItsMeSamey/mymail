@@ -106,7 +106,7 @@ internal class SetupArchiveFolderDialogViewModel(
                 onFailure = { error ->
                     val message = when (error) {
                         SetAccountFolderOutcome.Error.AccountNotFound -> resourceManager.stringResource(
-                            R.string.setup_archive_folder_set_archive_error_account_not_found, accountId,
+                            R.string.setup_archive_folder_account_unavailable,
                         )
                         is SetAccountFolderOutcome.Error.UnhandledError -> resourceManager.stringResource(
                             R.string.setup_archive_folder_unhandled_error, error.throwable.message,

@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.mailstore
 
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.hasMessage
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
@@ -170,7 +171,8 @@ class DefaultSpecialFolderUpdaterTest {
             subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)
         }
 
-        assertThat(result.exceptionOrNull()).isEqualTo(writeFailure)
+        assertThat(result.exceptionOrNull()).isNotNull().isInstanceOf<IllegalStateException>()
+            .hasMessage(writeFailure.message)
         assertThat(checkNotNull(accountManager.findById(accountId)).archiveFolderId).isNull()
         accountManager.beforeUpdateSync = {}
         subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL)

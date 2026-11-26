@@ -30,8 +30,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import app.smallthings.email.feature.mail.message.list.internal.R
+import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Effect
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Event
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.State
 import org.junit.Assert.*
@@ -119,6 +121,50 @@ class NativeArchiveMotionTest {
                 runCurrent()
                 assertEquals(folders, attempts)
                 assertTrue(model.state.value is State.Closed)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun missingAccountDuringSaveKeepsSelectionAndShowsGenericError() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            lateinit var model: SetupArchiveFolderDialogViewModel
+            DialogHarness { model.event(it) }.use { h ->
+                val folders = listOf(
+                    RemoteFolder(1L, "a", "First", FolderType.INBOX),
+                    RemoteFolder(2L, "b", "Second", FolderType.INBOX),
+                )
+                val attempts = mutableListOf<RemoteFolder>()
+                model = h.archiveModel({ Outcome.success(folders) }, { _, folder ->
+                    attempts += folder
+                    Outcome.failure(SetAccountFolderOutcome.Error.AccountNotFound)
+                })
+                val effects = mutableListOf<Effect>()
+                backgroundScope.launch { model.collectEffects { effects += it } }
+                model.event(Event.MoveNext)
+                runCurrent()
+                h.show(model.state.value)
+                val selected = folders.last()
+                assertTrue(checkNotNull(h.view.findViewWithTag<View>(selected)).performClick())
+                h.show(model.state.value)
+                assertTrue(h.action(1).performClick())
+                assertTrue((model.state.value as State.ChooseArchiveFolder).isSaving)
+                runCurrent()
+
+                val failed = model.state.value as State.ChooseArchiveFolder
+                val error = "This account is no longer available."
+                assertEquals(listOf(selected), attempts)
+                assertEquals(folders, failed.folders)
+                assertEquals(selected, failed.selectedFolder)
+                assertFalse(failed.isSaving)
+                assertEquals(error, failed.errorMessage)
+                assertTrue(effects.isEmpty())
+                h.show(failed)
+                assertTrue(error in h.visibleLabels())
+                assertTrue(h.action(1).isEnabled)
             }
         } finally {
             Dispatchers.resetMain()

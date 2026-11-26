@@ -2,6 +2,9 @@ package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Rect
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +27,7 @@ import app.smallthings.email.feature.mail.message.list.internal.ui.component.lis
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Event
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.State
 import smallthingz.ui.components.NativeActionSheetAccessibility
+import smallthingz.ui.components.NativeButtonRecipe
 import smallthingz.ui.components.NativeChip
 import smallthingz.ui.components.NativeChoiceColor
 import smallthingz.ui.components.NativeChoiceSemantics
@@ -37,6 +41,8 @@ import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeTextStyle
+import smallthingz.ui.controls.ControlStyle
+import kotlin.math.roundToInt
 
 /** Native view over the existing archive state machine; motion never dispatches business events. */
 internal class NativeArchiveFolderDialogView(
@@ -60,7 +66,7 @@ internal class NativeArchiveFolderDialogView(
     private val description = context.listText(context.getString(R.string.setup_archive_folder_dialog_configure_archive_folder))
     private val body = ArchivePaneMotion(context, motionScope)
     val actions = FrameLayout(context)
-    private data class Action(val view: NativeMaterialButtonView, val label: String, val allowed: (State) -> Boolean)
+    private data class Action(val view: NativeMaterialButtonView, val label: String, val allowed: (State) -> Boolean, val recipe: NativeButtonRecipe)
     private val guardedButtons = mutableListOf<Action>()
     private val actionSemantics = mutableListOf<AutoCloseable>()
     private val doNotShow = NativeToggleRow(context,
@@ -80,6 +86,7 @@ internal class NativeArchiveFolderDialogView(
     fun refreshAppearance() {
         ui = context.reverbUiEnvironment()
         description.applyPalette(ui.colors.pageControls)
+        guardedButtons.forEach(::bindActionOutline)
         state?.let(::render)
     }
 
@@ -122,16 +129,30 @@ internal class NativeArchiveFolderDialogView(
             val fallback = saveFallbackFocus
             saveFallbackFocus = null
             if (done != null && fallback != null && !choosing.errorMessage.isNullOrBlank()) {
-                // Wait for the newly visible error to participate in the footer's scroll geometry.
-                focusRecovery = OneShotPreDrawListener.add(done) {
-                    focusRecovery = null
-                    if (state === choosing && admitted() && hasWindowFocus() && !isInTouchMode &&
-                        done.isEnabled && rootView.findFocus() === fallback
-                    ) done.requestFocus()
-                }
+                restoreDoneWhenLaidOut(choosing, fallback, done)
             }
         }
         if (choosing == null) saveFallbackFocus = null
+    }
+
+    private fun restoreDoneWhenLaidOut(
+        owner: State.ChooseArchiveFolder,
+        fallback: View,
+        done: NativeMaterialButtonView,
+    ) {
+        focusRecovery = OneShotPreDrawListener.add(done) {
+            focusRecovery = null
+            if (state !== owner || !admitted() || !hasWindowFocus() || isInTouchMode ||
+                !done.isEnabled || rootView.findFocus() !== fallback
+            ) return@add
+
+            // The expanding error moves the footer even after the first layout.
+            if (body.isResizingContent) {
+                restoreDoneWhenLaidOut(owner, fallback, done)
+            } else if (done.requestFocus() && done.isFocused) {
+                done.requestRectangleOnScreen(Rect(0, 0, done.width, done.height))
+            }
+        }
     }
 
     private fun cancelFocusRecovery() {
@@ -187,12 +208,28 @@ internal class NativeArchiveFolderDialogView(
             val current = state
             if (generation == actionGeneration && admitted() && current != null && allowed(current)) dispatch(event(current))
         })
-        guardedButtons += Action(button, context.getString(label), allowed)
+        val action = Action(button, context.getString(label), allowed, style)
+        guardedButtons += action
+        button.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (minOf(r - l, b - t) != minOf(oldR - oldL, oldB - oldT)) bindActionOutline(action)
+        }
         semantics?.let { owner ->
             actionSemantics += button.mergedRowAccessibility.bindSourceGeometry(owner.geometry,
                 { view -> owner.sourceNode(view, if (view === button) button.minimumTouchTargetDp * ui.textDensity.density else 0f) }) {
                 !closed && owner.sourceNode(button).present
             }
+        }
+    }
+
+    private fun bindActionOutline(action: Action) {
+        val button = action.view
+        if (button.width <= 0 || button.height <= 0) return
+        val ink = action.recipe.contentColor(ui.colors.buttonPalette, enabled = true)
+        val colors = ui.colors.pageControls.copy(accent = ink, selection = Color.TRANSPARENT)
+        val radiusDp = (minOf(button.width, button.height) / (2f * resources.displayMetrics.density)).roundToInt()
+        // The content child's native ripple remains the only pointer indication.
+        button.foreground = ControlStyle(context, colors).background(filled = false, outlined = false, radius = radiusDp).apply {
+            setColor(ColorStateList.valueOf(Color.TRANSPARENT))
         }
     }
 
