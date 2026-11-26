@@ -132,9 +132,9 @@ internal class NativeArchiveFolderDialogView(
                 action(R.string.setup_archive_folder_dialog_set_archive_folder, { it is State.EmailCantBeArchived }) { Event.MoveNext }
             }
             is State.ChooseArchiveFolder -> {
-                action(R.string.setup_archive_folder_dialog_create_new_folder, { it is State.ChooseArchiveFolder }) { Event.MoveNext }
+                action(R.string.setup_archive_folder_dialog_create_new_folder, { it is State.ChooseArchiveFolder && !it.isSaving }) { Event.MoveNext }
                 action(R.string.setup_archive_folder_dialog_done, {
-                    it is State.ChooseArchiveFolder && !it.isLoadingFolders && it.selectedFolder != null && it.selectedFolder in it.folders
+                    it is State.ChooseArchiveFolder && !it.isLoadingFolders && !it.isSaving && it.selectedFolder != null && it.selectedFolder in it.folders
                 }) { Event.OnDoneClicked }
             }
             is State.CreateArchiveFolder -> {
@@ -179,13 +179,19 @@ internal class NativeArchiveFolderDialogView(
     private inner class ChoosePane : LinearLayout(context), AutoCloseable {
         private val loading = ArchivePaneMotion(context, motionScope, crossfade = true)
         private var folders: List<RemoteFolder>? = null
-        private var error: String? = null
+        private var lookupFailure: State.ChooseArchiveFolder.LookupFailure? = null
+        private val selectionError = errorText("").apply { visibility = GONE }
         private var contentGeneration = 0L
         private var rows: LinearLayout? = null
         private var scroll: ScrollView? = null
         private var lastScroll = 0
         private var pendingScrollRestore: ScrollView? = null
-        init { orientation = VERTICAL; addView(loading, fullWidth()); loading.setStarted(started) }
+        init {
+            orientation = VERTICAL
+            addView(selectionError, fullWidth())
+            addView(loading, fullWidth())
+            loading.setStarted(started)
+        }
 
         fun bind(next: State.ChooseArchiveFolder) {
             scroll?.takeUnless { it === pendingScrollRestore }?.let { lastScroll = it.scrollY }
@@ -196,21 +202,27 @@ internal class NativeArchiveFolderDialogView(
                 })
                 pane to {}
             } as LinearLayout
+            selectionError.text = next.errorMessage.orEmpty()
+            selectionError.visibility = if (next.errorMessage.isNullOrBlank()) GONE else VISIBLE
             if (next.isLoadingFolders) return
-            val message = next.errorMessage?.takeIf(String::isNotBlank)
-            if (container.childCount == 0 || folders != next.folders || error != message) {
+            if (container.childCount == 0 || folders != next.folders || lookupFailure != next.lookupFailure) {
                 contentGeneration++
                 val generation = contentGeneration
                 container.removeAllViews()
                 folders = next.folders
-                error = message
+                lookupFailure = next.lookupFailure
                 closeChoices()
                 rows = null
                 scroll = null
                 pendingScrollRestore = null
-                if (message != null) {
+                val failure = next.lookupFailure
+                if (failure != null) {
                     container.addView(errorText(context.getString(R.string.setup_archive_folder_dialog_error_retrieve_folders)), fullWidth())
-                    container.addView(context.listText(context.getString(R.string.setup_archive_folder_dialog_error_retrieve_folders_detailed_message, message)), fullWidth())
+                    failure.detail?.let { detail ->
+                        container.addView(context.listText(context.getString(
+                            R.string.setup_archive_folder_dialog_error_retrieve_folders_detailed_message, detail,
+                        )), fullWidth())
+                    }
                 } else {
                     val group = LinearLayout(context).apply { orientation = VERTICAL }
                     next.folders.forEach { folder ->
@@ -222,7 +234,7 @@ internal class NativeArchiveFolderDialogView(
                                 val current = state as? State.ChooseArchiveFolder
                                 val allowed = admitted() && body.owns(this@ChoosePane) && loading.owns(container) &&
                                     generation == contentGeneration && current != null && !current.isLoadingFolders &&
-                                    current.errorMessage.isNullOrBlank() && folder in current.folders
+                                    !current.isSaving && current.lookupFailure == null && folder in current.folders
                                 if (allowed) dispatch(Event.OnFolderSelected(folder))
                                 allowed
                             }
@@ -246,7 +258,7 @@ internal class NativeArchiveFolderDialogView(
                 val choice = group.getChildAt(index) as NativeChip
                 val folder = choice.tag as RemoteFolder
                 choice.applyPalette(ui.colors.settingsControls)
-                choice.bind(folder.name, folder == next.selectedFolder, started)
+                choice.bind(folder.name, folder == next.selectedFolder, started && !next.isSaving)
             } }
         }
         fun setStarted(value: Boolean) = loading.setStarted(value)

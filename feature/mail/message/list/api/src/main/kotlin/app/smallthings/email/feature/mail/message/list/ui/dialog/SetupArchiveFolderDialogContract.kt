@@ -15,13 +15,17 @@ sealed interface SetupArchiveFolderDialogContract {
         data class EmailCantBeArchived(override val isDoNotShowDialogAgainChecked: Boolean = false) : State
         data class Closed(override val isDoNotShowDialogAgainChecked: Boolean = false) : State
 
-                data class ChooseArchiveFolder(
+        data class ChooseArchiveFolder(
             val isLoadingFolders: Boolean,
             override val isDoNotShowDialogAgainChecked: Boolean = false,
             val folders: List<RemoteFolder> = emptyList(),
             val selectedFolder: RemoteFolder? = folders.firstOrNull(),
             val errorMessage: String? = null,
-        ) : State
+            val lookupFailure: LookupFailure? = null,
+            val isSaving: Boolean = false,
+        ) : State {
+            data class LookupFailure(val detail: String?)
+        }
 
         data class CreateArchiveFolder(
             val folderName: String,

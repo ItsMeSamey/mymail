@@ -40,7 +40,10 @@ internal class SetupArchiveFolderDialogViewModel(
     },
 ) {
 
+    private var dismissalRequested = false
+
     override fun event(event: Event) {
+        if (dismissalRequested) return
         when (event) {
             Event.MoveNext -> onNext(state = state.value)
             Event.OnDoneClicked -> onDoneClicked(state = state.value)
@@ -53,8 +56,8 @@ internal class SetupArchiveFolderDialogViewModel(
 
     private fun onNext(state: State) {
         when (state) {
-            is State.ChooseArchiveFolder -> updateState {
-                State.CreateArchiveFolder(folderName = "")
+            is State.ChooseArchiveFolder -> if (!state.isSaving) {
+                updateState { State.CreateArchiveFolder(folderName = "") }
             }
 
             is State.EmailCantBeArchived -> {
@@ -71,7 +74,12 @@ internal class SetupArchiveFolderDialogViewModel(
                         },
                         onFailure = { error ->
                             finishLoading(
-                                State.ChooseArchiveFolder(isLoadingFolders = false, errorMessage = error.exception.message),
+                                State.ChooseArchiveFolder(
+                                    isLoadingFolders = false,
+                                    lookupFailure = State.ChooseArchiveFolder.LookupFailure(
+                                        error.exception.message?.takeIf(String::isNotBlank),
+                                    ),
+                                ),
                             )
                         },
                     )
@@ -83,42 +91,35 @@ internal class SetupArchiveFolderDialogViewModel(
     }
 
     private fun onDoneClicked(state: State) {
-        check(state is State.ChooseArchiveFolder) { "The '$state' state doesn't support the OnDoneClicked event" }
-        val selectedFolder = checkNotNull(state.selectedFolder) {
-            "The selected folder is null. This should not happen."
-        }
-
+        if (state !is State.ChooseArchiveFolder || state.isSaving || state.isLoadingFolders) return
+        val selectedFolder = state.selectedFolder ?: return
+        val saving = state.copy(isSaving = true, errorMessage = null)
+        updateState { saving }
         viewModelScope.launch {
-            setArchiveFolder(accountId = accountId, folder = selectedFolder).handle(
+            val result = setArchiveFolder(accountId = accountId, folder = selectedFolder)
+            if (dismissalRequested || this@SetupArchiveFolderDialogViewModel.state.value !== saving) return@launch
+            result.handle(
                 onSuccess = {
                     updateState { State.Closed() }
                     emitEffect(Effect.DismissDialog)
                 },
                 onFailure = { error ->
-                    updateState {
-                        when (error) {
-                            SetAccountFolderOutcome.Error.AccountNotFound ->
-                                state.copy(
-                                    errorMessage = resourceManager.stringResource(
-                                        R.string.setup_archive_folder_set_archive_error_account_not_found,
-                                        accountId,
-                                    ),
-                                )
-
-                            is SetAccountFolderOutcome.Error.UnhandledError -> state.copy(
-                                errorMessage = resourceManager.stringResource(
-                                    R.string.setup_archive_folder_unhandled_error,
-                                    error.throwable.message,
-                                ),
-                            )
-                        }
+                    val message = when (error) {
+                        SetAccountFolderOutcome.Error.AccountNotFound -> resourceManager.stringResource(
+                            R.string.setup_archive_folder_set_archive_error_account_not_found, accountId,
+                        )
+                        is SetAccountFolderOutcome.Error.UnhandledError -> resourceManager.stringResource(
+                            R.string.setup_archive_folder_unhandled_error, error.throwable.message,
+                        )
                     }
+                    updateState { saving.copy(isSaving = false, errorMessage = message) }
                 },
             )
         }
     }
 
     private fun onDismissClicked() {
+        dismissalRequested = true
         viewModelScope.launch {
             generalSettingsManager.update { settings ->
                 settings.copy(
@@ -299,7 +300,9 @@ internal class SetupArchiveFolderDialogViewModel(
     private fun onFolderSelected(folder: RemoteFolder) {
         updateState { state ->
             when (state) {
-                is State.ChooseArchiveFolder -> state.copy(selectedFolder = folder)
+                is State.ChooseArchiveFolder -> if (!state.isSaving && !state.isLoadingFolders && folder in state.folders) {
+                    state.copy(selectedFolder = folder, errorMessage = null)
+                } else state
                 else -> state
             }
         }
