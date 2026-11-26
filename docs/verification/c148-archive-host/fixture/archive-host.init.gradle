@@ -1,0 +1,8 @@
+def fixture = new File('/workspace/verification/c148-archive-render/v4')
+gradle.beforeProject { p ->
+    if (p.path == ':feature:mail:message:list:internal') {
+        p.pluginManager.withPlugin('com.android.library') {
+            p.extensions.getByName('android').sourceSets.getByName('test').kotlin.srcDir(new File(fixture, 'test'))
+        }
+    }
+}

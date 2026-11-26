@@ -1,0 +1,305 @@
+{
+  "frames": [
+    {
+      "scale": 1,
+      "titlePx": 22,
+      "lookupTextPaintPx": 14,
+      "densityDpi": 160
+    },
+    {
+      "frame": "archive-1x-lookup-error",
+      "requestedScale": 1,
+      "window": "[0,0][320,480]",
+      "sheet": "[0,259][320,480]",
+      "viewport": "[0,300][320,480]",
+      "scroll": 0,
+      "maxScroll": 0,
+      "labels": [
+        {
+          "text": "Set archive folder",
+          "box": "[24,318][248,343]",
+          "visible": "[24,318][248,343]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Oops, something went wrong while retrieving account folders!",
+          "box": "[24,366][296,402]",
+          "visible": "[24,366][296,402]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Create new folder",
+          "box": "[85,422][201,442]",
+          "visible": "[85,422][201,442]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Done",
+          "box": "[237,422][272,442]",
+          "visible": "[237,422][272,442]",
+          "fitsOwnLabel": true
+        }
+      ]
+    },
+    {
+      "frame": "archive-1x-save-error",
+      "requestedScale": 1,
+      "window": "[0,0][320,480]",
+      "sheet": "[0,135][320,480]",
+      "viewport": "[0,176][320,480]",
+      "scroll": 0,
+      "maxScroll": 0,
+      "labels": [
+        {
+          "text": "Set archive folder",
+          "box": "[24,194][248,219]",
+          "visible": "[24,194][248,219]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Unhandled error: Unable to save that folder",
+          "box": "[24,242][296,258]",
+          "visible": "[24,242][296,258]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Archive",
+          "box": "[24,258][296,306]",
+          "visible": "[24,258][296,306]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Saved mail",
+          "box": "[24,306][296,354]",
+          "visible": "[24,306][296,354]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Receipts",
+          "box": "[24,354][296,402]",
+          "visible": "[24,354][296,402]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Create new folder",
+          "box": "[85,422][201,442]",
+          "visible": "[85,422][201,442]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Done",
+          "box": "[237,422][272,442]",
+          "visible": "[237,422][272,442]",
+          "fitsOwnLabel": true
+        }
+      ]
+    },
+    {
+      "frame": "archive-1x-retry-focus",
+      "requestedScale": 1,
+      "window": "[0,0][320,480]",
+      "sheet": "[0,151][320,480]",
+      "viewport": "[0,192][320,480]",
+      "scroll": 0,
+      "maxScroll": 0,
+      "focused": true,
+      "focusVisible": true,
+      "labels": [
+        {
+          "text": "Set archive folder",
+          "box": "[24,210][248,235]",
+          "visible": "[24,210][248,235]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Archive",
+          "box": "[24,258][296,306]",
+          "visible": "[24,258][296,306]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Saved mail",
+          "box": "[24,306][296,354]",
+          "visible": "[24,306][296,354]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Receipts",
+          "box": "[24,354][296,402]",
+          "visible": "[24,354][296,402]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Create new folder",
+          "box": "[85,422][201,442]",
+          "visible": "[85,422][201,442]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Done",
+          "box": "[237,422][272,442]",
+          "visible": "[237,422][272,442]",
+          "fitsOwnLabel": true
+        }
+      ]
+    },
+    {
+      "scrollActionAccepted": false,
+      "beforeScroll": 0,
+      "afterScroll": 0,
+      "rowFocused": true,
+      "retryFocused": true
+    },
+    {
+      "scale": 2,
+      "titlePx": 35,
+      "lookupTextPaintPx": 26,
+      "densityDpi": 160
+    },
+    {
+      "frame": "archive-2x-lookup-error",
+      "requestedScale": 2,
+      "window": "[0,0][320,480]",
+      "sheet": "[0,79][320,480]",
+      "viewport": "[0,120][320,480]",
+      "scroll": 0,
+      "maxScroll": 0,
+      "labels": [
+        {
+          "text": "Set archive folder",
+          "box": "[24,126][248,212]",
+          "visible": "[24,126][248,212]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Oops, something went wrong while retrieving account folders!",
+          "box": "[24,224][296,330]",
+          "visible": "[24,224][296,330]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Create new folder",
+          "box": "[75,344][284,382]",
+          "visible": "[75,344][284,382]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Done",
+          "box": "[210,410][272,448]",
+          "visible": "[210,410][272,448]",
+          "fitsOwnLabel": true
+        }
+      ]
+    },
+    {
+      "frame": "archive-2x-save-error",
+      "requestedScale": 2,
+      "window": "[0,0][320,480]",
+      "sheet": "[0,0][320,480]",
+      "viewport": "[0,41][320,480]",
+      "scroll": 0,
+      "maxScroll": 65,
+      "labels": [
+        {
+          "text": "Set archive folder",
+          "box": "[24,47][248,133]",
+          "visible": "[24,47][248,133]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Unhandled error: Unable to save that folder",
+          "box": "[24,145][296,251]",
+          "visible": "[24,145][296,251]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Archive",
+          "box": "[24,251][296,299]",
+          "visible": "[24,251][296,299]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Saved mail",
+          "box": "[24,299][296,347]",
+          "visible": "[24,299][296,347]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Receipts",
+          "box": "[24,347][296,395]",
+          "visible": "[24,347][296,395]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Create new folder",
+          "box": "[75,409][284,447]",
+          "visible": "[75,409][284,447]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Done",
+          "box": "[210,475][272,513]",
+          "visible": "[210,475][272,480]",
+          "fitsOwnLabel": true
+        }
+      ]
+    },
+    {
+      "frame": "archive-2x-retry-focus",
+      "requestedScale": 2,
+      "window": "[0,0][320,480]",
+      "sheet": "[0,41][320,480]",
+      "viewport": "[0,82][320,480]",
+      "scroll": 0,
+      "maxScroll": 0,
+      "focused": true,
+      "focusVisible": true,
+      "labels": [
+        {
+          "text": "Set archive folder",
+          "box": "[24,88][248,174]",
+          "visible": "[24,88][248,174]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Archive",
+          "box": "[24,186][296,234]",
+          "visible": "[24,186][296,234]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Saved mail",
+          "box": "[24,234][296,282]",
+          "visible": "[24,234][296,282]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Receipts",
+          "box": "[24,282][296,330]",
+          "visible": "[24,282][296,330]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Create new folder",
+          "box": "[75,344][284,382]",
+          "visible": "[75,344][284,382]",
+          "fitsOwnLabel": true
+        },
+        {
+          "text": "Done",
+          "box": "[210,410][272,448]",
+          "visible": "[210,410][272,448]",
+          "fitsOwnLabel": true
+        }
+      ]
+    },
+    {
+      "scrollActionAccepted": false,
+      "beforeScroll": 0,
+      "afterScroll": 0,
+      "rowFocused": true,
+      "retryFocused": true
+    }
+  ],
+  "issues": []
+}

@@ -1,5 +1,9 @@
 # Current verification increment
 
+## C148 local Archive rendering follow-up
+
+The unchanged C147 application inputs passed one additional host rendering case, with six light-theme Bitmap captures at 320 × 480 dp and font scales 1 and 2. Independent visual review leaves selection paint unresolved: two rows appear selected after one selection. At large text, only 5 px of the Done label are visible while the save error remains; scrolling to reveal it fully was not exercised. The test pass does not qualify those pixels or physical behavior. Earlier fixture stalls and focus failures are retained. No new APK, installation or device timing result was produced. [Captures, fixture, failed attempts and limits](c148-archive-host/README.md)
+
 ## Candidate 147 and local follow-ups
 
 Email remains version **0.1.0**, code **4**. Email main contains application source `cc82def0a3beb7c9ae41e15d1b4c74bcf6519841`, tree `a2854c58f65c90aa893b61629f56942de4bc06e2`. The exact source passed all 13 selected host cases. The optimized production APK and unminified visual pair passed their static audits, and the build lane was released. CM signing-only preparation completed. C51 remains the last verified personal installation. Development and compilation run under `/workspace`. CM retains private authorization and signing material.

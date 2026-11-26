@@ -1,5 +1,7 @@
 # Current fork status
 
+The C148 local Archive sheet check adds one host test pass and six captures. Selection colors and scrolling to Done during a large-text save error remain unqualified after visual review. Product source and signed C147 APK are unchanged. [Evidence and limits](c148-archive-host/README.md)
+
 ## Published Candidate 147 and local follow-ups
 
 Email remains **0.1.0**, code **4**. Published application producer
