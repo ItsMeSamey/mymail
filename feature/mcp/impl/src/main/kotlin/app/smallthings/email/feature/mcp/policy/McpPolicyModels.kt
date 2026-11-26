@@ -34,7 +34,7 @@ class CallerIdentity(
     }
 }
 
-enum class Capability { READ, DRAFT_WRITE, MESSAGE_MODIFY, TRASH, PERMANENT_DELETE, SEND }
+enum class Capability { READ, DRAFT_WRITE, MESSAGE_MODIFY, TRASH, PERMANENT_DELETE, SEND, APPLICATION }
 enum class PermissionMode { ALLOW, ASK, DENY }
 
 class ConnectionPolicy(accountIds: Set<String>, permissions: Map<Capability, PermissionMode>) {

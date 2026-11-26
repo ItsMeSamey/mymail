@@ -65,6 +65,10 @@ internal class McpRuntime(
     context: Context,
     private val backend: MailBackend,
     private val accounts: LegacyAccountManager,
+    private val appTools: McpApplicationTools? = null,
+    private val connectedAccountIds: () -> Set<String> = {
+        accounts.findAll().filter { it.isFinishedSetup }.map { it.id.toString() }.toSet()
+    },
     private val notifyLocalChange: suspend () -> Unit = {},
 ) : McpEndpoint, McpLocalServices, McpAccountRemoval {
     private val context = context.applicationContext
@@ -99,8 +103,11 @@ internal class McpRuntime(
                 AtomicPolicyRepository(context),
                 ::principalCurrent,
                 isAccountAvailable = ::isAccountAvailable,
+                connectedAccountIds = connectedAccountIds,
+                hasCachedBrokerGrant = brokers::hasCachedGrant,
             ).also { policy = it }
         }
+        current.refreshConnectedAccounts()
         reconcileReady(current)
         current
     }
@@ -244,20 +251,26 @@ internal class McpRuntime(
         val mode = engine.preparationMode(grant)
         val access = MailAccess(grant.allowedAccountIds)
         if (command.capability == Capability.READ && mode == PermissionMode.ALLOW) {
-            val result = mailSlots.withPermit { executor.read(command, access) }
+            val result = if (command is MailCommand.Application) {
+                applicationTools().read(command)
+            } else mailSlots.withPermit { executor.read(command, access) }
             return engine.withReadPermit(grant) { result }
         }
         val operationId = command.operationId ?: throw McpToolInputException("operation_id_required")
-        val fingerprint = if (command is MailCommand.Mutate) {
+        val fingerprint = if (command is MailCommand.Application) {
+            applicationTools().let { it.fingerprint(command, it.prepareNavigation(command)) }
+        } else if (command is MailCommand.Mutate) {
             mailSlots.withPermit { executor.prepare(command, access).fingerprint }
         } else mailSlots.withPermit { executor.readFingerprint(command, grant.allowedAccountIds) }
         val operation = engine.submit(
-            grant, operationId, OperationSpec(command.canonicalCommand, fingerprint, operationKind(command).name.lowercase()),
+            grant, operationId, OperationSpec(command.canonicalCommand, fingerprint, if (command is MailCommand.Application) "application" else operationKind(command).name.lowercase()),
         )
         if (operation.state == OperationState.READY) enqueue(operation.id)
         publishUiChange()
         return operationResult(operation, operationId)
     }
+
+    private fun applicationTools() = appTools ?: throw MailBackendException("feature_unavailable")
 
     override suspend fun enqueue(operationId: String) = withContext(Dispatchers.IO) {
         schedule(operationId).result.get()
@@ -271,7 +284,7 @@ internal class McpRuntime(
     )
 
     override suspend fun runOperation(operationId: String) = withContext(Dispatchers.IO) {
-        McpOperationRunner(engine(), backend, executor, mailSlots) { publishUiChange() }.run(operationId)
+        McpOperationRunner(engine(), backend, executor, mailSlots, appTools) { publishUiChange() }.run(operationId)
     }
 
     override fun operationKind(record: OperationRecord): McpUiOperationKind = operationKind(restore(record))

@@ -10,6 +10,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import smallthingz.ui.common.ControlTheme
 import smallthingz.ui.common.DropdownContent
+import smallthingz.ui.common.DropdownDismissPolicy
 import smallthingz.ui.common.DropdownField
 import smallthingz.ui.email.EmailDropdownGroup
 
@@ -31,6 +32,7 @@ class ReverbDropdownOwner(
     private val group = EmailDropdownGroup(
         ControlTheme.resolve(root.context, ui.darkTheme),
         overlayHost = { root.rootView.findViewById<View>(android.R.id.content) as? FrameLayout },
+        dismissPolicy = DropdownDismissPolicy.COMMIT,
         inputAllowed = {
             root.isAttachedToWindow && root.isShown && root.hasWindowFocus() &&
                 lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false && inputAllowed()

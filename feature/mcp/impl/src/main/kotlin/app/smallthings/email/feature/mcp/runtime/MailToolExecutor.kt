@@ -84,7 +84,7 @@ internal class MailToolExecutor(
                     messagePage(command, content)
                 }
             }
-            is MailCommand.Mutate -> throw MailBackendException("invalid_read")
+            is MailCommand.Application, is MailCommand.Mutate -> throw MailBackendException("invalid_read")
         }
     }
 

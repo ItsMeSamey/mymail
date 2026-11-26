@@ -6,6 +6,7 @@ import java.util.ArrayDeque
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -19,6 +20,28 @@ class MessageReaderPagerTest {
     private val account = AccountIdFactory.create()
     private fun page(id: Long, uid: String = id.toString()) = MessageReaderPage(MessageReference(account, 12, uid), id)
     private fun mailbox(vararg pages: MessageReaderPage) = MessageReaderMailbox(pages.toList())
+
+    @Test
+    fun settlingPageSharesLookaheadAndAReversedSwipeOnlyRetiresOptionalWork() {
+        val jobs = mutableListOf<Job>()
+        val started = mutableListOf<MessageReference>()
+        val preparation = ReaderPagePreparation { reference ->
+            started += reference
+            Job().also { jobs += it }
+        }
+        val (forward, backward) = (1L..2L).map { page(it).reference }
+
+        preparation.prepare(forward)
+        preparation.prepare(forward)
+        assertEquals(listOf(forward), started)
+        preparation.prepare(backward)
+        assertEquals(true, jobs.first().isCancelled)
+        preparation.keepOnly(backward)
+        assertEquals(true, jobs.last().isActive)
+        preparation.keepOnly(forward)
+        assertEquals(true, jobs.last().isCancelled)
+        assertEquals(listOf(forward, backward), started)
+    }
 
     @Test
     fun freshTapImmediatelyUsesThePublishedOrderWithTheSelectedRealIdAndBothNeighbors() = runTest {

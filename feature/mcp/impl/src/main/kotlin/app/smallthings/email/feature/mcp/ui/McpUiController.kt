@@ -3,7 +3,7 @@ package app.smallthings.email.feature.mcp.ui
 import kotlinx.coroutines.flow.StateFlow
 
 /** UI-only models. No connection credential or caller-supplied authorization enters this boundary. */
-internal enum class McpUiCapability { READ, DRAFT_WRITE, MESSAGE_MODIFY, TRASH, PERMANENT_DELETE, SEND }
+internal enum class McpUiCapability { READ, DRAFT_WRITE, MESSAGE_MODIFY, TRASH, PERMANENT_DELETE, SEND, APPLICATION }
 internal enum class McpUiDecision { ALLOW, ASK, DENY }
 internal enum class McpUiOutcome { APPLIED, STALE, DENIED, UNAVAILABLE }
 internal enum class McpUiOperationKind { READ, CREATE_DRAFT, UPDATE_DRAFT, EDIT_MESSAGES, MOVE, ARCHIVE, TRASH, PERMANENT_DELETE, SEND }

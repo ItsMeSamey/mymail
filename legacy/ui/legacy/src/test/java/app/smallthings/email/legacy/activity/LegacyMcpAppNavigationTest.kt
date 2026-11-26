@@ -1,0 +1,205 @@
+package app.smallthings.email.legacy.activity
+
+import android.app.Activity
+import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
+import app.smallthings.email.compat.legacy.mailstore.MessageStore
+import app.smallthings.email.compat.legacy.mailstore.MessageStoreFactory
+import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.mcp.api.McpAppNavigationException
+import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.ui.settings.SettingsActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [34])
+class LegacyMcpAppNavigationTest {
+    private val accountId = AccountIdFactory.create()
+    private val account = mock<LegacyAccount>()
+    private val accounts = mock<LegacyAccountManager>()
+    private val store = mock<MessageStore>()
+    private val messaging = mock<MessagingController>()
+    private val message = mock<LocalMessage>()
+    private val storeFactory = mock<MessageStoreFactory>()
+    private val application = ApplicationProvider.getApplicationContext<Application>()
+
+    init {
+        whenever(account.id).thenReturn(accountId)
+        whenever(account.isFinishedSetup).thenReturn(true)
+        whenever(account.draftsFolderId).thenReturn(8L)
+        whenever(accounts.findAll()).thenReturn(listOf(account))
+        whenever(storeFactory.create(accountId)).thenReturn(ListenableMessageStore(store, Dispatchers.Unconfined))
+        whenever(store.getFolder<String>(8L, any())).thenReturn("folder-revision")
+        whenever(messaging.loadMessageMetadata(accountId, 8L, "local-uid")).thenReturn(message)
+        whenever(message.databaseId).thenReturn(21L)
+        whenever(message.messagePartId).thenReturn(31L)
+        whenever(
+            store.getMessages<String>(
+                eq("messages.id = ? AND messages.folder_id = ?"),
+                eq(arrayOf("21", "8")),
+                eq("messages.id LIMIT 2"),
+                any(),
+            ),
+        ).thenReturn(listOf("local-uid"))
+    }
+
+    @Test
+    fun `reply all launches the native composer inside the authorization gate`() = runTest {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            var calls = 0
+
+            val status = navigation(activity).prepare("reply_all", accountId.toString(), 8, 21).launch { launch ->
+                assertNull(shadowOf(activity).nextStartedActivity)
+                calls++
+                launch()
+            }
+
+            assertEquals(1, calls)
+            assertEquals("launch_requested", status)
+            val intent = shadowOf(activity).nextStartedActivity
+            assertEquals(MessageCompose::class.java.name, intent.component?.className)
+            assertEquals(MessageCompose.ACTION_REPLY_ALL, intent.action)
+            val reference = MessageReference.parse(intent.getStringExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE))
+            assertEquals(MessageReference(accountId, 8, "local-uid"), reference)
+        }
+    }
+
+    @Test
+    fun `revocation at the launch gate prevents a start`() = runTest {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val failure = runCatching {
+                navigation(activity).prepare("settings", null, null, null).launch {
+                    throw IllegalStateException("connection_revoked")
+                }
+            }.exceptionOrNull()
+
+            assertEquals("connection_revoked", failure?.message)
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `unknown stable message ID and unexpected arguments never reach the gate`() = runTest {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val navigation = navigation(activity)
+            val unexpectedArguments = runCatching {
+                navigation.prepare("settings", accountId.toString(), null, null).launch { error("unexpected gate") }
+            }.exceptionOrNull()
+            val unknownMessage = runCatching {
+                navigation.prepare("draft", accountId.toString(), 8, 22).launch { error("unexpected gate") }
+            }.exceptionOrNull()
+
+            assertEquals("invalid_navigation_target", (unexpectedArguments as? McpAppNavigationException)?.code)
+            assertEquals("message_not_found", (unknownMessage as? McpAppNavigationException)?.code)
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `background request on Android 10 or later requires foreground before commit`() = runTest {
+        val failure = runCatching {
+            navigation(null).prepare("settings", null, null, null).launch { error("unexpected gate") }
+        }.exceptionOrNull()
+
+        assertEquals("foreground_required", (failure as? McpAppNavigationException)?.code)
+        assertNull(shadowOf(application).nextStartedActivity)
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun `background request on Android 9 uses an explicit new task`() = runTest {
+        val status = navigation(null).prepare("settings", null, null, null).launch { it() }
+
+        assertEquals("launch_requested", status)
+        val intent = shadowOf(application).nextStartedActivity
+        assertEquals(SettingsActivity::class.java.name, intent.component?.className)
+        assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+    }
+
+    @Test
+    fun `new draft revision after preparation prevents launch`() = runTest {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val prepared = navigation(activity).prepare("draft", accountId.toString(), 8, 21)
+            whenever(message.messagePartId).thenReturn(32L)
+
+            val failure = runCatching { prepared.launch { error("unexpected gate") } }.exceptionOrNull()
+
+            assertEquals("navigation_target_changed", (failure as? McpAppNavigationException)?.code)
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `removed folder after preparation prevents launch`() = runTest {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val prepared = navigation(activity).prepare("message", accountId.toString(), 8, 21)
+            whenever(store.getFolder<String>(8L, any())).thenReturn(null)
+
+            val failure = runCatching { prepared.launch { error("unexpected gate") } }.exceptionOrNull()
+
+            assertEquals("folder_unavailable", (failure as? McpAppNavigationException)?.code)
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `message deleted after preparation prevents launch`() = runTest {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val prepared = navigation(activity).prepare("message", accountId.toString(), 8, 21)
+            whenever(message.isSet(Flag.DELETED)).thenReturn(true)
+
+            val failure = runCatching { prepared.launch { error("unexpected gate") } }.exceptionOrNull()
+
+            assertEquals("message_not_found", (failure as? McpAppNavigationException)?.code)
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `known Android rejection is a typed dispatch failure`() = runTest {
+        val activity = mock<Activity>()
+        doThrow(ActivityNotFoundException()).whenever(activity).startActivity(any<Intent>())
+
+        val failure = runCatching {
+            navigation(activity).prepare("settings", null, null, null).launch { it() }
+        }.exceptionOrNull()
+
+        assertEquals("navigation_unavailable", (failure as? McpAppNavigationException)?.code)
+    }
+
+    private fun navigation(activity: Activity?) = LegacyMcpAppNavigation(
+        application, { activity }, accounts, MessageStoreManager(storeFactory), messaging,
+        ioDispatcher = Dispatchers.Unconfined,
+        mainDispatcher = Dispatchers.Unconfined,
+    )
+}

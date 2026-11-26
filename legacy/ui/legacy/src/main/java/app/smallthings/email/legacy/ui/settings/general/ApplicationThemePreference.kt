@@ -56,18 +56,20 @@ class ApplicationThemePreference @JvmOverloads constructor(
             container.addView(it, FrameLayout.LayoutParams(-1, -2))
         }
         row.bindOwner(isEnabled, holder.reverbDropdownOwner()) { mode ->
-            val value = when (mode) {
-                NativeThemeMode.SYSTEM -> "follow_system"
-                NativeThemeMode.LIGHT -> "light"
-                NativeThemeMode.DARK -> "dark"
-            }
+            val value = mode.preferenceValue()
             isEnabled && callChangeListener(value) && persistString(value)
         }
     }
 }
 
+internal fun NativeThemeMode.preferenceValue(): String = when (this) {
+    NativeThemeMode.SYSTEM -> "follow_system"
+    NativeThemeMode.LIGHT -> "light"
+    NativeThemeMode.DARK -> "dark"
+}
+
 /** A recycled row observes committed preferences only while its view lifecycle is visible. */
-private class ApplicationThemeView(
+internal class ApplicationThemeView(
     context: Context,
     private val settingsManager: DisplayCoreSettingsPreferenceManager,
 ) : FrameLayout(context), AutoCloseable {

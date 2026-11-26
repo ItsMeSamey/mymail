@@ -815,6 +815,34 @@ class McpPolicyEngineTest {
         expect(PolicyError.OUTCOME_UNKNOWN) { fixture.submit(connection, "still-blocked") }
     }
 
+    @Test
+    fun `fixed access migrates paired connections without dispatching legacy pending work`() {
+        val f = Fixture()
+        val active = f.connect()
+        val revoked = f.connect()
+        f.engine.revokeConnectionLocally(revoked.connectionId, 0)
+        val old = f.submit(active, "old-request")
+        val accounts = (1..65).map { "account-$it" }.toMutableSet().apply { add("account-a") }
+        f.engine = f.newEngine { accounts }
+        f.engine.refreshConnectedAccounts()
+        f.repository.reload()
+        assertEquals(OperationState.CANCELLED, f.engine.operationForLocalUi(old.id).state)
+        Capability.entries.forEach { capability ->
+            val grant = f.engine.authorizePrepare(f.caller, active.token, capability, setOf("account-65"))
+            assertEquals(PermissionMode.ALLOW, f.engine.preparationMode(grant))
+        }
+        expect(PolicyError.DENIED) { f.grant(revoked, Capability.READ) }
+        expect(PolicyError.DENIED) { f.engine.authorizePrepare(f.caller, "f".repeat(64), Capability.SEND, setOf("account-a")) }
+        val queued = f.submit(active, "new-request")
+        accounts.add("account-c")
+        f.engine.refreshConnectedAccounts()
+        assertTrue("account-c" in f.grant(active, Capability.READ).allowedAccountIds)
+        assertEquals(OperationState.READY, f.engine.operationForLocalUi(queued.id).state)
+        val global = f.engine.globalPolicyForLocalUi()
+        f.engine.setEnabledLocally(false, global.revision)
+        assertTrue(f.engine.isEnabled())
+    }
+
     private class Fixture(val limits: PolicyLimits = PolicyLimits()) {
         val caller = CallerIdentity(12345, "test.control", 1, listOf("c".repeat(64)))
         val currentCallers = mutableSetOf(caller)
@@ -827,9 +855,9 @@ class McpPolicyEngineTest {
             engine.setEnabledLocally(true, 0)
         }
 
-        fun newEngine() = McpPolicyEngine(
+        fun newEngine(accountIds: (() -> Set<String>)? = null) = McpPolicyEngine(
             repository, isPrincipalCurrent = { it in currentCallers }, clock = { now },
-            newSecret = { (++nextSecret).toString(16).padStart(64, '0') }, limits = limits,
+            newSecret = { (++nextSecret).toString(16).padStart(64, '0') }, limits = limits, connectedAccountIds = accountIds,
         )
 
         fun policy(

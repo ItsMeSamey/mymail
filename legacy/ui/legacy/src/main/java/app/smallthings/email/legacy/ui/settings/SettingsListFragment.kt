@@ -4,14 +4,21 @@ import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.feature.mcp.api.R as McpR
 import android.content.Intent
 import android.os.Bundle
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.DrawableRes
 import androidx.annotation.IdRes
 import androidx.annotation.StringRes
+import androidx.core.view.MenuProvider
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -24,6 +31,8 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
+import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore
+import app.smallthings.email.legacy.ui.settings.general.preferenceValue
 import app.smallthings.email.legacy.view.DraggableFrameLayout
 import com.mikepenz.fastadapter.FastAdapter
 import com.mikepenz.fastadapter.GenericItem
@@ -32,11 +41,16 @@ import com.mikepenz.fastadapter.drag.ItemTouchCallback
 import com.mikepenz.fastadapter.drag.SimpleDragCallback
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import smallthingz.ui.components.NativeThemeMode
 import app.smallthings.email.compat.feature.settings.importing.R as SettingsImportR
 
 class SettingsListFragment : Fragment(), ItemTouchCallback {
     private val viewModel: SettingsViewModel by viewModel()
     private val mcpSettingsNavigation: McpSettingsNavigation by inject()
+
+    private val displayCoreSettings: DisplayCoreSettingsPreferenceManager by inject()
+    private val generalSettingsDataStore: GeneralSettingsDataStore by inject()
+    private var dropdowns: ReverbDropdownOwner? = null
 
     private lateinit var itemAdapter: ItemAdapter<GenericItem>
 
@@ -48,8 +62,38 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         val ui = requireContext().reverbUiEnvironment()
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
 
+        val owner = viewLifecycleOwner
+        dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        requireActivity().addMenuProvider(settingsSearchMenu, owner, Lifecycle.State.RESUMED)
+
         initializeSettingsList(recyclerView = view.findViewById(R.id.settings_list))
         observeAccounts()
+    }
+
+    private val settingsSearchMenu = object : MenuProvider {
+        override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+            menu.add(Menu.NONE, R.id.search, Menu.NONE, R.string.search_action)
+                .setIcon(R.drawable.ic_search)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        }
+
+        override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
+            if (menuItem.itemId != R.id.search) return false
+            startActivity(GeneralSettingsActivity.getSearchIntent(requireContext()))
+            return true
+        }
+    }
+
+    override fun onStop() {
+        dropdowns?.dismiss()
+        super.onStop()
+    }
+
+    override fun onDestroyView() {
+        view?.findViewById<RecyclerView>(R.id.settings_list)?.adapter = null
+        dropdowns?.close()
+        dropdowns = null
+        super.onDestroyView()
     }
 
     private fun initializeSettingsList(recyclerView: RecyclerView) {
@@ -95,12 +139,15 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
 
     private fun populateSettingsList(accounts: List<SettingsAccount>) {
         val listItems = buildSettingsList {
+            addTheme(displayCoreSettings, checkNotNull(dropdowns)) { mode ->
+                generalSettingsDataStore.putString("theme", mode.preferenceValue())
+                true
+            }
             addSettingsScreen("display_preferences", R.string.display_preferences, Icons.Outlined.Monitor)
             addSettingsScreen("interaction_preferences", R.string.interaction_preferences, Icons.Outlined.TouchApp)
             if (BuildConfig.DEBUG) {
                 addSettingsScreen("debug_preferences", R.string.debug_preferences, Icons.Outlined.BugReport)
             }
-
 
             addCallback(
                 text = getString(McpR.string.mcp_agent_access),
@@ -185,6 +232,15 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
     internal class SettingsListBuilder {
         private val settingsList = mutableListOf<GenericItem>()
         private var itemId = 0L
+
+        fun addTheme(
+            settings: DisplayCoreSettingsPreferenceManager,
+            dropdowns: ReverbDropdownOwner,
+            onSelection: (NativeThemeMode) -> Boolean,
+        ) {
+            // Keep the other home rows' stable identities across the new selector.
+            settingsList.add(SettingsThemeItem(settings, dropdowns, onSelection))
+        }
 
         fun addAction(text: String, @IdRes navigationAction: Int, @DrawableRes icon: Int) {
             itemId++

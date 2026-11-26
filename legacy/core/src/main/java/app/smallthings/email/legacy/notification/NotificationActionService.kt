@@ -6,12 +6,14 @@ import android.os.IBinder
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.controller.MessageReferenceHelper
 import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import kotlin.getValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.feature.account.AccountId
@@ -24,6 +26,7 @@ private const val TAG = "NotificationActionService"
 class NotificationActionService : Service() {
     private val accountManager: LegacyAccountManager by inject()
     private val messagingController: MessagingController by inject()
+    private val localStoreProvider: LocalStoreProvider by inject()
     private val coroutineScope: CoroutineScope by inject(named("AppCoroutineScope"))
     private val interactionPreferences: InteractionSettingsPreferenceManager by inject()
     private val logger: Logger by inject()
@@ -63,7 +66,7 @@ class NotificationActionService : Service() {
             ACTION_MARK_AS_READ -> markMessagesAsRead(intent, accountId)
             ACTION_DELETE -> deleteMessages(intent)
             ACTION_ARCHIVE -> archiveMessages(intent)
-            ACTION_SPAM -> markMessageAsSpam(intent, accountId)
+            ACTION_SPAM -> if (!markMessageAsSpam(intent, accountId)) return
             ACTION_STAR -> markMessagesAsStarred(intent, accountId)
             ACTION_DISMISS -> logger.info(TAG) { "Notification dismissed for account: $accountId" }
         }
@@ -106,34 +109,37 @@ class NotificationActionService : Service() {
         messagingController.archiveMessages(messageReferences)
     }
 
-    private fun markMessageAsSpam(intent: Intent, accountId: AccountId) {
+    private fun markMessageAsSpam(intent: Intent, accountId: AccountId): Boolean {
         logger.info(TAG) { "NotificationActionService moving messages to spam for account: $accountId" }
 
         val messageReferenceString = intent.getStringExtra(EXTRA_MESSAGE_REFERENCE)
         val messageReference = MessageReference.parse(messageReferenceString)
 
-        if (messageReference == null) {
+        if (messageReference == null || messageReference.accountId != accountId) {
             logger.warn(TAG) { "Invalid notification message reference" }
-            return
+            return false
         }
 
-        val account = accountManager.findById(accountId)
-        val spamFolderId = account?.spamFolderId
-
-        when {
-            account == null -> {
-                logger.warn(TAG) { "Could not find account for notification action: $accountId" }
-            }
-
-            spamFolderId == null -> {
-                logger.warn(TAG) { "No spam folder configured for account: $accountId" }
-            }
-
-            !interactionSettings.isConfirmSpam && messagingController.isMoveCapable(accountId) -> {
-                val sourceFolderId = messageReference.folderId
-                messagingController.moveMessage(accountId, sourceFolderId, messageReference, spamFolderId)
-            }
+        val spamFolderId = accountManager.findById(accountId)?.spamFolderId
+        if (spamFolderId == null) {
+            logger.warn(TAG) { "No spam folder configured for notification action" }
+            return false
         }
+
+        if (interactionSettings.isConfirmSpam || !messagingController.isMoveCapable(accountId)) return false
+
+        val spamFolderExists = try {
+            localStoreProvider.getInstance(accountId).getFolder(spamFolderId).exists()
+        } catch (_: MessagingException) {
+            false
+        }
+        if (!spamFolderExists) {
+            logger.warn(TAG) { "Spam folder unavailable for notification action" }
+            return false
+        }
+
+        messagingController.moveMessage(accountId, messageReference.folderId, messageReference, spamFolderId)
+        return true
     }
 
     private fun markMessagesAsStarred(intent: Intent, accountId: AccountId) {

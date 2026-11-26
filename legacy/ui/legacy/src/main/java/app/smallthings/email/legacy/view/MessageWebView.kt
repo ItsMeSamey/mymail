@@ -7,6 +7,7 @@ import android.content.res.Resources
 import android.util.AttributeSet
 import android.webkit.WebView
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.legacy.core.BuildConfig
@@ -123,11 +124,19 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         val documentUrl = "about:blank?email-reader=" + (++readerSerial)
         setBackgroundColor(Color.TRANSPARENT)
         val colors = context.nativeColorScheme()
+        val darkTheme = context.nativeThemeIsDark()
+        // Generated messages already use the window palette. Let WebView adapt sender HTML
+        // on providers that support it, including its normal handling of author dark styles.
+        if (darkTheme && !MessageHtmlThemeSlot.isGeneratedReaderDocument(html)) {
+            showInDarkMode()
+        } else {
+            showInLightMode()
+        }
         val allowRemoteImages = readerRemoteImagesAllowed
         val readerHtml = MessageHtmlThemeSlot.projectReader(
             html, NativeMessageHtmlTheme.readerCanvas(colors), allowRemoteImages,
         ) {
-            NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, reader = true)
+            NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, darkTheme)
         }
         val recognizedDocument = readerHtml != null
         // Keep the old document fail-closed until this navigation owns the renderer.

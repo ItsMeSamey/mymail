@@ -74,16 +74,10 @@ internal class McpUiViewModel(
     fun openConnectionRequest(value: McpUiConnectionRequest) {
         closeReview()
         closeRecovery()
-        val defaults = McpUiCapability.entries.associateWith {
-            when (it) {
-                McpUiCapability.READ, McpUiCapability.DRAFT_WRITE, McpUiCapability.MESSAGE_MODIFY -> McpUiDecision.ALLOW
-                McpUiCapability.TRASH, McpUiCapability.SEND -> McpUiDecision.ASK
-                McpUiCapability.PERMANENT_DELETE -> McpUiDecision.DENY
-            }
-        }
         mutable.update {
             it.copy(form = McpUiForm(value.id, value.revision, true, value.broker, value.suggestedName,
-                McpUiPolicy(emptySet(), defaults)), notice = null)
+                McpUiPolicy(snapshots.value.accounts.map { account -> account.id }.toSet(),
+                    McpUiCapability.entries.associateWith { McpUiDecision.ALLOW })), notice = null)
         }
     }
 
@@ -123,7 +117,6 @@ internal class McpUiViewModel(
         val form = mutable.value.form?.takeIf { it.id == id && it.revision == revision && it.request == request } ?: return
         if (form.revoked) return
         if (form.name.isBlank()) { mutable.update { it.copy(notice = R.string.mcp_enter_name) }; return }
-        if (form.policy.accountIds.isEmpty()) { mutable.update { it.copy(notice = R.string.mcp_select_account) }; return }
         perform(form.id, closeForm = true) {
             if (form.request) controller.approveConnection(form.id, form.revision, form.name.trim(), form.policy)
             else controller.saveConnection(form.id, form.revision, form.name.trim(), form.policy)

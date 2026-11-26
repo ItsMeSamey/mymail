@@ -504,7 +504,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         } else {
             fun append(node: DisplayTreeFolder, depth: Int, prefix: String?) {
                 val folder = node.displayFolder ?: return
-                val expanded = expandedFolders.getOrPut(folder.folderId) { depth == 0 && expandByDefault }
+                val expanded = expandedFolders[folder.folderId] ?: expandByDefault
                 val name = when (folder) {
                     is MailDisplayFolder -> folderNames.displayName(folder.folder)
                         .removePrefix((prefix ?: "") + folder.pathDelimiter)

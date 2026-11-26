@@ -111,10 +111,13 @@ object MessageActions {
      */
     @JvmStatic
     fun actionEditDraft(context: Context, messageReference: MessageReference) {
-        val intent = Intent(context, MessageCompose::class.java).apply {
+        context.startActivity(getActionEditDraftIntent(context, messageReference))
+    }
+
+    internal fun getActionEditDraftIntent(context: Context, messageReference: MessageReference): Intent {
+        return Intent(context, MessageCompose::class.java).apply {
             putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, messageReference.toIdentityString())
             action = MessageCompose.ACTION_EDIT_DRAFT
         }
-        context.startActivity(intent)
     }
 }

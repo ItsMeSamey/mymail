@@ -8,6 +8,7 @@ internal fun McpUiCapability.labelResource(): Int = when (this) {
     McpUiCapability.MESSAGE_MODIFY -> R.string.mcp_edit
     McpUiCapability.TRASH -> R.string.mcp_trash
     McpUiCapability.PERMANENT_DELETE -> R.string.mcp_delete
+    McpUiCapability.APPLICATION -> R.string.mcp_edit
     McpUiCapability.SEND -> R.string.mcp_send
 }
 

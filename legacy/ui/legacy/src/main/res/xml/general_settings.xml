@@ -8,6 +8,11 @@
     app:settingsSearchIgnore="true"
     >
 
+    <app.smallthings.email.legacy.ui.settings.general.ApplicationThemePreference
+        android:key="theme"
+        android:title="@string/settings_theme_label"
+        />
+
     <PreferenceScreen
         android:layout="@layout/preference_reverb"
         android:icon="@drawable/ic_monitor"

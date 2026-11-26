@@ -46,7 +46,7 @@ internal class DefaultMcpUiController(
 
     override suspend fun revokeBroker(id: String, expectedRevision: Long) = mutate { engine ->
         // Durable denial comes first. A crash during cleanup cannot restore old token authority.
-        val grant = services.brokers.revoke(id, expectedRevision)
+        val grant = engine.withBrokerRevocation { services.brokers.revoke(id, expectedRevision) }
         revokeCaller(engine, grant.caller)
     }
 

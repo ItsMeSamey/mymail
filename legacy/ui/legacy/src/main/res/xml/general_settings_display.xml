@@ -23,11 +23,6 @@
             android:title="@string/settings_language_label"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ApplicationThemePreference
-            android:key="theme"
-            android:title="@string/settings_theme_label"
-            />
-
         <PreferenceScreen
             android:layout="@layout/preference_reverb"
             android:key="font_size"
@@ -59,11 +54,6 @@
             android:title="@string/show_unified_inbox_title"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="show_starred_count"
-            android:title="@string/show_starred_count_title"
-            />
-
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
     <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
@@ -87,12 +77,6 @@
             android:key="message_list_date_time_format"
             app:useSimpleSummaryProvider="true"
             android:title="@string/general_settings_message_list_date_time_format_title"
-            />
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="messagelist_stars"
-            android:summary="@string/global_settings_flag_summary"
-            android:title="@string/global_settings_flag_label"
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
@@ -155,12 +139,6 @@
         android:title="@string/messageview_preferences"
         >
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="messageview_fixedwidth_font"
-            android:summary="@string/global_settings_messageview_fixedwidth_summary"
-            android:title="@string/global_settings_messageview_fixedwidth_label"
-            />
-
         <app.smallthings.email.legacy.ui.settings.general.ReverbMultiSelectPreference
             android:dialogTitle="@string/global_settings_messageview_visible_refile_actions_title"
             android:entries="@array/messageview_visible_refile_actions_entries"
@@ -176,13 +154,6 @@
             android:title="@string/global_settings_messageview_autofit_width_label"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
-            android:dialogTitle="@string/global_settings_messageview_body_content_type_title"
-            android:entries="@array/messageview_body_content_type_entries"
-            android:entryValues="@array/messageview_body_content_type_values"
-            android:key="messageview_body_content_type"
-            app:useSimpleSummaryProvider="true"
-            android:title="@string/global_settings_messageview_body_content_type_title" />
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
 </PreferenceScreen>

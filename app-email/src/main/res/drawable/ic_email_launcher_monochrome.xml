@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Folded letter: geometry source is images/email/launcher-mark.svg. -->
+<!-- Geometry source: images/email/launcher-mark.svg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="64" android:viewportHeight="64">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M10,29Q10,27 11.6,28.1L28.5,40.8Q32,43.5 35.6,40.8L52.4,28.6Q54,27.4 54,29.7V47.5Q54,51.5 50,51.5H14Q10,51.5 10,47.5Z" />
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M56.5,14.5L46,31.1L33.5,39.3Q31,40.8 28.8,38.8L25.5,36.4Q31.5,38.4 35.4,34.8Z" />
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M12,21.5L54.5,10.8C56.8,10.2 58,12.6 56.5,14.5L35.4,34.8Q32,38.1 29,35.6L10.5,23.4Q9.1,22.3 12,21.5Z" />
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M20,12H48C52.4,12 56,15.6 56,20V39C56,42 54.5,44.3 52,45.5V23C52,19.7 49.3,17 46,17H20C17.8,17 15.7,17.6 14,18.8C14.5,15 17,12 20,12Z
+            M15,21H43Q47,21 48.5,24.5L32.4,36.6Q29,39.2 25.6,36.6L9.5,24.5Q11,21 15,21Z
+            M9,29.5L23.1,40.1Q29,44.5 34.9,40.1L49,29.5V46Q49,51 44,51H14Q9,51 9,46Z" />
 </vector>

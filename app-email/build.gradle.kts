@@ -340,6 +340,12 @@ val optimizeVisual = providers.gradleProperty("optimizeVisual")
     .map(String::toBooleanStrict)
     .orElse(false)
     .get()
+// A distinct, explicitly named QA install preserves test apps signed by other owners.
+val visualQaSuffix = providers.gradleProperty("visualQaSuffix").orElse("").get()
+require(visualQaSuffix.isEmpty() || visualQaSuffix.matches(Regex("[a-z][a-z0-9]{0,23}"))) {
+    "visualQaSuffix must be an alphanumeric QA label starting with a lowercase letter"
+}
+val visualPackageSuffix = ".visual" + visualQaSuffix.takeIf(String::isNotEmpty)?.let { ".$it" }.orEmpty()
 require(!optimizeVisual || !(testCoverageEnabled || unsignedDebug || optimizeDebug)) {
     "optimizeVisual requires isolated signing and cannot be combined with coverage or debug optimization"
 }
@@ -349,7 +355,7 @@ android {
     testBuildType = "visual"
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        testApplicationId = "app.smallthings.email.visual.tests"
+        testApplicationId = "app.smallthings.email$visualPackageSuffix.tests"
     }
     buildTypes.create("visual") {
         initWith(buildTypes.getByName("debug"))
@@ -363,9 +369,9 @@ android {
             )
             testProguardFiles("proguard-visual-tests.pro")
         }
-        applicationIdSuffix = ".visual"
+        applicationIdSuffix = visualPackageSuffix
         matchingFallbacks += listOf("debug")
-        manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email.visual.disabled"
+        manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email$visualPackageSuffix.disabled"
     }
 }
 androidComponents {

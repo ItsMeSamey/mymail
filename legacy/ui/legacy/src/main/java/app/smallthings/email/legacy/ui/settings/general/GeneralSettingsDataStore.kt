@@ -6,7 +6,6 @@ import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.core.preference.AppTheme
-import app.smallthings.email.core.preference.BodyContentType
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.SplitViewMode
@@ -32,8 +31,6 @@ class GeneralSettingsDataStore(
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
             "show_unified_inbox" -> inboxSettings.isShowUnifiedInbox
-            "show_starred_count" -> inboxSettings.isShowStarredCount
-            "messagelist_stars" -> inboxSettings.isShowMessageListStars
             "messagelist_show_correspondent_names" -> messageListSettings.isShowCorrespondentNames
             "messagelist_sender_above_subject" -> inboxSettings.isMessageListSenderAboveSubject
             "messagelist_show_contact_name" -> messageListSettings.isShowContactName
@@ -41,7 +38,6 @@ class GeneralSettingsDataStore(
             "messagelist_colorize_missing_contact_pictures" -> messageListSettings.isColorizeMissingContactPictures
             "messagelist_background_as_unread_indicator" -> messageListSettings.isUseBackgroundAsUnreadIndicator
             "threaded_view" -> inboxSettings.isThreadedViewEnabled
-            "messageview_fixedwidth_font" -> visualSettings.isUseMessageViewFixedWidthFont
             "messageview_autofit_width" -> visualSettings.isAutoFitWidth
             "drawerExpandAllFolder" -> visualSettings.drawerExpandAllFolder
             "privacy_incognito_keyboard" -> privacySettings.isIncognitoKeyboardEnabled
@@ -55,8 +51,6 @@ class GeneralSettingsDataStore(
         when (key) {
             "drawerExpandAllFolder" -> setDrawerExpandAllFolder(drawerExpandAllFolder = value)
             "show_unified_inbox" -> setIsShowUnifiedInbox(value)
-            "show_starred_count" -> setIsShowStarredCount(isShowStarredCount = value)
-            "messagelist_stars" -> setIsShowMessageListStars(isShowMessageListStars = value)
             "messagelist_show_correspondent_names" -> setIsShowCorrespondentNames(isShowCorrespondentNames = value)
             "messagelist_sender_above_subject" -> setIsMessageListSenderAboveSubject(
                 isMessageListSenderAboveSubject = value,
@@ -73,7 +67,6 @@ class GeneralSettingsDataStore(
             )
 
             "threaded_view" -> setIsThreadedViewEnabled(isThreadedViewEnabled = value)
-            "messageview_fixedwidth_font" -> setIsUseMessageViewFixedWidthFont(isUseMessageViewFixedWidthFont = value)
             "messageview_autofit_width" -> setIsAutoFitWidth(isAutoFitWidth = value)
 
             "privacy_incognito_keyboard" -> setIsIncognitoKeyboardEnabled(isIncognitoKeyboardEnabled = value)
@@ -113,7 +106,6 @@ class GeneralSettingsDataStore(
             "messagelist_preview_lines" -> messageListSettings.previewLines.toString()
             "message_list_date_time_format" -> messageListSettings.dateTimeFormat.toString()
             "splitview_mode" -> coreSettings.splitViewMode.name
-            "messageview_body_content_type" -> visualSettings.bodyContentType.name
             "message_list_subject_font" -> LegacyMail.fontSizes.messageListSubject.toString()
             "message_list_sender_font" -> LegacyMail.fontSizes.messageListSender.toString()
             "message_list_date_font" -> LegacyMail.fontSizes.messageListDate.toString()
@@ -149,7 +141,6 @@ class GeneralSettingsDataStore(
             "message_list_date_time_format" -> updateMessageListDateTimeFormat(value)
             "splitview_mode" -> setSplitViewModel(SplitViewMode.valueOf(value.uppercase()))
 
-            "messageview_body_content_type" -> setBodyContentType(value)
             "message_list_subject_font" -> LegacyMail.fontSizes.messageListSubject = value.toInt()
             "message_list_sender_font" -> LegacyMail.fontSizes.messageListSender = value.toInt()
             "message_list_date_font" -> LegacyMail.fontSizes.messageListDate = value.toInt()
@@ -284,19 +275,6 @@ class GeneralSettingsDataStore(
         }
     }
 
-    private fun setIsShowStarredCount(isShowStarredCount: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    inboxSettings = settings.display.inboxSettings.copy(
-                        isShowStarredCount = isShowStarredCount,
-                    ),
-                ),
-            )
-        }
-    }
-
     private fun setIsShowUnifiedInbox(isShowUnifiedInbox: Boolean) {
         skipSaveSettings = true
         generalSettingsManager.update { settings ->
@@ -304,19 +282,6 @@ class GeneralSettingsDataStore(
                 display = settings.display.copy(
                     inboxSettings = settings.display.inboxSettings.copy(
                         isShowUnifiedInbox = isShowUnifiedInbox,
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setIsShowMessageListStars(isShowMessageListStars: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    inboxSettings = settings.display.inboxSettings.copy(
-                        isShowMessageListStars = isShowMessageListStars,
                     ),
                 ),
             )
@@ -442,19 +407,6 @@ class GeneralSettingsDataStore(
         }
     }
 
-    private fun setIsUseMessageViewFixedWidthFont(isUseMessageViewFixedWidthFont: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    visualSettings = settings.display.visualSettings.copy(
-                        isUseMessageViewFixedWidthFont = isUseMessageViewFixedWidthFont,
-                    ),
-                ),
-            )
-        }
-    }
-
     private fun setIsAutoFitWidth(isAutoFitWidth: Boolean) {
         skipSaveSettings = true
         generalSettingsManager.update { settings ->
@@ -557,19 +509,6 @@ class GeneralSettingsDataStore(
         "spam" -> SwipeAction.Spam
         "move" -> SwipeAction.Move
         else -> throw AssertionError()
-    }
-
-    private fun setBodyContentType(value: String) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    visualSettings = settings.display.visualSettings.copy(
-                        bodyContentType = BodyContentType.valueOf(value),
-                    ),
-                ),
-            )
-        }
     }
 
     private fun updateSwipeAction(value: String, update: SwipeActions.(SwipeAction) -> SwipeActions) {

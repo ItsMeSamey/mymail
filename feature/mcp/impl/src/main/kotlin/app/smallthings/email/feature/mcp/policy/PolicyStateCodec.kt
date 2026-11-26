@@ -126,7 +126,7 @@ object PolicyStateCodec {
 
     private fun readPolicy(value: Map<String, Any?>): ConnectionPolicy {
         value.keysExactly("accounts", "permissions")
-        val accountIds = value.accounts(64)
+        val accountIds = value.accounts(Int.MAX_VALUE)
         val modes = value.getValue("permissions").obj()
         require(modes.keys.all { key -> Capability.entries.any { it.name == key } })
         val permissions = Capability.entries.associateWith { capability ->
@@ -183,7 +183,7 @@ object PolicyStateCodec {
         require(result.connectionRevision >= 0 && result.globalRevision >= 0)
         require(result.createdAt >= 0 && result.expiresAt >= result.createdAt)
         require(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}").matches(result.clientOperationId))
-        require(result.capability == Capability.READ || result.requestedAccountIds.size == 1)
+        require(result.capability in setOf(Capability.READ, Capability.APPLICATION) || result.requestedAccountIds.size == 1)
         result.canonicalCommand?.let {
             require(it.toByteArray(Charsets.UTF_8).size <= limits.maxCommandBytes)
             require(hash(it) == result.commandHash)

@@ -159,7 +159,7 @@ internal object MailLocalPreview {
                 add("Up to " + command.limit + " characters")
                 add("Attachment details")
             }
-            is MailCommand.Mutate -> invalid()
+            is MailCommand.Application, is MailCommand.Mutate -> invalid()
         }
     }
 

@@ -1,0 +1,110 @@
+package app.smallthings.email.legacy.ui.settings
+
+import android.content.res.Resources
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.core.preference.AppTheme
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
+import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
+import app.smallthings.email.legacy.FakeLegacyAccount
+import app.smallthings.email.legacy.core.R
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsDataStoreFactory
+import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore
+import java.util.concurrent.ExecutorService
+import kotlinx.coroutines.flow.MutableStateFlow
+import net.thunderbird.components.core.logging.testing.TestLogger
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.whenever
+
+class LegacyMcpAppSettingsTest {
+    private val account = FakeLegacyAccount.create(name = "Synthetic")
+    private val id = account.id.toString()
+    private val accounts = FakeLegacyAccountManager(listOf(account))
+    private val executor = mock<ExecutorService>()
+    private val resources = mock<Resources>()
+    private val display = DelayedDisplaySettings()
+    private val settings = LegacyMcpAppSettings(
+        general = { GeneralSettingsDataStore(mock(), mock(), display) },
+        accounts = accounts,
+        factory = AccountSettingsDataStoreFactory(
+            accountManager = accounts,
+            jobManager = lazy { error("Unexpected scheduler request") },
+            executorService = executor,
+            notificationChannelManager = mock(),
+            notificationController = mock(),
+            messagingController = mock(),
+            logger = TestLogger(),
+        ),
+        resources = resources,
+    )
+
+    @Test
+    fun `theme readback reflects admission while a delayed disk write later fails`() {
+        whenever(resources.getStringArray(R.array.theme_values)).thenReturn(arrayOf("dark", "light", "follow_system"))
+        val admitted = settings.write(null, "theme", "dark") { it() }
+        assertEquals("dark", admitted)
+        assertEquals(AppTheme.LIGHT, display.disk.appTheme)
+
+        assertFalse(display.flush(storageAvailable = false))
+        assertEquals(AppTheme.LIGHT, display.disk.appTheme)
+        assertEquals("dark", settings.read(null, "theme"))
+
+        assertTrue(display.flush(storageAvailable = true))
+        assertEquals(AppTheme.DARK, display.disk.appTheme)
+    }
+
+    private class DelayedDisplaySettings : DisplayCoreSettingsPreferenceManager {
+        var disk = DisplayCoreSettings(appTheme = AppTheme.LIGHT)
+            private set
+        private val visible = MutableStateFlow(disk)
+
+        override fun getConfig() = visible.value
+        override fun getConfigFlow() = visible
+        override fun save(config: DisplayCoreSettings) { visible.value = config }
+        override fun reloadImported(keys: Set<DisplayCoreSettingKey>) = Unit
+
+        fun flush(storageAvailable: Boolean): Boolean {
+            if (storageAvailable) disk = visible.value
+            return storageAvailable
+        }
+    }
+
+    @Test
+    fun `authorized write saves before returning and preserves a concurrent independent edit`() {
+        val result = settings.write(id, "account_description", "New name") { apply ->
+            accounts.updateSync(account.id) { it.copy(isAlwaysShowCcBcc = true) }
+            apply().also { assertEquals("New name", accounts.findById(account.id)?.profile?.name) }
+        }
+        assertEquals("New name", result)
+        assertEquals("true", settings.read(id, "always_show_cc_bcc"))
+        verifyNoInteractions(executor)
+    }
+
+    @Test
+    fun `denied operation cannot queue or mutate settings`() {
+        assertEquals("revoked", settings.write(id, "account_description", "Changed") { "revoked" })
+        assertEquals("Synthetic", settings.read(id, "account_description"))
+        verifyNoInteractions(executor)
+    }
+
+    @Test
+    fun `input validation rejects unknown keys and invalid values before commit`() {
+        whenever(resources.getStringArray(R.array.check_frequency_values)).thenReturn(arrayOf("-1", "15", "30"))
+        for ((key, value) in listOf("password" to "secret", "account_check_frequency" to "-5", "account_notify" to "1")) {
+            val error = runCatching { settings.write(id, key, value) { error("Unexpected commit") } }.exceptionOrNull()
+            assertTrue(error is IllegalArgumentException)
+        }
+        assertFalse(settings.keys(id).contains("password"))
+        assertFalse(settings.keys(null).contains("debug_logging"))
+    }
+
+    @Test
+    fun `fixed mark on open returns effective value`() {
+        assertEquals("true", settings.write(id, "mark_message_as_read_on_view", "false") { it() })
+    }
+}

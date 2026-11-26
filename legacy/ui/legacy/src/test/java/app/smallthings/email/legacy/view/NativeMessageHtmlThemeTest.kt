@@ -20,17 +20,32 @@ class NativeMessageHtmlThemeTest {
     fun generatedPlainTextGetsReaderGuttersWithoutChangingAuthoredOrPreviewContent() {
         val colors = NativeColorScheme.fallback(false)
         val canvas = NativeMessageHtmlTheme.readerCanvas(colors)
-        val generated = NativeMessageHtmlTheme.css(colors, "--quote", reader = true)
-        val pre = """<pre class="plain-text">A &amp; B</pre>"""
+        val generated = NativeMessageHtmlTheme.css(colors, "--quote", readerDarkTheme = false)
+        val pre = """<pre class="plain-text"><div dir="auto">A &amp; B</div></pre>"""
         fun reader(prefix: String, content: String) = MessageHtmlThemeSlot.projectReader(
             "<html><head>$prefix</head><body>$content</body></html>", canvas,
         ) { generated }
-        val gutter = ":where(pre) { padding-inline: 16px; }"
-        assertTrue(reader(MessageHtmlThemeSlot.HEAD_PREFIX_HTML, pre).contains(gutter))
+        val gutter = "padding: 0 16px;"
+        val plain = reader(MessageHtmlThemeSlot.HEAD_PREFIX_HTML, pre)
+        assertTrue(plain.contains(gutter))
+        assertTrue(plain.contains("font-family: sans-serif;"))
+        assertTrue(plain.contains("pre { font-family: inherit; }"))
+        assertTrue(plain.endsWith("<body>$pre</body></html>"))
         val authored = reader("", pre)
         assertFalse(authored.contains(gutter))
         assertTrue(authored.endsWith("<body>$pre</body></html>"))
         assertFalse(NativeMessageHtmlTheme.css(colors, "--quote").contains(gutter))
+    }
+
+    @Test
+    fun generatedColorSchemeMatchesTheWindowWhileAuthoredHtmlKeepsItsOwn() {
+        for (dark in listOf(false, true)) {
+            val colors = NativeColorScheme.fallback(dark)
+            val generated = NativeMessageHtmlTheme.css(colors, "--quote", readerDarkTheme = dark)
+            assertTrue(generated.contains("color-scheme: ${if (dark) "dark" else "light"};"))
+            assertTrue(generated.contains("background-color: transparent;"))
+            assertFalse(NativeMessageHtmlTheme.readerCanvas(colors).contains("color-scheme"))
+        }
     }
 
     @Test

@@ -8,7 +8,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
-import kotlinx.collections.immutable.persistentListOf
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.feature.notification.api.NotificationSeverity
 import app.smallthings.email.feature.notification.api.R
@@ -17,26 +16,24 @@ import app.smallthings.email.feature.notification.api.ui.host.visual.BannerGloba
 import app.smallthings.email.feature.notification.api.ui.host.visual.BannerInlineVisual
 import app.smallthings.email.feature.notification.resources.api.Res
 import app.smallthings.email.feature.notification.resources.api.banner_inline_notification_check_error_notifications
+import app.smallthings.email.feature.notification.resources.api.banner_inline_notification_learn_more
 import app.smallthings.email.feature.notification.resources.api.banner_inline_notification_some_messages_need_attention
 import app.smallthings.email.feature.notification.resources.api.notificationString
-import app.smallthings.email.feature.notification.resources.api.banner_inline_notification_learn_more
-import smallthingz.ui.components.NativeMaterialButtonStyle
-import smallthingz.ui.components.NativeMaterialButtonView
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlinx.collections.immutable.persistentListOf
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeFeedbackTone
+import smallthingz.ui.components.NativeMaterialButtonStyle
+import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeUiAppearance
-import smallthingz.ui.text.Paragraph
-import smallthingz.ui.text.ParagraphIntrinsics
 import smallthingz.ui.text.TextStyle
 import smallthingz.ui.text.font.FontWeight
 import smallthingz.ui.text.font.createFontFamilyResolver
 import smallthingz.ui.text.style.TextOverflow
 import smallthingz.ui.text.view.ParagraphView
-import smallthingz.ui.unit.Constraints
 import smallthingz.ui.unit.Density
 import smallthingz.ui.unit.sp
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 /** Native equivalents of the released banner spacing, typography, shapes and severity colors. */
 internal class NativeNotificationCards(private val context: Context) {
@@ -64,7 +61,7 @@ internal class NativeNotificationCards(private val context: Context) {
             setTextLayout(maxLines = lines, overflow = TextOverflow.Ellipsis)
         }
 
-    fun button(action: NotificationAction, color: Int, onAction: (NotificationAction) -> Unit): View {
+    fun button(action: NotificationAction, color: Int, onAction: (NotificationAction) -> Unit): NativeButtonTouchTarget {
         val button = NativeMaterialButtonView(context, filled = false,
             textStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
             density = density, resolver = resolver,
@@ -103,31 +100,25 @@ internal class NativeNotificationCards(private val context: Context) {
     }
 
     fun inline(visual: BannerInlineVisual, clipped: Boolean, onAction: (NotificationAction) -> Unit): View {
-        val (background, foreground) = palette(NotificationSeverity.Critical)
-        val displayedTitle = if (clipped) visual.title.take(100) else visual.title
-        val displayedSupportingText = if (clipped) visual.supportingText.take(200) else visual.supportingText
-        val supportingText = label(displayedSupportingText, foreground, false, if (clipped) 2 else Int.MAX_VALUE)
-        val learnMore = button(
-            NotificationAction.CustomAction(context.notificationString(Res.string.banner_inline_notification_learn_more)),
-            foreground,
-        ) { onAction(NotificationAction.OpenNotificationCentre) }.apply { visibility = View.GONE }
-        if (clipped) supportingText.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            if (view.width > 0) {
-                val paragraph = Paragraph(
-                    paragraphIntrinsics = ParagraphIntrinsics(
-                        text = displayedSupportingText.toString(),
-                        style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp,
-                            fontWeight = FontWeight.Normal, letterSpacing = 0.25.sp),
-                        density = density,
-                        fontFamilyResolver = resolver,
-                    ),
-                    constraints = Constraints(maxWidth = view.width),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val nextVisibility = if (paragraph.didExceedMaxLines) View.VISIBLE else View.GONE
-                if (learnMore.visibility != nextVisibility) learnMore.visibility = nextVisibility
-            }
+        val (background, foreground) = palette(visual.severity)
+        val displayedTitle = if (clipped) visual.title.take(BannerInlineVisual.MAX_TITLE_LENGTH) else visual.title
+        val displayedSupportingText = if (clipped) {
+            visual.supportingText.take(BannerInlineVisual.MAX_SUPPORTING_TEXT_LENGTH)
+        } else {
+            visual.supportingText
+        }
+        val maxLines = if (clipped) 2 else Int.MAX_VALUE
+        val title = label(displayedTitle, foreground, true, maxLines)
+        val supportingText = label(displayedSupportingText, foreground, false, maxLines)
+        val hitTextLimit = displayedTitle.length < visual.title.length ||
+            displayedSupportingText.length < visual.supportingText.length
+        val learnMore = if (clipped) {
+            button(
+                NotificationAction.CustomAction(context.notificationString(Res.string.banner_inline_notification_learn_more)),
+                foreground,
+            ) { onAction(NotificationAction.OpenNotificationCentre) }.apply { visibility = View.GONE }
+        } else {
+            null
         }
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -137,24 +128,37 @@ internal class NativeNotificationCards(private val context: Context) {
                 cornerRadius = 12f * density.density
                 setStroke(ceil(density.density).toInt(), foreground)
             }
-            val heading = LinearLayout(context).apply {
+            val heading = object : LinearLayout(context) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    // The heading is measured before the action group, so Learn more participates
+                    // in the same pass as the ellipsized text that makes it necessary.
+                    if (learnMore != null) {
+                        val needsDetails = hitTextLimit || title.currentParagraph?.didExceedMaxLines == true ||
+                            supportingText.currentParagraph?.didExceedMaxLines == true
+                        learnMore.visibility = if (needsDetails) View.VISIBLE else View.GONE
+                    }
+                }
+            }.apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(icon(foreground, R.drawable.ic_report), LinearLayout.LayoutParams(dp(24), dp(24)))
+                addView(icon(foreground, when (visual.severity) {
+                    NotificationSeverity.Fatal, NotificationSeverity.Critical -> R.drawable.ic_report
+                    NotificationSeverity.Warning -> R.drawable.ic_warning
+                    else -> R.drawable.email_notification_info
+                }), LinearLayout.LayoutParams(dp(24), dp(24)))
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(label(displayedTitle, foreground, true, if (clipped) 2 else Int.MAX_VALUE))
+                    addView(title)
                     addView(supportingText,
                         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
             }
             addView(heading)
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                if (clipped) addView(learnMore)
-                visual.actions.forEach { action -> addView(button(action, foreground, onAction),
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) }) }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+            addView(InlineActionLayout(context, dp(8), density.density).apply {
+                if (learnMore != null) addAction(learnMore)
+                visual.actions.forEach { action -> addAction(button(action, foreground, onAction)) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(8) })
         }
     }
 
@@ -185,5 +189,38 @@ internal class NativeNotificationCards(private val context: Context) {
             releaseTree(child)
         }
         parent.removeAllViews()
+    }
+}
+
+private class InlineActionLayout(context: Context, private val gap: Int, private val density: Float) :
+    LinearLayout(context) {
+
+    init {
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        isBaselineAligned = false
+    }
+
+    fun addAction(target: NativeButtonTouchTarget) {
+        addView(target, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val visibleActions = (0 until childCount).map { getChildAt(it) as NativeButtonTouchTarget }
+            .filter { it.visibility != View.GONE }
+        val preferredWidth = visibleActions.sumOf { target ->
+            maxOf(target.button.preferredWidth(compact = false), (target.button.minimumTouchTargetDp * density).roundToInt())
+        } + gap * (visibleActions.size - 1).coerceAtLeast(0)
+        val stack = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
+            preferredWidth > MeasureSpec.getSize(widthMeasureSpec)
+
+        orientation = if (stack) VERTICAL else HORIZONTAL
+        visibleActions.forEachIndexed { index, target ->
+            (target.layoutParams as LayoutParams).apply {
+                marginStart = if (!stack && index > 0) gap else 0
+                topMargin = if (stack && index > 0) gap else 0
+                resolveLayoutDirection(this@InlineActionLayout.layoutDirection)
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }

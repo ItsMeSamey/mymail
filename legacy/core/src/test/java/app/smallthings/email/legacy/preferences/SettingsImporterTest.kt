@@ -160,6 +160,10 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
             <k9settings format="1" version="${Settings.VERSION}">
               <global>
                 <value key="showComposeButtonOnMessageList">false</value>
+                <value key="showStarredCount">false</value>
+                <value key="messageListStars">false</value>
+                <value key="messageViewFixedWidthFont">true</value>
+                <value key="messageViewBodyContentType">TEXT_PLAIN</value>
                 <value key="changeRegisteredNameColor">true</value>
                 <value key="registeredNameColor">#ff0000</value>
                 <value key="confirmDelete">true</value>
@@ -172,6 +176,10 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
         assertThat(result.globalSettings).isTrue()
         val values = get<StorageProvider>().storage.getAll()
         assertThat(values["showComposeButtonOnMessageList"]).isEqualTo("true")
+        assertThat(values["showStarredCount"]).isEqualTo("true")
+        assertThat(values["messageListStars"]).isEqualTo("true")
+        assertThat(values["messageViewFixedWidthFont"]).isEqualTo("false")
+        assertThat(values["messageViewBodyContentType"]).isEqualTo("TEXT_HTML")
         assertThat(values["changeRegisteredNameColor"]).isEqualTo("false")
         assertThat(values["registeredNameColor"]).isEqualTo("-65536")
         assertThat(values["confirmDelete"]).isEqualTo("true")

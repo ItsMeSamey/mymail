@@ -156,8 +156,8 @@ class MessageViewFragment :
     private var remainderDownloadPending = false
     private var replacementHeader: LocalMessage? = null
     private var remainderFailureReason: Int? = null
-    private var readerLoadStarted = false
-    private var nextPreparation: kotlinx.coroutines.Job? = null
+    internal var readerLoadStarted = false
+        private set
     private lateinit var messageLoaderHelper: MessageLoaderHelper
     private lateinit var messageCryptoPresenter: MessageCryptoPresenter
     private var mMessageViewInfo: MessageViewInfo? = null
@@ -383,8 +383,6 @@ class MessageViewFragment :
         remainderFailureReason = null
         replacementHeader = null
         remainderDownloadPending = false
-        nextPreparation?.cancel()
-        nextPreparation = null
         messageTopView.onBodyDrawn = null
         messageTopView.clearHeaderContactNames()
         messageTopView.releaseMessageContent()
@@ -403,13 +401,7 @@ class MessageViewFragment :
         val trace = parent?.traceFor(messageReference)
         trace?.mark("selected-loader-start")
         messageTopView.onBodyDrawn = {
-            if (isResumed && isActive && nextPreparation == null) {
-                parent?.nextInFolder(messageReference)?.let { next ->
-                    nextPreparation = viewLifecycleOwner.lifecycleScope.launch {
-                        messageLoaderHelperFactory.prepareLocalReaderDocument(next)
-                    }
-                }
-            }
+            if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)
         }
         account = accountManager.findById(messageReference.accountId)
             ?: error("Account ${messageReference.accountId} not found")
@@ -442,8 +434,6 @@ class MessageViewFragment :
             // When the menu is hidden, the message associated with this fragment is no longer active. If the user
             // returns to it, we want to mark the message as opened again.
             wasMessageMarkedAsOpened = false
-            nextPreparation?.cancel()
-            nextPreparation = null
             if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
         }
     }

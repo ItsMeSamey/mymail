@@ -3,14 +3,21 @@ package app.smallthings.email.legacy.notification
 import android.content.Intent
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.mailstore.LocalFolder
+import app.smallthings.email.legacy.mailstore.LocalStore
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import net.thunderbird.components.core.logging.Logger
+import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
+import app.smallthings.email.feature.account.AccountIdFactory
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -22,12 +29,17 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.mockito.Answers
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.timeout
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 
 class NotificationActionServiceTest : RobolectricTest() {
     private val accountManager = mock<LegacyAccountManager>()
     private val messagingController = mock<MessagingController>()
+    private val localStoreProvider = mock<LocalStoreProvider>()
     private val interactionPreferences = mock<InteractionSettingsPreferenceManager>()
     private val messages = LinkedBlockingQueue<String>()
     private val logger = mock<Logger>(defaultAnswer = { invocation ->
@@ -44,6 +56,7 @@ class NotificationActionServiceTest : RobolectricTest() {
                     single { accountManager }
                     single { messagingController }
                     single { interactionPreferences }
+                    single { localStoreProvider }
                     single<Logger> { this@NotificationActionServiceTest.logger }
                     single<CoroutineScope>(named("AppCoroutineScope")) { CoroutineScope(UnconfinedTestDispatcher()) }
                 },
@@ -82,11 +95,42 @@ class NotificationActionServiceTest : RobolectricTest() {
         service.onStartCommand(intent, 0, 2)
 
         assertThat(messages.poll(5, TimeUnit.SECONDS)).isEqualTo("NotificationActionService started with startId = 2")
-        // The next informational record announces the action; both parse failures are neutral.
+        // The next informational record announces the action.
         checkNotNull(messages.poll(5, TimeUnit.SECONDS))
-        repeat(2) {
-            assertThat(messages.poll(5, TimeUnit.SECONDS)).isEqualTo("Invalid notification message reference")
-        }
-        verifyNoInteractions(accountManager, messagingController)
+        assertThat(messages.poll(5, TimeUnit.SECONDS)).isEqualTo("Invalid notification message reference")
+        verifyNoInteractions(accountManager, messagingController, localStoreProvider)
+    }
+
+    @Test
+    fun `stale spam action retains the notification and can be retried when its folder returns`() {
+        val service = Robolectric.buildService(NotificationActionService::class.java).create().get()
+        val accountId = AccountIdFactory.of("11111111-1111-4111-8111-111111111111")
+        val message = MessageReference(accountId, folderId = 1, uid = "synthetic-message")
+        val spamFolderId = 2L
+        val account = mock<LegacyAccount>()
+        val store = mock<LocalStore>()
+        val spamFolder = mock<LocalFolder>()
+        whenever(accountManager.findById(accountId)).thenReturn(account)
+        whenever(account.spamFolderId).thenReturn(spamFolderId)
+        whenever(interactionPreferences.getConfig()).thenReturn(InteractionSettings(isConfirmSpam = false))
+        whenever(messagingController.isMoveCapable(accountId)).thenReturn(true)
+        whenever(localStoreProvider.getInstance(accountId)).thenReturn(store)
+        whenever(store.getFolder(spamFolderId)).thenReturn(spamFolder)
+        whenever(spamFolder.exists()).thenReturn(false, true)
+        val intent = NotificationActionIntents.createMarkMessageAsSpamIntent(service, message)
+
+        service.onStartCommand(intent, 0, 3)
+
+        checkNotNull(messages.poll(5, TimeUnit.SECONDS))
+        checkNotNull(messages.poll(5, TimeUnit.SECONDS))
+        assertThat(messages.poll(5, TimeUnit.SECONDS)).isEqualTo("Spam folder unavailable for notification action")
+        verify(messagingController, never()).moveMessage(accountId, message.folderId, message, spamFolderId)
+        verify(messagingController, never()).cancelNotificationForMessage(accountId, message)
+        verify(messagingController, never()).cancelNotificationsForAccount(accountId)
+
+        service.onStartCommand(intent, 0, 4)
+
+        verify(messagingController, timeout(5_000)).cancelNotificationForMessage(accountId, message)
+        verify(messagingController).moveMessage(accountId, message.folderId, message, spamFolderId)
     }
 }

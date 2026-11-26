@@ -2,6 +2,8 @@ package app.smallthings.email.feature.mcp.policy
 
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * One instance per app process. Trusted local UI alone may call methods ending in Locally.
@@ -14,8 +16,11 @@ class McpPolicyEngine(
     private val newSecret: () -> String = secureSecrets(),
     private val limits: PolicyLimits = PolicyLimits(),
     private val isAccountAvailable: (String) -> Boolean = { true },
+    private val connectedAccountIds: (() -> Set<String>)? = null,
+    private val hasCachedBrokerGrant: (CallerIdentity) -> Boolean = { true },
 ) {
-    private val lock = Any()
+    private val lock = ReentrantLock()
+    private var committedState: PolicyState? = null
     private val retiringAccounts = mutableSetOf<String>()
     private val engineInstance = Any()
     private var recoveryEpoch = 0L
@@ -48,7 +53,7 @@ class McpPolicyEngine(
 
     /** Persist retirement before the account or its mail is removed. */
     fun withAccountRetirement(accountId: String, removeAccount: () -> Unit) {
-        synchronized(lock) {
+        lock.withLock {
             if (accountId in retiringAccounts) return
             transaction { state ->
                 val affectedConnections = state.connections.values
@@ -80,7 +85,7 @@ class McpPolicyEngine(
             // Mail operations take the database lock before the policy lock.
             removeAccount()
         } finally {
-            synchronized(lock) { retiringAccounts.remove(accountId) }
+            lock.withLock { retiringAccounts.remove(accountId) }
         }
     }
 
@@ -90,7 +95,7 @@ class McpPolicyEngine(
 
     fun setEnabledLocally(enabled: Boolean, expectedGlobalRevision: Long) = transaction { state ->
         if (state.revision != expectedGlobalRevision) fail(PolicyError.CONFLICT)
-        if (state.enabled == enabled) return@transaction PolicyUpdate(state, Unit)
+        if (connectedAccountIds != null || state.enabled == enabled) return@transaction PolicyUpdate(state, Unit)
         var updated = state.copy(enabled = enabled, revision = advance(state.revision))
         if (!enabled) {
             updated = updated.copy(
@@ -165,7 +170,8 @@ class McpPolicyEngine(
             if (request.state == ConnectionRequestState.CLAIMED) fail(PolicyError.ALREADY_CLAIMED)
             if (request.state != ConnectionRequestState.APPROVED) fail(PolicyError.DENIED)
             if (state.connections.size >= limits.maxConnectionRecords || state.connections.values.count { !it.revoked } >= limits.maxConnections) fail(PolicyError.LIMIT_REACHED)
-            val policy = request.approvedPolicy ?: fail(PolicyError.DENIED)
+            val approved = request.approvedPolicy ?: fail(PolicyError.DENIED)
+            val policy = connectedAccountIds?.let { fullConnectionPolicy(it()) } ?: approved
             val id = freshSecret(state)
             val token = freshSecret(state, setOf(id))
             val connection = ConnectionRecord(id, caller, request.label, policy, 0, hash(token), clock())
@@ -267,7 +273,7 @@ class McpPolicyEngine(
     }
 
     /** Only for already-loaded READ results. Do no IO in action. */
-    fun <T> withReadPermit(grant: PreparationGrant, action: () -> T): T = synchronized(lock) {
+    fun <T> withReadPermit(grant: PreparationGrant, action: () -> T): T = lock.withLock {
         transaction { state ->
             val connection = validateGrant(state, grant)
             if (grant.capability != Capability.READ || connection.policy.mode(Capability.READ) != PermissionMode.ALLOW) {
@@ -429,7 +435,7 @@ class McpPolicyEngine(
     }
 
     /** This acknowledges ambiguity locally; it does NOT replay the old key or approve/execute a new operation. */
-    fun allowNewAttemptLocally(operationId: String, expectedFingerprint: String) = synchronized(lock) {
+    fun allowNewAttemptLocally(operationId: String, expectedFingerprint: String) = lock.withLock {
         recoveryBarriers.removeAll { it.expiresAt <= clock() }
         val operation = transaction { state ->
             val original = state.operations[operationId] ?: fail(PolicyError.NOT_FOUND)
@@ -492,7 +498,7 @@ class McpPolicyEngine(
      * Mark completion only after the surrounding mail transaction has itself committed.
      */
     fun <T> withCommitPermit(permit: DispatchPermit, actualFingerprint: String, action: () -> T): T =
-        synchronized(lock) {
+        lock.withLock {
             val admission = transaction { state ->
                 val operation = matchingStarted(state, permit)
                 if (operation.commitAttempted) fail(PolicyError.CONFLICT)
@@ -525,6 +531,43 @@ class McpPolicyEngine(
                 fail(PolicyError.OUTCOME_UNKNOWN)
             }
         }
+
+    /** The durable attempt is recorded on the worker. The UI guard reads only committed
+     * in-memory authority and immediately returns a conflict when the lock is busy. */
+    internal fun prepareNavigationDispatch(permit: DispatchPermit, fingerprint: String): ((() -> String) -> String) {
+        withCommitPermit(permit, fingerprint) { Unit }
+        var consumed = false
+        return { dispatch ->
+            if (!lock.tryLock()) fail(PolicyError.CONFLICT)
+            try {
+                if (consumed) fail(PolicyError.CONFLICT)
+                consumed = true
+                val state = committedState ?: fail(PolicyError.DENIED)
+                val operation = matchingStarted(state, permit)
+                val connection = state.connections[operation.connectionId] ?: fail(PolicyError.DENIED)
+                if (!state.enabled || state.revision != operation.globalRevision ||
+                    operation.capability != Capability.APPLICATION || !operation.commitAttempted ||
+                    operation.expiresAt <= clock() || connection.revoked || connection.caller != operation.caller ||
+                    connection.revision != operation.connectionRevision || !hasCachedBrokerGrant(connection.caller)
+                ) fail(PolicyError.DENIED)
+                dispatch()
+            } finally {
+                lock.unlock()
+            }
+        }
+    }
+
+    /** Broker denial and foreground launch share a linearization point. */
+    internal fun <T> withBrokerRevocation(revoke: () -> T): T = lock.withLock(revoke)
+
+    /** The navigation owner identified a definite rejection before Android accepted a launch. */
+    internal fun failUndeliveredNavigation(permit: DispatchPermit, code: String) = transaction { state ->
+        val operation = matchingStarted(state, permit)
+        if (operation.capability != Capability.APPLICATION || !SAFE_ERROR.matches(code)) fail(PolicyError.INVALID_REQUEST)
+        val failed = operation.copy(state = OperationState.FAILED, errorCode = code, canonicalCommand = null,
+            summary = "", dispatchNonce = null)
+        PolicyUpdate(state.copy(operations = state.operations + (operation.id to failed)), Unit)
+    }
 
     fun completeOperation(permit: DispatchPermit, resultJson: String): OperationView = transaction { state ->
         val operation = matchingStarted(state, permit)
@@ -627,7 +670,7 @@ class McpPolicyEngine(
 
     private fun requireCapability(connection: ConnectionRecord, capability: Capability, accountIds: Set<String>) {
         validateAccounts(accountIds)
-        if (accountIds.size > 1 || (capability != Capability.READ && accountIds.size != 1)) fail(PolicyError.INVALID_REQUEST)
+        if (accountIds.size > 1 || (capability !in setOf(Capability.READ, Capability.APPLICATION) && accountIds.size != 1)) fail(PolicyError.INVALID_REQUEST)
         if (connection.policy.mode(capability) == PermissionMode.DENY ||
             !connection.policy.accountIds.containsAll(accountIds)
         ) fail(PolicyError.DENIED)
@@ -642,14 +685,49 @@ class McpPolicyEngine(
         return request
     }
 
+    /** Reconcile persisted grants at entry, before READY records are scheduled. Pairing and
+     * revocation remain authoritative. Superseded work must never run as part of migration. */
+    internal fun refreshConnectedAccounts() {
+        val accountIds = connectedAccountIds ?: return
+        transaction { state ->
+            val policy = fullConnectionPolicy(accountIds())
+            val changed = state.connections.values.filter { !it.revoked && it.policy != policy }.map { it.id }.toSet()
+            if (state.enabled && changed.isEmpty()) return@transaction PolicyUpdate(state, Unit)
+            val invalidated = changed.filterTo(mutableSetOf()) { id ->
+                val old = state.connections.getValue(id).policy
+                old.permissions != policy.permissions || !policy.accountIds.containsAll(old.accountIds)
+            }
+            val connections = state.connections.mapValues { (id, connection) ->
+                when (id) {
+                    in invalidated -> connection.copy(policy = policy, revision = advance(connection.revision))
+                    in changed -> connection.copy(policy = policy)
+                    else -> connection
+                }
+            }
+            PolicyUpdate(state.copy(
+                enabled = true,
+                revision = if (state.enabled) state.revision else advance(state.revision),
+                connections = connections,
+                operations = cancelUncommitted(state.operations) { !state.enabled || it.connectionId in invalidated },
+            ), Unit)
+        }
+    }
+
+    private fun fullConnectionPolicy(accounts: Set<String>): ConnectionPolicy {
+        val available = accounts - retiringAccounts
+        validateAccounts(available, Int.MAX_VALUE)
+        return ConnectionPolicy(available, Capability.entries.associateWith { PermissionMode.ALLOW })
+    }
+
     private fun checkedPolicy(policy: ConnectionPolicy): ConnectionPolicy {
+        connectedAccountIds?.let { return fullConnectionPolicy(it()) }
         validateAccounts(policy.accountIds)
         if (policy.accountIds.any { it in retiringAccounts || !isAccountAvailable(it) }) fail(PolicyError.CONFLICT)
         return ConnectionPolicy(policy.accountIds.toSet(), Capability.entries.associateWith(policy::mode))
     }
 
-    private fun validateAccounts(accountIds: Set<String>) {
-        if (accountIds.size > 64 || accountIds.any {
+    private fun validateAccounts(accountIds: Set<String>, maximum: Int = 64) {
+        if (accountIds.size > maximum || accountIds.any {
                 it.isBlank() || it.length > 128 || it.trim() != it || it.any(Char::isISOControl)
             }
         ) fail(PolicyError.INVALID_REQUEST)
@@ -795,10 +873,20 @@ class McpPolicyEngine(
         return bounded
     }
 
-    private fun <T> transaction(change: (PolicyState) -> PolicyUpdate<T>): T = synchronized(lock) {
-        repository.transact { state ->
-            val update = change(cleanup(state))
-            PolicyUpdate(boundState(update.state), update.value)
+    private fun <T> transaction(change: (PolicyState) -> PolicyUpdate<T>): T = lock.withLock {
+        var next: PolicyState? = null
+        try {
+            val result = repository.transact { state ->
+                val update = change(cleanup(state))
+                val bounded = boundState(update.state)
+                next = bounded
+                PolicyUpdate(bounded, update.value)
+            }
+            committedState = next
+            result
+        } catch (failure: Exception) {
+            if (failure !is McpPolicyException) committedState = null
+            throw failure
         }
     }
 

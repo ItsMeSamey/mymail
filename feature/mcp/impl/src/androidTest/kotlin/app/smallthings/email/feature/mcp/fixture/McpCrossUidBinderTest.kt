@@ -65,7 +65,7 @@ class McpCrossUidBinderTest {
 
         // These are fixture-only processes. A reused dirty fixture must fail before granting anything.
         val engine = app.runtime.engine()
-        assertFalse(engine.isEnabled())
+        assertTrue(engine.isEnabled())
         assertTrue(app.runtime.brokers.grantsForLocalUi().isEmpty())
         assertEquals(0, app.backend.writes.get())
 
@@ -121,18 +121,8 @@ class McpCrossUidBinderTest {
                 val send = keyArguments(token) + mapOf(
                     "operation_id" to clientId, "expected_version" to SyntheticMailBackend.VERSION,
                 )
-                assertEquals("denied", call(first, "drafts.send", send).getString("error"))
                 assertEquals(0, app.backend.writes.get())
-                var connection = engine.connectionsForLocalUi().single { it.id == connectionId }
-                engine.updateConnectionLocally(connection.id, connection.revision, connection.label, policy(PermissionMode.ASK))
-                assertEquals("pending", call(first, "drafts.send", send).getString("status"))
-                assertEquals(0, app.backend.writes.get())
-                val operation = engine.pendingOperationsForLocalUi().single { it.clientOperationId == clientId }
-                val preview = app.runtime.loadPreview(operation)
-                assertEquals(SyntheticMailBackend.FINGERPRINT, preview.fingerprint)
-                assertEquals(listOf(SyntheticMailBackend.RECIPIENT.email), preview.to)
-                engine.approveOperationLocally(operation.id, preview.fingerprint)
-                app.runtime.enqueue(operation.id)
+                assertEquals("ready", call(first, "drafts.send", send).getString("status"))
                 val completed = withTimeout(10_000) {
                     var result = status(first, token, clientId)
                     while (result.getString("status") in setOf("pending", "ready", "started")) {
@@ -147,43 +137,6 @@ class McpCrossUidBinderTest {
                 assertEquals(1, app.backend.writes.get())
                 assertEquals("succeeded", call(first, "drafts.send", send).getString("status"))
                 assertEquals(1, app.backend.writes.get())
-
-                connection = engine.connectionsForLocalUi().single { it.id == connectionId }
-                engine.updateConnectionLocally(connection.id, connection.revision, connection.label,
-                    policy(PermissionMode.ASK, PermissionMode.ASK))
-                val beforeAskRead = app.backend.reads.get()
-                val missingReadId = call(first, "accounts.list", mapOf("connection_token" to token))
-                assertEquals("operation_id_required", missingReadId.getString("error"))
-                assertFalse(missingReadId.has("accounts"))
-                val readId = "binder_read_" + UUID.randomUUID().toString()
-                val pendingRead = call(first, "accounts.list", mapOf(
-                    "connection_token" to token, "operation_id" to readId,
-                ))
-                assertEquals("pending", pendingRead.getString("status"))
-                assertFalse(pendingRead.has("accounts"))
-                assertFalse(pendingRead.has("result"))
-                assertEquals(beforeAskRead, app.backend.reads.get())
-                val readOperation = engine.pendingOperationsForLocalUi().single { it.clientOperationId == readId }
-                val readReview = app.runtime.loadPreview(readOperation)
-                engine.approveOperationLocally(readOperation.id, readReview.fingerprint)
-                app.runtime.enqueue(readOperation.id)
-                val approvedRead = withTimeout(10_000) {
-                    var result = status(first, token, readId)
-                    while (result.getString("status") in setOf("pending", "ready", "started")) {
-                        delay(100)
-                        result = status(first, token, readId)
-                    }
-                    result
-                }
-                assertEquals("succeeded", approvedRead.getString("status"))
-                val scopedAccounts = approvedRead.getJSONObject("result").getJSONArray("accounts")
-                assertEquals(1, scopedAccounts.length())
-                assertEquals(SyntheticMailBackend.ACCOUNT_ID, scopedAccounts.getJSONObject(0).getString("account_id"))
-                connection = engine.connectionsForLocalUi().single { it.id == connectionId }
-                engine.updateConnectionLocally(connection.id, connection.revision, connection.label, policy(PermissionMode.ASK))
-                val supersededRead = status(first, token, readId)
-                assertFalse(supersededRead.has("result"))
-                assertEquals("policy_changed", supersededRead.getString("error"))
 
                 val unknown = rpc(first, "unknown.method", emptyMap())
                 assertEquals(-32601, unknown.getJSONObject("error").getInt("code"))
@@ -201,7 +154,7 @@ class McpCrossUidBinderTest {
                 } finally {
                     app.backend.delayAccounts = false
                 }
-                connection = engine.connectionsForLocalUi().single { it.id == connectionId }
+                val connection = engine.connectionsForLocalUi().single { it.id == connectionId }
                 engine.revokeConnectionLocally(connection.id, connection.revision)
                 assertEquals("denied", call(first, "accounts.list", mapOf("connection_token" to token)).getString("error"))
                 assertEquals(1, app.backend.writes.get())

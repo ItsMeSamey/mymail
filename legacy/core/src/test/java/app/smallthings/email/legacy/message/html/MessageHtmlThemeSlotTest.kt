@@ -61,6 +61,7 @@ class MessageHtmlThemeSlotTest {
         val authored = "<html><head><style>* {color: red}</style></head>" +
             "<body bgcolor=\"white\" text=\"black\"><a href=\"cid:part1\">link</a></body></html>"
         val original = HtmlProcessor(emptySet(), display).processForDisplay(authored)
+        assertFalse(MessageHtmlThemeSlot.isGeneratedReaderDocument(original))
         val projected = MessageHtmlThemeSlot.project(original, css)
         assertEquals(original, projected)
         assertFalse(original.contains(slot))
@@ -90,12 +91,16 @@ class MessageHtmlThemeSlotTest {
             "<html data-x=\"<head>$slot\"><head></head><body>text</body></html>",
             display.wrapStatusMessage("body").replace(slot, slot.replace("--><!--", "-->kept<!--")),
         )
-        cases.forEach { assertEquals(it, MessageHtmlThemeSlot.project(it, css)) }
+        cases.forEach {
+            assertEquals(it, MessageHtmlThemeSlot.project(it, css))
+            assertFalse(MessageHtmlThemeSlot.isGeneratedReaderDocument(it))
+        }
     }
 
     @Test
     fun `projection is once per display copy and current scheme can be chosen from original`() {
         val original = display.wrapStatusMessage("body")
+        assertTrue(MessageHtmlThemeSlot.isGeneratedReaderDocument(original))
         val first = MessageHtmlThemeSlot.project(original, css)
         assertEquals(first, MessageHtmlThemeSlot.project(first, "different"))
         val second = MessageHtmlThemeSlot.project(original, ":where(html) {color: blue}")

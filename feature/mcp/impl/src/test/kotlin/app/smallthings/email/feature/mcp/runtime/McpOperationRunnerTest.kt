@@ -1,5 +1,9 @@
 package app.smallthings.email.feature.mcp.runtime
 
+import app.smallthings.email.feature.mcp.api.McpAppNavigation
+import app.smallthings.email.feature.mcp.api.McpAppNavigationException
+import app.smallthings.email.feature.mcp.api.McpPreparedNavigation
+import app.smallthings.email.feature.mcp.api.McpAppSettings
 import app.smallthings.email.feature.mcp.backend.*
 import app.smallthings.email.feature.mcp.policy.*
 import app.smallthings.email.feature.mcp.protocol.McpJson
@@ -278,6 +282,58 @@ class McpOperationRunnerTest {
         }
     }
 
+    @Test fun `application commands recheck authority at owner dispatch and cannot repeat a completed write`() = runBlocking {
+        for (name in listOf("navigation.open", "settings.set")) {
+            val scenarios = if (name == "navigation.open") listOf("ok", "revoked", "rejected", "changed")
+                else listOf("ok", "revoked")
+            for (scenario in scenarios) {
+                val f = Fixture()
+                var calls = 0
+                var revision = "first"
+                val owner = object : McpAppNavigation, McpAppSettings {
+                    private fun deliver(commit: (() -> String) -> String): String {
+                        if (scenario == "revoked") f.brokerAllowed = false
+                        return commit {
+                            if (scenario == "rejected") throw McpAppNavigationException("navigation_unavailable")
+                            calls++
+                            "accepted"
+                        }
+                    }
+                    override suspend fun prepare(
+                        screen: String, accountId: String?, folderId: Long?, messageId: Long?,
+                    ): McpPreparedNavigation {
+                        val target = revision
+                        return object : McpPreparedNavigation {
+                            override val revision = target
+                            override suspend fun launch(commit: (() -> String) -> String) = deliver(commit)
+                        }
+                    }
+                    override fun keys(accountId: String?) = listOf("theme")
+                    override fun read(accountId: String?, key: String) = "dark"
+                    override fun write(accountId: String?, key: String, value: String, commit: (() -> String) -> String) =
+                        deliver(commit)
+                }
+                val tools = McpApplicationTools(owner, owner)
+                val runner = McpOperationRunner(f.engine, f.backend, f.executor, Semaphore(1), tools)
+                val args = if (name == "settings.set") mapOf("key" to "theme", "value" to "dark") else mapOf("screen" to "home")
+                val command = McpToolCodec.parse(name, args + mapOf(
+                    "connection_token" to f.connection.token, "operation_id" to "app-request",
+                )) as MailCommand.Application
+                val grant = f.engine.authorizePrepare(f.caller, f.connection.token, command.capability, command.accountIds)
+                val op = f.engine.submit(grant, "app-request", OperationSpec(command.canonicalCommand, tools.fingerprint(command, tools.prepareNavigation(command)), "app"))
+                if (scenario == "changed") revision = "second"
+                runner.run(op.id)
+                runner.run(op.id)
+                assertEquals(if (scenario == "ok") 1 else 0, calls)
+                assertEquals(if (scenario == "ok") OperationState.SUCCEEDED else OperationState.FAILED, f.record(op).state)
+                if (scenario == "rejected") assertEquals("navigation_unavailable", f.record(op).errorCode)
+                if (name == "settings.set" && scenario == "ok") {
+                    assertEquals("accepted", McpJson.parseObject(f.record(op).resultJson!!)["delivery"])
+                }
+            }
+        }
+    }
+
     private class Fixture(
         val sendMode: PermissionMode = PermissionMode.ALLOW,
         val readMode: PermissionMode = PermissionMode.ALLOW,
@@ -288,7 +344,7 @@ class McpOperationRunnerTest {
         val repository = MemoryRepository()
         private var nextSecret = 0L
         val engine = McpPolicyEngine(repository, { it == caller && brokerAllowed }, clock = { 1_000_000L },
-            newSecret = { (++nextSecret).toString(16).padStart(64, '0') })
+            newSecret = { (++nextSecret).toString(16).padStart(64, '0') }, hasCachedBrokerGrant = { brokerAllowed })
         val backend = SyntheticBackend()
         val executor = MailToolExecutor(backend)
         val runner = McpOperationRunner(engine, backend, executor, Semaphore(1))
@@ -303,7 +359,7 @@ class McpOperationRunnerTest {
         }
 
         fun policy(accounts: Set<String> = authorizedAccounts) = ConnectionPolicy.proposed(accounts).let {
-            it.copy(permissions = it.permissions + mapOf(Capability.SEND to sendMode, Capability.READ to readMode))
+            it.copy(permissions = it.permissions + mapOf(Capability.SEND to sendMode, Capability.READ to readMode, Capability.APPLICATION to PermissionMode.ALLOW))
         }
 
         fun command(name: String = "drafts.send"): MailCommand {

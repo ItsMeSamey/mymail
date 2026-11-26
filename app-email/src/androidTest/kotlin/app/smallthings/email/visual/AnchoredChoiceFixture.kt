@@ -119,11 +119,35 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         capture.onMain {
             guard()
             val handled = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).map {
-                decor.dispatchKeyEvent(KeyEvent(it, KeyEvent.KEYCODE_BACK))
+                decor.dispatchKeyEvent(KeyEvent(it, KeyEvent.KEYCODE_ESCAPE))
             }
             check(handled.any { it })
         }
         await("cancelled wheel") { true.takeIf { !p.isAttachedToWindow && decor.hasWindowFocus() } }
+    }
+
+    private fun tapOutside(pane: ViewGroup) {
+        capture.onMain {
+            guard()
+            val picker = bounds(wheel(pane))
+            val overlay = bounds(pane)
+            val x = when {
+                picker.left > overlay.left + 1 -> 1f
+                picker.right < overlay.right - 1 -> pane.width - 1f
+                else -> error("Account dropdown must leave a visible outside tap target")
+            }
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, pane.height * .5f, 0)
+                try {
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
+                    check(pane.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
+        await("outside tap dismissed the wheel") { true.takeIf { !pane.isAttachedToWindow && decor.hasWindowFocus() } }
     }
 
     private fun acceptDraft(p: ViewGroup, slot: Rect, expected: String) {
@@ -137,7 +161,6 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
     }
 
     private fun restoreOriginal(p: ViewGroup, slot: Rect, original: String) {
-        // Reopening may rotate the option order to keep the selection anchored near a screen edge.
         for (step in listOf(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
             while (capture.onMain { step in scrollActions(p) }) {
                 if (browse(p, slot, step) == original) {
@@ -275,6 +298,11 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
     /** The optional oracle reads the actual isolated durable setting (or renderer model). */
     fun exercise(label: String, id: String, readValue: (() -> String)? = null, commit: Boolean = true, restore: Boolean = true) {
         val originalValue = readValue?.let { capture.onMain(it) }
+        if (id == "dropdown-account") {
+            val (untouched, _) = open(label)
+            tapOutside(untouched)
+            check(originalValue == readValue?.let { capture.onMain(it) })
+        }
         val (first, slot) = open(label)
         val original = capture.onMain { name(checkNotNull(selected(first))) }
         capture.captureActivity(host, id)
@@ -286,7 +314,7 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         check(capture.onMain { name(checkNotNull(selected(second))) == original })
         if (commit) {
             check(browse(second, nextSlot) == newLabel)
-            acceptDraft(second, nextSlot, newLabel)
+            if (id == "dropdown-account") tapOutside(second) else acceptDraft(second, nextSlot, newLabel)
             if (readValue != null) await("committed typed setting") { readValue().takeUnless { it == originalValue } }
             val (third, thirdSlot) = open(label)
             check(capture.onMain { name(checkNotNull(selected(third))) == newLabel })

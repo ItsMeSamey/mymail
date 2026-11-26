@@ -8,6 +8,7 @@
     </style>
 
     <style name="Theme.Email.Light" parent="Theme2.Email.Light">
+        <item name="android:isLightTheme">true</item>
         <!-- Email supplies a light palette even when the system uses dark mode. -->
         <item name="android:forceDarkAllowed">false</item>
         <item name="actionModeCloseDrawable">@drawable/ic_close</item>
@@ -47,6 +48,7 @@
     </style>
 
     <style name="Theme.Email.Dark" parent="Theme2.Email.Dark">
+        <item name="android:isLightTheme">false</item>
         <item name="actionModeCloseDrawable">@drawable/ic_close</item>
         <item name="actionBarPopupTheme">@style/Widget.App.ActionMode.PopupMenu</item>
         <item name="toolbarStyle">@style/Widget.App.Toolbar</item>
