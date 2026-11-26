@@ -168,7 +168,7 @@ object ReaderContentVisualFixtures {
             root.setOnToggleFlagClickListener { flagClicks++ }
             root.setShowAccountIndicator(true)
             root.renderPlainFormat = id == "reader-content-plain"
-            val plainBody = if (stressPlainWrapping) "$PLAIN_BODY\n\n${"Wrap".repeat(48)}" else PLAIN_BODY
+            val plainBody = if (stressPlainWrapping) "${"Wrap".repeat(48)}\n\n$PLAIN_BODY" else PLAIN_BODY
             val info = attachmentInfo ?: readerInfo(
                 readerMessage(id == "reader-content-html", plainBody),
                 koin.get(named("MessageView")),
