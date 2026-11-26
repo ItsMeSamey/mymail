@@ -50,6 +50,14 @@ internal class WindowCapture(
     fun captureActivity(activity: Activity, fixtureId: String): File =
         capture(activity, activity.window, fixtureId, "activity")
 
+    fun captureAccountDropdown(activity: Activity): File {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        check(args.getString("visualFixtureScope") == "isolated-demo-dropdowns")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(args.getString("visualFixture") == "dropdown-account")
+        return capture(activity, activity.window, "dropdown-account", "activity", confirmWithinBudget = true)
+    }
+
     fun captureCompactThemeActivity(activity: Activity, fixtureId: String): File {
         val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
         check(args.getString("visualFixtureScope") == "synthetic-native-theme")
@@ -226,7 +234,7 @@ internal class WindowCapture(
         }
     }
 
-    /** Compact Theme may receive a late paint. Require the same final confirmation within one search budget. */
+    /** Require three matching samples, including final confirmation, within one search budget. */
     private fun awaitConfirmedStableWindow(
         window: Window?,
         decor: View,
