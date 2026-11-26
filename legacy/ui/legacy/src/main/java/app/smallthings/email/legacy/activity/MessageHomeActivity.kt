@@ -35,7 +35,7 @@ import androidx.fragment.app.commitNow
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.core.android.common.view.prepareWebViewProvider
+import app.smallthings.email.core.android.common.view.observeReaderWebViewProvider
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
@@ -164,8 +164,9 @@ open class MessageHomeActivity :
     private var messageListWasDisplayed = false
     private var viewSwitcher: ViewAnimator? = null
     private val routeMotion = NativeRouteMotion()
-    private enum class ReaderWarmup { PROVIDER, WAITING, SPARE, DONE }
+    private enum class ReaderWarmup { PROVIDER, WAITING, FAILED, SPARE, DONE }
     private var readerWarmup = ReaderWarmup.PROVIDER
+    private var cancelProviderListener: (() -> Unit)? = null
     private var warmupResumed = false
     private var drawerMotionState = DrawerLayout.STATE_IDLE
     private var warmupObserver: ViewTreeObserver? = null
@@ -727,6 +728,7 @@ open class MessageHomeActivity :
 
     private fun observeReaderWarmup() {
         if (!warmupResumed || readerWarmup == ReaderWarmup.DONE || displayMode == DisplayMode.MESSAGE_VIEW) return
+        if (readerWarmup == ReaderWarmup.FAILED) readerWarmup = ReaderWarmup.PROVIDER
         if (warmupObserver == null) {
             warmupObserver = window.decorView.viewTreeObserver.also { it.addOnPreDrawListener(warmupPreDraw) }
         }
@@ -734,7 +736,7 @@ open class MessageHomeActivity :
     }
 
     private fun queueReaderWarmupIfIdle() {
-        if (warmupIdleQueued || readerWarmup == ReaderWarmup.WAITING || readerWarmup == ReaderWarmup.DONE ||
+        if (warmupIdleQueued || (readerWarmup != ReaderWarmup.PROVIDER && readerWarmup != ReaderWarmup.SPARE) ||
             !canWarmReader()) return
         warmupIdleQueued = true
         Looper.myQueue().addIdleHandler(warmupIdle)
@@ -744,15 +746,11 @@ open class MessageHomeActivity :
         when (readerWarmup) {
             ReaderWarmup.PROVIDER -> {
                 readerWarmup = ReaderWarmup.WAITING
-                val owner = WeakReference(this)
-                prepareWebViewProvider(applicationContext) {
-                    owner.get()?.takeIf { !it.isDestroyed && it.readerWarmup != ReaderWarmup.DONE }?.let {
-                        it.readerWarmup = ReaderWarmup.SPARE
-                        // A ready provider may call back inside the first IdleHandler. Wake the
-                        // queue once, so the spare gets its own idle turn even on a static screen.
-                        if (it.warmupObserver != null) it.window.decorView.post(it.providerReadyWakeup)
-                    }
+                val cancel = observeReaderWebViewProvider(applicationContext, this) { home, success ->
+                    home.finishProviderWarmup(success)
                 }
+                // Already-ready providers deliver synchronously, before the subscription returns.
+                if (readerWarmup == ReaderWarmup.WAITING) cancelProviderListener = cancel
             }
             ReaderWarmup.SPARE -> {
                 readerWarmup = ReaderWarmup.DONE
@@ -763,7 +761,23 @@ open class MessageHomeActivity :
         }
     }
 
+    private fun finishProviderWarmup(success: Boolean) {
+        cancelProviderListener = null
+        if (readerWarmup != ReaderWarmup.WAITING || isDestroyed) return
+        if (success) {
+            readerWarmup = ReaderWarmup.SPARE
+            if (warmupObserver != null) window.decorView.post(providerReadyWakeup)
+        } else {
+            // Re-arm only on the next resume, focus gain or list display, never on each pre-draw.
+            stopObservingReaderWarmup()
+            readerWarmup = ReaderWarmup.FAILED
+        }
+    }
+
     private fun stopObservingReaderWarmup() {
+        cancelProviderListener?.invoke()
+        cancelProviderListener = null
+        if (readerWarmup == ReaderWarmup.WAITING) readerWarmup = ReaderWarmup.PROVIDER
         window.decorView.removeCallbacks(providerReadyWakeup)
         clearItemAnimationWakeup()
         warmupObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(warmupPreDraw)
@@ -1518,8 +1532,6 @@ open class MessageHomeActivity :
     override fun onPause() {
         warmupResumed = false
         stopObservingReaderWarmup()
-        // A different Home may become the provider's weak callback owner while we are paused.
-        if (readerWarmup == ReaderWarmup.WAITING) readerWarmup = ReaderWarmup.PROVIDER
         routeMotion.finish()
         super.onPause()
     }
