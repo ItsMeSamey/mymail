@@ -22,6 +22,11 @@ def inputs = [:]
 ['build.gradle', 'gradle.properties'].each { name ->
     inputs[name] = new File(nativeUiDirectory, name)
 }
+def foregroundExporterPath = 'scripts/foreground-resource-exporter/ExportNativeForegroundResources.kt'
+def foregroundExporter = new File(nativeUiDirectory, foregroundExporterPath)
+if (foregroundExporter.exists()) {
+    inputs[foregroundExporterPath] = foregroundExporter
+}
 def sources = new File(nativeUiDirectory, 'src')
 if (!sources.isDirectory()) {
     throw new GradleException('The Kotlin UI dependency cache is incomplete. See README.md.')
