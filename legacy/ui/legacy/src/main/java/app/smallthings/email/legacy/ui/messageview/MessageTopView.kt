@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.TextView
 import android.view.ViewGroup
 import android.view.ViewStub
 import android.widget.FrameLayout
@@ -25,6 +26,7 @@ import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
+import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
@@ -73,6 +75,48 @@ class MessageTopView(
     private lateinit var progressText: NativeXmlTextView
     private lateinit var progressEnvironment: ReverbUiEnvironment
     private var pageBackdrop: NativeBackdropBinding? = null
+    private var pendingBackdrop: NativeBackdropBinding? = null
+    private var pendingCover: TextView? = null
+    private var previousBodyAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    private var previousBodyFocusability = FOCUS_BEFORE_DESCENDANTS
+    internal var onNativeLoadingFeedback: (() -> Unit)? = null
+
+    private fun showPendingCover(show: Boolean) {
+        val cover = pendingCover ?: return
+        cover.visibility = if (show) VISIBLE else GONE
+        viewAnimator.importantForAccessibility = if (show) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else previousBodyAccessibility
+        viewAnimator.descendantFocusability = if (show) FOCUS_BLOCK_DESCENDANTS else previousBodyFocusability
+        if (show && viewAnimator.hasFocus()) viewAnimator.clearFocus()
+        if (!show) onNativeLoadingFeedback?.invoke()
+    }
+
+    internal fun presentPendingBody(text: CharSequence) {
+        val cover = findViewById<TextView>(R.id.reader_pending_excerpt)
+        if (pendingCover == null) {
+            pendingCover = cover
+            previousBodyAccessibility = viewAnimator.importantForAccessibility
+            previousBodyFocusability = viewAnimator.descendantFocusability
+            // The surrounding scroll view and pager can still intercept a drag.
+            cover.setOnTouchListener { _, _ -> true }
+            val ui = context.reverbUiEnvironment()
+            val retained = pendingBackdrop
+            if (retained == null) pendingBackdrop = ui.appearance.backdrops.attachPage(cover, ui.colors)
+            else ui.appearance.backdrops.bindPage(retained, ui.colors)
+        }
+        if (!text.contentEquals(cover.text)) cover.text = text
+        val nativeFeedback = viewAnimator.displayedChild == 1 ||
+            viewAnimator.displayedChild == 0 && loadingIndicator?.visibility == VISIBLE
+        showPendingCover(!nativeFeedback)
+    }
+
+    internal fun retirePendingBody() {
+        val cover = pendingCover ?: return
+        cover.visibility = GONE
+        cover.setOnTouchListener(null)
+        viewAnimator.importantForAccessibility = previousBodyAccessibility
+        viewAnimator.descendantFocusability = previousBodyFocusability
+        pendingCover = null
+    }
     private var numericProgress: NativeDeterminateLinearProgress? = null
     private var numericFraction = 0f
 
@@ -94,6 +138,7 @@ class MessageTopView(
             val indicator = loadingIndicator ?: (findViewById<ViewStub>(R.id.reader_loading_stub)
                 .inflate() as NativeIndeterminateProgressView).also { loadingIndicator = it }
             indicator.visibility = VISIBLE
+            showPendingCover(false)
         }
     }
     private var isShowingProgress = false
@@ -151,6 +196,7 @@ class MessageTopView(
         } else {
             ui.appearance.backdrops.bindPage(retained, ui.colors)
         }
+        pendingBackdrop?.let { ui.appearance.backdrops.bindPage(it, ui.colors) }
         if (!::progressSlot.isInitialized) return
         progressEnvironment = ui
         numericProgress?.let { NativeForeground.bindProgress(it, ui.colors.pageControls) }
@@ -199,7 +245,15 @@ class MessageTopView(
 
     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
 
-    fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) {
+    fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) =
+        showMessage(account, messageViewInfo, selectedRenderer = null)
+
+    internal fun showMessage(
+        account: LegacyAccount,
+        messageViewInfo: MessageViewInfo,
+        selectedRenderer: ((ReaderWebViewPool, Context) -> MessageWebView?)?,
+    ) {
+        showPendingCover(true)
         resetAndPrepareMessageView(messageViewInfo)
 
         readerQaTrace?.mark("body-container-inflate-start")
@@ -208,6 +262,12 @@ class MessageTopView(
             containerView,
             false,
         ) as MessageContainerView
+        try {
+            view.mountRenderer(selectedRenderer)
+        } catch (failure: RuntimeException) {
+            view.release()
+            throw failure
+        }
         readerQaTrace?.mark("body-container-inflate-complete")
         containerView.addView(view)
 
@@ -281,6 +341,7 @@ class MessageTopView(
     }
 
     fun showMessageEncryptedButIncomplete(messageViewInfo: MessageViewInfo, providerIcon: Drawable?) {
+        retirePendingBody()
         resetAndPrepareMessageView(messageViewInfo)
         val view = layoutInflater.inflate(R.layout.message_content_crypto_incomplete, containerView, false)
         setCryptoProviderIcon(providerIcon, view)
@@ -289,6 +350,7 @@ class MessageTopView(
     }
 
     fun showMessageCryptoErrorView(messageViewInfo: MessageViewInfo, providerIcon: Drawable?) {
+        retirePendingBody()
         resetAndPrepareMessageView(messageViewInfo)
         val view = layoutInflater.inflate(R.layout.message_content_crypto_error, containerView, false)
         setCryptoProviderIcon(providerIcon, view)
@@ -304,6 +366,7 @@ class MessageTopView(
     }
 
     fun showMessageCryptoCancelledView(messageViewInfo: MessageViewInfo, providerIcon: Drawable?) {
+        retirePendingBody()
         resetAndPrepareMessageView(messageViewInfo)
         val view = layoutInflater.inflate(R.layout.message_content_crypto_cancelled, containerView, false)
         setCryptoProviderIcon(providerIcon, view)
@@ -316,6 +379,7 @@ class MessageTopView(
     }
 
     fun showCryptoProviderNotConfigured(messageViewInfo: MessageViewInfo) {
+        retirePendingBody()
         resetAndPrepareMessageView(messageViewInfo)
         val view = layoutInflater.inflate(R.layout.message_content_crypto_no_provider, containerView, false)
 
@@ -447,6 +511,7 @@ class MessageTopView(
         val header = extraHeaderContainer ?: findViewById<ViewStub>(R.id.reader_show_pictures_stub)
             .inflate().also {
                 it.findViewById<View>(R.id.show_pictures).setOnClickListener {
+                    if (!isSelectedReader()) return@setOnClickListener
                     showPicturesButtonClicked = true
                     contactImageGate.clear()
                     showPicturesInAllContainerViews()
@@ -563,6 +628,7 @@ class MessageTopView(
         contactImageGate.clear()
         hideContentActions()
         viewAnimator.displayedChild = 0
+        showPendingCover(loadingIndicator?.visibility != VISIBLE)
         numericFraction = 0f
         bindNumericProgress(terminal = true)
         isShowingProgress = false
@@ -594,7 +660,9 @@ class MessageTopView(
 
     private fun hideLoadingFeedback() {
         removeCallbacks(revealLoadingFeedback)
+        val wasVisible = loadingIndicator?.visibility == VISIBLE
         loadingIndicator?.visibility = GONE
+        if (wasVisible && viewAnimator.displayedChild == 0) showPendingCover(true)
     }
 
     private fun stopLoadingFeedback() {
@@ -611,6 +679,7 @@ class MessageTopView(
             viewAnimator.displayedChild = 1
             isShowingProgress = true
         }
+        showPendingCover(false)
         numericFraction = progress.coerceIn(0, max) / max.toFloat()
         bindNumericProgress()
     }

@@ -356,9 +356,11 @@ public class LocalFolder {
     /** A detached MIME part for advisory rendering. It cannot modify the stored message. */
     public static final class CachedReaderHtml extends MimeMessage {
         public final long databaseId;
+        public final long messagePartId;
 
-        private CachedReaderHtml(long databaseId, String senderList) {
+        private CachedReaderHtml(long databaseId, long messagePartId, String senderList) {
             this.databaseId = databaseId;
+            this.messagePartId = messagePartId;
             // Match LocalMessage's envelope sender for the MIME decoder's JIS variant selection.
             Address[] from = Address.unpack(senderList);
             if (from.length > 0) {
@@ -370,13 +372,19 @@ public class LocalFolder {
     /** Filter and bind a single root in the account store before copying anything into the cursor window. */
     @Nullable
     public CachedReaderHtml getSmallCachedHtmlForReader(String uid) throws MessagingException {
+        return getSmallCachedReaderBody(uid, "text/html");
+    }
+
+    @Nullable
+    public CachedReaderHtml getSmallCachedReaderBody(String uid, String mimeType) throws MessagingException {
+        if (!"text/html".equals(mimeType) && !"text/plain".equals(mimeType)) return null;
         if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
-        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data FROM messages m " +
+        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data, p.id FROM messages m " +
                 "JOIN folders f ON f.id = m.folder_id JOIN message_parts p ON p.id = m.message_part_id " +
                 "WHERE m.folder_id = ? AND m.uid = ? AND (m.account_id IS NULL OR m.account_id = ?) " +
                 "AND (f.account_id IS NULL OR f.account_id = ?) AND coalesce(m.attachment_count, 0) = 0 " +
                 "AND coalesce(m.deleted, 0) = 0 AND coalesce(m.empty, 0) = 0 " +
-                "AND m.mime_type = 'text/html' COLLATE NOCASE AND p.mime_type = 'text/html' COLLATE NOCASE " +
+                "AND m.mime_type = ? COLLATE NOCASE AND p.mime_type = ? COLLATE NOCASE " +
                 "AND length(CAST(m.flags AS BLOB)) <= 1024 " +
                 "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_FULL,') > 0 " +
                 "AND (m.sender_list IS NULL OR length(CAST(m.sender_list AS BLOB)) <= 4096) " +
@@ -388,13 +396,13 @@ public class LocalFolder {
                 "AND other.uid = m.uid AND other.id != m.id) " +
                 "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.parent = p.id) LIMIT 1";
         String account = getAccountId().toString();
-        String[] args = { Long.toString(databaseId), uid, account, account, Integer.toString(DataLocation.IN_DATABASE) };
+        String[] args = { Long.toString(databaseId), uid, account, account, mimeType, mimeType, Integer.toString(DataLocation.IN_DATABASE) };
         return localStore.getDatabase().execute(false, db -> {
             try (Cursor cursor = db.rawQuery(query, args)) {
                 if (!cursor.moveToFirst()) return null;
-                CachedReaderHtml part = new CachedReaderHtml(cursor.getLong(0), cursor.getString(1));
+                CachedReaderHtml part = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(5), cursor.getString(1));
                 parseHeaderBytes(part, cursor.getBlob(2));
-                if (!part.isMimeType("text/html")) return null;
+                if (!part.isMimeType(mimeType)) return null;
                 part.setBody(new BinaryMemoryBody(cursor.getBlob(4), cursor.getString(3)));
                 return part;
             }
@@ -529,6 +537,16 @@ public class LocalFolder {
     }
 
     public LocalMessage getMessage(final String uid) throws MessagingException {
+        return getMessage(uid, null);
+    }
+
+    /** Local indexed neighbor metadata only. Large headers remain the selected loader's responsibility. */
+    public LocalMessage getReaderNeighborEnvelope(String uid, long expectedId) throws MessagingException {
+        if (uid == null || uid.isEmpty() || uid.length() > 4096 || expectedId <= 0) return null;
+        return getMessage(uid, expectedId);
+    }
+
+    private LocalMessage getMessage(final String uid, final Long expectedId) throws MessagingException {
         return this.localStore.getDatabase().execute(false, new DbCallback<LocalMessage>() {
             @Override
             public LocalMessage doDbWork(final SQLiteDatabase db) throws MessagingException {
@@ -547,8 +565,26 @@ public class LocalFolder {
                             "FROM messages " +
                             "LEFT JOIN message_parts ON (message_parts.id = messages.message_part_id) " +
                             "LEFT JOIN threads ON (threads.message_id = messages.id) " +
-                            "WHERE uid = ? AND folder_id = ?",
-                            new String[] { message.getUid(), Long.toString(databaseId) });
+                            "WHERE uid = ? AND folder_id = ?" + (expectedId == null ? "" :
+                                " AND messages.id = ? AND messages.deleted = 0 AND messages.empty = 0" +
+                                " AND (messages.account_id IS NULL OR messages.account_id = ?)" +
+                                " AND EXISTS(SELECT 1 FROM folders f WHERE f.id = messages.folder_id AND (f.account_id IS NULL OR f.account_id = ?))" +
+                                " AND coalesce(length(CAST(header AS BLOB)), 0) <= 32768" +
+                                " AND coalesce(length(CAST(subject AS BLOB)), 0) <= 4096" +
+                                " AND coalesce(length(CAST(sender_list AS BLOB)), 0) <= 4096" +
+                                " AND coalesce(length(CAST(to_list AS BLOB)), 0) <= 8192" +
+                                " AND coalesce(length(CAST(cc_list AS BLOB)), 0) <= 8192" +
+                                " AND coalesce(length(CAST(bcc_list AS BLOB)), 0) <= 8192" +
+                                " AND coalesce(length(CAST(reply_to_list AS BLOB)), 0) <= 4096" +
+                                " AND coalesce(length(CAST(preview AS BLOB)), 0) <= 8192" +
+                                " AND coalesce(length(CAST(flags AS BLOB)), 0) <= 1024" +
+                                " AND coalesce(length(CAST(uid AS BLOB)), 0) <= 4096" +
+                                " AND coalesce(length(CAST(messages.message_id AS BLOB)), 0) <= 4096" +
+                                " AND coalesce(length(CAST(messages.mime_type AS BLOB)), 0) <= 256" +
+                                " AND coalesce(length(CAST(preview_type AS BLOB)), 0) <= 128"),
+                            expectedId == null ? new String[] { message.getUid(), Long.toString(databaseId) } :
+                                new String[] { uid, Long.toString(databaseId), Long.toString(expectedId),
+                                    getAccountId().toString(), getAccountId().toString() });
 
                     if (!cursor.moveToNext()) {
                         return null;

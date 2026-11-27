@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.content.res.Configuration
-import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
@@ -72,6 +71,8 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.util.ReflectionHelpers
+import smallthingz.ui.components.NativeForeground
+import smallthingz.ui.graphics.NoiseDrawable
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
@@ -150,6 +151,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             val themed = ContextThemeWrapper(activity, ThemeR.style.Theme2_Main_Light)
             val page = LayoutInflater.from(activity).cloneInContext(themed)
                 .inflate(R.layout.message_container, null) as MessageContainerView
+            page.mountRenderer()
             assertFalse(page.context.nativeThemeIsDark())
             val originalWeb = page.findViewById<MessageWebView>(R.id.message_content)
             val renderer = mock<MessageWebView>()
@@ -179,10 +181,11 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                     assertEquals(page.context.getString(R.string.unsigned_text_divider_label), warningLabel.text.toString())
                     assertEquals(!hideDivider, warningLabel.isShown)
                     if (!hideDivider) {
-                        val ink = page.context.nativeColorScheme().error
+                        val colors = page.context.nativeColorScheme()
+                        val expected = NativeForeground.foregroundBackground(colors.pageControls, colors.error)
                         for (id in listOf(R.id.unsigned_divider_start, R.id.unsigned_divider_end)) {
                             val stripe = divider.findViewById<View>(id)
-                            assertEquals(ink, (stripe.background as ColorDrawable).color)
+                            assertEquals(expected.paintedTextSurface, (stripe.background as NoiseDrawable).paintedTextSurface)
                         }
                     }
                 }
@@ -198,8 +201,10 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 assertTrue(page.context.nativeThemeIsDark())
                 if (extra != null && !hideDivider) {
                     val wrongInk = page.context.nativeColorScheme().error xor 0x00ffffff
-                    section.findViewById<View>(R.id.unsigned_divider_start).setBackgroundColor(wrongInk)
-                    section.findViewById<View>(R.id.unsigned_divider_end).setBackgroundColor(wrongInk)
+                    for (id in listOf(R.id.unsigned_divider_start, R.id.unsigned_divider_end)) {
+                        val background = section.findViewById<View>(id).background as NoiseDrawable
+                        background.setBackgroundColor(wrongInk)
+                    }
                 }
                 val night = Configuration(page.resources.configuration).apply {
                     uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
@@ -215,6 +220,30 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         } finally {
             stopKoin()
         }
+    }
+
+    @Test
+    fun adoptedRendererIsExposedOnlyByTheCurrentAuthoritativeVisualFence() {
+        val renderer = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+        ReflectionHelpers.setField(container, "waitingForSelectedFrame", true)
+        val info = MessageViewInfo(mock(), false, null, null, false, "Checked body", null, emptyList(),
+            null, null, null, emptyList(), null)
+        val commit = argumentCaptor<() -> Unit>()
+        val fence = argumentCaptor<WebView.VisualStateCallback>()
+        val generation = argumentCaptor<Long>()
+        container.displayMessageViewContainer(info, false, { false }, false, callback, model)
+        verify(renderer).displayReaderDocument(eq("Checked body"), anyOrNull(), commit.capture())
+        commit.firstValue()
+        verify(renderer).postVisualStateCallback(generation.capture(), fence.capture())
+        container.showPictures()
+        fence.firstValue.onComplete(generation.firstValue)
+        verify(renderer, never()).visibility = View.VISIBLE
+
+        verify(renderer, times(2)).displayReaderDocument(eq("Checked body"), anyOrNull(), commit.capture())
+        commit.lastValue()
+        verify(renderer, times(2)).postVisualStateCallback(generation.capture(), fence.capture())
+        fence.lastValue.onComplete(generation.lastValue)
+        verify(renderer).visibility = View.VISIBLE
     }
 
     @Test

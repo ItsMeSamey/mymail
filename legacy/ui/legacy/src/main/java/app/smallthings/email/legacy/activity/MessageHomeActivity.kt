@@ -14,6 +14,7 @@ import android.os.MessageQueue
 import android.os.Parcelable
 import android.view.KeyEvent
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ViewAnimator
@@ -36,6 +37,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.common.view.observeReaderWebViewProvider
+import app.smallthings.email.core.android.common.view.prepareReaderWebViewBackgroundTasks
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
@@ -164,12 +166,16 @@ open class MessageHomeActivity :
     private var messageListWasDisplayed = false
     private var viewSwitcher: ViewAnimator? = null
     private val routeMotion = NativeRouteMotion()
-    private enum class ReaderWarmup { PROVIDER, WAITING, FAILED, SPARE, DONE }
+    private enum class ReaderWarmup { PROVIDER, WAITING, FAILED, SPARE, DONE, TRIMMED }
     private var readerWarmup = ReaderWarmup.PROVIDER
     private var cancelProviderListener: (() -> Unit)? = null
     private var warmupResumed = false
+    private var touchingWindow = false
     private var drawerMotionState = DrawerLayout.STATE_IDLE
     private var warmupObserver: ViewTreeObserver? = null
+    private var swipeSpareOwner: MessageViewContainerFragment? = null
+    private var spentSwipeOpportunity: WeakReference<MessageViewContainerFragment>? = null
+    private val swipeScrollChanged = ViewTreeObserver.OnScrollChangedListener { retireSwipeOpportunity() }
     private var drawnWarmupList: RecyclerView? = null
     private var warmupAnimator: RecyclerView.ItemAnimator? = null
     private var animationWakeupOwner: WeakReference<MessageHomeActivity>? = null
@@ -181,7 +187,7 @@ open class MessageHomeActivity :
         }
     }
     private val warmupPreDraw = ViewTreeObserver.OnPreDrawListener {
-        val list = currentWarmupList()
+        val list = if (swipeSpareOwner == null) currentWarmupList() else null
         if (list !== drawnWarmupList) {
             clearItemAnimationWakeup()
             drawnWarmupList?.removeOnScrollListener(warmupScrollListener)
@@ -193,7 +199,15 @@ open class MessageHomeActivity :
     }
     private val warmupIdle = MessageQueue.IdleHandler {
         warmupIdleQueued = false
-        if (canWarmReader()) runReaderWarmup()
+        val owner = swipeSpareOwner
+        if (owner != null) {
+            if (!canWarmForSwipe(owner)) {
+                stopObservingReaderWarmup()
+            } else if (!routeMotion.isRunning) {
+                retireSwipeOpportunity()
+                ownedReaderPool?.warmForSwipe()
+            }
+        } else if (canWarmReader()) runReaderWarmup()
         false
     }
     private var ownedReaderPool: ReaderWebViewPool? = null
@@ -209,6 +223,7 @@ open class MessageHomeActivity :
     @Suppress("ReturnCount")
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prepareReaderWebViewBackgroundTasks(applicationContext)
 
         if (useSplitView()) {
             setLayout(R.layout.split_message_list)
@@ -672,12 +687,62 @@ open class MessageHomeActivity :
     override fun onPostResume() {
         super.onPostResume()
         warmupResumed = true
+        if (readerWarmup == ReaderWarmup.TRIMMED) readerWarmup = ReaderWarmup.PROVIDER
         observeReaderWarmup()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> touchingWindow = true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touchingWindow = false
+        }
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            queueReaderWarmupIfIdle()
+        }
+        return handled
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (displayMode == DisplayMode.MESSAGE_VIEW) retireSwipeOpportunity()
+    }
+
+    // A vertical ScrollView fling can outlive UP. Retire the untouched reader's opportunity
+    // on input or scroll, even if its first body has not yet finished drawing.
+    private fun retireSwipeOpportunity() {
+        val owner = messageViewContainerFragment ?: return
+        if (spentSwipeOpportunity?.get() !== owner) spentSwipeOpportunity = WeakReference(owner)
+        if (swipeSpareOwner != null) stopObservingReaderWarmup()
+    }
+
+    internal fun requestReaderSwipeSpare(owner: MessageViewContainerFragment) {
+        if (swipeSpareOwner != null || !ownsSwipeOpportunity(owner)) return
+        swipeSpareOwner = owner
+        observeWarmupDraw()
+        warmupObserver?.addOnScrollChangedListener(swipeScrollChanged)
+        owner.view?.postInvalidateOnAnimation()
+    }
+
+    private fun ownsSwipeOpportunity(owner: MessageViewContainerFragment): Boolean =
+        owner === messageViewContainerFragment && owner !== spentSwipeOpportunity?.get() &&
+            displayMode == DisplayMode.MESSAGE_VIEW && warmupResumed && !touchingWindow &&
+            readerWarmup != ReaderWarmup.TRIMMED && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            ownedReaderPool?.canWarmForSwipe == true
+
+    private fun canWarmForSwipe(owner: MessageViewContainerFragment): Boolean {
+        if (!ownsSwipeOpportunity(owner)) return false
+        val root = owner.view ?: return false
+        return root.isAttachedToWindow && root.isShown && root.hasWindowFocus() && root.isLaidOut &&
+            !root.isLayoutRequested && owner.needsSwipeRenderer()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) observeReaderWarmup()
+        if (hasFocus) observeReaderWarmup() else {
+            touchingWindow = false
+            if (swipeSpareOwner != null) retireSwipeOpportunity()
+        }
     }
 
     override fun onStart() {
@@ -693,7 +758,8 @@ open class MessageHomeActivity :
 
     private fun canWarmReader(): Boolean {
         // The inbox may be idle while a retained reader is rendering in the other pane.
-        if (messageViewContainerFragment != null) return false
+        // The list still reports IDLE during a held row press and while its pane slides back in.
+        if (touchingWindow || routeMotion.isRunning || messageViewContainerFragment != null) return false
         val list = drawnWarmupList ?: return false
         return warmupResumed && !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             displayMode != DisplayMode.MESSAGE_VIEW && list === currentWarmupList() && list.isAttachedToWindow &&
@@ -729,17 +795,30 @@ open class MessageHomeActivity :
     }
 
     private fun observeReaderWarmup() {
-        if (!warmupResumed || readerWarmup == ReaderWarmup.DONE || displayMode == DisplayMode.MESSAGE_VIEW) return
+        if (!warmupResumed || readerWarmup == ReaderWarmup.DONE || readerWarmup == ReaderWarmup.TRIMMED ||
+            displayMode == DisplayMode.MESSAGE_VIEW
+        ) return
         if (readerWarmup == ReaderWarmup.FAILED) readerWarmup = ReaderWarmup.PROVIDER
-        if (warmupObserver == null) {
-            warmupObserver = window.decorView.viewTreeObserver.also { it.addOnPreDrawListener(warmupPreDraw) }
-        }
+        observeWarmupDraw()
         queueReaderWarmupIfIdle()
     }
 
+    private fun observeWarmupDraw() {
+        if (warmupObserver == null) {
+            warmupObserver = window.decorView.viewTreeObserver.also { it.addOnPreDrawListener(warmupPreDraw) }
+        }
+    }
+
     private fun queueReaderWarmupIfIdle() {
-        if (warmupIdleQueued || (readerWarmup != ReaderWarmup.PROVIDER && readerWarmup != ReaderWarmup.SPARE) ||
-            !canWarmReader()) return
+        val owner = swipeSpareOwner
+        if (owner != null) {
+            if (!canWarmForSwipe(owner)) {
+                stopObservingReaderWarmup()
+                return
+            }
+            if (routeMotion.isRunning) return
+        } else if ((readerWarmup != ReaderWarmup.PROVIDER && readerWarmup != ReaderWarmup.SPARE) || !canWarmReader()) return
+        if (warmupIdleQueued) return
         warmupIdleQueued = true
         Looper.myQueue().addIdleHandler(warmupIdle)
     }
@@ -782,7 +861,11 @@ open class MessageHomeActivity :
         if (readerWarmup == ReaderWarmup.WAITING) readerWarmup = ReaderWarmup.PROVIDER
         window.decorView.removeCallbacks(providerReadyWakeup)
         clearItemAnimationWakeup()
-        warmupObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(warmupPreDraw)
+        warmupObserver?.takeIf { it.isAlive }?.let {
+            it.removeOnPreDrawListener(warmupPreDraw)
+            if (swipeSpareOwner != null) it.removeOnScrollChangedListener(swipeScrollChanged)
+        }
+        swipeSpareOwner = null
         warmupObserver = null
         drawnWarmupList?.removeOnScrollListener(warmupScrollListener)
         drawnWarmupList = null
@@ -793,7 +876,12 @@ open class MessageHomeActivity :
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) ownedReaderPool?.trim()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            // A provider reply or an already queued idle callback must not recreate a discarded spare.
+            stopObservingReaderWarmup()
+            readerWarmup = ReaderWarmup.TRIMMED
+            ownedReaderPool?.trim()
+        }
     }
 
     override fun onDestroy() {
@@ -1214,6 +1302,12 @@ open class MessageHomeActivity :
         progressBar!!.progress = level
     }
 
+    override fun readerOwnsDocument(reference: MessageReference): Boolean =
+        messageViewContainerFragment?.ownsReaderDocument(reference) == true
+
+    override fun listOwnsPressedDocument(reference: MessageReference): Boolean =
+        messageListFragment?.ownsPressedDocument(reference) == true
+
     override fun openMessage(messageReference: MessageReference) {
         val account = accountManager.findById(messageReference.accountId) ?: error("Account not found")
         val folderId = messageReference.folderId
@@ -1227,7 +1321,7 @@ open class MessageHomeActivity :
                 reference = messageReference,
                 isShowAccountIndicator = isShowAccountIndicator,
             )
-            fragment.startSelectedMessageLoad(messageReference)
+            fragment.startSelectedMessageLoad(messageReference, messageListFragment?.takePressedDocument(messageReference))
             // Supply the current mailbox before the pager installs its initial adapter.
             messageListFragment?.let { fragment.setViewModel(it.legacyViewModel) }
             supportFragmentManager.commitNow {
@@ -1382,6 +1476,7 @@ open class MessageHomeActivity :
     }
 
     private fun removeMessageViewContainerFragment() {
+        if (swipeSpareOwner != null) stopObservingReaderWarmup()
         if (messageViewContainerFragment != null) {
             val fragmentTransaction = supportFragmentManager.beginTransaction()
             fragmentTransaction.remove(messageViewContainerFragment!!)
@@ -1535,6 +1630,7 @@ open class MessageHomeActivity :
 
     override fun onPause() {
         warmupResumed = false
+        touchingWindow = false
         stopObservingReaderWarmup()
         routeMotion.finish()
         super.onPause()

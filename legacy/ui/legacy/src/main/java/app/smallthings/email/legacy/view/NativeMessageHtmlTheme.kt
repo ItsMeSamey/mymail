@@ -47,6 +47,16 @@ internal object NativeMessageHtmlTheme {
           background-color: ${colors.background.cssColor()} !important;
           color: ${colors.onSurface.cssColor()};
         }
+        body[data-email-reader-neutral="canvas"], [data-email-reader-neutral="backdrop"] {
+          background-color: transparent !important;
+          color: ${colors.onSurface.cssColor()} !important;
+        }
+        [data-email-reader-neutral="paper"] {
+          background-color: ${colors.background.cssColor()} !important;
+          color: ${colors.onSurface.cssColor()} !important;
+        }
+        [data-email-reader-neutral="ink"] { color: ${colors.onSurface.cssColor()} !important; }
+        [data-email-reader-neutral="link"] { color: ${colors.primary.cssColor()} !important; }
     """.trimIndent()
 
     private fun Int.cssColor(): String {

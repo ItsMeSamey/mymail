@@ -19,26 +19,30 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:layout_marginTop="12dp"
             android:layout_marginEnd="8dp"
-            android:layout_marginBottom="8dp"
+            android:minHeight="48dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="8dp"
             android:ellipsize="end"
             android:maxLines="3"
             android:textAppearance="?attr/textAppearanceTitleLarge"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@+id/flagged"
+            app:layout_goneMarginEnd="16dp"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintVertical_bias="0.0"
             tools:text="Message subject"
             />
 
-        <ImageView
+        <ImageButton
             android:id="@+id/flagged"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="?attr/controlBackground"
-            android:paddingHorizontal="12dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="4dp"
+            android:background="@null"
+            android:padding="12dp"
             android:src="@drawable/btn_select_star"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintTop_toTopOf="parent"
@@ -62,15 +66,15 @@
         android:layout="@layout/reader_account_badge" />
 
     <ViewStub
-        android:id="@+id/reader_show_pictures_stub"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout="@layout/reader_show_pictures" />
-
-    <ViewStub
         android:id="@+id/reader_attachment_summary_stub"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout="@layout/reader_attachment_summary" />
+
+    <ViewStub
+        android:id="@+id/reader_show_pictures_stub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout="@layout/reader_show_pictures" />
 
 </app.smallthings.email.legacy.view.MessageHeader>

@@ -9,9 +9,17 @@ internal fun <T : Any> weakProviderListener(owner: WeakReference<T>, notify: (T,
 internal class ReaderProviderStartup {
     private class Listener(var callback: ((Boolean) -> Unit)?)
     private val listeners = mutableSetOf<Listener>()
+    private var backgroundTasksRequested = false
     private var attempt: Any? = null
     var ready = false
         private set
+
+    /** This optional head start never publishes full readiness or retains an activity callback. */
+    fun requestBackgroundTasks(start: () -> Unit) {
+        if (backgroundTasksRequested || attempt != null || ready) return
+        backgroundTasksRequested = true
+        start()
+    }
 
     fun request(callback: ((Boolean) -> Unit)?, start: ((Boolean) -> Unit) -> Unit): () -> Unit {
         if (ready) {

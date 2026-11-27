@@ -274,6 +274,28 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun swipeEnvelopeAndPlainBodyAreLocalBoundedAndNeverMarkOpened() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        val uid = "synthetic-offline-swipe"
+        val message = mail("Non-ASCII body Résumé")
+        store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL, uid))
+        val part = kotlin.checkNotNull(folder.getSmallCachedReaderBody(uid, "text/plain"))
+        assertTrue(app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(part).contains("Résumé"))
+        assertNull(folder.getSmallCachedReaderBody(uid, "text/html"))
+        assertNull(folder.getSmallCachedReaderBody(uid, "application/octet-stream"))
+        assertNull(folder.getReaderNeighborEnvelope(uid, part.databaseId + 1))
+        val envelope = kotlin.checkNotNull(folder.getReaderNeighborEnvelope(uid, part.databaseId))
+        assertFalse(envelope.isSet(Flag.SEEN))
+        assertFalse(kotlin.checkNotNull(folder.getMessage(uid)).isSet(Flag.SEEN))
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE messages SET cc_list = zeroblob(9000) WHERE id = ?", arrayOf<Any>(part.databaseId))
+        }
+        assertNull(folder.getReaderNeighborEnvelope(uid, part.databaseId))
+        assertNoTransport()
+    }
+
+    @Test
     fun htmlLookaheadSkipsOversizedRootHeaderAndDoesNotLoadDisplayEnvelope() {
         val folderId = remoteDrafts()
         val folder = localStore.getFolder(folderId)

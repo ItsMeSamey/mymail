@@ -172,7 +172,7 @@ private class NativeSettingScreen(
         ui = context.reverbUiEnvironment()
         dropdowns.bindTheme(ui)
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbarBackground.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
+        toolbarBackground.bind(ui.appearance.toolbars, ui.colors)
         toolbar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
         backButton.bind(ui, onBack = onBack)
         activeDialog?.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))

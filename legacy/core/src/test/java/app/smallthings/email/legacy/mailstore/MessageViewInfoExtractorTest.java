@@ -114,7 +114,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
             ReaderHtmlCache.Message owner = cache.messageAtGeneration(cache.currentGeneration(), "lookahead", 1, 2, "neighbor");
             List<String> phases = new ArrayList<>();
             String uncached = extractor.extractMessageForView(message, null, false).text;
-            extractor.prepareReaderDocument(message, owner, () -> true);
+            assertTrue(extractor.prepareReaderDocument(message, owner, () -> true));
             String cached = extractor.extractMessageForView(message, null, false,
                     owner.withQaObserver(phase -> { phases.add(phase); return kotlin.Unit.INSTANCE; })).text;
 
@@ -144,7 +144,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
             ReaderHtmlCache.Message adjacent = cache.messageAtGeneration(generation, "lookahead", 1, 3, "neighbor");
             String initial = selectedProcessor.processForDisplay(selectedHtml, false, selected);
 
-            lookahead.prepareReaderDocument(neighbor, adjacent, () -> true);
+            assertFalse(lookahead.prepareReaderDocument(neighbor, adjacent, () -> true));
 
             assertSame(initial, selectedProcessor.processForDisplay(selectedHtml, false, selected));
         } finally {
@@ -172,7 +172,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         try {
             ReaderHtmlCache.Message owner = cache.messageAtGeneration(cache.currentGeneration(), "lookahead", 1, 2, "neighbor");
             List<String> phases = new ArrayList<>();
-            extractor.prepareReaderDocument(message, owner, eligible::get);
+            assertFalse(extractor.prepareReaderDocument(message, owner, eligible::get));
             assertFalse(eligible.get());
 
             String selected = extractor.extractMessageForView(message, null, false,

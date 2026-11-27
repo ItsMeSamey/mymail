@@ -153,14 +153,14 @@ class ReaderHtmlCacheTest {
         val mismatch = policy.copy(head = "<style>.different {}</style>")
         val oversizedPolicy = policy.copy(head = "a".repeat(400))
 
-        cache.prepare(previous, "old owner", policy, { true }) { error("stale") }
-        cache.prepare(foreign, "foreign owner", policy, { true }) { error("foreign") }
-        cache.prepare(owner, "new", policy, { false }) { error("canceled") }
-        cache.prepare(owner, "a".repeat(ReaderHtmlCache.MAX_INPUT_CHARS + 1), policy, { true }) { error("large input") }
-        cache.prepare(owner, "new", oversizedPolicy, { true }) { error("large policy") }
-        cache.prepare(owner, "new", mismatch, { true }) { error("policy changed") }
-        cache.prepare(owner, "body", policy, { true }) { error("already prepared") }
-        cache.prepare(owner, "large result", policy, { true }) { "a".repeat(1000) }
+        assertFalse(cache.prepare(previous, "old owner", policy, { true }) { error("stale") })
+        assertFalse(cache.prepare(foreign, "foreign owner", policy, { true }) { error("foreign") })
+        assertFalse(cache.prepare(owner, "new", policy, { false }) { error("canceled") })
+        assertFalse(cache.prepare(owner, "a".repeat(ReaderHtmlCache.MAX_INPUT_CHARS + 1), policy, { true }) { error("large input") })
+        assertFalse(cache.prepare(owner, "new", oversizedPolicy, { true }) { error("large policy") })
+        assertFalse(cache.prepare(owner, "new", mismatch, { true }) { error("policy changed") })
+        assertTrue(cache.prepare(owner, "body", policy, { true }) { error("already prepared") })
+        assertFalse(cache.prepare(owner, "large result", policy, { true }) { "a".repeat(1000) })
 
         assertSame(authoritative, cache.render(owner, "body", policy, false) { error("evicted authoritative document") })
         assertEquals("ordinary result", cache.render(owner, "large result", policy, false) { "ordinary result" })

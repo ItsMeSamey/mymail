@@ -98,16 +98,26 @@ internal class BodyCleaner {
         val body = cleanedDocument.body()
         val canUseProseGutter = identifyReaderProse &&
             BODY_MARGIN_ATTRIBUTES.all { name -> !body.hasAttr(name) || isZeroHtmlMargin(body.attr(name)) }
-        val paintStyle = if (canUseProseGutter && !layoutOnly) {
+        val paintStyle = if (identifyReaderProse && !layoutOnly) {
             bodyPaintStyle(stylesheets, sources, dirtyDocument, cleanedDocument)
         } else {
             null
         }
         if (layoutOnly) {
-            markSolidBackgrounds(body, canUseProseGutter && (stylesheets.isEmpty() || hasBodyResetStylesheet))
+            val hasPaper = markSolidBackgrounds(
+                body,
+                canUseProseGutter && (stylesheets.isEmpty() || hasBodyResetStylesheet),
+                lookForPaper = identifyReaderProse && dirtyDocument.head().parent()?.hasAttr("style") != true,
+            )
             ReaderWhitePaper.mark(dirtyDocument, body)
-        } else if (paintStyle != null && isBoundedPlainProse(body)) {
-            markReaderProse(body)
+            if (hasPaper) ReaderNeutralPaper.mark(
+                body, allowBackdrop = stylesheets.isEmpty() || hasBodyResetStylesheet,
+            )
+        } else if (paintStyle != null) {
+            if (paintStyle.hasBackground && paintStyle.onlyNeutralUnconditionalPaint) {
+                ReaderNeutralPaper.mark(body, allowBackdrop = true, neutralStylesheetCanvas = true)
+            }
+            if (canUseProseGutter && isBoundedPlainProse(body)) markReaderProse(body)
         }
         if ((hasBodyResetStylesheet || paintStyle?.resetsPadding == true) && body.hasAttr("data-email-reader-prose")) {
             // The proven body selector outranks the reader's zero-specificity default.
@@ -136,7 +146,12 @@ internal class BodyCleaner {
         return sources
     }
 
-    private data class BodyPaintStyle(val paints: Boolean, val resetsPadding: Boolean)
+    private class BodyPaintStyle {
+        var paints = false
+        var resetsPadding = false
+        var hasBackground = false
+        var onlyNeutralUnconditionalPaint = true
+    }
 
     private fun bodyPaintStyle(
         stylesheets: List<Element>,
@@ -149,23 +164,16 @@ internal class BodyCleaner {
         if (stylesheets.any { it.parent() !== head || it.attributes().size() != 0 }) return null
         if (head.parent()?.hasAttr("style") == true) return null
         val rootClasses = cleanedDocument.head().parent()?.classNames().orEmpty()
-        var paints = false
-        var resetsPadding = false
-        for (source in sources) {
-            val style = parseBodyPaintStyle(source, rootClasses) ?: return null
-            paints = paints || style.paints
-            resetsPadding = resetsPadding || style.resetsPadding
-        }
-        return if (paints) BodyPaintStyle(paints, resetsPadding) else null
+        val style = BodyPaintStyle()
+        if (!sources.all { parseBodyPaintStyle(it, rootClasses, style) }) return null
+        return style.takeIf { it.paints }
     }
 
     /** Recognize solid body paint and zero resets without admitting layout rules. */
-    private fun parseBodyPaintStyle(css: String, rootClasses: Set<String>): BodyPaintStyle? {
+    private fun parseBodyPaintStyle(css: String, rootClasses: Set<String>, style: BodyPaintStyle): Boolean {
         var start = 0
         var inColorScheme = false
         var foundRule = false
-        var paints = false
-        var resetsPadding = false
         while (start < css.length) {
             if (css[start].isWhitespace()) {
                 start++
@@ -178,34 +186,43 @@ internal class BodyCleaner {
             }
 
             val open = css.indexOf('{', start)
-            if (open < 0) return null
+            if (open < 0) return false
             val selector = css.substring(start, open).trim()
             if (!inColorScheme && COLOR_SCHEME_MEDIA.matches(selector)) {
+                style.onlyNeutralUnconditionalPaint = false
                 inColorScheme = true
                 start = open + 1
                 continue
             }
 
-            val bodySelector = BODY_PAINT_SELECTOR.matchEntire(selector) ?: return null
+            val bodySelector = BODY_PAINT_SELECTOR.matchEntire(selector) ?: return false
             val rootClass = bodySelector.groupValues[1]
-            if (rootClass.isNotEmpty() && rootClass !in rootClasses) return null
+            if (rootClass.isNotEmpty() && rootClass !in rootClasses) return false
             val close = css.indexOf('}', open + 1)
-            if (close < 0) return null
+            if (close < 0) return false
             val declarations = css.substring(open + 1, close).trim().removeSuffix(";").split(';')
             for (source in declarations) {
                 val declaration = source.trim()
+                val paint = SOLID_PAINT_DECLARATION.matchEntire(declaration)
                 when {
-                    SOLID_PAINT_DECLARATION.matches(declaration) -> paints = true
-                    ZERO_RESET_DECLARATION.matches(declaration) -> {
-                        resetsPadding = resetsPadding || declaration.startsWith("padding", ignoreCase = true)
+                    paint != null -> {
+                        style.paints = true
+                        val background = !paint.groupValues[1].equals("color", ignoreCase = true)
+                        style.hasBackground = style.hasBackground || background
+                        if (!ReaderNeutralPaper.isNeutralStylesheetColor(paint.groupValues[2], background)) {
+                            style.onlyNeutralUnconditionalPaint = false
+                        }
                     }
-                    else -> return null
+                    ZERO_RESET_DECLARATION.matches(declaration) -> {
+                        style.resetsPadding = style.resetsPadding || declaration.startsWith("padding", ignoreCase = true)
+                    }
+                    else -> return false
                 }
             }
             foundRule = true
             start = close + 1
         }
-        return if (foundRule && !inColorScheme) BodyPaintStyle(paints, resetsPadding) else null
+        return foundRule && !inColorScheme
     }
 
     private fun isZeroBodyResetStylesheet(stylesheet: Element): Boolean {
@@ -228,7 +245,8 @@ internal class BodyCleaner {
         }
     }
 
-    private fun markSolidBackgrounds(body: Element, identifyReaderProse: Boolean) {
+    private fun markSolidBackgrounds(body: Element, identifyReaderProse: Boolean, lookForPaper: Boolean): Boolean {
+        var hasPaper = false
         var simpleProse = identifyReaderProse
         var protectedDepth = Int.MAX_VALUE
         NodeTraversor.traverse(object : NodeVisitor {
@@ -237,6 +255,10 @@ internal class BodyCleaner {
                 // Check layout during the existing sanitizer traversal, including descendants
                 // of links. Stop checking as soon as we encounter sender layout.
                 if (simpleProse) simpleProse = isProseElement(node)
+                if (lookForPaper && !hasPaper && (node.hasAttr("bgcolor") || node.attr("style").let {
+                        it.length <= 512 && it.contains("background", ignoreCase = true)
+                    })
+                ) hasPaper = true
                 if (depth >= protectedDepth) return
                 val style = node.attr("style")
                 // Complex CSS, explicit text color, and native link ink belong to the sender.
@@ -263,6 +285,7 @@ internal class BodyCleaner {
             }
         }, body)
         if (simpleProse) markReaderProse(body)
+        return hasPaper
     }
 
     private fun isBoundedPlainProse(body: Element): Boolean {
@@ -377,7 +400,7 @@ internal class BodyCleaner {
             RegexOption.IGNORE_CASE,
         )
         val SOLID_PAINT_DECLARATION = Regex(
-            """(?:color|background(?:-color)?)\s*:\s*#(?:[0-9a-f]{3}|[0-9a-f]{6})""",
+            """(color|background(?:-color)?)\s*:\s*(#(?:[0-9a-f]{3}|[0-9a-f]{6})|white|black)""",
             RegexOption.IGNORE_CASE,
         )
         const val MAX_PAINTED_PROSE_NODES = 512

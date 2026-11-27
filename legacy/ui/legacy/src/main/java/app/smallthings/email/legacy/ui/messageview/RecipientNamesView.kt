@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
+import android.text.Layout
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.LayoutInflater
@@ -103,6 +104,12 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         }
     }
 
+    internal fun preferredInlineWidth(): Float {
+        val first = recipientNames.firstOrNull() ?: return 0f
+        val label = context.getString(R.string.message_view_recipients_format, first)
+        return Layout.getDesiredWidth(label, recipientNameTextView.paint).coerceAtMost(recipientNameTextView.textSize * 8)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         require(MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             "Width of RecipientNamesView needs to be constrained"
@@ -113,7 +120,7 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
 
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = maxOf(recipientNameTextView.measuredHeight, recipientCountTextView.measuredHeight)
-        setMeasuredDimension(width, height)
+        setMeasuredDimension(width, resolveSize(maxOf(height, suggestedMinimumHeight), heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

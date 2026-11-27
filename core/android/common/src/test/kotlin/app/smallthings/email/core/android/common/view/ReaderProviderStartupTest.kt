@@ -5,6 +5,30 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ReaderProviderStartupTest {
+    @Test fun earlyBackgroundRequestRunsOnceWithoutAdmittingFullReadiness() {
+        val provider = ReaderProviderStartup()
+        var backgroundStarts = 0
+        repeat(2) { provider.requestBackgroundTasks { backgroundStarts++ } }
+        assertEquals(1, backgroundStarts)
+        assertEquals(false, provider.ready)
+
+        val results = mutableListOf<Boolean>()
+        lateinit var complete: (Boolean) -> Unit
+        provider.request({ results += it }) { complete = it }
+        assertEquals(emptyList<Boolean>(), results)
+        complete(true)
+        assertEquals(listOf(true), results)
+    }
+
+    @Test fun restoredReaderAlreadyStartingProviderSkipsOptionalBackgroundRequest() {
+        val provider = ReaderProviderStartup()
+        lateinit var complete: (Boolean) -> Unit
+        provider.request(null) { complete = it }
+        provider.requestBackgroundTasks { error("full startup already requested") }
+        complete(true)
+        provider.requestBackgroundTasks { error("full startup already complete") }
+    }
+
     @Test fun sharedRequestDeliversEachLiveOwnerExactlyOnce() {
         val provider = ReaderProviderStartup()
         lateinit var finish: (Boolean) -> Unit

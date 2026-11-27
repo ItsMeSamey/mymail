@@ -123,6 +123,9 @@ User instructions take precedence over inherited upstream conventions.
   limited isolated QA in a floating window on CM without queue coordination;
   operate only the test app's own window and preserve every other app and account.
   Transfer the final APK from the cloud environment to CM for signing and installation.
+  Use the connectors' native file upload/download tools for transfers, with the
+  authorized DC cross-transfer fallback when needed. Do not copy file bytes through
+  command text, inline encodings or manually reconstructed chunks.
   Keep signing keys on CM. Do not modify Injector or Control. For explicitly
   requested shared UI work, use an isolated library checkout and separately
   reviewed commits, preserve other consumers, and update Email's exact source pin.

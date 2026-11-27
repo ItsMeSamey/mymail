@@ -57,6 +57,10 @@ import app.smallthings.email.feature.mail.message.reader.api.ui.component.organi
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
+import smallthingz.ui.components.NativeForeground
+import smallthingz.ui.graphics.NoiseDrawable
+
+private val unsignedDividerStripes = intArrayOf(R.id.unsigned_divider_start, R.id.unsigned_divider_end)
 
 @SuppressLint("RestrictedApi") // AppCompat supplies only the menu model. NativeMailMenu owns the window.
 class MessageContainerView(context: Context, attrs: AttributeSet?) :
@@ -75,6 +79,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
     private var pendingAttachmentRender: (() -> Unit)? = null
     private lateinit var messageContentView: MessageWebView
+    private var waitingForSelectedFrame = false
     private lateinit var attachmentsContainer: ViewGroup
     private var unsignedTextDivider: View? = null
 
@@ -100,11 +105,22 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
         layoutInflater = LayoutInflater.from(context)
 
-        webPool = ReaderWebViewPool.from(context)
-        messageContentView = (webPool?.acquire(context) ?: MessageWebView(context)).apply {
+        attachmentsContainer = findViewById(R.id.attachments_container)
+    }
+
+    internal fun mountRenderer(selectedRenderer: ((ReaderWebViewPool, Context) -> MessageWebView?)? = null) {
+        if (::messageContentView.isInitialized) return
+        val pool = ReaderWebViewPool.from(context)
+        webPool = pool
+        val adopted = pool?.let { selectedRenderer?.invoke(it, context) }
+        waitingForSelectedFrame = adopted != null
+        messageContentView = adopted ?: pool?.acquire(context) ?: MessageWebView(context)
+        messageContentView.apply {
             id = R.id.message_content
             isSaveEnabled = false
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            importantForAccessibility = if (waitingForSelectedFrame) {
+                IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            } else IMPORTANT_FOR_ACCESSIBILITY_AUTO
             if (!isInEditMode) {
                 configure(webViewConfigProvider.createForMessageView())
                 setReaderNetworkAllowed(false)
@@ -114,11 +130,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 setOnContextClickListener { showContextActions(this) }
             }
-            visibility = VISIBLE
+            visibility = if (waitingForSelectedFrame) INVISIBLE else VISIBLE
         }
         addView(messageContentView, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        attachmentsContainer = findViewById(R.id.attachments_container)
     }
 
     private fun showContextActions(webView: MessageWebView): Boolean {
@@ -536,9 +550,16 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private fun bindUnsignedDividerPalette() {
         val divider = unsignedTextDivider ?: return
         if (!divider.isVisible) return
-        val warningInk = context.nativeColorScheme().error
-        divider.findViewById<View>(R.id.unsigned_divider_start).setBackgroundColor(warningInk)
-        divider.findViewById<View>(R.id.unsigned_divider_end).setBackgroundColor(warningInk)
+        val colors = context.nativeColorScheme()
+        for (id in unsignedDividerStripes) {
+            val stripe = divider.findViewById<View>(id)
+            val retained = stripe.background as? NoiseDrawable
+            if (retained == null) {
+                stripe.background = NativeForeground.foregroundBackground(colors.pageControls, colors.error)
+            } else {
+                NativeForeground.bindForegroundBackground(retained, colors.pageControls, colors.error)
+            }
+        }
     }
 
     private fun refreshDisplayedContent() {
@@ -556,6 +577,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             messageContentView.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
                     if (!isCurrent() || requestId != generation) return
+                    if (waitingForSelectedFrame) {
+                        waitingForSelectedFrame = false
+                        messageContentView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                        messageContentView.visibility = VISIBLE
+                    }
                     trace?.documentFence(messageContentView) {
                         isCurrent() && messageContentView.committedReaderDocumentUrl != null
                     }
@@ -679,6 +705,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     internal fun release() {
         if (released) return
         released = true
+        if (!::messageContentView.isInitialized) return
         clearMessageBindings()
         attachmentCallback = null
         messageContentView.setOnLongClickListener(null)

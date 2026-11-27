@@ -25,7 +25,10 @@ import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeActionSheetIcon
+import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.controls.ControlStyle
+import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
@@ -75,6 +78,7 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
         addView(group, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     private val footer = DetailsInteropFrame(dialog.context)
+    private var rowControls = ControlStyle(dialog.context, initial.colors.pageControls)
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
     private val footerInput = NativeAndroidInteropNode(footer, footer.nativeInteropRequests)
     private val childListener = object : RecyclerView.OnChildAttachStateChangeListener {
@@ -106,6 +110,7 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
         if (closed) return
         val ui = dialog.context.reverbUiEnvironment()
         dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
+        rowControls = ControlStyle(dialog.context, ui.colors.pageControls)
         val recipe = ui.appearance.groupSurfaces.settingsGroup
         // Android labels publish ink immediately, so the native surface changes in that same frame.
         recipe.bindImmediately(group, ui.colors)
@@ -144,13 +149,29 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
                 view.setTextColor(if (muted) ui.colors.muted else ui.colors.ink)
             }
             is ImageView -> {
-                if (view.id in listOf(R.id.menu_add_contact, R.id.menu_overflow, R.id.folder_icon)) {
-                    view.imageTintList = ColorStateList.valueOf(ui.colors.ink)
+                when (view.id) {
+                    R.id.menu_add_contact, R.id.menu_overflow -> {
+                        view.imageTintList = ColorStateList.valueOf(ui.colors.ink)
+                        val start = view.paddingStart
+                        val top = view.paddingTop
+                        val end = view.paddingEnd
+                        val bottom = view.paddingBottom
+                        view.background = rowControls.background()
+                        view.setPaddingRelative(start, top, end, bottom)
+                    }
+                    R.id.folder_icon -> view.imageTintList = ColorStateList.valueOf(ui.colors.ink)
                 }
                 // Contact pictures and crypto status tints retain their semantic owners.
             }
             is ViewGroup -> for (index in 0 until view.childCount) bindRow(view.getChildAt(index), ui)
-            else -> if (view.javaClass == View::class.java) view.setBackgroundColor(ui.colors.border)
+            else -> if (view.javaClass == View::class.java) {
+                val retained = view.background as? NoiseDrawable
+                if (retained == null) {
+                    view.background = NativeForeground.foregroundBackground(ui.colors.pageControls, ui.colors.border)
+                } else {
+                    NativeForeground.bindForegroundBackground(retained, ui.colors.pageControls, ui.colors.border)
+                }
+            }
         }
     }
 

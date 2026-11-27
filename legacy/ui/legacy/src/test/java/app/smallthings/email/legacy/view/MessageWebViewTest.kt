@@ -11,6 +11,30 @@ class MessageWebViewTest : RobolectricTest() {
     private val context = RuntimeEnvironment.getApplication()
 
     @Test
+    fun passiveClientBlocksNavigationAndResourcesBeforeAndAfterDocumentCommit() {
+        val clipboard = org.mockito.kotlin.mock<app.smallthings.email.legacy.helper.ClipboardManager>()
+        val client = LegacyMailWebViewClient(clipboard, null, null).apply { passive = true }
+        val view = android.webkit.WebView(context)
+        try {
+            var commits = 0
+            client.onReaderCommit = { commits++ }
+            repeat(2) { phase ->
+                if (phase == 1) client.onPageCommitVisible(view, "about:blank#test")
+                for (uri in listOf("https://example.invalid/mail", "file:///unavailable", "cid:test")) {
+                    val request = org.mockito.kotlin.mock<android.webkit.WebResourceRequest>()
+                    org.mockito.kotlin.whenever(request.url).thenReturn(android.net.Uri.parse(uri))
+                    assertThat(client.shouldOverrideUrlLoading(view, request)).isEqualTo(true)
+                    assertThat(client.shouldInterceptRequest(view, request) != null).isEqualTo(true)
+                }
+            }
+            assertThat(commits).isEqualTo(1)
+            org.mockito.kotlin.verifyNoInteractions(clipboard)
+        } finally {
+            view.destroy()
+        }
+    }
+
+    @Test
     fun retainedRendererQueriesTouchCapabilityOnceAndReappliesMutableSettings() {
         val manager = org.mockito.Mockito.spy(context.packageManager)
         val touch = android.content.pm.PackageManager.FEATURE_TOUCHSCREEN_MULTITOUCH

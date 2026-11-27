@@ -14,6 +14,8 @@ import org.json.JSONObject
 
 /** Owns an observer for the isolated test, with a separate identity for each synthetic click. */
 internal class ReaderOpenTiming(private val mode: String, private val capture: WindowCapture) : AutoCloseable {
+    val usesRowTouch get() = mode == "touch-down-open"
+
     private data class Phase(val name: String, val nanos: Long)
     private data class Fence(val web: WebView, val documentIsCurrent: () -> Boolean)
     private class Attempt(val decor: View, val matchingWeb: () -> WebView?) {
@@ -67,7 +69,11 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         }
         attempt.preDraw = preDraw
         attempt.observer.addOnPreDrawListener(preDraw)
-        ReaderRouteQaProbe.select(attempt.selection)
+        if (!usesRowTouch) armSelectionDispatch()
+    }
+
+    fun armSelectionDispatch() {
+        ReaderRouteQaProbe.select(checkNotNull(active).selection)
     }
 
     fun endSelectionDispatch() = ReaderRouteQaProbe.select(null)
@@ -189,7 +195,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         }
         fun events(phases: List<Phase>): JSONArray = JSONArray().apply {
             phases.sortedBy { it.nanos }.forEach {
-                put(JSONObject().put("name", it.name).put("msFromClick", (it.nanos - click) / 1_000_000.0))
+                put(JSONObject().put("name", it.name).put(if (usesRowTouch) "msFromDown" else "msFromClick", (it.nanos - click) / 1_000_000.0))
             }
         }
         instrumentation.sendStatus(0, Bundle().apply {

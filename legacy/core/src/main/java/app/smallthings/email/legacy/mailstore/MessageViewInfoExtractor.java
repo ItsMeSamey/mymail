@@ -95,19 +95,20 @@ public class MessageViewInfoExtractor {
 
     /** Prepare only the stored single HTML part; never decrypt, resolve attachments or start a download. */
     @WorkerThread
-    public void prepareReaderDocument(Part message, ReaderHtmlCache.Message owner,
+    public boolean prepareReaderDocument(Part message, ReaderHtmlCache.Message owner,
             Function0<Boolean> isStillEligible) throws MessagingException {
-        if (!isStillEligible.invoke()) return;
+        if (!isStillEligible.invoke()) return false;
         List<Part> extra = new ArrayList<>();
-        if (MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extra) != null) return;
+        if (MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extra) != null) return false;
         List<Viewable> viewables = new ArrayList<>();
         List<Part> attachments = new ArrayList<>();
         MessageExtractor.findViewablesAndAttachments(message, viewables, attachments);
         if (attachments.isEmpty() && viewables.size() == 1 && viewables.get(0) instanceof Html) {
             Html html = (Html) viewables.get(0);
             String source = getTextFromPart(html.getPart());
-            htmlProcessor.prepareReaderHtml(asHtml(html, source), owner, isStillEligible);
+            return source != null && htmlProcessor.prepareReaderHtml(asHtml(html, source), owner, isStillEligible);
         }
+        return false;
     }
 
     @WorkerThread

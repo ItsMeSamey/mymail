@@ -31,6 +31,7 @@ class LegacyMailWebViewClient(
 
     @Volatile private var resolver = attachmentResolver
     @Volatile private var retired = false
+    @Volatile internal var passive = false
     internal var onReaderCommit: ((String) -> Unit)? = null
 
     internal fun retire() {
@@ -54,7 +55,7 @@ class LegacyMailWebViewClient(
     }
 
     private fun shouldOverrideUrlLoading(webView: WebView, uri: Uri): Boolean {
-        if (retired) return true
+        if (retired || passive) return true
         return when (uri.scheme) {
             CID_SCHEME -> {
                 false
@@ -93,7 +94,7 @@ class LegacyMailWebViewClient(
     }
 
     override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? {
-        if (retired) return RESULT_DUMMY_RESPONSE
+        if (retired || passive) return RESULT_DUMMY_RESPONSE
         val uri = request.url
 
         return if (uri.scheme == CID_SCHEME) {

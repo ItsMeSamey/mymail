@@ -11,6 +11,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -24,6 +25,27 @@ class MessageReaderPagerTest {
     private val account = AccountIdFactory.create()
     private fun page(id: Long, uid: String = id.toString()) = MessageReaderPage(MessageReference(account, 12, uid), id)
     private fun mailbox(vararg pages: MessageReaderPage) = MessageReaderMailbox(pages.toList())
+
+    @Test
+    fun selectedWhileNeighborLookupIsSuspendedDoesNotAcquireOrBindPassiveDocument() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var loadingSelected = false
+        var passiveBinds = 0
+        val expected = app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.NeighborDocument("target html", 9L)
+        val lookup = launch {
+            val document = loadCurrentSwipeDocument({ !loadingSelected }) {
+                gate.await()
+                expected
+            }
+            if (document != null) passiveBinds++
+        }
+        runCurrent()
+        loadingSelected = true
+        gate.complete(Unit)
+        lookup.join()
+        assertEquals(0, passiveBinds)
+        assertEquals(expected, loadCurrentSwipeDocument({ true }) { expected })
+    }
 
     @Test
     fun dragLooksAheadOnlyToTheVisibleNeighborOfTheSelectedPage() {
@@ -73,7 +95,13 @@ class MessageReaderPagerTest {
         }
         val (forward, backward) = (1L..2L).map { page(it).reference }
 
+        // A press in the still-visible list can arrive before this reader's idle lookahead.
+        preparation.prepare(forward, listOwnsDocument = true)
+        assertEquals(emptyList<MessageReference>(), started)
+        assertEquals(false, preparation.owns(forward))
         preparation.prepare(forward)
+        assertEquals(true, preparation.owns(forward))
+        assertEquals(false, preparation.owns(MessageReference(AccountIdFactory.create(), forward.folderId, forward.uid)))
         preparation.prepare(forward)
         assertEquals(listOf(forward), started)
         preparation.prepare(backward)
