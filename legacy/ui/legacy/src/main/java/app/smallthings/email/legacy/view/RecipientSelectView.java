@@ -221,6 +221,8 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
         // middle of the draw pass and crashes in DynamicLayout.getLineStart().
         RecipientCircleImageView contactPhotoView = view.findViewById(R.id.contact_photo);
         contactPhotoView.setOnSetImageDrawableListener(() -> post(this::redrawTokens));
+        // Shared grain can become ready after the first image bind. Repaint the existing span.
+        contactPhotoView.setDetachedAvatarInvalidation(this::postInvalidateOnAnimation);
 
         return view;
     }

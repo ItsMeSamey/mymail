@@ -23,6 +23,7 @@ class PendingPreferenceWrites(
     private var committed = storageProvider.storage
     private var storageGeneration = 0L
     private var revision = 0L
+    private var importingKeys: Set<String> = emptySet()
     private val pending = mutableMapOf<String, Edit>()
 
     internal fun snapshot(): Storage {
@@ -47,6 +48,20 @@ class PendingPreferenceWrites(
             if (changed.isEmpty()) return
             val admitted = ++revision
             changed.forEach { (key, value) -> pending[key] = Edit(admitted, value) }
+        }
+    }
+
+    /** A native stale-choice check. Unconditional writes continue to use normal revision ordering. */
+    internal fun <T> admitChoiceIfCurrent(
+        key: String,
+        expectedRaw: String?,
+        next: T,
+        encode: (StorageEditor, T) -> Unit,
+    ) {
+        val value = checkNotNull(record(next, encode)[key])
+        synchronized(lock) {
+            if (key in importingKeys || effectiveValue(key) != expectedRaw) return
+            pending[key] = Edit(++revision, value)
         }
     }
 
@@ -92,13 +107,19 @@ class PendingPreferenceWrites(
 
     fun commitImport(keys: Set<String>, commit: () -> Boolean, onCommitted: () -> Unit): Boolean =
         storageProvider.withDisplayCoreWrite {
-            val watermark = synchronized(lock) { revision }
-            if (!commit()) return@withDisplayCoreWrite false
-
-            refreshCommitted {
-                keys.forEach { key ->
-                    if (pending[key]?.revision?.let { it <= watermark } == true) pending.remove(key)
+            val watermark = synchronized(lock) {
+                importingKeys = keys.toSet()
+                revision
+            }
+            try {
+                if (!commit()) return@withDisplayCoreWrite false
+                refreshCommitted {
+                    keys.forEach { key ->
+                        if (pending[key]?.revision?.let { it <= watermark } == true) pending.remove(key)
+                    }
                 }
+            } finally {
+                synchronized(lock) { importingKeys = emptySet() }
             }
             onCommitted()
             true

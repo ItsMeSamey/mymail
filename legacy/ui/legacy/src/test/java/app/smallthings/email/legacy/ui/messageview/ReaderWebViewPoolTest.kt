@@ -96,6 +96,32 @@ class ReaderWebViewPoolTest : RobolectricTest() {
     }
 
     @Test
+    fun reversingAHeldSwipeCanTakeTheRetiredLeaseOnlyAfterItsNeutralCommit() {
+        Robolectric.buildActivity(Home::class.java).setup().visible().use { controller ->
+            val home = controller.get()
+            home.readerWebViewPool.use { pool ->
+                pool.warm()
+                val firstTarget = checkNotNull(pool.acquireReady(home))
+                pool.release(firstTarget)
+                val scrub = firstTarget.webViewClient
+                val resetUrl = checkNotNull(shadowOf(firstTarget).lastLoadedUrl)
+                var acquired: android.webkit.WebView? = null
+                var retiredCalls = 0
+                val cancelRetired = checkNotNull(pool.afterPendingReset { retiredCalls++ })
+                checkNotNull(pool.afterPendingReset { acquired = pool.acquireReady(home) })
+                cancelRetired()
+                scrub.onPageCommitVisible(firstTarget, "about:blank")
+                assertNull(acquired)
+                scrub.onPageCommitVisible(firstTarget, resetUrl)
+                assertSame(firstTarget, acquired)
+                assertEquals(0, retiredCalls)
+                assertFalse(pool.hasReady)
+                pool.release(firstTarget)
+            }
+        }
+    }
+
+    @Test
     fun finishingActivityRefusesReadyOnlyLease() {
         Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
             val activity = controller.get()

@@ -151,6 +151,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         super.onConfigurationChanged(newConfig);
         closeOverflowMenu();
         if (reverbChrome != null) reverbChrome.bind();
+        if (contactPictureView != null) bindSenderAvatar();
     }
 
     @Override
@@ -411,7 +412,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
             : contactPictureView;
         if (!showSenderAvatar || target == null) return;
         if (boundSender != null) {
-            ContactPicture.getContactPictureLoader().setContactPicture(target, boundSender);
+            ContactPicture.getContactPictureLoader().setReaderContactPicture(target, boundSender);
         } else {
             target.setImageResource(Icons.Outlined.AccountCircle);
         }

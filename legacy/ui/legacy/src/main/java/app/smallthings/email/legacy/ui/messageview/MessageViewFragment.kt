@@ -70,6 +70,7 @@ import app.smallthings.email.legacy.helper.HttpsUnsubscribeUri
 import app.smallthings.email.legacy.helper.MailtoUnsubscribeUri
 import app.smallthings.email.legacy.helper.UnsubscribeUri
 import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
@@ -435,7 +436,11 @@ class MessageViewFragment :
         if (fullscreen && messageTopView.isSelectedReader()) bindSenderHeading()
         // Only plain indexed preview text from this exact single-message row can appear during a drag.
         val preview = if (row.isMessageEncrypted) "" else row.previewText.orEmpty().take(512)
-        messageTopView.presentPendingBody(preview.ifEmpty { getString(R.string.message_progress_text) })
+        if (preview.isEmpty()) {
+            messageTopView.presentPendingBody(getString(R.string.message_progress_text))
+        } else {
+            messageTopView.presentPendingBody(preview, LegacyMail.fontSizes.messageViewContentAsPercent)
+        }
 
         // The selected local loader already supplies this envelope. An offscreen page may bind a bounded
         // copy read from the existing store, but never becomes an owner of the message or command menu.
@@ -446,7 +451,7 @@ class MessageViewFragment :
         pendingRow = row
         val reference = messageReference
         val generation = ReaderHtmlCache.shared.currentGeneration()
-        if (retryHeld && container.isSwipeTarget(reference)) prepareSwipeDocument(waitForReset = true)
+        if (retryHeld && container.isSwipeTarget(reference)) prepareSwipeDocument()
         envelopeJob = viewLifecycleOwner.lifecycleScope.launch {
             val envelope = withContext(Dispatchers.IO) {
                 try {
@@ -556,9 +561,7 @@ class MessageViewFragment :
         lifecycle.addObserver(observer)
     }
 
-    internal fun prepareSwipeDocument(): Boolean = prepareSwipeDocument(waitForReset = false)
-
-    private fun prepareSwipeDocument(waitForReset: Boolean): Boolean {
+    internal fun prepareSwipeDocument(): Boolean {
         val container = parentFragment as? MessageViewContainerFragment ?: return false
         val root = view ?: return false
         val row = pendingRow ?: return false
@@ -578,7 +581,7 @@ class MessageViewFragment :
         val source = ReaderPagePreparation.Source(reference, row.databaseId, generation)
         if (root.height <= 0 || !viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             awaitSwipeMount(root, source) {
-                if (rowIsCurrent() && messageReference == reference && parentFragment === container) prepareSwipeDocument(waitForReset)
+                if (rowIsCurrent() && messageReference == reference && parentFragment === container) prepareSwipeDocument()
             }
             return false
         }
@@ -586,7 +589,7 @@ class MessageViewFragment :
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
         if (!rowIsCurrent() || root.height <= 0) return false
         if (!pool.hasReady) {
-            if (waitForReset && swipeResetSource != source) {
+            if (swipeResetSource != source) {
                 clearSwipeReset()
                 cancelSwipeReset = pool.afterPendingReset {
                     clearSwipeReset()

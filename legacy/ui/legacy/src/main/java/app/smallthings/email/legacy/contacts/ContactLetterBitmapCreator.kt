@@ -15,11 +15,16 @@ class ContactLetterBitmapCreator(
     private val letterExtractor: ContactLetterExtractor,
     val config: ContactLetterBitmapConfig,
 ) {
-    fun drawBitmap(bitmap: Bitmap, pictureSizeInPx: Int, address: Address): Bitmap {
-        val canvas = Canvas(bitmap)
+    fun drawBitmap(bitmap: Bitmap, pictureSizeInPx: Int, address: Address): Bitmap =
+        drawBitmap(bitmap, pictureSizeInPx, address, drawBackground = true)
 
+    internal fun drawGlyph(bitmap: Bitmap, pictureSizeInPx: Int, address: Address): Bitmap =
+        drawBitmap(bitmap, pictureSizeInPx, address, drawBackground = false)
+
+    private fun drawBitmap(bitmap: Bitmap, pictureSizeInPx: Int, address: Address, drawBackground: Boolean): Bitmap {
+        val canvas = Canvas(bitmap)
         val backgroundColor = calcUnknownContactColor(address)
-        bitmap.eraseColor(backgroundColor)
+        bitmap.eraseColor(if (drawBackground) backgroundColor else Color.TRANSPARENT)
 
         val letter = letterExtractor.extractContactLetter(address)
 

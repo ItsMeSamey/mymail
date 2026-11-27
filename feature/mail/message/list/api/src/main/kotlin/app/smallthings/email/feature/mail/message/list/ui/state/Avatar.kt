@@ -1,6 +1,10 @@
 package app.smallthings.email.feature.mail.message.list.ui.state
 
+import android.widget.ImageView
 import androidx.annotation.DrawableRes
+import com.bumptech.glide.RequestManager
+import com.bumptech.glide.request.target.Target
+import smallthingz.ui.controls.ControlPalette
 
 /**
  * Represents the different types of avatars that can be displayed for a message sender.
@@ -25,7 +29,12 @@ sealed interface Avatar {
      *
      * The UI does not resolve contacts or render fallback bitmaps on the binding thread.
      */
-    data class ImageRequest(val model: Any) : Avatar
+    data class ImageRequest(val model: Any, val style: Style? = null) : Avatar {
+        /** Resolve generated fallback paint at the target's current window palette. */
+        fun interface Style {
+            fun load(manager: RequestManager, model: Any, palette: ControlPalette, target: ImageView): Target<*>
+        }
+    }
 
     /**
      * Represents an avatar that is a vector graphic.

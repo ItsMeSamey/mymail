@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageView
+import com.bumptech.glide.Glide
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import java.time.Duration
 import java.util.concurrent.TimeUnit
@@ -71,6 +72,12 @@ import smallthingz.ui.components.NativeText
 import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.graphics.NoiseTexture
 import app.smallthings.email.legacy.contacts.ContactImage
+import app.smallthings.email.legacy.contacts.ContactImageBitmapDecoderFactory
+import app.smallthings.email.legacy.contacts.ContactLetterBitmapConfig
+import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
+import app.smallthings.email.legacy.contacts.ContactLetterExtractor
+import app.smallthings.email.legacy.contacts.ContactPhotoLoader
+import app.smallthings.email.legacy.ui.account.AccountImageModelLoaderFactory
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.feature.mail.message.list.R as MessageListR
 import kotlin.time.ExperimentalTime
@@ -102,7 +109,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.any
@@ -1222,6 +1233,132 @@ class MessageListAdapterTest : RobolectricTest() {
             root.addView(row)
             assertTrue(image.isAttachedToWindow)
             assertNotSame(beforeDetach, requireNotNull(target.request))
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun selectedAvatarDiscRestoresSharedGrainWithoutReplacingItsFrame() {
+        val adapter = createAdapter(showContactPicture = true)
+        // No image request is needed for the selected check-disc test.
+        val item = createMessageListItem(uniqueId = 8, displayAddress = null)
+        adapter.replaceRows(MessageListViewItem.Message(item))
+        val holder = adapter.onCreateViewHolder(LinearLayout(context), 0)
+        adapter.onBindViewHolder(holder, 0)
+        val row = (holder.itemView as ViewGroup).getChildAt(0) as NativeMessageItemView
+        val avatar = row.findViewById<View>(MessageListR.id.message_list_avatar_graphic)
+        val check = avatar.findViewById<View>(MessageListR.id.message_list_selected)
+        val background = avatar.background
+
+        awaitMessageListGrain()
+        adapter.selectMessage(item)
+        adapter.onBindViewHolder(holder, 0)
+        val selected = avatarPixels(avatar)
+        assertThat(check.visibility).isEqualTo(View.VISIBLE)
+        assertThat(selected.first()).isEqualTo(Color.TRANSPARENT)
+        val blankTop = (8..14).flatMap { y -> (16..31).map { x -> selected[y * 48 + x] } }
+        assertTrue("Selected check disc must visibly carry shared grain", blankTop.toSet().size > 1)
+        assertTrue(blankTop.all { Color.alpha(it) == 255 })
+
+        adapter.deselectMessage(item)
+        adapter.onBindViewHolder(holder, 0)
+        assertThat(check.visibility).isEqualTo(View.GONE)
+        adapter.selectMessage(item)
+        adapter.onBindViewHolder(holder, 0)
+        assertSame(avatar, row.findViewById<View>(MessageListR.id.message_list_avatar_graphic))
+        assertSame(background, avatar.background)
+        assertSame(check, avatar.findViewById<View>(MessageListR.id.message_list_selected))
+        assertTrue("Reselecting must restore exact check disc pixels", selected.contentEquals(avatarPixels(avatar)))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun adapterContactPhotoKeepsCenterCropAndCircularPixels() {
+        val item = createMessageListItem(uniqueId = 8)
+        val address = requireNotNull(item.displayAddress)
+        val centerColor = Color.rgb(35, 84, 135)
+        val bitmap = Bitmap.createBitmap(120, 60, Bitmap.Config.ARGB_8888)
+        Canvas(bitmap).apply {
+            drawColor(Color.MAGENTA)
+            drawRect(30f, 0f, 90f, 60f, android.graphics.Paint().apply { color = centerColor })
+        }
+        val edgeProbes = listOf(24 * 48 + 6, 24 * 48 + 41)
+        val stretched = avatarPixels(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_XY
+            setImageBitmap(bitmap)
+        })
+        for (probe in edgeProbes) assertThat(stretched[probe]).isEqualTo(Color.MAGENTA)
+        val config = mock<ContactLetterBitmapConfig> {
+            on { hasDefaultBackgroundColor }.thenReturn(true)
+            on { defaultBackgroundColor }.thenReturn(Color.BLUE)
+        }
+        val model = ContactImage(false, "message-list-photo", ContactLetterBitmapCreator(ContactLetterExtractor(), config), address)
+        whenever(contactsPictureLoader.contactImageModel(address)).thenReturn(model)
+        val photos = mock<ContactPhotoLoader>()
+        whenever(photos.loadContactPhoto(address.address)).thenReturn(bitmap)
+        // This suite uses EmptyApplication. Glide discovers the production module lazily
+        // and resolves both factories through Koin before it can service the real request.
+        Glide.tearDown()
+        startKoin {
+            modules(module {
+                single { ContactImageBitmapDecoderFactory(photos) }
+                single { AccountImageModelLoaderFactory(photos, mock()) }
+            })
+        }
+        try {
+            val glide = Glide.get(context.applicationContext)
+            assertTrue("Production Glide registry must handle the contact model", glide.registry.getModelLoaders(model).isNotEmpty())
+            val adapter = createAdapter(showContactPicture = true)
+            val root = adapter.createAndBindView(item) as ViewGroup
+            withAttachedRow(root) {
+                val avatar = root.findViewById<View>(MessageListR.id.message_list_avatar_graphic)
+                val image = avatar.findViewById<ImageView>(MessageListR.id.message_list_avatar_image)
+                val manager = Glide.with(image)
+                manager.resumeRequests()
+                try {
+                    // The real holder's image request starts on attachment. Establish its size
+                    // while advancing the paused host's next pre-draw delivery.
+                    image.layoutParams = FrameLayout.LayoutParams(48, 48)
+                    avatarPixels(avatar)
+                    val exact = View.MeasureSpec.makeMeasureSpec(48, View.MeasureSpec.EXACTLY)
+                    image.measure(exact, exact)
+                    image.layout(0, 0, 48, 48)
+                    val deadline = System.nanoTime() + 5_000_000_000L
+                    while (image.drawable == null && System.nanoTime() < deadline) {
+                        shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+                        image.viewTreeObserver.dispatchOnPreDraw()
+                        if (image.drawable == null) Thread.sleep(10)
+                    }
+                    assertTrue("Real list request must deliver a contact photo", image.drawable != null)
+                    val pixels = avatarPixels(avatar)
+                    assertThat(pixels.first()).isEqualTo(Color.TRANSPARENT)
+                    for (probe in edgeProbes) assertThat(pixels[probe]).isEqualTo(centerColor)
+                    for (y in 15..32) for (x in 12..35) {
+                        assertThat(pixels[y * 48 + x]).isEqualTo(centerColor)
+                    }
+                    verify(photos).loadContactPhoto(address.address)
+                } finally {
+                    manager.clear(image)
+                }
+            }
+        } finally {
+            Glide.tearDown()
+            stopKoin()
+        }
+    }
+
+    private fun avatarPixels(avatar: View): IntArray {
+        val size = 48
+        val exact = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+        avatar.measure(exact, exact)
+        avatar.layout(0, 0, size, size)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        try {
+            avatar.draw(Canvas(bitmap))
+            return IntArray(size * size).also { bitmap.getPixels(it, 0, size, 0, 0, size, size) }
+        } finally {
+            bitmap.recycle()
         }
     }
 

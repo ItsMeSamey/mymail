@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.widget.FrameLayout
 import android.widget.ImageView
+import app.smallthings.email.legacy.contacts.NativeContactAvatarDrawable
 import com.bumptech.glide.Glide
 import smallthingz.ui.components.NativeRoundedClipLayout
 
@@ -27,6 +28,13 @@ open class NativeContactAvatarView @JvmOverloads constructor(
         override fun setImageDrawable(drawable: Drawable?) {
             super.setImageDrawable(drawable)
             onImageDrawableChanged()
+        }
+
+        override fun invalidateDrawable(who: Drawable) {
+            super.invalidateDrawable(who)
+            if (who is NativeContactAvatarDrawable && who === drawable && !isAttachedToWindow) {
+                onDetachedAvatarDrawableInvalidated()
+            }
         }
     }.apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -85,6 +93,8 @@ open class NativeContactAvatarView @JvmOverloads constructor(
     }
 
     protected open fun onImageDrawableChanged() = Unit
+
+    protected open fun onDetachedAvatarDrawableInvalidated() = Unit
 
     /** Detached recipient token spans have no window traversal to deliver Glide's size callback. */
     fun dispatchImagePreDraw() {

@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.contacts
 
+import android.content.res.Resources
 import android.graphics.Bitmap
 import com.bumptech.glide.load.Options
 import com.bumptech.glide.load.ResourceDecoder
@@ -40,6 +41,9 @@ internal class ContactImageBitmapDecoder(
 }
 
 internal class ContactImageBitmapDecoderFactory(private val contactPhotoLoader: ContactPhotoLoader) {
+    fun createNative(resources: Resources, bitmapPool: BitmapPool): NativeContactAvatarDecoder =
+        NativeContactAvatarDecoder(resources, contactPhotoLoader, bitmapPool)
+
     fun create(bitmapPool: BitmapPool): ContactImageBitmapDecoder {
         return ContactImageBitmapDecoder(contactPhotoLoader, bitmapPool)
     }

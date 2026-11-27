@@ -54,6 +54,20 @@ class DefaultInteractionSettingsPreferenceManager(
         writes.scheduleFlush(scope, ioDispatcher)
     }
 
+    override fun updateChoice(key: InteractionSettingKey, update: (InteractionSettings) -> InteractionSettings) {
+        require(key in WHEEL_CHOICES)
+        synchronized(admissionLock) {
+            val snapshot = writes.snapshot()
+            val current = loadConfig(snapshot)
+            val next = update(current)
+            if (next != current) {
+                writes.admitChoiceIfCurrent(key.value, snapshot.getStringOrNull(key.value), next, ::encode)
+            }
+            configState.value = loadConfig()
+        }
+        writes.scheduleFlush(scope, ioDispatcher)
+    }
+
     private fun normalize(value: InteractionSettings): InteractionSettings = FixedSettingsPolicy.normalize(value)
 
     private fun encode(storageEditor: StorageEditor, config: InteractionSettings) {
@@ -145,3 +159,10 @@ class DefaultInteractionSettingsPreferenceManager(
         }
     }
 }
+
+private val WHEEL_CHOICES = setOf(
+    InteractionSettingKey.MessageViewPostDeleteAction,
+    InteractionSettingKey.MessageViewPostMarkAsRead,
+    InteractionSettingKey.SwipeActionLeft,
+    InteractionSettingKey.SwipeActionRight,
+)

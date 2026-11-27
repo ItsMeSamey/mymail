@@ -5,9 +5,14 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.ImageView
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
+import app.smallthings.email.core.ui.theme.api.nativePalette
 import androidx.annotation.WorkerThread
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import com.bumptech.glide.Glide
+import com.bumptech.glide.RequestManager
+import com.bumptech.glide.request.target.Target
+import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
+import smallthingz.ui.controls.ControlPalette
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.FutureTarget
 import app.smallthings.email.legacy.mail.Address
@@ -26,11 +31,27 @@ class ContactPictureLoader(
     fun contactImageModel(address: Address): ContactImage = createContactImage(address, contactLetterOnly = false)
 
     fun setContactPicture(avatar: NativeContactAvatarView, address: Address) {
-        setContactPicture(avatar.imageView, address)
+        setNativeContactPicture(avatar, contactImageModel(address))
+    }
+
+    fun setReaderContactPicture(avatar: NativeContactAvatarView, address: Address) {
+        setContactPicture(avatar, address)
     }
 
     fun setContactPicture(avatar: NativeContactAvatarView, recipient: Recipient) {
-        setContactPicture(avatar.imageView, recipient)
+        val uri = recipient.photoThumbnailUri
+        if (uri != null) {
+            setContactPicture(avatar.imageView, uri)
+        } else {
+            setNativeContactPicture(avatar, createContactImage(recipient.address, contactLetterOnly = true))
+        }
+    }
+
+    private fun setNativeContactPicture(avatar: NativeContactAvatarView, model: ContactImage) {
+        val imageView = avatar.imageView
+        NativeContactAvatarRequestStyle.load(
+            Glide.with(imageView.context), model, avatar.context.nativePalette(), imageView,
+        )
     }
 
     fun setContactPicture(imageView: ImageView, address: Address) {
@@ -126,4 +147,16 @@ class ContactPictureLoader(
          */
         private const val PICTURE_SIZE = 40
     }
+}
+
+/** Reader and list contacts share a retained, photo-or-monogram Drawable request. */
+internal object NativeContactAvatarRequestStyle : Avatar.ImageRequest.Style {
+    override fun load(manager: RequestManager, model: Any, palette: ControlPalette, target: ImageView): Target<*> =
+        manager.`as`(NativeContactAvatarDrawable::class.java)
+            .load(model)
+            .set(NativeContactAvatarDecoder.PALETTE, palette)
+            .diskCacheStrategy(DiskCacheStrategy.NONE)
+            .dontTransform()
+            .dontAnimate()
+            .into(target)
 }
