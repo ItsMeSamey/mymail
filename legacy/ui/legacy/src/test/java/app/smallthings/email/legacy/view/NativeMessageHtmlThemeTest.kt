@@ -17,6 +17,18 @@ import smallthingz.ui.components.NativeColorScheme
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeMessageHtmlThemeTest {
     @Test
+    fun provenProseBodyExposesUnderlyingSurfaceAndUsesCurrentReaderInkInBothThemes() {
+        for (dark in listOf(false, true)) {
+            val colors = NativeColorScheme.fallback(dark).copy(onSurface = 0xff123456.toInt())
+            val rule = NativeMessageHtmlTheme.readerCanvas(colors, darkAuthoredDocument = dark)
+                .substringAfter("html[data-email-reader] body[data-email-reader-prose-canvas] {", missingDelimiterValue = "")
+                .substringBefore('}')
+            assertTrue(rule.contains("background-color: transparent;"))
+            assertTrue(rule.contains("color: #123456ff;"))
+        }
+    }
+
+    @Test
     fun readerCanvasPreservesLeadingZeroesHighBitsAndAlphaInCssByteOrder() {
         val cases = mapOf(
             0x00000000 to "#00000000",

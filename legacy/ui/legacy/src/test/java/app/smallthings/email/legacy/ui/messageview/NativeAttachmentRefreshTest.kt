@@ -37,6 +37,7 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.ReaderHeaderFooter
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import java.io.ByteArrayInputStream
@@ -233,6 +234,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val generation = argumentCaptor<Long>()
         container.displayMessageViewContainer(info, false, { false }, false, callback, model)
         verify(renderer).displayReaderDocument(eq("Checked body"), anyOrNull(), commit.capture())
+        whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=1")
         commit.firstValue()
         verify(renderer).postVisualStateCallback(generation.capture(), fence.capture())
         container.showPictures()
@@ -240,6 +242,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         verify(renderer, never()).visibility = View.VISIBLE
 
         verify(renderer, times(2)).displayReaderDocument(eq("Checked body"), anyOrNull(), commit.capture())
+        whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=2")
         commit.lastValue()
         verify(renderer, times(2)).postVisualStateCallback(generation.capture(), fence.capture())
         fence.lastValue.onComplete(generation.lastValue)
@@ -298,7 +301,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         ReflectionHelpers.setField(top, "containerView", frame)
         ReflectionHelpers.setField(top, "viewAnimator", animator)
         ReflectionHelpers.setField(top, "downloadRemainderButton", View(activity))
-        ReflectionHelpers.setField(top, "extraHeaderContainer", View(activity))
+        attachImageConsentFooter(top, View(activity))
         top.messageHeaderView = mock()
         top.setMessageReaderViewModel(model)
         top.setAttachmentCallback(callback)
@@ -423,7 +426,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         ReflectionHelpers.setField(top, "viewAnimator", animator)
         ReflectionHelpers.setField(top, "progressSlot", FrameLayout(activity))
         ReflectionHelpers.setField(top, "downloadRemainderButton", downloadRemainder)
-        ReflectionHelpers.setField(top, "extraHeaderContainer", showPictures)
+        attachImageConsentFooter(top, showPictures)
         top.messageHeaderView = mock()
 
         showPictures.visibility = View.VISIBLE
@@ -440,6 +443,14 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         assertEquals(2, animator.displayedChild)
         assertNotNull(frame.findViewById<View>(R.id.crypto_settings))
         verify(top.messageHeaderView, times(2)).hideAttachmentSummary()
+    }
+
+    private fun attachImageConsentFooter(top: MessageTopView, consentRow: View) {
+        consentRow.id = R.id.extra_header_container
+        val footer = ReaderHeaderFooter(activity, Robolectric.buildAttributeSet().build())
+        footer.addView(consentRow)
+        ReflectionHelpers.setField(top, "headerFooter", footer)
+        ReflectionHelpers.setField(top, "extraHeaderContainer", consentRow)
     }
 
     @Test

@@ -105,8 +105,11 @@ public class MessageViewInfoExtractor {
     public String prepareReaderDocumentHtml(Part message, ReaderHtmlCache.Message owner,
             Function0<Boolean> isStillEligible) throws MessagingException {
         if (!isStillEligible.invoke()) return null;
-        String source = boundedReaderHtmlSource(message);
-        return source == null ? null : htmlProcessor.prepareReaderHtmlForDisplay(source, owner, isStillEligible);
+        Textual part = boundedReaderPart(message);
+        if (part == null || !isStillEligible.invoke()) return null;
+        String decoded = getTextFromPart(part.getPart());
+        if (decoded == null || !isStillEligible.invoke()) return null;
+        return htmlProcessor.prepareReaderDocumentForDisplay(asHtml(part, decoded), part instanceof Text, owner, isStillEligible);
     }
 
     @Nullable
@@ -114,12 +117,14 @@ public class MessageViewInfoExtractor {
     public String passiveReaderDocumentHtml(Part message, ReaderHtmlCache.Message owner,
             Function0<Boolean> isStillEligible) throws MessagingException {
         if (!isStillEligible.invoke()) return null;
-        String source = boundedReaderHtmlSource(message);
+        Textual part = boundedReaderPart(message);
+        if (!(part instanceof Html)) return null;
+        String source = getTextFromPart(part.getPart());
         return source == null ? null : htmlProcessor.passiveReaderHtmlForDisplay(source, owner, isStillEligible);
     }
 
     @Nullable
-    private String boundedReaderHtmlSource(Part message) throws MessagingException {
+    private Textual boundedReaderPart(Part message) throws MessagingException {
         List<Part> extra = new ArrayList<>();
         if (MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extra) != null) return null;
         List<Viewable> viewables = new ArrayList<>();
@@ -133,10 +138,9 @@ public class MessageViewInfoExtractor {
                     alternative.getHtml().size() != 1) return null;
             selected = alternative.getHtml().get(0);
         }
-        if (selected instanceof Html) {
-            Html html = (Html) selected;
-            String source = getTextFromPart(html.getPart());
-            return source == null ? null : asHtml(html, source);
+        if (selected instanceof Html) return (Html) selected;
+        if (selected instanceof Text && message.isMimeType("text/plain") && ((Text) selected).getPart() == message) {
+            return (Text) selected;
         }
         return null;
     }

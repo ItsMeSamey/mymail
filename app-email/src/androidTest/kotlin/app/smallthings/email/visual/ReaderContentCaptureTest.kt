@@ -63,7 +63,8 @@ class ReaderContentCaptureTest {
         val id = checkNotNull(args.getString("visualFixture"))
         check(id in ReaderContentVisualFixtures.ids)
         val recovery = id == ReaderContentVisualFixtures.attachmentRecoveryId
-        val newsletter = id == ReaderContentVisualFixtures.newsletterId
+        val authoredCard = id == ReaderContentVisualFixtures.newsletterCardId
+        val newsletter = id == ReaderContentVisualFixtures.newsletterId || authoredCard
         val prose = id in ReaderContentVisualFixtures.proseIds
         val largeText = args.getString("visualReaderLargeText") == "true"
         val badgeAccent = args.getString("visualReaderBadgeAccent")
@@ -140,7 +141,7 @@ class ReaderContentCaptureTest {
             }
             for (phase in phases) {
                 val info = when {
-                    newsletter -> ReaderContentVisualFixtures.extractNewsletter(theme == "dark", bothEdges = largeText)
+                    newsletter -> ReaderContentVisualFixtures.extractNewsletter(theme == "dark", bothEdges = largeText, authoredCard = authoredCard)
                     prose -> ReaderContentVisualFixtures.extractProse(
                         dark = theme == "dark",
                         authoredInset = id == ReaderContentVisualFixtures.proseInsetControlId,
@@ -237,7 +238,35 @@ class ReaderContentCaptureTest {
                         readerBodyBounds(activity, ready)
                     }
                     check(bounds == newsletterBounds) { "Newsletter body bounds changed during capture" }
-                    val witness = newsletterPixels(png, bounds, dark)
+                    val ready = checkNotNull(fixture)
+                    val palette = capture.onMain {
+                        val downloadId = activity.resources.getIdentifier("download_remainder", "id", activity.packageName)
+                        check(downloadId != 0) { "Missing target resource id/download_remainder" }
+                        check(ready.view.findViewById<View>(downloadId)?.isShown != true)
+                        val colors = ready.view.context.nativeColorScheme()
+                        InkPalette(colors.background, colors.onSurface)
+                    }
+                    val witness = if (authoredCard) {
+                        authoredCardPixels(png, bounds, dark)
+                    } else {
+                        val web = capture.onMain { checkNotNull(ready.view.findViewById<MessageWebView>(R.id.message_content)) }
+                        val originalAlpha = capture.onMain {
+                            // Hide only WebView paint. Keep this page, layout, scroll and native backdrop.
+                            web.alpha.also {
+                                check(it == 1f && bounds == readerBodyBounds(activity, ready))
+                                web.alpha = 0f
+                            }
+                        }
+                        val reference = try {
+                            capture.captureActivity(activity, "$captureId-native-reference").also {
+                                capture.onMain { check(web.alpha == 0f && bounds == readerBodyBounds(activity, ready)) }
+                            }
+                        } finally {
+                            capture.onMain { web.alpha = originalAlpha }
+                        }
+                        check(bounds == capture.onMain { readerBodyBounds(activity, ready) })
+                        backdropPixels(png, reference, bounds, palette).put("nativeReference", reference.name)
+                    }
                     instrumentation.sendStatus(0, Bundle().apply {
                         putString("readerNewsletterWitness", witness.put("theme", theme).put("capture", png.name).toString())
                     })
@@ -259,12 +288,12 @@ class ReaderContentCaptureTest {
                     instrumentation.sendStatus(0, Bundle().apply { putString("readerBadgeWitness", witness.toString()) })
                     check(witness.getDouble("contrast") >= 4.5)
                 }
-                if (bodyBounds != null) {
+                if (bodyBounds != null && !authoredCard) {
                     if (prose) {
                         val after = capture.onMain { readerBodyBounds(activity, checkNotNull(fixture)) }
                         check(bodyBounds == after) { "Prose body bounds changed during capture" }
                     }
-                    val palette = if (newsletter) newsletterPalette(theme == "dark") else capture.onMain {
+                    val palette = capture.onMain {
                         val reader = checkNotNull(fixture).view
                         val body = reader.findViewById<MessageWebView>(R.id.message_content)
                         InkPalette(reader.context.nativeColorScheme().background, body.context.nativeColorScheme().onSurface)
@@ -343,32 +372,83 @@ class ReaderContentCaptureTest {
         }
     }
 
-    private fun newsletterPalette(dark: Boolean) = if (dark) {
-        InkPalette(Color.rgb(33, 51, 68), Color.rgb(241, 246, 250))
-    } else {
-        InkPalette(Color.rgb(250, 250, 250), Color.rgb(32, 33, 36))
+    private fun bodySample(file: File, bounds: Rect): IntArray {
+        val bitmap = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))
+        try {
+            check(Rect(0, 0, bitmap.width, bitmap.height).contains(bounds))
+            val width = bounds.width()
+            val height = bounds.height()
+            check(width >= 64 && height >= 16)
+            return IntArray(width * height).also {
+                bitmap.getPixels(it, 0, width, bounds.left, bounds.top, width, height)
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
 
-    private fun newsletterPixels(file: File, bounds: Rect, dark: Boolean): JSONObject {
-        val frame = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))
-        try {
-            check(Rect(0, 0, frame.width, frame.height).contains(bounds))
-            val width = minOf(bounds.width(), 768)
-            val height = minOf(bounds.height(), 200)
-            check(width >= 64 && height >= 16)
-            val pixels = IntArray(width * height)
-            frame.getPixels(pixels, 0, width, bounds.left, bounds.top, width, height)
-            val palette = newsletterPalette(dark)
-            val paperCount = pixels.count { it == palette.background }
-            val inkCount = pixels.count { it == palette.foreground }
-            check(paperCount >= pixels.size / 2 && inkCount >= 8) {
-                "Authored newsletter palette missing: paper=$paperCount ink=$inkCount samples=${pixels.size}"
+    private fun backdropPixels(content: File, reference: File, bounds: Rect, palette: InkPalette): JSONObject {
+        val actual = bodySample(content, bounds)
+        val native = bodySample(reference, bounds)
+        val width = bounds.width()
+        val redCounts = IntArray(256)
+        var matched = 0
+        var ink = 0
+        var nativeNearFill = 0
+        var matchedEdges = 0
+        var edgePixels = 0
+        for (i in actual.indices) {
+            val referenceColor = native[i]
+            redCounts[Color.red(referenceColor)]++
+            if (colorDistance(referenceColor, palette.background) <= 20) nativeNearFill++
+            val matches = colorDistance(actual[i], referenceColor) <= 1
+            if (matches) matched++
+            if (actual[i] == palette.foreground && colorDistance(actual[i], referenceColor) >= 48) ink++
+            val x = i % width
+            if (x < 4 || x >= width - 4) {
+                edgePixels++
+                if (matches) matchedEdges++
             }
-            return JSONObject().put("paperPixels", paperCount).put("inkPixels", inkCount)
-                .put("sampleWidth", width).put("sampleHeight", height)
-        } finally {
-            frame.recycle()
         }
+        fun redPercentile(percent: Int): Int {
+            var count = 0L
+            return redCounts.indices.first { red ->
+                count += redCounts[red]
+                count * 100 >= native.size.toLong() * percent
+            }
+        }
+        val nativeSpread = redPercentile(90) - redPercentile(10)
+        check(nativeSpread >= 4 && nativeNearFill >= native.size * 0.98) {
+            "Reference must contain the active native page's textured fill"
+        }
+        check(matched >= actual.size * 0.78 && matchedEdges >= edgePixels * 0.98 && ink >= 8) {
+            "Canvas or ink differs: matched=$matched/${actual.size}, edges=$matchedEdges/$edgePixels, ink=$ink"
+        }
+        return JSONObject().put("samplePixels", actual.size).put("nativeMatched", matched)
+            .put("edgePixels", edgePixels).put("edgeMatched", matchedEdges).put("nativeInkPixels", ink)
+            .put("nativeRedP90MinusP10", nativeSpread).put("bodyBounds", bounds.toShortString())
+    }
+
+    private fun authoredCardPixels(file: File, bounds: Rect, dark: Boolean): JSONObject {
+        val pixels = bodySample(file, bounds)
+        val root = if (dark) Color.rgb(33, 51, 68) else Color.rgb(250, 250, 250)
+        val card = Color.rgb(83, 59, 99)
+        val ink = Color.rgb(255, 242, 206)
+        val rootPixels = pixels.count { it == root }
+        val cardPixels = pixels.count { it == card }
+        val inkPixels = pixels.count { it == ink }
+        // The authored card's explicit inline margins leave both side strips on the root canvas.
+        val width = bounds.width()
+        val edgeSamples = 4 * bounds.height()
+        val leftRoot = pixels.indices.count { index -> index % width in 8..11 && pixels[index] == root }
+        val rightRoot = pixels.indices.count { index -> index % width in width - 12..width - 9 && pixels[index] == root }
+        check(leftRoot >= edgeSamples * .90 && rightRoot >= edgeSamples * .90 && cardPixels >= 128 && inkPixels >= 8) {
+            "Authored root or nested card colors missing: left=$leftRoot right=$rightRoot card=$cardPixels ink=$inkPixels"
+        }
+        return JSONObject().put("authoredRootPixels", rootPixels).put("authoredCardPixels", cardPixels)
+            .put("authoredRootEdgeSamples", edgeSamples).put("authoredRootLeftPixels", leftRoot)
+            .put("authoredRootRightPixels", rightRoot)
+            .put("authoredCardInkPixels", inkPixels).put("bodyBounds", bounds.toShortString())
     }
 
     private fun assertLargeTextReader(

@@ -7,6 +7,7 @@
     android:paddingStart="4dp"
     android:paddingEnd="16dp"
     android:paddingBottom="4dp"
+    android:visibility="gone"
     >
 
     <app.smallthings.email.core.ui.nativeui.NativeXmlButton

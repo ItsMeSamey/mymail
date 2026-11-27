@@ -105,6 +105,8 @@ internal enum class PerfMail(val subject: String, val text: String, val uid: Str
 }
 
 internal object PerformanceReaderFixture {
+    private data class ActionResources(val downloadRemainderId: Int, val labelId: Int)
+
     private fun visible(view: View) = view.isAttachedToWindow && view.isShown && view.width > 0 && view.height > 0 &&
         generateSequence(view) { it.parent as? View }.all { it.alpha > .001f } && view.getGlobalVisibleRect(Rect())
 
@@ -113,15 +115,14 @@ internal object PerformanceReaderFixture {
     }
 
     /** Inspect the original control without focusing or activating it. The eager baseline can have a hidden sibling. */
-    private fun readyAction(page: ViewGroup, mail: PerfMail): NativeXmlButton? {
+    private fun readyAction(page: ViewGroup, mail: PerfMail, resources: ActionResources): NativeXmlButton? {
         val partial = mail == PerfMail.PARTIAL
-        val other = page.findViewById<View>(if (partial) R.id.show_pictures else R.id.download_remainder)
+        val other = page.findViewById<View>(if (partial) R.id.show_pictures else resources.downloadRemainderId)
         if (other != null && visible(other)) return null
-        val button = page.findViewById<NativeXmlButton>(if (partial) R.id.download_remainder else R.id.show_pictures)
+        val button = page.findViewById<NativeXmlButton>(if (partial) resources.downloadRemainderId else R.id.show_pictures)
             ?: return null
         if (!visible(button) || !button.isEnabled || !button.hasOnClickListeners()) return null
-        val label = if (partial) R.string.message_view_download_remainder else R.string.message_view_show_remote_images_action
-        if (button.text.toString() != page.resources.getString(label)) return null
+        if (button.text.toString() != page.resources.getString(resources.labelId)) return null
         val node = button.createAccessibilityNodeInfo() ?: return null
         return try {
             button.takeIf { node.isEnabled && node.isVisibleToUser && node.isFocusable && node.isClickable &&
@@ -144,6 +145,19 @@ internal object PerformanceReaderFixture {
         capture: WindowCapture, frames: PerfWindowFrames, timing: ReaderOpenTiming? = null, artSamples: SettingsArtMethodSamples? = null) {
         val decor = home.window.decorView
         if (timing != null) check(android.os.Build.VERSION.SDK_INT >= 29)
+        val actionResources = if (mail.measuresAction) capture.onMain {
+            // Resolve the optimized target's entries before measuring any reader work.
+            fun targetResource(type: String, name: String): Int =
+                home.resources.getIdentifier(name, type, home.packageName).also {
+                    check(it != 0) { "Missing target resource $type/$name" }
+                }
+            val label = if (mail == PerfMail.PARTIAL) {
+                "message_view_download_remainder"
+            } else {
+                "message_view_show_remote_images_action"
+            }
+            ActionResources(targetResource("id", "download_remainder"), targetResource("string", label))
+        } else null
         timing?.awaitRequestedReadiness()
         var previousWeb: WeakReference<WebView>? = null
         repeat(if (artSamples == null) 3 else 1) { pass ->
@@ -171,7 +185,7 @@ internal object PerformanceReaderFixture {
             var observing = true
             var findOwner: WebView? = null
             var verifiedDocument: Any? = null
-            val actionObserved = if (mail.measuresAction) CountDownLatch(1) else null
+            val actionObserved = actionResources?.let { CountDownLatch(1) }
             var actionReady = 0L
             var firstAction: NativeXmlButton? = null
             var actionPreDraw: ViewTreeObserver.OnPreDrawListener? = null
@@ -184,19 +198,28 @@ internal object PerformanceReaderFixture {
                     } == true
                 }
             }
+            fun exposedWeb(page: ViewGroup?): WebView? {
+                val slot = page?.findViewById<ViewGroup>(R.id.reader_body_slot) ?: return null
+                val animator = slot.findViewById<View>(R.id.message_layout_animator) ?: return null
+                // Both the pending cover and a passive renderer are siblings layered above the animator.
+                for (index in 0 until slot.childCount) {
+                    val child = slot.getChildAt(index)
+                    if (child !== animator && child.visibility == View.VISIBLE) return null
+                }
+                return animator.findViewById<WebView>(R.id.message_content)?.takeIf(::visible)
+            }
             try {
                 artSamples?.begin(SettingsArtMethodSamples.Opening.READER)
                 capture.onMain {
                     val target = checkNotNull(row(home, mail))
                     IsolatedVisualDisplay.beforeLocalInput(home, decor)
                     if (!rowTouch) start = System.nanoTime()
-                    timing?.begin(decor) {
-                        matchingPage()?.findViewById<WebView>(R.id.message_content)?.takeIf(::visible)
-                    }
+                    timing?.begin(decor) { exposedWeb(matchingPage()) }
                     if (actionObserved != null) {
+                        val resources = checkNotNull(actionResources)
                         actionPreDraw = ViewTreeObserver.OnPreDrawListener {
                             if (firstAction == null && decor.hasWindowFocus()) {
-                                val action = matchingPage()?.let { readyAction(it, mail) }
+                                val action = matchingPage()?.let { readyAction(it, mail, resources) }
                                 if (action != null) {
                                     firstAction = action
                                     actionReady = System.nanoTime()
@@ -207,7 +230,7 @@ internal object PerformanceReaderFixture {
                         }.also { decor.viewTreeObserver.addOnPreDrawListener(it) }
                     }
                     fun documentMatches(web: WebView, document: Any?) =
-                        timing == null || (document != null && timing.submittedDocument(web) === document)
+                        exposedWeb(matchingPage()) === web && (timing == null || (document != null && timing.submittedDocument(web) === document))
                     fun observe() {
                         if (!observing || System.nanoTime() - start > 15_000_000_000L || end > 0L) return
                         val page = matchingPage()
@@ -219,7 +242,7 @@ internal object PerformanceReaderFixture {
                         val web = page?.findViewById<WebView>(R.id.message_content)
                         if (web != null && web.isAttachedToWindow && attachedWeb == 0L) attachedWeb = System.nanoTime()
                         val document = if (web != null) timing?.submittedDocument(web) else null
-                        if (web == null || !visible(web) || web.contentHeight <= 0 ||
+                        if (web == null || exposedWeb(page) !== web || web.contentHeight <= 0 ||
                             (timing != null && document == null)
                         ) {
                             decor.postOnAnimation { observe() }
@@ -342,7 +365,8 @@ internal object PerformanceReaderFixture {
                         val web = checkNotNull(verifiedWeb?.get())
                         check(page.findViewById<WebView>(R.id.message_content) === web)
                         check(verifiedDocument != null && checkNotNull(timing).submittedDocument(web) === verifiedDocument)
-                        check(actionReady >= start && checkNotNull(firstAction) === readyAction(page, mail))
+                        val action = readyAction(page, mail, checkNotNull(actionResources))
+                        check(actionReady >= start && checkNotNull(firstAction) === action)
                         check(web.settings.blockNetworkLoads)
                     }
                 }

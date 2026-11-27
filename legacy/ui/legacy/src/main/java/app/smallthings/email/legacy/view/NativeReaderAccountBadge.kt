@@ -75,6 +75,8 @@ class NativeReaderAccountBadge @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         val save = canvas.save()
+        // The chip fills the view's viewport while TextView scrolls its line within it.
+        canvas.translate(scrollX.toFloat(), scrollY.toFloat())
         canvas.clipPath(clip)
         surface.draw(canvas)
         canvas.restoreToCount(save)

@@ -144,12 +144,13 @@ class ReaderHtmlCache internal constructor(
         display: HtmlDisplayPolicy,
         isStillEligible: () -> Boolean,
         render: () -> String,
-    ): Boolean = prepareDocument(owner, input, display, isStillEligible, render) != null
+    ): Boolean = prepareDocument(owner, input, display, false, isStillEligible, render) != null
 
     internal fun prepareDocument(
         owner: Message,
         input: String,
         display: HtmlDisplayPolicy,
+        generated: Boolean,
         isStillEligible: () -> Boolean,
         render: () -> String,
     ): String? {
@@ -157,7 +158,7 @@ class ReaderHtmlCache internal constructor(
         synchronized(this) {
             if (!canPrepare(owner, display, isStillEligible)) return null
         }
-        val key = contentKey(owner, input, generated = false)
+        val key = contentKey(owner, input, generated)
         val preparation = synchronized(this) {
             if (!canPrepare(owner, display, isStillEligible)) return null
             entries[key]?.let { return it.html }

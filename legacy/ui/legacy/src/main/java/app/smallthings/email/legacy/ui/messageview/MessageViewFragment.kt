@@ -22,6 +22,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
+import java.util.WeakHashMap
 import android.os.Parcelable
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
@@ -46,6 +47,7 @@ import androidx.core.view.MenuProvider
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.setFragmentResultListener
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.core.android.common.activity.CreateDocumentResultContract
@@ -267,7 +269,10 @@ class MessageViewFragment :
         return view
     }
 
+    private val imageConsentMenuOwners = WeakHashMap<MenuItem, MessageContainerView>()
+
     private fun initializeMessageTopView(messageTopView: MessageTopView) {
+        messageTopView.onImageConsentMenuChanged = ::invalidateMenu
         messageTopView.setShowAccountIndicator(showAccountIndicator)
         messageTopView.onNativeLoadingFeedback = { passiveBody?.hideUntilSelected() }
         messageTopView.isSelectedReader = {
@@ -495,6 +500,40 @@ class MessageViewFragment :
 
     internal fun ownsSwipeReference(reference: MessageReference?) = reference == messageReference
 
+    private var cancelSwipeMountRetry: (() -> Unit)? = null
+    private var swipeMountSource: ReaderPagePreparation.Source? = null
+
+    private fun awaitSwipeMount(root: View, source: ReaderPagePreparation.Source, retry: () -> Unit) {
+        if (swipeMountSource == source) return
+        cancelSwipeMountRetry?.invoke()
+        val lifecycle = viewLifecycleOwner.lifecycle
+        if (lifecycle.currentState == Lifecycle.State.DESTROYED) return
+
+        fun retryWhenReady() {
+            if (swipeMountSource != source || root.height <= 0 ||
+                !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+            cancelSwipeMountRetry?.invoke()
+            retry()
+        }
+        val layout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> retryWhenReady() }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> retryWhenReady()
+                Lifecycle.Event.ON_DESTROY -> cancelSwipeMountRetry?.invoke()
+                else -> Unit
+            }
+        }
+        swipeMountSource = source
+        cancelSwipeMountRetry = {
+            swipeMountSource = null
+            cancelSwipeMountRetry = null
+            root.removeOnLayoutChangeListener(layout)
+            lifecycle.removeObserver(observer)
+        }
+        root.addOnLayoutChangeListener(layout)
+        lifecycle.addObserver(observer)
+    }
+
     internal fun prepareSwipeDocument(): Boolean {
         val container = parentFragment as? MessageViewContainerFragment ?: return false
         val root = view ?: return false
@@ -512,11 +551,18 @@ class MessageViewFragment :
         fun rowIsCurrent() = !readerLoadStarted && view === root && pendingRow === row && container.isSwipeTarget(reference) &&
             viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
             !attachmentMetadataLoadFailed && ReaderHtmlCache.shared.currentGeneration() == generation
+        val source = ReaderPagePreparation.Source(reference, row.databaseId, generation)
+        if (root.height <= 0 || !viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            awaitSwipeMount(root, source) {
+                if (rowIsCurrent() && messageReference == reference && parentFragment === container) prepareSwipeDocument()
+            }
+            return false
+        }
+        cancelSwipeMountRetry?.invoke()
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
         if (!rowIsCurrent() || root.height <= 0 || !pool.hasReady) return false
 
         val request = SwipeDocumentRequest(row, generation)
-        val source = ReaderPagePreparation.Source(reference, row.databaseId, generation)
         swipeRequest = request
         fun current() = swipeRequest === request && rowIsCurrent()
         fun decline() {
@@ -582,6 +628,7 @@ class MessageViewFragment :
     }
 
     internal fun retireSwipeDocument() {
+        cancelSwipeMountRetry?.invoke()
         swipeJob?.cancel()
         swipeJob = null
         swipeRequest = null
@@ -698,6 +745,8 @@ class MessageViewFragment :
     }
 
     override fun onDestroyView() {
+        if (::messageTopView.isInitialized) messageTopView.onImageConsentMenuChanged = null
+        imageConsentMenuOwners.clear()
         (parentFragment as? MessageViewContainerFragment)?.retireSwipeDocumentFallback(messageReference, this)
         retireSwipeDocument()
         retirePendingEnvelope()
@@ -713,6 +762,7 @@ class MessageViewFragment :
         bodyPresented = false
         messageTopView.retirePendingBody()
         messageTopView.onNativeLoadingFeedback = null
+        messageTopView.onDocumentReadyForDraw = null
         messageTopView.onBodyDrawn = null
         messageTopView.clearHeaderContactNames()
         messageTopView.releaseMessageContent()
@@ -726,14 +776,14 @@ class MessageViewFragment :
 
     private fun startReaderLoad() {
         if (view == null || readerLoadStarted) return
+        cancelSwipeMountRetry?.invoke()
         readerLoadStarted = true
         val parent = parentFragment as? MessageViewContainerFragment
         val trace = parent?.traceFor(messageReference)
         trace?.mark("selected-loader-start")
+        messageTopView.onDocumentReadyForDraw = ::retireSwipeDocument
         messageTopView.onBodyDrawn = {
             bodyPresented = true
-            retireSwipeDocument()
-            hideLoadingHeader()
             if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)
         }
         account = accountManager.findById(messageReference.accountId)
@@ -894,6 +944,7 @@ class MessageViewFragment :
             menu.findItem(R.id.refile).isVisible = false
         }
 
+        menu.findItem(R.id.show_remote_images_from_menu)?.let(::prepareImageConsentMenu)
         menu.findItem(R.id.set_format_plain).isVisible = !isRenderPlainFormat()
         menu.findItem(R.id.set_format_html).isVisible = isRenderPlainFormat()
 
@@ -929,6 +980,17 @@ class MessageViewFragment :
                 menu.findItem(id)?.isVisible = message != null
             }
         }
+    }
+
+    private fun prepareImageConsentMenu(item: MenuItem) {
+        val owner = messageTopView.imageConsentMenuOwner()
+        if (owner != null && !imageConsentMenuOwners.containsKey(item)) {
+            imageConsentMenuOwners[item] = owner
+            val issuingReader = messageTopView
+            // Keep the issuing body bound to this menu item for its entire lifetime.
+            item.setOnMenuItemClickListener { issuingReader.consentToImagesFromMenu(owner) }
+        }
+        item.isVisible = owner != null && owner === imageConsentMenuOwners[item]
     }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")

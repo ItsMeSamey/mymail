@@ -54,7 +54,20 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
         assertStoredSwipe("multipart/alternative; boundary=alt", body, "HTML target", true)
     }
 
-    private fun assertStoredSwipe(contentType: String, body: String, marker: String, externalImage: Boolean) {
+    @Test fun plainTouchPreparationFeedsSelectedGeneratedCacheWithoutOpeningMail() {
+        val cache = ReaderHtmlCache.shared
+        cache.clear()
+        try {
+            assertStoredSwipe("text/plain; charset=utf-8", "> Quoted fixture\r\nLiteral <b>plain</b>",
+                "Quoted fixture", false, checkTouchPreparation = true)
+        } finally {
+            cache.clear()
+        }
+    }
+
+    private fun assertStoredSwipe(
+        contentType: String, body: String, marker: String, externalImage: Boolean, checkTouchPreparation: Boolean = false,
+    ) {
         loadKoinModules(module { single<LocalMessageUidPrefixProvider> { mock() } })
         val id = AccountIdFactory.create()
         val accounts: LegacyAccountManager by inject()
@@ -85,6 +98,14 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
             val factory = MessageLoaderHelperFactory(extractors, settings, mock(), accounts, opened)
             val reference = MessageReference(id, folderId, uid)
             val generation = cache.currentGeneration()
+            if (checkTouchPreparation) {
+                assertNull("Passive lookahead keeps its authored-only admission", runBlocking {
+                    factory.prepareLocalReaderDocument(reference, generation, selected.databaseId, onImagePolicy = null)
+                })
+                assertEquals("Expected touch preparation for a stored plain message", generation,
+                    runBlocking { factory.prepareLocalReaderDocument(reference, generation) })
+                assertFalse(checkNotNull(folder.getMessage(uid)).isSet(Flag.SEEN))
+            }
             assertNull(runBlocking { factory.neighborDocument(reference, selected.databaseId + 1, generation) })
             val passive = runBlocking { factory.neighborDocument(reference, selected.databaseId, generation) }
             assertNotNull("Expected passive document for $contentType", passive)
@@ -99,6 +120,15 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
             val authoritative = extractors.create(options).forHtmlDisplayOnly().extractMessageForView(selected, null, false)
             assertTrue(document.html.contains(marker))
             assertEquals(authoritative.text, document.html)
+            if (checkTouchPreparation) {
+                val phases = mutableListOf<String>()
+                val owner = checkNotNull(cache.messageAtGeneration(generation, id.toString(), folderId, selected.databaseId, uid))
+                val cached = extractors.create(options).forHtmlDisplayOnly()
+                    .extractMessageForView(selected, null, false, owner.withQaObserver { phases.add(it) })
+                assertEquals(authoritative.text, cached.text)
+                assertTrue(checkNotNull(cached.text).contains("&lt;b&gt;plain&lt;/b&gt;"))
+                assertTrue("Selected extraction phases: $phases", "cache-hit" in phases)
+            }
         } finally {
             store.delete()
             opened.removeInstance(id)

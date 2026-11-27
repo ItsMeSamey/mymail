@@ -354,6 +354,35 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun `paired body paint opts only simple prose into the native reader canvas`() {
+        val processor = HtmlProcessor(setOf("reader"), withPrefix)
+        val marker = "data-email-reader-prose-canvas"
+        val base = "body { color: #202124 } .newsletter body { background: #fafafa }"
+        val dark = "@media(prefers-color-scheme:dark) { .newsletter body {background: #213344; color: #f1f6fa} }"
+        val light = "@media(prefers-color-scheme:light) { body {background-color:white; color:black} }"
+        val text = "<p>Delivery update</p><p style='text-align:right'>Dispatch confirmation</p>"
+        fun clean(css: String, content: String = text) = org.jsoup.Jsoup.parse(processor.processForDisplay(
+            "<html class='newsletter'><head><style>$css</style></head><body>$content</body></html>",
+        ))
+        for (css in listOf(base, "$base $dark", "$base $light $dark")) {
+            val doc = clean(css)
+            assertTrue(doc.body().hasAttr(marker))
+            assertEquals(listOf(doc.body()), doc.select("[$marker]").toList())
+            assertEquals(css, doc.selectFirst("style")?.data())
+        }
+        for (css in listOf(dark, "$base body {color:black}", "$base $dark".replace("; color: #f1f6fa", ""),
+            "$base @media(prefers-color-scheme:light) { body { margin:0 } }", "$base .newsletter p { color:red }")) {
+            assertFalse(clean(css).body().hasAttr(marker))
+        }
+        assertFalse(clean("$base $dark", "<p>   </p>").body().hasAttr(marker))
+        val card = "<div style='background:#213344;color:#f1f6fa'><p>Order details</p></div>"
+        for (content in listOf(card, "<p style='color:#223344'>Ink</p>", "<img src='cid:logo'>", "<a href='https://example.invalid'>Link</a>", "<p>Mail</p>".repeat(256))) {
+            assertFalse(clean("$base $dark", text + content).body().hasAttr(marker))
+        }
+        assertEquals("background:#213344;color:#f1f6fa", clean("$base $dark", text + card).selectFirst("div")?.attr("style"))
+    }
+
+    @Test
     fun `solid newsletter paint keeps its authored colors and receives reader prose gutters`() {
         val processor = HtmlProcessor(setOf("app-root"), withPrefix)
         val css = """

@@ -1,10 +1,16 @@
 # Current verification increment
 
+## C174 reader readiness, image actions and backgrounds
+
+Inbox touch-down can prepare bounded plain-text mail through the selected reader’s converter and cache. A held swipe retries a late-mounted neighbor when its view becomes ready. Selected content is uncovered at its matching visual fence, while attachment work stays deferred. Image consent fits beside the account or moves to overflow; resize, RTL prefix and badge-paint corrections keep that label readable. Eligible simple prose uses the native textured backdrop. Native UI is pinned to `b43570350677333e57361ee8a26aa0cfb467686f`.
+
+The combined host run passed 164 tests. A subsequent five-test badge-paint run passed, and the corrected rendered header shows the account text on its textured surface. Original failures and bounded qualifications remain recorded. C174 packaging and physical timing are pending. The verified personal CM installation remains C166; C173 is signed, and its isolated QA pair is installed. [Evidence and remaining work](c174-reader/README.md)
+
 ## C173 offline multipart swipe display
 
-Eligible, fully stored multipart mail can now supply sanitized HTML to an already-ready swipe renderer. Passive cache reads preserve the order of selected entries, and the selected reader continues to own opening the message and enabling remote images. The C172 baseline reproduced the missing multipart preview. The scoped C173 host run passed all 63 tests in 150.9 seconds. The recorded inputs matched before and after. The separate physical fixture awaits integration and compilation.
+Eligible, fully stored multipart mail can now supply sanitized HTML to an already-ready swipe renderer. Passive cache reads preserve the order of selected entries, and the selected reader continues to own opening the message and enabling remote images. The C172 baseline reproduced the missing multipart preview. The scoped C173 host run passed all 63 tests in 150.9 seconds. The recorded inputs matched before and after.
 
-The latest sealed production APK is C172, and the latest isolated QA pair is C171. DC verified the C172 transfer. C173 packaging and physical qualification are pending. CM source preflight remains blocked by process capacity. C166 is the last verified personal CM installation. [Evidence and limitations](c173-reader/README.md)
+Producer `9f9813e` built the optimized APK and isolated QA pair. CM received all three through native uploads and signed the optimized APK. The personal installation remains C166. CM replaced and independently verified both isolated QA packages, preserving their data containers and grants. The multipart fixture failed before capture or swipe with `NoSuchFieldError` for `message_view_show_remote_images_action`. Physical swipe rendering and latency remain unqualified. [Artifact hashes and physical receipt](c173-reader/README.md)
 
 ## C172 multipart reader preparation and swipe fallback
 

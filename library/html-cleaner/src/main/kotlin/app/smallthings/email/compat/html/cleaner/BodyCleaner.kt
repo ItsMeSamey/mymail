@@ -6,6 +6,7 @@ import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
 import org.jsoup.select.NodeFilter
 import org.jsoup.select.NodeFilter.FilterResult
 import org.jsoup.select.NodeTraversor
@@ -117,7 +118,7 @@ internal class BodyCleaner {
             if (paintStyle.hasBackground && paintStyle.onlyNeutralUnconditionalPaint) {
                 ReaderNeutralPaper.mark(body, allowBackdrop = true, neutralStylesheetCanvas = true)
             }
-            if (canUseProseGutter && isBoundedPlainProse(body)) markReaderProse(body)
+            if (canUseProseGutter) markBoundedPaintedProse(body, paintStyle.hasPairedCanvas())
         }
         if ((hasBodyResetStylesheet || paintStyle?.resetsPadding == true) && body.hasAttr("data-email-reader-prose")) {
             // The proven body selector outranks the reader's zero-specificity default.
@@ -151,6 +152,16 @@ internal class BodyCleaner {
         var resetsPadding = false
         var hasBackground = false
         var onlyNeutralUnconditionalPaint = true
+        val schemes = mutableSetOf("base")
+        private val backgrounds = mutableSetOf<String>()
+        private val foregrounds = mutableSetOf<String>()
+        private var uniquePaint = true
+
+        fun recordPaint(scheme: String, background: Boolean) {
+            if (!(if (background) backgrounds else foregrounds).add(scheme)) uniquePaint = false
+        }
+
+        fun hasPairedCanvas() = uniquePaint && backgrounds == schemes && foregrounds == schemes
     }
 
     private fun bodyPaintStyle(
@@ -172,15 +183,15 @@ internal class BodyCleaner {
     /** Recognize solid body paint and zero resets without admitting layout rules. */
     private fun parseBodyPaintStyle(css: String, rootClasses: Set<String>, style: BodyPaintStyle): Boolean {
         var start = 0
-        var inColorScheme = false
+        var scheme = ""
         var foundRule = false
         while (start < css.length) {
             if (css[start].isWhitespace()) {
                 start++
                 continue
             }
-            if (css[start] == '}' && inColorScheme) {
-                inColorScheme = false
+            if (css[start] == '}' && scheme.isNotEmpty()) {
+                scheme = ""
                 start++
                 continue
             }
@@ -188,9 +199,11 @@ internal class BodyCleaner {
             val open = css.indexOf('{', start)
             if (open < 0) return false
             val selector = css.substring(start, open).trim()
-            if (!inColorScheme && COLOR_SCHEME_MEDIA.matches(selector)) {
+            val media = COLOR_SCHEME_MEDIA.matchEntire(selector)
+            if (scheme.isEmpty() && media != null) {
                 style.onlyNeutralUnconditionalPaint = false
-                inColorScheme = true
+                scheme = media.groupValues[1].lowercase()
+                style.schemes.add(scheme)
                 start = open + 1
                 continue
             }
@@ -208,6 +221,7 @@ internal class BodyCleaner {
                     paint != null -> {
                         style.paints = true
                         val background = !paint.groupValues[1].equals("color", ignoreCase = true)
+                        style.recordPaint(scheme.ifEmpty { "base" }, background)
                         style.hasBackground = style.hasBackground || background
                         if (!ReaderNeutralPaper.isNeutralStylesheetColor(paint.groupValues[2], background)) {
                             style.onlyNeutralUnconditionalPaint = false
@@ -222,7 +236,7 @@ internal class BodyCleaner {
             foundRule = true
             start = close + 1
         }
-        return foundRule && !inColorScheme
+        return foundRule && scheme.isEmpty()
     }
 
     private fun isZeroBodyResetStylesheet(stylesheet: Element): Boolean {
@@ -288,16 +302,29 @@ internal class BodyCleaner {
         return hasPaper
     }
 
-    private fun isBoundedPlainProse(body: Element): Boolean {
+    private fun markBoundedPaintedProse(body: Element, pairedCanvas: Boolean) {
+        var exposeCanvas = pairedCanvas
+        var foundText = false
         var remaining = MAX_PAINTED_PROSE_NODES
-        return NodeTraversor.filter(object : NodeFilter {
-            override fun head(node: Node, depth: Int): FilterResult =
-                if (--remaining < 0 || (node is Element && !isProseElement(node))) {
-                    FilterResult.STOP
-                } else {
-                    FilterResult.CONTINUE
+        val result = NodeTraversor.filter(object : NodeFilter {
+            override fun head(node: Node, depth: Int): FilterResult {
+                if (--remaining < 0 || node is Element && !isProseElement(node)) return FilterResult.STOP
+                if (exposeCanvas && !foundText && node is TextNode) {
+                    val text = node.wholeText
+                    // A small prefix suffices to distinguish ordinary prose from a blank painted template.
+                    foundText = (0 until minOf(64, text.length)).any { !text[it].isWhitespace() }
                 }
-        }, body) == NodeFilter.FilterResult.CONTINUE
+                if (exposeCanvas && node is Element) {
+                    exposeCanvas = node.normalName() in CANVAS_TEXT_TAGS && !node.hasAttr("color") &&
+                        !node.hasAttr("text") && (!node.hasAttr("style") || CANVAS_ALIGNMENT.matches(node.attr("style")))
+                }
+                return FilterResult.CONTINUE
+            }
+        }, body)
+        if (result == FilterResult.CONTINUE) {
+            markReaderProse(body)
+            if (exposeCanvas && foundText) body.attr("data-email-reader-prose-canvas", "")
+        }
     }
 
     private fun isProseElement(node: Element): Boolean =
@@ -362,6 +389,8 @@ internal class BodyCleaner {
 
     private companion object {
         val BODY_MARGIN_ATTRIBUTES = setOf("marginwidth", "leftmargin", "rightmargin")
+        val CANVAS_TEXT_TAGS = setOf("body", "p", "br", "span", "strong", "b", "em", "i")
+        val CANVAS_ALIGNMENT = Regex("""\s*text-align\s*:\s*(?:left|right|start|end|center)\s*;?\s*""", RegexOption.IGNORE_CASE)
         val PROSE_TAGS = setOf(
             "body", "div", "p", "span", "br", "b", "strong", "i", "em", "u", "s", "del", "ins",
             "a", "font", "pre", "code", "blockquote", "ul", "ol", "li", "sup", "sub", "small",
@@ -396,7 +425,7 @@ internal class BodyCleaner {
         )
         val BODY_PAINT_SELECTOR = Regex("""(?:\.([a-z_][a-z0-9_-]*)\s+)?body""", RegexOption.IGNORE_CASE)
         val COLOR_SCHEME_MEDIA = Regex(
-            """@media\s*\(\s*prefers-color-scheme\s*:\s*(?:light|dark)\s*\)""",
+            """@media\s*\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)""",
             RegexOption.IGNORE_CASE,
         )
         val SOLID_PAINT_DECLARATION = Regex(

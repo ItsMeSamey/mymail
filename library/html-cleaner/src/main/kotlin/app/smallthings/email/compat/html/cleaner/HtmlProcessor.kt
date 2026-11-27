@@ -41,9 +41,20 @@ class HtmlProcessor(
         owner: ReaderHtmlCache.Message,
         isStillEligible: () -> Boolean,
     ): String? {
+        return prepareReaderDocumentForDisplay(html, false, owner, isStillEligible)
+    }
+
+    fun prepareReaderDocumentForDisplay(
+        html: String,
+        generated: Boolean,
+        owner: ReaderHtmlCache.Message,
+        isStillEligible: () -> Boolean,
+    ): String? {
         if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return null
         val policy = displayPolicy()
-        return owner.cache.prepareDocument(owner, html, policy, isStillEligible) { sanitizeForDisplay(html, false, policy) }
+        return owner.cache.prepareDocument(owner, html, policy, generated, isStillEligible) {
+            sanitizeForDisplay(html, generated, policy)
+        }
     }
 
     fun passiveReaderHtmlForDisplay(html: String, owner: ReaderHtmlCache.Message, isStillEligible: () -> Boolean): String? {
