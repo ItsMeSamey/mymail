@@ -1,6 +1,7 @@
 package app.smallthings.email.core.ui.nativeui
 
 import kotlin.math.roundToInt
+import smallthingz.ui.animation.view.ViewColorTransition
 import smallthingz.ui.components.NativeUiAppearance
 import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeColorsR
 import smallthingz.ui.components.NativeTextRole
@@ -20,14 +21,19 @@ import android.content.res.XmlResourceParser
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
+import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
+import android.view.InflateException
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.compat.core.ui.nativeui.common.test.R as TestR
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +49,40 @@ class NativeXmlTextViewTest {
     private fun context(): Context = ContextThemeWrapper(
         ApplicationProvider.getApplicationContext(), android.R.style.Theme_Material_Light_NoActionBar,
     )
+
+    private class InkProbeContext(base: Context) : ContextWrapper(base) {
+        var additions = 0
+        var removals = 0
+    }
+
+    @Test
+    fun xmlTextInstallsItsColorsWithoutConstructingADiscardedTransition() {
+        val probe = InkProbeContext(context())
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textColor, "#ff123456")
+            .build()
+        val label = object : NativeXmlTextView(probe, attrs) {
+            override fun addOnAttachStateChangeListener(listener: View.OnAttachStateChangeListener) {
+                if (listener is ViewColorTransition) (context as InkProbeContext).additions++
+                super.addOnAttachStateChangeListener(listener)
+            }
+
+            override fun removeOnAttachStateChangeListener(listener: View.OnAttachStateChangeListener) {
+                if (listener is ViewColorTransition) (context as InkProbeContext).removals++
+                super.removeOnAttachStateChangeListener(listener)
+            }
+        }
+        assertEquals(0xff123456.toInt(), label.currentTextColor)
+        assertEquals("Initial XML ink", 0, probe.additions)
+        assertEquals("Initial XML ink", 0, probe.removals)
+
+        label.animateTextColor(Color.BLUE)
+        assertEquals(Color.BLUE, label.currentTextColor)
+        assertEquals(1, probe.additions)
+        label.setTextColor(Color.RED)
+        assertEquals(Color.RED, label.currentTextColor)
+        assertEquals(1, probe.removals)
+    }
 
     @Test
     fun preservesXmlLiveRegionsWhenStatusTextChanges() {
@@ -443,6 +483,114 @@ class NativeXmlTextViewTest {
         colors.resource(ThemeColorsR.color.email_dark_hint_foreground)
         colors.resource(ThemeColorsR.color.email_native_text_link)
         assertEquals(listOf(false, true), calls)
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun readerInflationSharesNativeColorsAcrossLabelsOnlyInTheCurrentWindow() {
+        val darkTheme = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Dark)
+        val lightTheme = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        var paletteReads = 0
+        val window = countPaletteReads(darkTheme, android.R.color.system_primary_dark) { paletteReads++ }
+        fun label(context: Context, color: String = "?android:attr/colorBackground") = NativeXmlTextView(
+            context, Robolectric.buildAttributeSet().addAttribute(android.R.attr.textColor, color).build(),
+        )
+
+        NativeXmlTextColors.duringInflation(window) {
+            val first = label(window)
+            val afterFirst = paletteReads
+            assertTrue("The first XML label resolves the platform palette", afterFirst > 0)
+            assertEquals(Color.BLACK, first.currentTextColor)
+            NativeXmlTextColors.duringInflation(window) {
+                assertEquals(first.currentTextColor, label(window).currentTextColor)
+                assertEquals(Color.CYAN, label(window, "#00ffff").currentTextColor)
+                val selector = label(window, "@android:color/secondary_text_dark")
+                val framework = window.getColorStateList(android.R.color.secondary_text_dark)
+                val disabled = intArrayOf(-android.R.attr.state_enabled)
+                assertEquals(framework.defaultColor, selector.textColors.defaultColor)
+                assertEquals(framework.getColorForState(disabled, 0), selector.textColors.getColorForState(disabled, 0))
+            }
+            assertEquals("Same-context labels reuse the first palette", afterFirst, paletteReads)
+            assertEquals(lightTheme.nativeColorScheme().background, label(lightTheme).currentTextColor)
+            assertEquals("The child theme cannot replace the current palette", afterFirst, paletteReads)
+        }
+
+        val beforeFreshLabel = paletteReads
+        label(window)
+        assertTrue("A separate construction reads its own current scheme", paletteReads > beforeFreshLabel)
+        darkTheme.setTheme(ThemeColorsR.style.Theme2_Main_Light)
+        NativeXmlTextColors.duringInflation(window) {
+            assertEquals(lightTheme.nativeColorScheme().background, label(window).currentTextColor)
+        }
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun readerXmlInflationRestoresItsPaletteWhenAChildContextInflationThrows() {
+        val darkTheme = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Dark)
+        val lightTheme = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        var darkReads = 0
+        var lightReads = 0
+        val darkWindow = countPaletteReads(darkTheme, android.R.color.system_primary_dark) { darkReads++ }
+        val lightWindow = countPaletteReads(lightTheme, android.R.color.system_primary_light) { lightReads++ }
+        val layout = TestR.layout.core_ui_common_test_native_text_palettes
+        val expectedFailure = IllegalStateException("Synthetic inner inflation failure")
+        fun inflater(window: Context, beforeLabel: (Int) -> Unit): LayoutInflater {
+            return LayoutInflater.from(window).cloneInContext(window).apply {
+                factory2 = object : LayoutInflater.Factory2 {
+                    private var labels = 0
+
+                    override fun onCreateView(parent: View?, name: String, context: Context, attrs: AttributeSet): View? {
+                        if (name == NativeXmlTextView::class.java.name) {
+                            assertSame(window, context)
+                            beforeLabel(++labels)
+                        }
+                        return null
+                    }
+
+                    override fun onCreateView(name: String, context: Context, attrs: AttributeSet): View? =
+                        onCreateView(null, name, context, attrs)
+                }
+            }
+        }
+        val inner = inflater(lightWindow) { if (it == 2) throw expectedFailure }
+        var readsAfterFirstLabel = 0
+        val outer = inflater(darkWindow) { label ->
+            if (label == 2) {
+                readsAfterFirstLabel = darkReads
+                val failure = assertThrows(InflateException::class.java) {
+                    inner.inflateWithNativeTextColors(layout, null, false)
+                }
+                assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it === expectedFailure })
+                assertTrue("The nested theme resolved independently before it failed", lightReads > 0)
+            }
+        }
+        val root = outer.inflateWithNativeTextColors(layout, null, false) as ViewGroup
+        assertEquals(2, root.childCount)
+        assertTrue(readsAfterFirstLabel > 0)
+        assertEquals("The outer palette was restored for its second XML label", readsAfterFirstLabel, darkReads)
+        repeat(root.childCount) { index ->
+            assertEquals(Color.BLACK, (root.getChildAt(index) as NativeXmlTextView).currentTextColor)
+        }
+
+        val readsAfterExit = darkReads
+        LayoutInflater.from(darkWindow).cloneInContext(darkWindow)
+            .inflateWithNativeTextColors(layout, null, false)
+        assertTrue("A separate XML inflation resolves a fresh palette", darkReads > readsAfterExit)
+    }
+
+    @Suppress("DEPRECATION") // The counting Resources forwards real resource reads.
+    private fun countPaletteReads(context: Context, watchedColor: Int, onRead: () -> Unit): Context {
+        val underlying = context.resources
+        val counted = object : Resources(underlying.assets, underlying.displayMetrics, underlying.configuration) {
+            override fun getColor(id: Int, theme: Resources.Theme?): Int {
+                if (id == watchedColor) onRead()
+                return underlying.getColor(id, theme)
+            }
+        }
+        return object : ContextWrapper(context) {
+            override fun getResources(): Resources = counted
+        }
     }
 
     @Suppress("DEPRECATION") // This Resources delegates counted XML opens to the real themed resources.

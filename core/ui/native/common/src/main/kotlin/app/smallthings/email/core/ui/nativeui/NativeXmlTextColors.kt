@@ -6,6 +6,10 @@ import android.content.res.XmlResourceParser
 import android.graphics.Color
 import android.util.SparseArray
 import android.util.TypedValue
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.annotation.LayoutRes
 import androidx.annotation.StyleableRes
 import app.smallthings.email.compat.core.ui.nativeui.common.R
 import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeColorsR
@@ -21,6 +25,13 @@ import smallthingz.ui.controls.ControlStyle
 
 private const val ANDROID = "http://schemas.android.com/apk/res/android"
 
+/**
+ * Shares native XML text colors only while this inflater builds one hierarchy. Text in a
+ * different themed context resolves independently, and subsequent binds see the live palette.
+ */
+fun LayoutInflater.inflateWithNativeTextColors(@LayoutRes resource: Int, parent: ViewGroup?, attachToRoot: Boolean): View =
+    NativeXmlTextColors.duringInflation(context) { inflate(resource, parent, attachToRoot) }
+
 /** Keeps color provenance until binding; resource IDs, never resolved RGB, identify owned selectors. */
 internal class NativeXmlTextColors(
     val context: Context,
@@ -32,6 +43,24 @@ internal class NativeXmlTextColors(
     private val dark by lazy(LazyThreadSafetyMode.NONE) { resolveScheme(true) }
     private var projectedSelectors: SparseArray<ColorStateList>? = null
     val windowScheme: NativeColorScheme get() = if (darkWindow) dark else light
+
+    companion object {
+        private val inflationColors = ThreadLocal<NativeXmlTextColors>()
+
+        fun forInflation(context: Context): NativeXmlTextColors =
+            inflationColors.get()?.takeIf { it.context === context } ?: NativeXmlTextColors(context)
+
+        fun <T> duringInflation(context: Context, inflate: () -> T): T {
+            val previous = inflationColors.get()
+            if (previous?.context === context) return inflate()
+            inflationColors.set(NativeXmlTextColors(context))
+            try {
+                return inflate()
+            } finally {
+                if (previous == null) inflationColors.remove() else inflationColors.set(previous)
+            }
+        }
+    }
 
     fun role(palette: ControlPalette, role: NativeTextRole): ColorStateList {
         val ink = when (role) {

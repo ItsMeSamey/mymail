@@ -1,5 +1,9 @@
 # Current verification increment
 
+## C176 shared UI and reader construction
+
+The candidate updates shared UI to published revision `f908a4982b0b9af44c9f3a46569fe68cde837bd0`, including the latest observed upstream changes. XML-owned reader labels avoid a redundant initial color transition and share palette resolution only within the same themed inflation. All 106 focused host tests and shared Android fixture compilation passed, with original failures retained. The export backdrop now has an ordered-pixel check for shared grain through light/dark/light changes. Physical latency, packaging and preserving CM delivery remain pending; the personal installation is still C166. [Evidence and remaining work](c176-reader/README.md)
+
 ## C175 reader and settings corrections
 
 The candidate preserves idle swipe preparation across layout, admits unthreaded stored messages, adds verified text gutters beside simple images, and avoids constructing the numeric progress label during fast opens. It also fixes starred-count consumers, settings ownership and incomplete-draft recovery. Focused host passes and the original failures are recorded separately; the Android fixture source compiled. Both themes passed the bounded rendered gutter comparisons. C175 has not yet been packaged or physically qualified. [Evidence and remaining work](c175-reader/README.md)
