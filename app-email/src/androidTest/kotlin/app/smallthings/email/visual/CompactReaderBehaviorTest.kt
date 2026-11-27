@@ -5,7 +5,12 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
@@ -59,6 +64,37 @@ class CompactReaderBehaviorTest {
     private val nextRecipient = "reader@example.invalid"
     private val nextUid = "qa-compact-neighbor"
     private val nextBody = "Compact neighbor offline body."
+
+    private fun assertTransparentRestingControl(view: View) {
+        val name = view.resources.getResourceEntryName(view.id)
+        val ripple = view.background as? RippleDrawable ?: error("$name lost its interaction feedback")
+        val content = (0 until ripple.numberOfLayers).single { ripple.getId(it) != android.R.id.mask }
+        val states = ripple.getDrawable(content) as StateListDrawable
+        val selectedStates = if (Build.VERSION.SDK_INT >= 29 && view.id == R.id.flagged) listOf(false, true) else listOf(view.isSelected)
+        for (selected in selectedStates) {
+            val state = if (selected) intArrayOf(android.R.attr.state_enabled, android.R.attr.state_selected) else intArrayOf(android.R.attr.state_enabled)
+            val resting = if (Build.VERSION.SDK_INT >= 29) {
+                val index = (0 until states.stateCount).first { android.util.StateSet.stateSetMatches(states.getStateSet(it), state) }
+                checkNotNull(states.getStateDrawable(index))
+            } else {
+                check(!view.isFocused && !view.isPressed) { "$name is not at rest" }
+                states.current
+            }
+            val copy = checkNotNull(resting.constantState).newDrawable(view.resources).mutate()
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(view.width * view.height)
+            try {
+                copy.state = state
+                copy.setBounds(0, 0, view.width, view.height)
+                copy.draw(Canvas(bitmap))
+                bitmap.getPixels(pixels, 0, view.width, 0, 0, view.width, view.height)
+            } finally {
+                bitmap.recycle()
+            }
+            val painted = pixels.indexOfFirst { it ushr 24 != 0 }
+            check(painted < 0) { "$name resting background painted at (${painted % view.width}, ${painted / view.width}), selected=$selected" }
+        }
+    }
 
     @Test fun compactReaderAndPendingSwipe() {
         val args = InstrumentationRegistry.getArguments()
@@ -773,7 +809,9 @@ class CompactReaderBehaviorTest {
                             val subject = next.findViewById<View>(R.id.subject)
                             val star = next.findViewById<View>(R.id.flagged)
                             check(visible(star) && visible(subject) && subject.parent === star.parent)
-                            check(subject.background == null && star.background == null && (star.parent as View).background == null)
+                            check((star.parent as View).background == null) { "Subject and star have a painted container" }
+                            assertTransparentRestingControl(subject)
+                            assertTransparentRestingControl(star)
                             val decoded = checkNotNull(next.findViewById<ViewGroup>(R.id.message_container).getChildAt(0)) as ViewGroup
                             check(decoded.findViewById<View>(R.id.message_content) === web)
                             check(next.descendants.filterIsInstance<MessageWebView>().single(::visible) === web)
