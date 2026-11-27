@@ -24,6 +24,26 @@ class MessageHtmlThemeSlotTest {
     )
 
     @Test
+    fun `long generated plain dispatch preserves exact body markup and both image policies`() {
+        val plain = "Résumé &amp; quoted text\n".repeat(8192)
+        val original = display.wrapPlainTextForReader("<pre>$plain</pre>")
+        val defaults = ".reader{color:#112233ff}\n".repeat(48)
+        val prefix = "<meta http-equiv=\"Content-Security-Policy\" content=\"img-src cid: data:\">"
+        for (allowRemote in listOf(false, true)) {
+            var calls = 0
+            val projected = MessageHtmlThemeSlot.projectReader(original, css, allowRemote) {
+                calls++
+                defaults
+            }
+            val expected = original.replaceFirst("<html ", "<html data-email-reader ")
+                .replaceFirst("<head>", "<head>" + (if (allowRemote) "" else prefix) + "<style>$css</style>")
+                .replaceFirst(slot, slot.replace("--><!--", "--><style>$defaults</style><!--"))
+            assertEquals(expected, projected)
+            assertEquals(1, calls)
+        }
+    }
+
+    @Test
     fun `blocked reader policy precedes authored style and image content`() {
         val authored = "<style>div { background-image: url(https://probe.invalid/image) }</style>"
         val local = "<img src=\"cid:attached-image\">"

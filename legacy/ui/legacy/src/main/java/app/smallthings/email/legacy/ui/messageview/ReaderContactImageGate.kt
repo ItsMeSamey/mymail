@@ -76,7 +76,7 @@ internal fun allowsReaderContactNames(
     contactNamesEnabled: Boolean,
 ): Boolean = isSelectedReader && contactNamesEnabled && hasSameReaderAccount(bound, current)
 
-private fun hasSameReaderAccount(bound: LegacyAccount, current: LegacyAccount?): Boolean {
+internal fun hasSameReaderAccount(bound: LegacyAccount, current: LegacyAccount?): Boolean {
     if (current == null || current.id != bound.id || current.email != bound.email) return false
     // A reimport can reuse the account ID. A credential update can keep the same reader account.
     return current.incomingServerSettings.copy(password = null) ==

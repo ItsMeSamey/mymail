@@ -133,12 +133,13 @@ class MessageLoaderHelperFactory(
 
     /** Returns the issuing generation if the bounded local source populated or matched the reader cache. */
     suspend fun prepareLocalReaderDocument(reference: MessageReference, sourceGeneration: Long): Long? =
-        prepareLocalReaderDocument(reference, sourceGeneration, onImagePolicy = null)
+        prepareLocalReaderDocument(reference, sourceGeneration, includePlainText = true, onImagePolicy = null)
 
     internal suspend fun prepareLocalReaderDocument(
         reference: MessageReference,
         sourceGeneration: Long,
         expectedDatabaseId: Long? = null,
+        includePlainText: Boolean = false,
         onImagePolicy: ((PreparedReaderImagePolicy) -> Unit)?,
     ): Long? {
         return withContext(readerPreparation) {
@@ -146,8 +147,12 @@ class MessageLoaderHelperFactory(
             try {
                 if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext null
                 val store = localStoreProvider.existingInstance(reference.accountId) ?: return@withContext null
-                val message = store.getFolder(reference.folderId).getSmallCachedHtmlForReader(reference.uid)
-                    ?: return@withContext null
+                val folder = store.getFolder(reference.folderId)
+                val message = if (includePlainText) {
+                    folder.getSmallCachedSwipeBody(reference.uid)
+                } else {
+                    folder.getSmallCachedHtmlForReader(reference.uid)
+                } ?: return@withContext null
                 if (expectedDatabaseId != null && message.databaseId != expectedDatabaseId) return@withContext null
                 job.ensureActive()
                 val policy = messageReaderHtmlSettingsProvider.create()

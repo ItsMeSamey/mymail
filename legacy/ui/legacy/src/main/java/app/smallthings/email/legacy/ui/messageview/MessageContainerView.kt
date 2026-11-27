@@ -75,6 +75,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private lateinit var layoutInflater: LayoutInflater
 
     private var webPool: ReaderWebViewPool? = null
+    internal var onDocumentReadyForDraw: (() -> Unit)? = null
     internal var onBodyDrawn: (() -> Unit)? = null
     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
     private var pendingAttachmentRender: (() -> Unit)? = null
@@ -572,23 +573,24 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         trace?.mark("document-bind-start")
         messageContentView.displayReaderDocument(htmlText, currentAttachmentResolver) committed@{
             if (!isCurrent()) return@committed
+            val committedUrl = messageContentView.committedReaderDocumentUrl ?: return@committed
+            fun ownsDocument() = isCurrent() && messageContentView.committedReaderDocumentUrl == committedUrl
             trace?.mark("matching-document-commit")
             // The visual fence includes the committed DOM without waiting for remote resource completion.
             messageContentView.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
-                    if (!isCurrent() || requestId != generation) return
+                    if (requestId != generation || !ownsDocument()) return
                     if (waitingForSelectedFrame) {
                         waitingForSelectedFrame = false
                         messageContentView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
                         messageContentView.visibility = VISIBLE
                     }
-                    trace?.documentFence(messageContentView) {
-                        isCurrent() && messageContentView.committedReaderDocumentUrl != null
-                    }
+                    onDocumentReadyForDraw?.invoke()
+                    trace?.documentFence(messageContentView, ::ownsDocument)
                     postOnAnimation firstFrame@{
-                        if (!isCurrent()) return@firstFrame
+                        if (!ownsDocument()) return@firstFrame
                         postOnAnimation {
-                            if (isCurrent()) {
+                            if (ownsDocument()) {
                                 val render = pendingAttachmentRender
                                 pendingAttachmentRender = null
                                 render?.invoke()
@@ -714,6 +716,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         val pool = webPool
         webPool = null
         pendingAttachmentRender = null
+        onDocumentReadyForDraw = null
         onBodyDrawn = null
         if (pool == null) {
             messageContentView.retireReaderDocument()

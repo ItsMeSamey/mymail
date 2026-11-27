@@ -80,10 +80,11 @@ import org.koin.core.qualifier.named
 object ReaderContentVisualFixtures {
     const val attachmentRecoveryId = "reader-content-attachment-recovery"
     const val newsletterId = "reader-content-newsletter-root"
+    const val newsletterCardId = "reader-content-newsletter-card"
     const val proseResetId = "reader-content-prose-reset"
     const val proseInsetControlId = "reader-content-prose-inset-control"
     val ids: Set<String> = setOf(
-        "reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId,
+        "reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId, newsletterCardId,
         proseResetId, proseInsetControlId,
     )
     val proseIds = setOf(proseResetId, proseInsetControlId)
@@ -96,7 +97,7 @@ object ReaderContentVisualFixtures {
         badgeColor: Int? = null,
     ): Session {
         requireMainThread()
-        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id in proseIds) == (extractedInfo != null))
+        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id == newsletterCardId || id in proseIds) == (extractedInfo != null))
         val session = Session(host, id, extractedInfo, stressPlainWrapping, badgeColor)
         try {
             session.start()
@@ -435,19 +436,25 @@ object ReaderContentVisualFixtures {
         }
     }
 
-    internal fun extractNewsletter(dark: Boolean, bothEdges: Boolean = false): MessageViewInfo {
+    internal fun extractNewsletter(dark: Boolean, bothEdges: Boolean = false, authoredCard: Boolean = false): MessageViewInfo {
+        val card = if (authoredCard) {
+            """<div style="background:#533b63;color:#fff2ce;padding:12px;margin:0 24px">Card total</div>"""
+        } else ""
         val trailingParagraph = if (bothEdges) """<p style="text-align:right">Dispatch confirmation MMMM</p>""" else ""
         val message = readerMessage(html = true).apply {
+            setFlag(Flag.X_DOWNLOADED_FULL, true)
             body = TextBody(
                 """<!doctype html><html class="newsletter"><head><meta name="color-scheme" content="light dark"><style>
                     |body { color: #202124 } .newsletter body {background: #fafafa}
                     |@media(prefers-color-scheme:dark) { .newsletter body {background: #213344; color: #f1f6fa} }
-                    |</style></head><body><p>Delivery update</p>$trailingParagraph</body></html>""".trimMargin(),
+                    |</style></head><body><p>Delivery update</p>$card$trailingParagraph</body></html>""".trimMargin(),
             )
         }
         val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()
             .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
-        return extractor.extractMessageForView(message, null, false).also { check(it.attachments.orEmpty().isEmpty()) }
+        return extractor.extractMessageForView(message, null, false).also {
+            check(!it.isMessageIncomplete && it.attachments.orEmpty().isEmpty())
+        }
     }
 
     internal fun extractProse(dark: Boolean, authoredInset: Boolean): MessageViewInfo {

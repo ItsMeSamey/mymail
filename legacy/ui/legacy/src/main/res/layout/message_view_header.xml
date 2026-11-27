@@ -54,27 +54,33 @@
 
     <include layout="@layout/message_view_participants" />
 
-    <ViewStub
-        android:id="@+id/reader_account_badge_stub"
-        android:layout_width="wrap_content"
-        android:layout_gravity="start"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="8dp"
-        android:layout_marginEnd="16dp"
-        android:layout="@layout/reader_account_badge" />
-
-    <ViewStub
-        android:id="@+id/reader_attachment_summary_stub"
+    <app.smallthings.email.legacy.view.ReaderHeaderFooter
+        android:id="@+id/reader_header_footer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout="@layout/reader_attachment_summary" />
+        android:orientation="vertical">
+        <ViewStub
+            android:id="@+id/reader_account_badge_stub"
+            android:layout_width="wrap_content"
+            android:layout_gravity="start"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="8dp"
+            android:layout_marginEnd="16dp"
+            android:layout="@layout/reader_account_badge" />
 
-    <ViewStub
-        android:id="@+id/reader_show_pictures_stub"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout="@layout/reader_show_pictures" />
+        <ViewStub
+            android:id="@+id/reader_show_pictures_stub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout="@layout/reader_show_pictures" />
+
+        <ViewStub
+            android:id="@+id/reader_attachment_summary_stub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout="@layout/reader_attachment_summary" />
+    </app.smallthings.email.legacy.view.ReaderHeaderFooter>
 
 </app.smallthings.email.legacy.view.MessageHeader>

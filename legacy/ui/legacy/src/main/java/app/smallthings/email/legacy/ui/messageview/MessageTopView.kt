@@ -28,6 +28,7 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.MessageHeader
+import app.smallthings.email.legacy.view.ReaderHeaderFooter
 import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -129,6 +130,11 @@ class MessageTopView(
     private lateinit var messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>
     private var extraHeaderContainer: View? = null
     private var pendingPictureConsent = false
+    private lateinit var headerFooter: ReaderHeaderFooter
+    private data class ImageConsent(val body: MessageContainerView, val account: LegacyAccount)
+    private var imageConsent: ImageConsent? = null
+    internal var onImageConsentMenuChanged: (() -> Unit)? = null
+    private val publishImageConsentMenu = Runnable { onImageConsentMenuChanged?.invoke() }
 
     private var loadFailurePane: View? = null
     private var remainderError: View? = null
@@ -149,6 +155,7 @@ class MessageTopView(
     private var headerNamesJob: Job? = null
     var renderPlainFormat = false
 
+    internal var onDocumentReadyForDraw: (() -> Unit)? = null
     internal var onBodyDrawn: (() -> Unit)? = null
     internal var isSelectedReader: () -> Boolean = { false }
 
@@ -160,6 +167,9 @@ class MessageTopView(
         super.onFinishInflate()
 
         messageHeaderView = findViewById(R.id.header_container)
+        headerFooter = findViewById<ReaderHeaderFooter>(R.id.reader_header_footer).apply {
+            onOverflowPlacementChanged = ::refreshImageConsentMenu
+        }
         layoutInflater = LayoutInflater.from(context)
 
         viewAnimator = findViewById(R.id.message_layout_animator)
@@ -209,12 +219,32 @@ class MessageTopView(
         this.showAccountIndicator = showAccountIndicator
     }
 
-    private fun showPicturesInAllContainerViews() {
-        val messageContainerViewCandidate = containerView.getChildAt(0)
-        if (messageContainerViewCandidate is MessageContainerView) {
-            messageContainerViewCandidate.showPictures()
-        }
+    private fun refreshImageConsentMenu() {
+        removeCallbacks(publishImageConsentMenu)
+        post(publishImageConsentMenu)
+    }
+
+    internal fun imageConsentMenuOwner(): MessageContainerView? = imageConsent?.takeIf { consent ->
+        headerFooter.isConsentInOverflow && hasDisplayedMessageBody() && canConsentToImages(consent)
+    }?.body
+
+    internal fun consentToImagesFromMenu(owner: MessageContainerView): Boolean {
+        if (imageConsentMenuOwner() !== owner) return false
+        return imageConsent?.let(::consentToImages) == true
+    }
+
+    private fun canConsentToImages(consent: ImageConsent): Boolean = imageConsent === consent &&
+        !pendingPictureConsent && !showPicturesButtonClicked && isSelectedReader() &&
+        containerView.getChildAt(0) === consent.body &&
+        hasSameReaderAccount(consent.account, accountManager.findById(consent.account.id))
+
+    private fun consentToImages(consent: ImageConsent): Boolean {
+        if (!canConsentToImages(consent)) return false
+        showPicturesButtonClicked = true
+        contactImageGate.clear()
+        consent.body.showPictures()
         hideShowPicturesButton()
+        return true
     }
 
     private fun resetAndPrepareMessageView(messageViewInfo: MessageViewInfo) {
@@ -233,6 +263,7 @@ class MessageTopView(
         bindNumericProgress(terminal = true)
         clearLoadFailure()
         contactImageGate.clear()
+        clearImageConsentMenuOwner()
         val content = containerView.getChildAt(0) as? MessageContainerView
         containerView.removeAllViews()
         content?.release()
@@ -254,6 +285,7 @@ class MessageTopView(
         messageViewInfo: MessageViewInfo,
         selectedRenderer: ((ReaderWebViewPool, Context) -> MessageWebView?)?,
     ) {
+        val wasPendingConsent = pendingPictureConsent
         showPendingCover(true)
         resetAndPrepareMessageView(messageViewInfo)
 
@@ -273,7 +305,14 @@ class MessageTopView(
         containerView.addView(view)
 
         val hideUnsignedTextDivider = account.isOpenPgpHideSignOnly
-        view.onBodyDrawn = onBodyDrawn
+        fun ownsBody() = viewAnimator.currentView === containerView && containerView.getChildAt(0) === view
+        view.onDocumentReadyForDraw = {
+            if (ownsBody()) {
+                onDocumentReadyForDraw?.invoke()
+                retirePendingBody()
+            }
+        }
+        view.onBodyDrawn = { if (ownsBody()) onBodyDrawn?.invoke() }
         view.readerQaTrace = readerQaTrace
         view.displayMessageViewContainer(
             messageViewInfo,
@@ -287,9 +326,12 @@ class MessageTopView(
         )
 
         if (view.hasHiddenExternalImages && !showPicturesButtonClicked) {
+            val contactBased = account.showPictures == ShowPictures.ONLY_FROM_CONTACTS
+            imageConsent = ImageConsent(view, account)
             showShowPicturesButton()
-            if (account.showPictures == ShowPictures.ONLY_FROM_CONTACTS) {
-                deferContactPictures(account, messageViewInfo.message, view)
+            refreshImageConsentMenu()
+            if (contactBased) {
+                deferContactPictures(account, messageViewInfo.message, view, wasPendingConsent)
             }
         } else {
             hideShowPicturesButton()
@@ -525,10 +567,8 @@ class MessageTopView(
         val header = extraHeaderContainer ?: findViewById<ViewStub>(R.id.reader_show_pictures_stub)
             .inflate().also {
                 it.findViewById<View>(R.id.show_pictures).setOnClickListener {
-                    if (pendingPictureConsent || !isSelectedReader()) return@setOnClickListener
-                    showPicturesButtonClicked = true
-                    contactImageGate.clear()
-                    showPicturesInAllContainerViews()
+                    if (headerFooter.isConsentInOverflow) return@setOnClickListener
+                    imageConsent?.let(::consentToImages)
                 }
                 extraHeaderContainer = it
             }
@@ -538,15 +578,27 @@ class MessageTopView(
             isClickable = !pending
             importantForAccessibility = if (pending) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
-        header.visibility = VISIBLE
+        headerFooter.placeConsent(VISIBLE)
     }
 
-    private fun hideShowPicturesButton() {
-        extraHeaderContainer?.visibility = GONE
+    private fun hideShowPicturesButton(keepInlineSlot: Boolean = false) {
+        if (extraHeaderContainer != null) headerFooter.placeConsent(if (keepInlineSlot) INVISIBLE else GONE)
         pendingPictureConsent = false
+        clearImageConsentMenuOwner()
     }
 
-    private fun deferContactPictures(account: LegacyAccount, message: Message, container: MessageContainerView) {
+    private fun clearImageConsentMenuOwner() {
+        if (imageConsent == null) return
+        imageConsent = null
+        refreshImageConsentMenu()
+    }
+
+    private fun deferContactPictures(
+        account: LegacyAccount,
+        message: Message,
+        container: MessageContainerView,
+        wasPendingConsent: Boolean,
+    ) {
         val sender = getSenderEmailAddress(message) ?: return
         contactImageGate.defer(
             lookup = {
@@ -562,7 +614,9 @@ class MessageTopView(
             },
             allow = {
                 container.showPictures()
-                hideShowPicturesButton()
+                val keepInlineSlot = wasPendingConsent &&
+                    headerFooter.isConsentInline
+                hideShowPicturesButton(keepInlineSlot)
             },
         )
         resolveContactPictures()

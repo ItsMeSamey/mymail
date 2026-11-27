@@ -12,6 +12,10 @@ object MessageHtmlThemeSlot {
     private const val START = "<!--smallthings-email-native-defaults-start-->"
     private const val END = "<!--smallthings-email-native-defaults-end-->"
     private const val LOCAL_IMAGES_ONLY = "<meta http-equiv=\"Content-Security-Policy\" content=\"img-src cid: data:\">"
+    private const val READER_ATTRIBUTE = " data-email-reader"
+    private const val OPEN_STYLE = "<style>"
+    private const val CLOSE_STYLE = "</style>"
+    private val styleTagLength = OPEN_STYLE.length + CLOSE_STYLE.length
     const val HEAD_PREFIX_HTML = START + END
     const val STATUS_COLOR_VARIABLE = "--smallthings-email-generated-status-color"
 
@@ -42,15 +46,19 @@ object MessageHtmlThemeSlot {
         val head = headContentStart(html) ?: return null
         val root = html.lastIndexOf("<html", head) + "<html".length
         val slot = skipWhitespace(html, head)
-        return buildString(html.length + canvasCss.length + 600) {
+        val defaults = if (html.startsWith(HEAD_PREFIX_HTML, slot)) generatedCss() else null
+        val imagePolicy = if (allowRemoteImages) "" else LOCAL_IMAGES_ONLY
+        val capacity = html.length + READER_ATTRIBUTE.length + imagePolicy.length + styleTagLength +
+            canvasCss.length + (defaults?.let { styleTagLength + it.length } ?: 0)
+        return buildString(capacity) {
             append(html, 0, root)
-            append(" data-email-reader")
+            append(READER_ATTRIBUTE)
             append(html, root, head)
-            if (!allowRemoteImages) append(LOCAL_IMAGES_ONLY)
-            append("<style>").append(canvasCss).append("</style>")
-            if (html.startsWith(HEAD_PREFIX_HTML, slot)) {
+            append(imagePolicy)
+            append(OPEN_STYLE).append(canvasCss).append(CLOSE_STYLE)
+            if (defaults != null) {
                 append(html, head, slot)
-                append(START).append("<style>").append(generatedCss()).append("</style>").append(END)
+                append(START).append(OPEN_STYLE).append(defaults).append(CLOSE_STYLE).append(END)
                 append(html, slot + HEAD_PREFIX_HTML.length, html.length)
             } else {
                 append(html, head, html.length)
