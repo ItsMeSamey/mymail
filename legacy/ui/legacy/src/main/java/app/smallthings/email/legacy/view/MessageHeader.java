@@ -250,9 +250,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         this.userActionsAllowed = userActionsAllowed;
     }
 
-    @Nullable
-    public Supplier<ReaderHeaderNames> populate(final Message message, final LegacyAccount account, boolean showStar,
-        boolean showAccountIndicator) {
+    public void bindAccountIndicator(LegacyAccount account, boolean showAccountIndicator) {
         if (showAccountIndicator) {
             if (accountNameView == null) {
                 ViewStub stub = findViewById(R.id.reader_account_badge_stub);
@@ -266,6 +264,12 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         } else if (accountNameView != null) {
             accountNameView.setVisibility(View.GONE);
         }
+    }
+
+    @Nullable
+    public Supplier<ReaderHeaderNames> populate(final Message message, final LegacyAccount account, boolean showStar,
+        boolean showAccountIndicator) {
+        bindAccountIndicator(account, showAccountIndicator);
 
         DisplayMessageListSettings settings = messageListPreferencesManager.getConfig();
         Address[] fromAddresses = message.getFrom();

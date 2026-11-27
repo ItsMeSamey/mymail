@@ -4,9 +4,12 @@ import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
@@ -31,6 +34,7 @@ import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 
 class SelectedReaderHtmlSourceTest {
     @get:Rule val files = TemporaryFolder()
@@ -145,6 +149,33 @@ class SelectedReaderHtmlSourceTest {
 
         assertNull(runBlocking { factory.prepareLocalReaderDocument(reference, issued) })
         verifyNoInteractions(accounts, stores)
+    }
+
+    @Test
+    fun preparedImagePolicyRejectsAccountPolicyHtmlSettingsAndGenerationChanges() {
+        val accountId = AccountIdFactory.create()
+        val reference = MessageReference(accountId, 1L, "selected")
+        val account = mock<LegacyAccount> {
+            on { isFinishedSetup } doReturn true
+            on { showPictures } doReturn ShowPictures.NEVER
+        }
+        val accounts = mock<LegacyAccountManager> { on { findById(accountId) } doReturn account }
+        val normalSettings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val settings = mock<MessageReaderHtmlSettingsProvider> { on { create() } doReturn normalSettings }
+        val factory = MessageLoaderHelperFactory(mock(), settings, mock(), accounts, mock())
+        val policy = MessageLoaderHelperFactory.PreparedReaderImagePolicy(
+            reference, 2, 3, cache.currentGeneration(), normalSettings, ShowPictures.NEVER, true,
+        )
+
+        assertTrue(factory.isCurrentReaderImagePolicy(policy))
+        whenever(settings.create()).thenReturn(normalSettings.copy(useDarkMode = true))
+        assertFalse(factory.isCurrentReaderImagePolicy(policy))
+        whenever(settings.create()).thenReturn(normalSettings)
+        whenever(account.showPictures).thenReturn(ShowPictures.ALWAYS)
+        assertFalse(factory.isCurrentReaderImagePolicy(policy))
+        whenever(account.showPictures).thenReturn(ShowPictures.NEVER)
+        cache.clear()
+        assertFalse(factory.isCurrentReaderImagePolicy(policy))
     }
 
     @Test

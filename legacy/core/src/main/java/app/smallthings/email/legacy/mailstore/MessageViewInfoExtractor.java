@@ -97,18 +97,26 @@ public class MessageViewInfoExtractor {
     @WorkerThread
     public boolean prepareReaderDocument(Part message, ReaderHtmlCache.Message owner,
             Function0<Boolean> isStillEligible) throws MessagingException {
-        if (!isStillEligible.invoke()) return false;
+        return prepareReaderDocumentHtml(message, owner, isStillEligible) != null;
+    }
+
+    @Nullable
+    @WorkerThread
+    public String prepareReaderDocumentHtml(Part message, ReaderHtmlCache.Message owner,
+            Function0<Boolean> isStillEligible) throws MessagingException {
+        if (!isStillEligible.invoke()) return null;
         List<Part> extra = new ArrayList<>();
-        if (MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extra) != null) return false;
+        if (MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extra) != null) return null;
         List<Viewable> viewables = new ArrayList<>();
         List<Part> attachments = new ArrayList<>();
         MessageExtractor.findViewablesAndAttachments(message, viewables, attachments);
         if (attachments.isEmpty() && viewables.size() == 1 && viewables.get(0) instanceof Html) {
             Html html = (Html) viewables.get(0);
             String source = getTextFromPart(html.getPart());
-            return source != null && htmlProcessor.prepareReaderHtml(asHtml(html, source), owner, isStillEligible);
+            return source == null ? null :
+                    htmlProcessor.prepareReaderHtmlForDisplay(asHtml(html, source), owner, isStillEligible);
         }
-        return false;
+        return null;
     }
 
     @WorkerThread

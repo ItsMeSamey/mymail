@@ -47,7 +47,15 @@ class CompactReaderBehaviorTest {
         check(args.getString("visualDisplayIsolation") == "private-own-focus")
         check(args.getString("visualFixtureScope") == "isolated-demo-compact-reader")
         val id = checkNotNull(args.getString("visualFixture"))
-        check(id in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
+        val externalImageNeighbor = id == "reader-compact-external-image-ltr"
+        check(externalImageNeighbor || id in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
+        val imageGeometry = if (externalImageNeighbor) {
+            checkNotNull(args.getString("readerExternalImageGeometry")).also {
+                check(it == "baseline-shift" || it == "projected-equal")
+            }
+        } else {
+            null
+        }
         check(args.getString("visualSourceRevision")?.matches(Regex("[0-9a-f]{40}")) == true)
         val context = ins.targetContext
         fun noActivity() = ins.runOnMainSync {
@@ -64,9 +72,15 @@ class CompactReaderBehaviorTest {
             val folder = GlobalContext.get().get<BackendStorageFactory>().createBackendStorage(session.accountId).getFolder("inbox")
             session.assertOwnedAccountsOnly()
             check(folder.getMessageServerIds().toSet() == setOf(PerfMail.BLOCKEDIMAGE.uid))
+            val mimeType = if (externalImageNeighbor) "text/html" else "text/plain"
+            val source = if (externalImageNeighbor) {
+                "<html><body><p>$nextBody</p><img src='https://reader-action.invalid/neighbor.png' alt=''></body></html>"
+            } else {
+                nextBody
+            }
             val raw = listOf("From: $nextSender", "To: reader@example.invalid", "Subject: $nextSubject",
                 "Date: Tue, 1 Jan 2030 11:00:00 +0000", "Message-ID: <compact-neighbor@example.invalid>",
-                "MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "", nextBody)
+                "MIME-Version: 1.0", "Content-Type: $mimeType; charset=utf-8", "", source)
                 .joinToString("\r\n")
             val msg = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { uid = nextUid }
             runBlocking { folder.saveMessage(msg, MessageDownloadState.FULL) }
@@ -78,7 +92,7 @@ class CompactReaderBehaviorTest {
                 val c = WindowCapture(ins, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
                 val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
                 val decor = home.window.decorView as ViewGroup
-                val rtl = id != "reader-compact-ltr"
+                val rtl = id.contains("-rtl")
                 val direction = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
                 val prior = c.onMain {
                     IsolatedVisualDisplay.beforeLocalInput(home, decor)
@@ -189,6 +203,12 @@ class CompactReaderBehaviorTest {
                             check(decor.dispatchTouchEvent(e))
                         } finally { e.recycle() }
                     }
+                    fun consentOn(page: ViewGroup): ConsentWitness? {
+                        val button = page.findViewById<View>(R.id.show_pictures)
+                        if (button == null || !visible(button)) return null
+                        val row = checkNotNull(page.findViewById<View>(R.id.extra_header_container))
+                        return ConsentWitness(button, row.height, button.isEnabled, button.isClickable)
+                    }
                     fun readPending(): PendingReader? {
                         val page = pageWith(R.id.subject, nextSubject) ?: return null
                         val header = page.findViewById<ViewGroup>(R.id.header_container)
@@ -196,11 +216,12 @@ class CompactReaderBehaviorTest {
                         if (!visible(header) || !visible(sender) || sender.text.toString() != nextSender ||
                             heading("fixture@example.invalid") == null || heading(nextSender) != null
                         ) return null
+                        val consent = if (externalImageNeighbor) consentOn(page) else null
                         val web = page.descendants.filterIsInstance<MessageWebView>().singleOrNull(::visible)
                         if (web != null) {
                             val document = web.committedReaderDocumentUrl
                             if (document == null || web.url != document || !web.settings.blockNetworkLoads) return null
-                            return PendingReader(page, readerGeometry(page, web), web)
+                            return PendingReader(page, readerGeometry(page, web), web, consent)
                         }
                         // Find the body text without depending on a resource absent from the baseline.
                         val preview = page.descendants.filterIsInstance<TextView>().singleOrNull {
@@ -213,7 +234,7 @@ class CompactReaderBehaviorTest {
                             !viewport.getGlobalVisibleRect(viewportBounds) ||
                             coverBounds.bottom != viewportBounds.bottom
                         ) return null
-                        return PendingReader(page, readerGeometry(page, preview), null)
+                        return PendingReader(page, readerGeometry(page, preview), null, consent)
                     }
                     touch(MotionEvent.ACTION_DOWN, .9f)
                     var released = false
@@ -224,11 +245,16 @@ class CompactReaderBehaviorTest {
                             SystemClock.sleep(16)
                             touch(MotionEvent.ACTION_MOVE, .9f - n * .063f)
                         }
-                        val exposed = await(c, read = ::readPending)
+                        val exposed = await(
+                            c,
+                            onTimeout = { "Neighbor did not expose its pending header, body and image-policy geometry" },
+                            read = ::readPending,
+                        )
                         check(!seen(nextUid))
                         c.captureActivity(home, "$id-loading-shell")
                         pending = c.onMain { checkNotNull(readPending()) }
                         check(pending.page === exposed.page && pending.geometry == exposed.geometry)
+                        check(pending.consent == exposed.consent)
                         pending.web?.let { web ->
                             passiveDocument = verifyBody(c, home, pending.page, nextBody, web)
                         }
@@ -257,14 +283,21 @@ class CompactReaderBehaviorTest {
                             }
                         }
                     }
-                    val settled = c.onMain {
+                    val (settled, selectedConsent) = c.onMain {
                         val web = checkNotNull(next.findViewById<MessageWebView>(R.id.message_content))
                         check(web.settings.blockNetworkLoads)
                         check(next === pending.page)
-                        readerGeometry(next, web)
+                        readerGeometry(next, web) to (if (externalImageNeighbor) consentOn(next) else null)
                     }
-                    check(pending.geometry == settled) {
-                        "Neighbor geometry changed at handoff. Pending=${pending.geometry} settled=$settled"
+                    if (imageGeometry != null) {
+                        assertExternalImageGeometry(
+                            imageGeometry, pending, settled,
+                            checkNotNull(selectedConsent) { "The selected reader did not show blocked-image consent" },
+                        )
+                    } else {
+                        check(pending.geometry == settled) {
+                            "Neighbor geometry changed at handoff. Pending=${pending.geometry} settled=$settled"
+                        }
                     }
                     val deadline = SystemClock.uptimeMillis() + 3_000
                     while (!seen(nextUid) && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20)
@@ -285,7 +318,14 @@ class CompactReaderBehaviorTest {
         }
     }
 
-    private data class PendingReader(val page: ViewGroup, val geometry: ReaderGeometry, val web: MessageWebView?)
+    private data class PendingReader(
+        val page: ViewGroup,
+        val geometry: ReaderGeometry,
+        val web: MessageWebView?,
+        val consent: ConsentWitness?,
+    )
+
+    private data class ConsentWitness(val view: View, val height: Int, val enabled: Boolean, val clickable: Boolean)
 
     private data class ReaderGeometry(
         val header: Rect,
@@ -295,6 +335,41 @@ class CompactReaderBehaviorTest {
         val bodyTop: Int,
         val bodyWidth: Int,
     )
+
+    private fun assertExternalImageGeometry(
+        mode: String,
+        pending: PendingReader,
+        selected: ReaderGeometry,
+        consent: ConsentWitness,
+    ) {
+        val before = pending.geometry
+        val bodyDelta = selected.bodyTop - before.bodyTop
+        val headerDelta = selected.header.height() - before.header.height()
+        ins.sendStatus(0, Bundle().apply {
+            putString("readerExternalImageGeometry", mode)
+            putBoolean("pendingImageConsent", pending.consent != null)
+            putInt("pendingBodyTopPx", before.bodyTop)
+            putInt("selectedBodyTopPx", selected.bodyTop)
+            putInt("bodyDeltaPx", bodyDelta)
+            putInt("headerDeltaPx", headerDelta)
+            putInt("selectedConsentHeightPx", consent.height)
+        })
+        check(consent.height > 0 && consent.enabled && consent.clickable)
+        if (mode == "baseline-shift") {
+            check(pending.consent == null && bodyDelta == consent.height && headerDelta == consent.height)
+            val selectedWithoutConsent = selected.copy(
+                header = Rect(selected.header).apply { bottom -= consent.height },
+                bodyTop = selected.bodyTop - consent.height,
+            )
+            check(before == selectedWithoutConsent) {
+                "Additional geometry changed beyond the consent row. Pending=$before selected=$selected"
+            }
+        } else {
+            val prepared = checkNotNull(pending.consent) { "Pending image consent did not appear in the held swipe" }
+            check(prepared.view === consent.view && prepared.height == consent.height && !prepared.enabled && !prepared.clickable)
+            check(before == selected) { "Neighbor geometry changed at handoff. Pending=$before selected=$selected" }
+        }
+    }
 
     private fun readerGeometry(page: ViewGroup, body: View): ReaderGeometry {
         fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {

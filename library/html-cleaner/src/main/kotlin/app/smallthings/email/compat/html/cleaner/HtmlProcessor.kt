@@ -33,9 +33,17 @@ class HtmlProcessor(
      * The selected reader still supplies the authoritative source and identity to [processForDisplay].
      */
     fun prepareReaderHtml(html: String, owner: ReaderHtmlCache.Message, isStillEligible: () -> Boolean): Boolean {
-        if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return false
+        return prepareReaderHtmlForDisplay(html, owner, isStillEligible) != null
+    }
+
+    fun prepareReaderHtmlForDisplay(
+        html: String,
+        owner: ReaderHtmlCache.Message,
+        isStillEligible: () -> Boolean,
+    ): String? {
+        if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return null
         val policy = displayPolicy()
-        return owner.cache.prepare(owner, html, policy, isStillEligible) { sanitizeForDisplay(html, false, policy) }
+        return owner.cache.prepareDocument(owner, html, policy, isStillEligible) { sanitizeForDisplay(html, false, policy) }
     }
 
     private fun displayPolicy(): HtmlDisplayPolicy = HtmlDisplayPolicy(

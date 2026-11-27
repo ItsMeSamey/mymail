@@ -12,6 +12,7 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.lifecycleScope
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
+import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
 import app.smallthings.email.legacy.activity.SelectedReaderPreparation
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
@@ -51,6 +52,11 @@ class MessageViewContainerFragment : Fragment() {
             } else {
                 keepSwipeTarget(null)
                 documentPreparation.clear()
+                preparedImagePolicy = null
+                if (isAdded) {
+                    childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
+                        .forEach(MessageViewFragment::retirePendingImagePolicy)
+                }
                 retireSelectedPreparation()
             }
             (requireActivity() as MenuHost).invalidateMenu()
@@ -62,10 +68,13 @@ class MessageViewContainerFragment : Fragment() {
         private set
 
     private var initialRead: Pair<MessageReference, InitialRead>? = null
+    private var preparedImagePolicy: PreparedReaderImagePolicy? = null
     private val documentPreparation = ReaderPagePreparation { reference ->
         val generation = ReaderHtmlCache.shared.currentGeneration()
-        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-            loaderFactory.prepareLocalReaderDocument(reference, generation)
+        viewLifecycleOwner.lifecycleScope.launch {
+            var policy: PreparedReaderImagePolicy? = null
+            loaderFactory.prepareLocalReaderDocument(reference, generation) { policy = it }
+            policy?.let(::publishOwnedPreparedImagePolicy)
         }
     }
     private var tracedSelection: Pair<MessageReference, ReaderOpenQaTrace.Trace>? = null
@@ -146,6 +155,26 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun preparePageDocument(reference: MessageReference) {
         documentPreparation.prepare(reference, fragmentListener.listOwnsPressedDocument(reference))
+    }
+
+    internal fun imagePolicyFor(reference: MessageReference): PreparedReaderImagePolicy? =
+        preparedImagePolicy?.takeIf { it.reference == reference && loaderFactory.isCurrentReaderImagePolicy(it) }
+
+    private fun publishOwnedPreparedImagePolicy(policy: PreparedReaderImagePolicy) {
+        if (documentPreparation.owns(policy.reference)) publishPreparedImagePolicy(policy)
+    }
+
+    internal fun publishPreparedImagePolicy(policy: PreparedReaderImagePolicy) {
+        if (!isActive || !viewStateRestored || policy.reference.accountId != messageReference.accountId ||
+            policy.reference.folderId != messageReference.folderId || !loaderFactory.isCurrentReaderImagePolicy(policy)) return
+        val info = currentMessageList ?: return
+        val row = info.messageListItems.getOrNull(info.readerMailbox.positionOf(policy.reference)) ?: return
+        if (row.messageReference != policy.reference || row.databaseId != policy.databaseId ||
+            row.threadCount > 1 || row.hasAttachments || row.isMessageEncrypted ||
+            row.isInOutbox || row.folderId == row.account.draftsFolderId) return
+        preparedImagePolicy = policy
+        val itemId = adapter.getPage(policy.reference)?.itemId ?: return
+        (childFragmentManager.findFragmentByTag("f$itemId") as? MessageViewFragment)?.bindPendingImagePolicy(policy)
     }
 
     internal fun needsSwipeRenderer(): Boolean {
@@ -331,6 +360,7 @@ class MessageViewContainerFragment : Fragment() {
         }
         keepSwipeTarget(page.reference)
         val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment
+        child?.revalidatePendingImagePolicy()
         val preparingBody = child?.prepareSwipeDocument() == true
         if (preparingBody || child?.readerLoadStarted == true) documentPreparation.clear() else preparePageDocument(page.reference)
     }
@@ -353,12 +383,14 @@ class MessageViewContainerFragment : Fragment() {
     override fun onStop() {
         keepSwipeTarget(null)
         documentPreparation.clear()
+        preparedImagePolicy = null
         retireSelectedPreparation()
         super.onStop()
     }
 
     override fun onDestroyView() {
         documentPreparation.clear()
+        preparedImagePolicy = null
         retireSelectedPreparation()
         if (viewStateRestored) pager.close()
         viewStateRestored = false
