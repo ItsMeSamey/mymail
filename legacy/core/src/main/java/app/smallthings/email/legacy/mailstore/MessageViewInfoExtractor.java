@@ -287,6 +287,20 @@ public class MessageViewInfoExtractor {
             @Nullable ReaderHtmlCache.Message owner, boolean hasFiles)
             throws MessagingException {
         try {
+            if (owner != null && viewables.size() == 1 && viewables.get(0) instanceof Textual) {
+                // A single textual viewable contributes no divider or other HTML around the body.
+                Textual viewable = (Textual) viewables.get(0);
+                String decoded = getTextFromPart(viewable.getPart());
+                boolean generated = viewable instanceof Text;
+                ReaderEmptyBody emptyBodyEvidence = hasFiles && decoded != null ?
+                        ReaderEmptyBody.classify(decoded, generated) : ReaderEmptyBody.UNKNOWN;
+                String text = needPlainText ? asPlainText(viewable, decoded) : "";
+                String source = asHtml(viewable, decoded);
+                String html = htmlProcessor.processForDisplay(source, generated, owner);
+                String formattedPlainText = generated && decoded != null ? source : null;
+                return new ViewableExtractedText(text, html, formattedPlainText, false, emptyBodyEvidence);
+            }
+
             // Collect all viewable parts
 
             /*

@@ -62,11 +62,14 @@ import static app.smallthings.email.legacy.mail.testing.message.TestMessageConst
 import static app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.multipart;
 import static junit.framework.Assert.assertEquals;
 import static junit.framework.Assert.assertFalse;
+import static junit.framework.Assert.assertNotSame;
 import static junit.framework.Assert.assertNull;
 import static junit.framework.Assert.assertSame;
 import static junit.framework.Assert.assertTrue;
 import static org.apache.james.mime4j.util.MimeUtil.ENC_8BIT;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -129,6 +132,111 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         } finally {
             cache.clear();
         }
+    }
+
+    @Test
+    public void selectedReaderPassesDecodedAuthoredHtmlDirectlyToProcessor() throws Exception {
+        String source = "<p>R\u00e9sum\u00e9</p><p>\u6771\u4eac</p>";
+        Message message = messageFromBody(bodypart("text/html", source));
+        ReaderHtmlCache.Message owner = readerSourceOwner();
+        HtmlProcessor processor = createReaderSourceProcessor(owner);
+        MessageViewInfoExtractor extractor = new MessageViewInfoExtractor(attachmentInfoExtractor, processor,
+                new TestCoreResourceProvider());
+
+        MessageViewInfo ordinary = extractor.extractMessageForView(message, null, false);
+        MessageViewInfo selected = extractor.forReader().extractMessageForView(message, null, false, owner);
+
+        assertEquals(source, ordinary.text);
+        assertEquals(ordinary.text, selected.text);
+        assertEquals(ordinary.textPlainFormatted, selected.textPlainFormatted);
+        // The processor returns its exact argument so we can detect a full-source copy without timing.
+        assertNotSame(source, ordinary.text);
+        assertSame(source, selected.text);
+        verify(processor).processForDisplay(eq(source), eq(false), eq(owner));
+    }
+
+    @Test
+    public void selectedReaderSharesGeneratedHtmlSourceWithFormattedPlainText() throws Exception {
+        Message message = messageFromBody(bodypart("text/plain", "Cell < A & B\n\u00e9"));
+        ReaderHtmlCache.Message owner = readerSourceOwner();
+        HtmlProcessor processor = createReaderSourceProcessor(owner);
+        MessageViewInfoExtractor extractor = new MessageViewInfoExtractor(attachmentInfoExtractor, processor,
+                new TestCoreResourceProvider());
+        MessageViewInfo ordinary = extractor.extractMessageForView(message, null, false);
+        MessageViewInfo selected = extractor.forReader().forHtmlDisplayOnly()
+                .extractMessageForView(message, null, false, owner);
+
+        assertEquals(ordinary.text, selected.text);
+        assertEquals(ordinary.textPlainFormatted, selected.textPlainFormatted);
+        assertTrue(selected.text.contains("Cell &lt; A &amp; B"));
+        assertNotSame(ordinary.textPlainFormatted, ordinary.text);
+        assertSame(selected.textPlainFormatted, selected.text);
+        verify(processor).processForDisplay(eq(ordinary.text), eq(true), eq(owner));
+    }
+
+    @Test
+    public void selectedReaderPreservesMissingAndEmptyTextWithAttachments() throws Exception {
+        ReaderHtmlCache.Message owner = readerSourceOwner();
+        MessageViewInfoExtractor reader = new MessageViewInfoExtractor(attachmentInfoExtractor,
+                createReaderSourceProcessor(owner), new TestCoreResourceProvider()).forReader();
+        for (String mime : List.of("text/plain", "text/html")) {
+            for (String body : new String[] { null, "" }) {
+                BodyPart file = bodypart("application/pdf", "fixture");
+                AttachmentViewInfo attachment = mock(AttachmentViewInfo.class);
+                setupAttachmentInfoForPart(file, attachment);
+                BodyPart text = body == null ? bodypart(mime) : bodypart(mime, body);
+                Message message = messageFromBody(multipart("mixed", text, file));
+
+                MessageViewInfo ordinary = messageViewInfoExtractor.extractMessageForView(message, null, false);
+                MessageViewInfo selected = reader.extractMessageForView(message, null, false, owner);
+
+                assertEquals(ordinary.text, selected.text);
+                assertEquals(ordinary.textPlainFormatted, selected.textPlainFormatted);
+                assertFalse(selected.hasNoViewableBodyParts);
+                assertEquals(ordinary.isMessageIncomplete, selected.isMessageIncomplete);
+                ReaderEmptyBody expected = body == null ? ReaderEmptyBody.UNKNOWN :
+                        "text/plain".equals(mime) ? ReaderEmptyBody.EMPTY_PLAIN : ReaderEmptyBody.EMPTY_HTML;
+                assertEquals(expected, selected.emptyBodyEvidence);
+                assertSame(attachment, selected.attachments.get(0));
+            }
+        }
+    }
+
+    @Test
+    public void selectedReaderPreservesCidResolutionForSingleHtmlViewable() throws Exception {
+        String source = "<p>Inline image</p><img src='cid:fixture'>";
+        MimeBodyPart image = bodypart("image/png", "fixture bytes");
+        image.setHeader(MimeHeader.HEADER_CONTENT_ID, "<fixture>");
+        image.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, "inline; filename=fixture.png");
+        Uri uri = Uri.parse("content://test/fixture");
+        AttachmentViewInfo attachment = new AttachmentViewInfo(
+                "image/png", "fixture.png", 13, uri, true, image, true);
+        setupAttachmentInfoForPart(image, attachment);
+        Message message = messageFromBody(multipart("related", bodypart("text/html", source), image));
+        ReaderHtmlCache.Message owner = readerSourceOwner();
+        MessageViewInfoExtractor reader = new MessageViewInfoExtractor(attachmentInfoExtractor,
+                createReaderSourceProcessor(owner), new TestCoreResourceProvider()).forReader();
+
+        MessageViewInfo selected = reader.extractMessageForView(message, null, false, owner);
+
+        assertEquals(source, selected.text);
+        assertSame(source, selected.text);
+        assertEquals(List.of(attachment), selected.attachments);
+        assertEquals(uri, selected.attachmentResolver.getAttachmentUriForContentId("fixture"));
+        assertFalse(selected.hasNoViewableBodyParts);
+        assertFalse(selected.hasExternalImages);
+    }
+
+    private ReaderHtmlCache.Message readerSourceOwner() {
+        ReaderHtmlCache cache = ReaderHtmlCache.shared;
+        return cache.messageAtGeneration(cache.currentGeneration(), "reader-source", 1, 2, "selected");
+    }
+
+    private HtmlProcessor createReaderSourceProcessor(ReaderHtmlCache.Message owner) {
+        HtmlProcessor processor = createFakeHtmlProcessor();
+        when(processor.processForDisplay(anyString(), anyBoolean(), eq(owner))).thenAnswer(
+                invocation -> (String) invocation.getArguments()[0]);
+        return processor;
     }
 
     @Test
