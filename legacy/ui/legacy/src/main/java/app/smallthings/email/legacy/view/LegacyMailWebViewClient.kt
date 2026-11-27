@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.Browser
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -11,11 +13,15 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.annotation.MainThread
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.legacy.helper.ClipboardManager
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView.OnPageFinishedListener
 import app.smallthings.email.legacy.logging.Log
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicIntegerArray
 
 private const val TAG = "LegacyMailWebViewClient"
 
@@ -32,10 +38,12 @@ class LegacyMailWebViewClient(
     @Volatile private var resolver = attachmentResolver
     @Volatile private var retired = false
     @Volatile internal var passive = false
+    @Volatile private var passiveMainFrameObservation: ((WebView, Uri) -> Unit)? = null
     internal var onReaderCommit: ((String) -> Unit)? = null
 
     internal fun retire() {
         retired = true
+        passiveMainFrameObservation = null
         resolver = null
         onReaderCommit = null
     }
@@ -93,8 +101,34 @@ class LegacyMailWebViewClient(
         }
     }
 
+    @MainThread
+    internal fun tracePassiveMainFrames(expectedUrl: String, trace: ReaderOpenQaTrace.Trace) {
+        val expected = Uri.parse(expectedUrl)
+        val main = Handler(Looper.getMainLooper())
+        val reports = AtomicIntegerArray(PassiveMainFrameKind.entries.size)
+        passiveMainFrameObservation = { web, uri ->
+            val kind = if (uri == expected) PassiveMainFrameKind.EXPECTED else when (uri.scheme?.lowercase(Locale.ROOT)) {
+                "about", "data", "file", "content", "blob", "cid" -> PassiveMainFrameKind.OTHER_LOCAL
+                "http", "https", "ftp", "ws", "wss" -> PassiveMainFrameKind.REMOTE
+                else -> PassiveMainFrameKind.OTHER
+            }
+            val previous = reports.getAndUpdate(kind.ordinal) { minOf(it + 1, QA_MAIN_FRAME_REPORT_LIMIT) }
+            if (previous < QA_MAIN_FRAME_REPORT_LIMIT) {
+                main.post {
+                    if (!retired && passive) trace.markWebView(kind.phase, web)
+                }
+            }
+        }
+    }
+
     override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? {
-        if (retired || passive) return RESULT_DUMMY_RESPONSE
+        if (retired) return RESULT_DUMMY_RESPONSE
+        if (passive) {
+            passiveMainFrameObservation?.let { observe ->
+                if (request.isForMainFrame) observe(webView, request.url)
+            }
+            return RESULT_DUMMY_RESPONSE
+        }
         val uri = request.url
 
         return if (uri.scheme == CID_SCHEME) {
@@ -146,7 +180,15 @@ class LegacyMailWebViewClient(
         }
     }
 
+    private enum class PassiveMainFrameKind(val phase: String) {
+        EXPECTED("qa-passive-main-frame-expected"),
+        OTHER_LOCAL("qa-passive-main-frame-other-local"),
+        REMOTE("qa-passive-main-frame-remote"),
+        OTHER("qa-passive-main-frame-other"),
+    }
+
     companion object {
+        private const val QA_MAIN_FRAME_REPORT_LIMIT = 8
         private const val CID_SCHEME = "cid"
         private const val FILE_SCHEME = "file"
 

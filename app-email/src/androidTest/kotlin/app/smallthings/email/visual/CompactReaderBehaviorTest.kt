@@ -2,6 +2,8 @@ package app.smallthings.email.visual
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.content.ContextWrapper
 import android.graphics.Rect
 import android.os.Bundle
@@ -24,6 +26,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.LegacyMail
+import kotlin.math.roundToInt
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.common.mail.Flag
@@ -85,6 +91,20 @@ class CompactReaderBehaviorTest {
         }
         check(args.getString("visualSourceRevision")?.matches(Regex("[0-9a-f]{40}")) == true)
         val context = ins.targetContext
+        val palette = args.getString("visualTheme")
+        val largeArg = args.getString("visualReaderLargeText")
+        val large = largeArg?.toBooleanStrict() ?: false
+        check(largeArg == null || palette != null)
+        if (palette != null) {
+            check(palette == "light" || palette == "dark")
+            check(id in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
+            check(!id.endsWith("-2x") || large)
+        }
+        fun config(resources: Resources) = resources.configuration.let {
+            Triple(it.fontScale, it.uiMode and Configuration.UI_MODE_NIGHT_MASK, it.locales.toLanguageTags())
+        }
+        val appBefore = config(context.applicationContext.resources)
+        val systemBefore = config(Resources.getSystem())
         fun noActivity() = ins.runOnMainSync {
             val monitor = ActivityLifecycleMonitorRegistry.getInstance()
             check(Stage.values().filter { it != Stage.DESTROYED }.none { stage ->
@@ -132,8 +152,13 @@ class CompactReaderBehaviorTest {
                 var spareResetsCommitted = 0
                 var spareCheckouts = 0
                 val poolPhases = linkedSetOf<String>()
+                val passiveMainFrames = mutableMapOf<WebView, MutableMap<String, Int>>()
                 if (multipartMode != null) ins.runOnMainSync {
-                    ReaderOpenQaTrace.observeForQa { _, phase, _, _, _ ->
+                    ReaderOpenQaTrace.observeForQa { _, phase, renderer, _, _ ->
+                        if (renderer != null && phase.startsWith("qa-passive-main-frame-")) {
+                            val counts = passiveMainFrames.getOrPut(renderer) { mutableMapOf() }
+                            counts[phase] = (counts[phase] ?: 0) + 1
+                        }
                         if (phase == "renderer-acquired-spare") spareCheckouts++
                         when (phase) {
                             "reader-idle-spare-dispatched" -> swipeSparesDispatched++
@@ -145,7 +170,15 @@ class CompactReaderBehaviorTest {
                     }
                 }
                 val c = WindowCapture(ins, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
-                val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
+                val intent = session.homeIntent()
+                if (palette != null) {
+                    intent.putExtra(VisualLargeTextComponentFactory.COMPACT_EXTRA, id)
+                    intent.putExtra("visualTheme", palette)
+                    intent.putExtra(VisualLargeTextComponentFactory.NONCE_EXTRA, checkNotNull(args.getString("visualRouteNonce")))
+                    intent.putExtra(VisualLargeTextComponentFactory.MODE_EXTRA, if (large)
+                        VisualLargeTextComponentFactory.LARGE_TEXT_MODE else VisualLargeTextComponentFactory.REGULAR_TEXT_CONTROL)
+                }
+                val home = IsolatedVisualDisplay.startActivity(intent) as MessageHomeActivity
                 val decor = home.window.decorView as ViewGroup
                 val rtl = id.contains("-rtl")
                 val direction = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -251,6 +284,48 @@ class CompactReaderBehaviorTest {
                                 web.settings.blockNetworkLoads
                         }
                     }
+                    fun verifyConfiguration(page: View, phase: String, document: String) {
+                        if (palette == null) return
+                        val evidence = c.onMain {
+                            checkNotNull(IsolatedVisualDisplay.snapshot(home, decor))
+                            val web = checkNotNull(page.findViewById<MessageWebView>(R.id.message_content))
+                            val pager = checkNotNull(home.findViewById<View>(R.id.message_viewpager))
+                            val dark = palette == "dark"
+                            val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                            val scale = if (large) 2f else 1f
+                            check(toolbar.layoutDirection == direction && pager.layoutDirection == direction)
+                            check(visible(web) && web.url == document && web.committedReaderDocumentUrl == document)
+                            check(web.settings.blockNetworkLoads)
+                            for (surface in listOf(home, web.context)) {
+                                check(config(surface.resources).first == scale && config(surface.resources).second == night)
+                                check(surface.nativeThemeIsDark() == dark)
+                            }
+                            val colors = home.nativeColorScheme()
+                            val bodyColors = web.context.nativeColorScheme()
+                            check(colors.background == bodyColors.background && colors.onSurface == bodyColors.onSurface)
+                            check(home.delegate.localNightMode == if (dark) androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+                                else androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO)
+                            val backgroundLuminance = androidx.core.graphics.ColorUtils.calculateLuminance(colors.background)
+                            val inkLuminance = androidx.core.graphics.ColorUtils.calculateLuminance(colors.onSurface)
+                            check(if (dark) inkLuminance > backgroundLuminance else inkLuminance < backgroundLuminance)
+                            check(web.settings.textZoom == (scale * LegacyMail.fontSizes.messageViewContentAsPercent).roundToInt())
+                            Bundle().apply {
+                                putString("compactReaderConfiguration", phase)
+                                putString("compactPalette", palette)
+                                putInt("compactNightMode", config(home.resources).second)
+                                putFloat("compactFontScale", home.resources.configuration.fontScale)
+                                putInt("compactWebNightMode", config(web.resources).second)
+                                putFloat("compactWebFontScale", web.resources.configuration.fontScale)
+                                putString("compactLocaleTags", config(home.resources).third)
+                                putInt("compactLayoutDirection", direction)
+                                putInt("compactTextZoom", web.settings.textZoom)
+                                putInt("compactBackground", colors.background)
+                                putInt("compactOnSurface", colors.onSurface)
+                            }
+                        }
+                        ins.sendStatus(0, evidence)
+                    }
+                    verifyConfiguration(first, "header", firstDocument)
                     c.captureActivity(home, "$id-header")
                     val pager = c.onMain { checkNotNull(home.findViewById<ViewGroup>(R.id.message_viewpager)) }
                     val pages = c.onMain { pager.descendants.filterIsInstance<RecyclerView>().first() }
@@ -319,11 +394,19 @@ class CompactReaderBehaviorTest {
                     var beforeResets = 0
                     fun beginDrag() {
                         c.onMain {
+                            passiveMainFrames.clear()
                             beforeCheckouts = spareCheckouts
                             beforeResets = spareResetsCommitted
                             if (overflowConsent) retainedConsentMenu = checkNotNull(menuConsent())
                         }
                         touch(MotionEvent.ACTION_DOWN, .9f)
+                    }
+                    fun mainFrameObservation(web: WebView): String {
+                        val counts = passiveMainFrames[web]
+                        val evidence = listOf("expected", "other-local", "remote", "other").joinToString(" ") { kind ->
+                            "$kind=${counts?.get("qa-passive-main-frame-$kind") ?: 0}"
+                        }
+                        return "blockedPassiveMainFrames(capPerKind=8 $evidence)"
                     }
                     fun heldDiagnostic(): String = c.onMain {
                         val destination = if (destinationIsNext) 1 else 0
@@ -355,12 +438,13 @@ class CompactReaderBehaviorTest {
                                 val committed = web.committedReaderDocumentUrl
                                 append(" [slot=${web.parent === slot} visible=${visible(web)} progress=${web.progress}")
                                 append(" committed=${committed != null} matchingUrl=${committed != null && web.url == committed}")
+                                append(" ${readerUrlObservation(web)} ${mainFrameObservation(web)}")
                                 append(" blocked=${web.settings.blockNetworkLoads} focusable=${web.isFocusable}")
                                 append(" longClick=${web.isLongClickable} inertA11y=${web.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS}]")
                             }
                         }
                     }
-                    fun readPending(): PendingReader? {
+                    fun readPending(requireMatchingUrl: Boolean): PendingReader? {
                         val page = pageWith(R.id.subject, nextSubject) ?: return null
                         val header = page.findViewById<ViewGroup>(R.id.header_container)
                         val sender = header.findViewById<TextView>(R.id.from)
@@ -375,7 +459,9 @@ class CompactReaderBehaviorTest {
                         val web = visibleRenderers.singleOrNull()
                         if (web != null) {
                             val document = web.committedReaderDocumentUrl
-                            if (document == null || web.url != document || !web.settings.blockNetworkLoads) return null
+                            if (document == null || (requireMatchingUrl && web.url != document) ||
+                                !web.settings.blockNetworkLoads
+                            ) return null
                             if (multipartMode != null && (web.parent !== page.findViewById<View>(R.id.reader_body_slot) ||
                                     visible(page.findViewById(R.id.reader_pending_excerpt)))) return null
                             return PendingReader(page, readerGeometry(page, web), web, consent)
@@ -395,16 +481,58 @@ class CompactReaderBehaviorTest {
                         ) return null
                         return PendingReader(page, readerGeometry(page, preview), null, consent)
                     }
-                    fun readRequiredPending(): PendingReader? = readPending()?.takeIf { pending ->
-                        if (multipartMode == null) return@takeIf true
-                        if (!overflowConsent) {
-                            val consent = pending.consent ?: return@takeIf false
-                            if (consent.enabled || consent.clickable || consent.height <= 0) return@takeIf false
+                    fun readRequiredPending(requireMatchingUrl: Boolean = true): PendingReader? =
+                        readPending(requireMatchingUrl)?.takeIf { pending ->
+                            if (multipartMode == null) return@takeIf true
+                            if (!overflowConsent) {
+                                val consent = pending.consent ?: return@takeIf false
+                                if (consent.enabled || consent.clickable || consent.height <= 0) return@takeIf false
+                            }
+                            val web = pending.web
+                            if (multipartMode == "baseline-native") web == null else web != null &&
+                                !web.isFocusable && !web.isLongClickable &&
+                                web.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         }
-                        val web = pending.web
-                        if (multipartMode == "baseline-native") web == null else web != null &&
-                            !web.isFocusable && !web.isLongClickable &&
-                            web.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    fun probeHeldUrlMismatch(phase: String): String {
+                        if (multipartMode != "passive-handoff") return ""
+                        return runCatching {
+                            val (pending, web, document) = c.onMain {
+                                IsolatedVisualDisplay.checkActivity(home)
+                                val observed = readRequiredPending(requireMatchingUrl = false) ?: return@onMain null
+                                val renderer = observed.web ?: return@onMain null
+                                val token = renderer.committedReaderDocumentUrl ?: return@onMain null
+                                Triple(observed, renderer, token).takeIf { renderer.url != token }
+                            } ?: return " providerUrlMismatchProbe=not-eligible"
+
+                            fun ownsDocument(): Boolean {
+                                val current = readRequiredPending(requireMatchingUrl = false)
+                                return current != null && current.page === pending.page && current.web === web &&
+                                    web.committedReaderDocumentUrl == document
+                            }
+
+                            val before = c.onMain {
+                                check(ownsDocument())
+                                readerUrlObservation(web)
+                            }
+                            // Capture the untouched held viewport before find-in-page adds highlights or scrolls.
+                            val captured = runCatching {
+                                c.captureActivity(home, "$id-url-mismatch-$phase")
+                            }.isSuccess
+                            fun matchCount(marker: String): String = runCatching {
+                                probeBodyText(c, web, marker, ::ownsDocument).toString()
+                            }.getOrElse { "unavailable(${it.javaClass.simpleName})" }
+
+                            val htmlMatches = matchCount(nextBody)
+                            val plainMatches = matchCount(plainBranch)
+                            val originMatches = matchCount(PerfMail.BLOCKEDIMAGE.text)
+                            val (retained, after) = c.onMain {
+                                IsolatedVisualDisplay.checkActivity(home)
+                                ownsDocument() to "${readerUrlObservation(web)} ${mainFrameObservation(web)}"
+                            }
+                            " providerUrlMismatchProbe=$phase captured=$captured " +
+                                "htmlMatches=$htmlMatches plainMatches=$plainMatches originMatches=$originMatches " +
+                                "ownerAndCommitRetained=$retained before=[$before] after=[$after]"
+                        }.getOrElse { " providerUrlMismatchProbe=$phase failed=${it.javaClass.simpleName}" }
                     }
                     if (multipartMode != null) {
                         var lastDispatches = -1
@@ -437,8 +565,10 @@ class CompactReaderBehaviorTest {
                         beginDrag()
                         val witness = try {
                             moveBetween(.9f, heldAt)
-                            val held = await(c, onTimeout = { "Multipart target did not expose the expected cancelled-drag body" + heldDiagnostic() },
-                                read = ::readRequiredPending)
+                            val held = await(c, onTimeout = {
+                                "Multipart target did not expose the expected cancelled-drag body" +
+                                    heldDiagnostic() + probeHeldUrlMismatch("cancelled")
+                            }, read = { readRequiredPending() })
                             check(!seen(nextUid))
                             val document = held.web?.let { verifyBody(c, home, held.page, nextBody, it, plainBranch) }
                             // Return below the pager commit threshold while keeping the same target and pointer.
@@ -470,8 +600,8 @@ class CompactReaderBehaviorTest {
                         val exposed = await(
                             c,
                             onTimeout = { "Neighbor did not expose its pending header, body and image-policy geometry" +
-                                if (multipartMode != null) heldDiagnostic() else "" },
-                            read = ::readRequiredPending,
+                                if (multipartMode != null) heldDiagnostic() + probeHeldUrlMismatch("retry") else "" },
+                            read = { readRequiredPending() },
                         )
                         if (multipartMode == "baseline-native") {
                             val holdDeadline = SystemClock.uptimeMillis() + 750
@@ -554,6 +684,11 @@ class CompactReaderBehaviorTest {
                     val deadline = SystemClock.uptimeMillis() + 3_000
                     while (!seen(nextUid) && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20)
                     check(seen(nextUid))
+                    if (palette != null) {
+                        verifyConfiguration(next, "settled", activeDocument)
+                        c.captureActivity(home, "$id-settled")
+                        verifyConfiguration(next, "settled-confirmed", activeDocument)
+                    }
                     c.onMain { IsolatedVisualDisplay.beforeLocalInput(home, decor); home.onBackPressedDispatcher.onBackPressed() }
                     await(c) { home.findViewById<ViewGroup>(R.id.message_list)?.takeIf {
                         visible(it) && heading(nextSender) == null && decor.hasWindowFocus() &&
@@ -574,6 +709,17 @@ class CompactReaderBehaviorTest {
                 if (multipartMode != null) ins.runOnMainSync { ReaderOpenQaTrace.observeForQa(null) }
                 noActivity()
             } finally { session.close() }
+            if (palette != null) {
+                val appAfter = config(context.applicationContext.resources)
+                val systemAfter = config(Resources.getSystem())
+                check(appAfter == appBefore && systemAfter == systemBefore)
+                ins.sendStatus(0, Bundle().apply {
+                    putString("compactApplicationBefore", appBefore.toString())
+                    putString("compactApplicationAfter", appAfter.toString())
+                    putString("compactSystemBefore", systemBefore.toString())
+                    putString("compactSystemAfter", systemAfter.toString())
+                })
+            }
         }
     }
 
@@ -739,6 +885,50 @@ class CompactReaderBehaviorTest {
             bodyTop = bodyBounds.top,
             bodyWidth = bodyBounds.width(),
         )
+    }
+
+    private fun readerUrlObservation(web: MessageWebView): String {
+        fun kind(url: String?): String = when {
+            url == null -> "none"
+            url == "about:blank" -> "blank"
+            url.startsWith("about:blank?email-reader=") -> "reader-token"
+            url.equals("data:text/html,%3C!--reader-warm--%3E", ignoreCase = true) -> "pool-warm"
+            url.startsWith("data:text/html,%3C!--email-reset-", ignoreCase = true) -> "pool-reset"
+            url.startsWith("data:", ignoreCase = true) -> "other-data"
+            else -> "other"
+        }
+        val committed = web.committedReaderDocumentUrl
+        return "urlKind=${kind(web.url)} originalKind=${kind(web.originalUrl)} commitKind=${kind(committed)} " +
+            "urlMatchesCommit=${committed != null && web.url == committed}"
+    }
+
+    private fun probeBodyText(
+        c: WindowCapture,
+        web: MessageWebView,
+        marker: String,
+        ownsDocument: () -> Boolean,
+    ): Int {
+        val done = CountDownLatch(1)
+        var matches: Int? = null
+        c.onMain {
+            check(ownsDocument())
+            web.setFindListener { _, count, finished ->
+                if (finished) {
+                    if (ownsDocument()) matches = count
+                    done.countDown()
+                }
+            }
+            web.findAllAsync(marker)
+        }
+        try {
+            check(done.await(2, TimeUnit.SECONDS))
+            return checkNotNull(matches)
+        } finally {
+            c.onMain {
+                web.setFindListener(null)
+                if (ownsDocument()) web.clearMatches()
+            }
+        }
     }
 
     private fun verifyBody(

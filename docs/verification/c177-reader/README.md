@@ -35,8 +35,19 @@ The API 29 runtime was downloaded from Maven Central and verified against publis
 
 ## Delivery and remaining work
 
-C177 packaging and physical qualification are pending. Personal CM remains C166; isolated QA remains C176. Both C176 physical runs remain UNQUALIFIED: see [preserved delivery evidence](../c176-reader/delivery.md). No C177 device action has occurred.
+Producer `c25d263ed152e82ecccec5f6f73f7e9c58617ca8` built both the isolated QA pair and the optimized production APK. Native file transfer staged the 8,066,258-byte production APK on CM (SHA-256 `25c4bb7fea6fa020c5ce89b961bbdb3b4fbaf666b96d45c81dce64be89c13824`). The personal app remains C166. Only isolated QA was replaced with C177, and independent readback passed. The target and runner use the same QA signer, omit INTERNET and passed 16 KiB alignment checks.
 
-Cloud packaging binds a clean producer, exact UI pin, source fingerprints, legal notices, package/version/signing checks and compiled reader ABI. Transfers use native file upload/download tools. Keys stay on CM, with data and permissions preserved. The unresolved historical newsletter submission is not replayed.
+| QA artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Target | 13,643,536 | `512d6d8f04e3e834161f6ea457181485324960324ff9d5454769120547d744c8` |
+| Runner | 9,205,624 | `bba9cf373fc10c883b4c245d7c04bb91562dd7ecfd00ea5188d18fe25234080c` |
 
-Remaining work includes actual swipe pixels, light/dark and large-text/RTL rendering, accessibility/recovery, physical frame/latency evidence and preserving CM delivery. Compact home captures inherit effective font scale and theme. Isolated body fixtures can set light/dark and 2× text without global changes; this is not full-home 2× coverage. No speedup, zero-lag or production-readiness claim follows from host results. Private-provider validation and credential operations are outside this continuation.
+The cloud build and audit receipts are `c177-reader-qa.bxSL3Q1H`, `c177-optimized-delivery.e5A3V4eu` and `c177-delivery-static.KUto4pzK` under `/workspace/verification/final-local-email/`.
+
+- **Multipart swipe — UNQUALIFIED.** During the cancelled drag, the pending renderer reported a commit but its WebView URL differed from the expected URL. The other reported held predicates passed. The display closed after 88 frames and 17 local inputs with zero escapes. The original caller was unchanged.
+- **Plain touch-open — UNQUALIFIED.** The caller boundary changed for an undetermined reason. In three synthetic passes, body submission occurred 628, 344 and 366 ms after touch-down. The trace placed attachment follow-up and adjacent-page preparation after the body frame. These observations do not establish device latency or a speedup.
+- **Dark content — UNKNOWN.** The focused caller window was unavailable at cleanup. The standalone content capture showed shared dark texture, an unboxed subject and a 34 px body gutter at approximately 0.9× font scale. Fullscreen home rendering remains unqualified.
+
+The QA activity was absent at cleanup in all three cases. Original C176 failures and the unresolved historical newsletter submission remain recorded. [C176 delivery evidence](../c176-reader/delivery.md)
+
+Remaining work includes end-to-end swipe pixels, full-home theme and large-text/RTL coverage, accessibility and recovery, and qualified physical frame timing. Private-provider validation remains open.
