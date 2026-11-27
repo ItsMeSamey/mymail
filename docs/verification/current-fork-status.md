@@ -1,8 +1,12 @@
 # Current fork status
 
+## C183 selected body source reuse
+
+The selected reader avoids a redundant full-body copy before HTML processing. Three observed baseline identity failures now pass; all 11 focused checks pass. This source change is pushed but not packaged, and device speed remains unmeasured. [Evidence](c183-reader/README.md)
+
 ## C182 fullscreen recipient handoff
 
-The candidate keeps the sender in the toolbar and actual recipients stable across the swipe handoff, fixes split/RTL recipient binding, and updates shared UI to `cd7865cb`. The combined metadata/theme lane passed 31 checks. A separate row baseline reproduced three selection/grain/swipe defects; all four candidate checks pass. Original failed and infrastructure runs remain recorded. Current rendered qualification and packaging are pending. Personal CM remains C177; isolated QA remains C181. [C182 evidence](c182-reader/README.md)
+C182 is installed on personal CM and isolated QA. Native file transfers, signing, preserving installation and independent readback passed. The 8.07 MB signed APK preserves app data identities and permissions. Multipart, ordinary-text light/LTR and large-text dark/RTL checks passed. Subsequent timing and light/large-text/RTL runs failed caller preservation and remain unqualified. [Host evidence](c182-reader/README.md) · [Delivery and remaining work](c182-reader/delivery.md)
 
 ## C181 multipart swipe
 
