@@ -1,6 +1,9 @@
 package app.smallthings.email.legacy.view
 
+import androidx.core.graphics.ColorUtils
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
+import smallthingz.ui.components.NativeUiAppearance
+import smallthingz.ui.controls.textSurfaceForeground
 import smallthingz.ui.components.NativeColorScheme
 
 /** Display defaults for app-generated content and the transparent message reader canvas. */
@@ -43,7 +46,23 @@ internal object NativeMessageHtmlTheme {
     """.trimIndent()
 
     // Keep known opaque paper opaque, including over sender-painted table layers.
-    private fun whitePaperTreatment(colors: NativeColorScheme): String = """
+    @Volatile private var cachedPaper: Pair<NativeColorScheme, String>? = null
+
+    private fun whitePaperTreatment(colors: NativeColorScheme): String {
+        cachedPaper?.let { if (it.first == colors) return it.second }
+        // MessageTopView attaches this same page recipe. Use its rendered range including
+        // the brightest grain, even when the window background differs from the page surface.
+        val page = NativeUiAppearance.Default.backdrops.pageBackground(colors).paintedTextSurface
+        val css = paperCss(colors, page)
+        cachedPaper = colors to css
+        return css
+    }
+
+    private fun paperCss(colors: NativeColorScheme, page: Long): String {
+        val share = accentShare(colors, page)
+        val fallback = textSurfaceForeground(page, colors.onSurface)
+        val base = if (share == 0) fallback else colors.onSurface
+        return """
         :where([data-email-reader-white-paper]) {
           background-color: ${colors.background.cssColor()} !important;
           color: ${colors.onSurface.cssColor()};
@@ -56,9 +75,31 @@ internal object NativeMessageHtmlTheme {
           background-color: ${colors.background.cssColor()} !important;
           color: ${colors.onSurface.cssColor()} !important;
         }
+        [data-email-reader-neutral="accent"] {
+          color: ${fallback.cssColor()} !important;
+        }
+        @supports (color: color-mix(in srgb, black 50%, white)) {
+          [data-email-reader-neutral="accent"] {
+            color: color-mix(in srgb, var(--smallthings-email-reader-accent) ${share}%, ${base.cssColor()}) !important;
+          }
+        }
         [data-email-reader-neutral="ink"] { color: ${colors.onSurface.cssColor()} !important; }
         [data-email-reader-neutral="link"] { color: ${colors.primary.cssColor()} !important; }
-    """.trimIndent()
+        """.trimIndent()
+    }
+
+    private fun accentShare(colors: NativeColorScheme, page: Long): Int {
+        if (page == 0L || colors.onSurface ushr 24 != 0xff) return 0
+        // Black is the darkest possible author ink in an opaque sRGB mix. Checking this
+        // lower bound covers every approved accent without reading message data on the UI thread.
+        val backgroundLuminance = ColorUtils.calculateLuminance(page.toInt())
+        for (share in 60 downTo 20 step 20) {
+            val floor = ColorUtils.blendARGB(colors.onSurface, 0xff000000.toInt(), share / 100f)
+            val floorLuminance = ColorUtils.calculateLuminance(floor)
+            if ((floorLuminance + 0.05) / (backgroundLuminance + 0.05) >= 4.7) return share
+        }
+        return 0
+    }
 
     private fun Int.cssColor(): String {
         // Android packs ARGB, while eight-digit CSS hex colors put alpha last.

@@ -126,6 +126,82 @@ internal object ReaderNeutralPaper {
         }
     }
 
+    private val simpleAttributes = setOf("id", "dir", "lang")
+    private val simpleTags = setOf("p", "div", "span", "b", "strong", "em", "i", "small", "br", "a")
+    private val classRule = Regex("""\s*\.([a-zA-Z][a-zA-Z0-9_-]{0,63})\s*\{([^{}]+)}\s*""")
+    private val accentDeclaration = Regex("""\s*color\s*:\s*([^;]+?)\s*;?\s*""", RegexOption.IGNORE_CASE)
+
+    /** Prove a text-only surface. Every marker is deferred until the complete shape is known. */
+    fun markSimpleProse(body: Element, css: String?) {
+        val surface: Element
+        val declarations: String
+        if (css == null) {
+            surface = body
+            if (body.attributes().any { it.key !in simpleAttributes && it.key != "style" }) return
+            declarations = body.attr("style")
+        } else {
+            if (css.length > 512 || body.childNodeSize() > 16 || body.attributes().any { it.key !in simpleAttributes }) return
+            val rule = classRule.matchEntire(css) ?: return
+            surface = body.children().singleOrNull() ?: return
+            if (surface.normalName() != "div" || surface.attr("class") != rule.groupValues[1] ||
+                surface.attributes().any { it.key !in simpleAttributes && it.key != "class" } ||
+                body.childNodes().any { it !== surface && (it !is TextNode || it.wholeText.length > 64 || !it.isBlank) }
+            ) return
+            declarations = rule.groupValues[2]
+        }
+        val paper = paint(surface, checkNormalFlow = true, inline = declarations) ?: return
+        if (!paper.normalFlow || paper.background?.let(::isPaper) != true || paper.foreground?.let(::isInk) != true) return
+
+        val accents = mutableMapOf<Element, Int>()
+        val links = mutableListOf<Element>()
+        var hasPlainText = false
+        var remaining = 64
+        val result = NodeTraversor.filter(object : NodeFilter {
+            override fun head(node: Node, depth: Int): FilterResult {
+                if (--remaining < 0) return FilterResult.STOP
+                if (node === surface) return FilterResult.CONTINUE
+                if (node is TextNode) {
+                    if (!hasPlainText && (node.parent() as? Element)?.let(accents::containsKey) != true) {
+                        val text = node.wholeText
+                        hasPlainText = (0 until minOf(text.length, 64)).any { !text[it].isWhitespace() }
+                    }
+                    return FilterResult.CONTINUE
+                }
+                if (node !is Element || node.normalName() !in simpleTags) return FilterResult.STOP
+                val link = node.normalName() == "a" && node.hasAttr("href")
+                if (node.attributes().any { it.key !in simpleAttributes && it.key != "style" && !(link && it.key == "href") }) {
+                    return FilterResult.STOP
+                }
+                if (node.hasAttr("style")) {
+                    val inline = node.attr("style")
+                    if (inline.length > 80 || node.normalName() != "span" && !link ||
+                        node.childNodeSize() != 1 || node.childNode(0) !is TextNode
+                    ) return FilterResult.STOP
+                    val declaration = accentDeclaration.matchEntire(inline) ?: return FilterResult.STOP
+                    val ink = color(declaration.groupValues[1]) ?: return FilterResult.STOP
+                    if (neutral(ink, 0, 255, 18)) return FilterResult.STOP
+                    accents[node] = ink
+                } else if (link) {
+                    links.add(node)
+                }
+                return FilterResult.CONTINUE
+            }
+        }, surface)
+        if (result == FilterResult.STOP || !hasPlainText) return
+
+        // The display processor may append a body class after cleaning. Keep the proven
+        // empty outer body transparent even if that class matches the sole sender rule.
+        body.attr("data-email-reader-neutral", "canvas")
+        if (surface !== body) surface.attr("data-email-reader-neutral", "backdrop")
+        for (link in links) link.attr("data-email-reader-neutral", "link")
+        for ((span, ink) in accents) {
+            val original = span.attr("style").trimEnd().removeSuffix(";")
+            val rgb = ink.toString(16).padStart(6, '0')
+            span.attr("style", "$original; --smallthings-email-reader-accent: #$rgb")
+            span.attr("data-email-reader-neutral", "accent")
+        }
+    }
+
     private class Paper(val depth: Int, val markerStart: Int) {
         var hasText = false
         var hasImage = false
@@ -133,12 +209,11 @@ internal object ReaderNeutralPaper {
 
     private data class Paint(val background: Int?, val foreground: Int?, val normalFlow: Boolean)
 
-    private fun paint(node: Element, checkNormalFlow: Boolean): Paint? {
+    private fun paint(node: Element, checkNormalFlow: Boolean, inline: String = node.attr("style")): Paint? {
         if (node.hasAttr("background")) return null
         var background = if (node.hasAttr("bgcolor")) color(node.attr("bgcolor")) ?: return null else null
         val ink = if (node.normalName() == "body") "text" else "color"
         var foreground = if (node.hasAttr(ink)) color(node.attr(ink)) ?: return null else null
-        val inline = node.attr("style")
         if (inline.length > 512) return null
         if (inline.isEmpty()) return Paint(background, foreground, normalFlow = true)
         var normalFlow = checkNormalFlow

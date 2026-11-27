@@ -124,6 +124,17 @@ internal class BodyCleaner {
             }
             if (canUseProseGutter) markBoundedPaintedProse(body, paintStyle.hasPairedCanvas())
         }
+        // A single unqualified class rule or an inline canvas with a colored word can
+        // fall outside the general paper proof. Only inspect previously unmarked reader content.
+        if (identifyReaderProse && !body.hasAttr("data-email-reader-neutral") &&
+            ((stylesheets.isEmpty() && body.hasAttr("style")) ||
+                (!layoutOnly && paintStyle == null && sources.size == 1 && stylesheets.size == 1 &&
+                    stylesheets.single().let { it.parent() === dirtyDocument.head() && it.attributes().size() == 0 })) &&
+            dirtyDocument.head().parent()?.attributes()?.all { it.key == "lang" || it.key == "dir" } == true &&
+            ReaderWhitePaper.optsIntoDarkScheme(dirtyDocument)
+        ) {
+            ReaderNeutralPaper.markSimpleProse(body, sources.singleOrNull())
+        }
         if ((hasBodyResetStylesheet || paintStyle?.resetsPadding == true) && body.hasAttr("data-email-reader-prose")) {
             // The proven body selector outranks the reader's zero-specificity default.
             val existing = body.attr("style").trimEnd().trimEnd(';')

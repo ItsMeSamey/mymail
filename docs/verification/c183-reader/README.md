@@ -8,4 +8,10 @@ The observed baseline `c183-reader-source-baseline.u8uxjn_k` reproduced three ex
 
 The identity probes traverse real MIME extraction with a passthrough processor. They prove removal of the intermediate whole-source copy, not reduced sanitizer allocations, faster frames or device performance. Existing real-cache, alternate-MIME and decrypted-replacement controls pass. Independent source review found no blocker. This increment has not been packaged or installed.
 
-Avatar grain, authored-paper dark treatment and earlier spare scheduling remain separate candidates. The original C182 timing and light/large-text/RTL runs that failed the caller-boundary check remain unqualified; equal ambient samples do not resolve those failures. Production readiness and device speed are not established by these host tests.
+## Bounded authored-paper dark treatment
+
+Proven, explicitly dark-capable text-only white surfaces can now reveal the shared backdrop. Colored words retain a readable author-color mix, with native ink as the fallback. Authored dark-media rules, images, colored cards and complex styles remain outside this fallback. Traversal is bounded to 64 nodes, 512 CSS characters and 80 characters per accent declaration.
+
+Baseline `c183-dark-baseline.kydebfsh` reproduced four expected failures with two passing controls. Candidate `c183-dark-candidate.gv8n7qu8` passed all six checks with stable inputs. Its base was `75342d3785a724e9589f9c204cdaf6da419222a4`, binary diff `ee17c2897412a879800a9e30d4dcdb7521c37f4d137c6991040f2887c0325351`, and shared UI cd7865cb. Council review caught a contrast issue against bright grain; the candidate now uses the actual shared page's painted range, including differing window/page palette and low-headroom controls. Its one retained palette/CSS pair contains no message data.
+
+The Android fixture adds light/dark paper cases, a native-backdrop reference and a solid-accent contrast check. It has not yet been compiled or run. Actual Chromium contrast, layout and speed remain unqualified. Avatar grain and spare scheduling remain separate candidates. C182's failed caller-boundary runs remain unqualified; equal ambient samples do not resolve them. Production readiness remains open.

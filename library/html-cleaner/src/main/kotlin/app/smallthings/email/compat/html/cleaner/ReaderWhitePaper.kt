@@ -89,7 +89,7 @@ internal object ReaderWhitePaper {
         if (result != FilterResult.STOP) proven.forEach { it.attr(PAPER_ATTRIBUTE, "") }
     }
 
-    private fun optsIntoDarkScheme(document: Document): Boolean {
+    fun optsIntoDarkScheme(document: Document): Boolean {
         val head = document.head()
         if (head.childNodeSize() > MAX_HEAD_NODES) return false
         var optedIn = false

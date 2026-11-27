@@ -66,6 +66,7 @@ class ReaderContentCaptureTest {
         val authoredCard = id == ReaderContentVisualFixtures.newsletterCardId
         val newsletter = id == ReaderContentVisualFixtures.newsletterId || authoredCard
         val blockedImage = id == ReaderContentVisualFixtures.blockedImageId
+        val paper = id in ReaderContentVisualFixtures.paperIds
         val prose = id in ReaderContentVisualFixtures.proseIds
         val largeText = args.getString("visualReaderLargeText") == "true"
         val badgeAccent = args.getString("visualReaderBadgeAccent")
@@ -77,6 +78,8 @@ class ReaderContentCaptureTest {
         }
         check(badgeColor == null || (largeText && id == "reader-content-plain"))
         check(!prose || largeText)
+        if (paper) check(IsolatedVisualDisplay.isActive() && !largeText && badgeColor == null &&
+            !args.getString("visualRouteNonce").isNullOrBlank())
         val systemScale = Resources.getSystem().configuration.fontScale
         if (largeText) {
             check(IsolatedVisualDisplay.isActive() && !recovery)
@@ -86,7 +89,7 @@ class ReaderContentCaptureTest {
         }
         val appScale = instrumentation.targetContext.applicationContext.resources.configuration.fontScale
         val theme = when {
-            recovery || newsletter || prose || blockedImage -> {
+            recovery || newsletter || prose || blockedImage || paper -> {
                 check(IsolatedVisualDisplay.isActive())
                 checkNotNull(args.getString("visualTheme"))
             }
@@ -109,7 +112,7 @@ class ReaderContentCaptureTest {
             }
         }
         val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
-            val host = if (recovery || largeText || newsletter || blockedImage) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
+            val host = if (recovery || largeText || newsletter || blockedImage || paper) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
             component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.$host")
             if (theme != null) {
                 putExtra("visualCapture", true)
@@ -143,6 +146,7 @@ class ReaderContentCaptureTest {
             for (phase in phases) {
                 val info = when {
                     newsletter -> ReaderContentVisualFixtures.extractNewsletter(theme == "dark", bothEdges = largeText, authoredCard = authoredCard)
+                    paper -> ReaderContentVisualFixtures.extractWhiteSurface(id, theme == "dark")
                     blockedImage -> ReaderContentVisualFixtures.extractBlockedImage(theme == "dark", rtl = largeText)
                     prose -> ReaderContentVisualFixtures.extractProse(
                         dark = theme == "dark",
@@ -173,7 +177,7 @@ class ReaderContentCaptureTest {
                     badgeColor != null -> "$id-badge-$badgeAccent-$theme"
                     largeText && theme == "dark" -> "$id-font-scale-2-dark"
                     largeText -> "$id-font-scale-2"
-                    newsletter || blockedImage -> "$id-$theme"
+                    newsletter || blockedImage || paper -> "$id-$theme"
                     phase == null -> id
                     else -> "reader-attachment-${phase.suffix}-$theme"
                 }
@@ -238,12 +242,45 @@ class ReaderContentCaptureTest {
                 } else {
                     null
                 }
-                val messageBounds = if (newsletter || blockedImage) {
+                val messageBounds = if (newsletter || blockedImage || paper) {
                     bodyBounds ?: capture.onMain { readerBodyBounds(activity, checkNotNull(fixture)) }
                 } else {
                     null
                 }
                 val png = capture.captureActivity(activity, captureId)
+                if (paper) {
+                    val ready = checkNotNull(fixture)
+                    val bounds = checkNotNull(messageBounds)
+                    val dark = theme == "dark"
+                    val media = id == ReaderContentVisualFixtures.darkMediaPaperId
+                    val web = capture.onMain { ready.view.findViewById<MessageWebView>(R.id.message_content) }
+                    val palette = capture.onMain {
+                        check(web.context.nativeThemeIsDark() == dark && ready.view.context.nativeThemeIsDark() == dark)
+                        check(ready.isReady() && bounds == readerBodyBounds(activity, ready))
+                        val colors = web.context.nativeColorScheme()
+                        InkPalette(colors.surface, colors.onSurface, colors.primary,
+                            smallthingz.ui.components.NativeUiAppearance.Default.backdrops.pageBackground(colors).paintedTextSurface.toInt())
+                    }
+                    val reference = if (dark && !media) {
+                        capture.onMain {
+                            check(web.alpha == 1f && bounds == readerBodyBounds(activity, ready))
+                            web.alpha = 0f
+                        }
+                        try {
+                            capture.captureActivity(activity, "$captureId-native-reference").also {
+                                capture.onMain { check(web.alpha == 0f && bounds == readerBodyBounds(activity, ready)) }
+                            }
+                        } finally {
+                            capture.onMain { web.alpha = 1f }
+                        }
+                    } else null
+                    capture.onMain { check(web.alpha == 1f && ready.isReady() && bounds == readerBodyBounds(activity, ready)) }
+                    val paperWitness = whiteSurfacePixels(png, reference, bounds, palette, dark, media)
+                    instrumentation.sendStatus(0, Bundle().apply {
+                        putString("readerWhiteSurfaceWitness", paperWitness.put("id", id).put("theme", theme)
+                            .put("capture", png.name).put("nativeReference", reference?.name ?: JSONObject.NULL).toString())
+                    })
+                }
                 if (blockedImage) {
                     val bounds = checkNotNull(messageBounds)
                     val palette = capture.onMain {
@@ -430,8 +467,10 @@ class ReaderContentCaptureTest {
     }
 
     private fun backdropPixels(content: File, reference: File, bounds: Rect, palette: InkPalette): JSONObject {
-        val actual = bodySample(content, bounds)
-        val native = bodySample(reference, bounds)
+        return backdropPixels(bodySample(content, bounds), bodySample(reference, bounds), bounds, palette)
+    }
+
+    private fun backdropPixels(actual: IntArray, native: IntArray, bounds: Rect, palette: InkPalette): JSONObject {
         val width = bounds.width()
         val redCounts = IntArray(256)
         var matched = 0
@@ -469,6 +508,65 @@ class ReaderContentCaptureTest {
         return JSONObject().put("samplePixels", actual.size).put("nativeMatched", matched)
             .put("edgePixels", edgePixels).put("edgeMatched", matchedEdges).put("nativeInkPixels", ink)
             .put("nativeRedP90MinusP10", nativeSpread).put("bodyBounds", bounds.toShortString())
+    }
+
+    private fun whiteSurfacePixels(
+        content: File, reference: File?, bounds: Rect, palette: InkPalette, dark: Boolean, media: Boolean,
+    ): JSONObject {
+        val pixels = bodySample(content, bounds)
+        val native = reference?.let { bodySample(it, bounds) }
+        val adapted = dark && !media
+        check(adapted == (native != null))
+        val witness = if (native != null) backdropPixels(pixels, native, bounds, palette) else JSONObject()
+        val originalFill = if (dark) Color.rgb(34, 53, 74) else Color.WHITE
+        val originalInk = if (dark) Color.rgb(255, 233, 187) else Color.BLACK
+        val originalAccent = if (dark) Color.rgb(255, 162, 77) else Color.BLUE
+        // This strip is inside the explicit 16 CSS px top padding of the white wrapper/body.
+        // It isolates that surface even when most of the remaining WebView viewport is blank.
+        val width = bounds.width()
+        val strip = Rect(width / 4, 2, width * 3 / 4, 6)
+        var stripMatches = 0
+        for (y in strip.top until strip.bottom) for (x in strip.left until strip.right) {
+            val i = y * width + x
+            val expected = native?.get(i) ?: originalFill
+            if (colorDistance(pixels[i], expected) <= 1) stripMatches++
+        }
+        check(stripMatches >= strip.width() * strip.height() * .98) { "Paper fill mismatch inside authored padding" }
+        val accent = if (native != null) {
+            // Require actual colored glyphs and contrast against the same scene behind each pixel.
+            // An older provider taking the native monocolor fallback cannot qualify this mix witness.
+            fun mixed(author: Int, percent: Int): Int {
+                fun channel(shared: Int, authored: Int) = (shared * (100 - percent) + authored * percent) / 100
+                return Color.rgb(channel(Color.red(palette.foreground), Color.red(author)),
+                    channel(Color.green(palette.foreground), Color.green(author)),
+                    channel(Color.blue(palette.foreground), Color.blue(author)))
+            }
+            val base = Color.luminance(checkNotNull(palette.brightestPage))
+            val share = listOf(60, 40, 20).firstOrNull {
+                (Color.luminance(mixed(Color.BLACK, it)) + 0.05) / (base + 0.05) >= 4.7
+            } ?: error("This palette cannot qualify colored accent rendering")
+            val expected = mixed(Color.BLUE, share)
+            check(colorDistance(expected, palette.foreground) > 4 && colorDistance(expected, checkNotNull(palette.primary)) > 4) {
+                "Plain text or native link ink cannot distinguish the expected author accent in this palette"
+            }
+            val matches = pixels.indices.count { i ->
+                if (colorDistance(pixels[i], expected) > 2) return@count false
+                check((Color.luminance(pixels[i]) + 0.05) / (Color.luminance(native[i]) + 0.05) >= 4.5) {
+                    "Solid accent ink falls below 4.5 on the sampled native page"
+                }
+                true
+            }
+            witness.put("expectedAccentArgb", expected).put("authoredAccentPercent", share)
+            matches
+        } else {
+            val ink = pixels.count { colorDistance(it, originalInk) <= 1 }
+            check(ink >= 8) { "Authored base or dark-media letter ink missing" }
+            witness.put("authoredInkPixels", ink)
+            pixels.count { colorDistance(it, originalAccent) <= 1 }
+        }
+        check(accent >= 8) { "Authored or contrast-adjusted accent missing" }
+        return witness.put("sampledPaperPixels", strip.width() * strip.height()).put("matchedPaperPixels", stripMatches)
+            .put("accentPixels", accent).put("bodyBounds", bounds.toShortString())
     }
 
     private fun authoredCardPixels(file: File, bounds: Rect, dark: Boolean): JSONObject {
@@ -540,7 +638,7 @@ class ReaderContentCaptureTest {
         return bounds
     }
 
-    private data class InkPalette(val background: Int, val foreground: Int)
+    private data class InkPalette(val background: Int, val foreground: Int, val primary: Int? = null, val brightestPage: Int? = null)
 
     private fun measureInkGutters(file: File, bounds: Rect, palette: InkPalette): Pair<Int, Int> {
         val frame = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))

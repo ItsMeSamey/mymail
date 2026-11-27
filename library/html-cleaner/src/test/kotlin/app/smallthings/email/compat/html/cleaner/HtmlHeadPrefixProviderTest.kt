@@ -47,6 +47,79 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun optedInSingleClassWhiteProseUsesTheReaderBackdrop() {
+        // The display class is added to body after cleaning and can coincide with the sender's class.
+        val processor = HtmlProcessor(setOf("paper"), withPrefix)
+        val css = ".paper {background:#fff;color:#000;padding:8px 16px}"
+        val source = "<html><head><meta name='color-scheme' content='light dark'><style>$css</style></head>" +
+            "<body><div class='paper'>Plain words <a href='https://example.invalid/receipt'>details</a></div></body></html>"
+        val document = org.jsoup.Jsoup.parse(processor.processForDisplay(source))
+        val marker = "data-email-reader-neutral"
+        assertEquals("Sole authored class needs the native backdrop", "backdrop", document.selectFirst("div.paper")!!.attr(marker))
+        assertEquals("canvas", document.body().attr(marker))
+        assertEquals(css, document.selectFirst("style")!!.data())
+        val link = document.selectFirst("a")!!
+        assertEquals("link", link.attr(marker))
+        assertEquals("https://example.invalid/receipt", link.attr("href"))
+        assertTrue(org.jsoup.Jsoup.parse(HtmlProcessor(emptySet(), base).processForDisplay(source)).select("[$marker]").isEmpty())
+        assertTrue(org.jsoup.Jsoup.parse(processor.processGeneratedContentForDisplay(source)).select("[$marker]").isEmpty())
+    }
+
+    @Test
+    fun optedInWhiteInlineCanvasRetainsTheAuthorAccentForDarkProjection() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val source = "<html><head><meta name='color-scheme' content='light dark'></head>" +
+            "<body style='background:#fff;color:#000'>Plain words <span style='color:#0000ff'>accent</span></body></html>"
+        val document = org.jsoup.Jsoup.parse(processor.processForDisplay(source))
+        val marker = "data-email-reader-neutral"
+        assertEquals("Inline authored white body needs the native canvas", "canvas", document.body().attr(marker))
+        val accent = document.selectFirst("span")!!
+        assertEquals("accent", accent.attr(marker))
+        assertEquals("color:#0000ff; --smallthings-email-reader-accent: #0000ff", accent.attr("style"))
+        assertEquals("accent", accent.text())
+        assertEquals("background:#fff;color:#000", document.body().attr("style"))
+    }
+
+    @Test
+    fun classPaperKeepsTheDeepBlueAccentInsideItsLink() {
+        val source = "<head><meta name='color-scheme' content='light dark'>" +
+            "<style>.paper{background:white;color:black}</style></head>" +
+            "<body><div class='paper'>Receipt <a href='https://example.invalid/details'>" +
+            "<span style='color:#000019'>Details</span></a></div></body>"
+        val document = org.jsoup.Jsoup.parse(HtmlProcessor(emptySet(), withPrefix).processForDisplay(source))
+        val marker = "data-email-reader-neutral"
+        assertEquals("Sole linked paper needs the native backdrop", "backdrop", document.selectFirst(".paper")!!.attr(marker))
+        val link = document.selectFirst("a")!!
+        assertEquals("link", link.attr(marker))
+        assertEquals("https://example.invalid/details", link.attr("href"))
+        val accent = link.selectFirst("span")!!
+        assertEquals("accent", accent.attr(marker))
+        assertEquals("color:#000019; --smallthings-email-reader-accent: #000019", accent.attr("style"))
+    }
+
+    @Test
+    fun simplePaperFallbackPreservesDarkMediaCardsAndImageMattes() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val meta = "<meta name='color-scheme' content='light dark'>"
+        val rule = ".paper{background:#fff;color:#000}"
+        val wrapper = "<div class='paper'>Plain words</div>"
+        val img = "<img src='cid:fixture-logo' alt='Company'>"
+        fun clean(head: String, body: String) =
+            org.jsoup.Jsoup.parse(processor.processForDisplay("<html><head>$head</head>$body</html>"))
+        val controls = listOf(
+            clean("$meta<style>$rule @media(prefers-color-scheme:dark){.paper{background:#123;color:white}}</style>", wrapper),
+            clean("$meta<style media='screen'>$rule</style>", wrapper),
+            clean("$meta<style>$rule</style>", wrapper.replace("Plain words", "Plain words $img")),
+            clean("$meta<style>$rule</style>", wrapper.replace("Plain words", "<span style='background:#086;color:#fff'>Card</span>")),
+            clean("<style>$rule</style>", wrapper),
+            clean("$meta<style>$rule</style>", wrapper.replace("Plain words", "<br>".repeat(65) + "Plain words")),
+        )
+        for (document in controls) assertTrue(document.select("[data-email-reader-neutral]").isEmpty())
+        assertEquals("cid:fixture-logo", controls[2].selectFirst("img")!!.attr("src"))
+        assertEquals("background:#086;color:#fff", controls[3].selectFirst("span")!!.attr("style"))
+    }
+
+    @Test
     fun `nested image matte keeps its enclosing paper and linked alt ink`() {
         val processor = HtmlProcessor(emptySet(), withPrefix)
         val html = """

@@ -29,6 +29,63 @@ class NativeMessageHtmlThemeTest {
     }
 
     @Test
+    fun authorAccentMixUsesTheActiveDarkPaletteAndRemainsReadable() {
+        val selector = """[data-email-reader-neutral="accent"] {"""
+        val guard = "@supports (color: color-mix(in srgb, black 50%, white)) {"
+        fun mixShare(css: String, onSurface: String): Int {
+            val fallback = css.substringBefore(guard)
+            assertTrue("Unsupported color-mix needs unconditional native accent ink", fallback.contains(selector))
+            fun depth(fragment: String) = fragment.count { it == '{' } - fragment.count { it == '}' }
+            assertTrue(depth(fallback.substringBefore(selector)) == 0 && depth(fallback) == 0)
+            assertTrue(css.split(selector).size == 3 && depth(css) == 0)
+            val fallbackRule = fallback.substringAfter(selector).substringBefore('}').trim()
+            assertTrue(fallbackRule == "color: $onSurface !important;")
+            assertFalse(fallback.contains("color: color-mix("))
+            val guarded = css.substringAfter(guard, "").trimStart()
+            assertTrue(guarded.startsWith(selector))
+            val rule = guarded.substringAfter(selector).substringBefore('}')
+            assertTrue(guarded.substringAfter('}').trimStart().startsWith("}"))
+            assertTrue(rule.contains("color: color-mix(in srgb, var(--smallthings-email-reader-accent)"))
+            assertTrue(rule.contains(", $onSurface) !important;"))
+            val percentage = checkNotNull(Regex("""var\(--smallthings-email-reader-accent\) (\d+)%""").find(rule))
+            return percentage.groupValues[1].toInt()
+        }
+        for (background in listOf(0xff000000.toInt(), 0xff203040.toInt())) {
+            val scheme = NativeColorScheme.fallback(true).copy(background = background, surface = background, onSurface = 0xffe8e3e1.toInt())
+            val css = NativeMessageHtmlTheme.readerCanvas(scheme, darkAuthoredDocument = true)
+            val share = mixShare(css, "#e8e3e1ff")
+            assertTrue(share in 1..99)
+            val blackMix = androidx.core.graphics.ColorUtils.blendARGB(scheme.onSurface, 0xff000000.toInt(), share / 100f)
+            for (blue in intArrayOf(0xff0000ff.toInt(), 0xff000019.toInt())) {
+                val result = androidx.core.graphics.ColorUtils.blendARGB(scheme.onSurface, blue, share / 100f)
+                assertTrue(result != scheme.onSurface && (result and 255) > (blackMix and 255))
+                assertTrue(result ushr 8 == blackMix ushr 8)
+                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(result, background) >= 4.5)
+            }
+            assertFalse(NativeMessageHtmlTheme.readerCanvas(scheme).contains(selector))
+            val transparent = scheme.copy(background = background and 0x00ffffff)
+            assertFalse(NativeMessageHtmlTheme.readerCanvas(transparent, darkAuthoredDocument = true).contains(selector))
+        }
+        val grained = NativeColorScheme.fallback(true).copy(
+            background = 0xff000000.toInt(), surface = 0xff000000.toInt(), onSurface = 0xffc8c8c8.toInt(),
+        )
+        for (surface in listOf(0xff000000.toInt(), 0xff202020.toInt())) {
+            val colors = grained.copy(surface = surface)
+            val page = smallthingz.ui.components.NativeUiAppearance.Default.backdrops.pageBackground(colors).paintedTextSurface
+            val share = mixShare(NativeMessageHtmlTheme.readerCanvas(colors, true), "#c8c8c8ff")
+            val author = 0xff000019.toInt()
+            val actual = androidx.core.graphics.ColorUtils.blendARGB(colors.onSurface, author, share / 100f)
+            assertTrue(share > 0 && androidx.core.graphics.ColorUtils.calculateContrast(actual, page.toInt()) >= 4.5)
+        }
+        // This native text is readable on black, but even the 20% worst-case mix would fall short.
+        val lowHeadroom = NativeColorScheme.fallback(true).copy(
+            background = 0xff000000.toInt(), surface = 0xff000000.toInt(), onSurface = 0xff787878.toInt(),
+        )
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(lowHeadroom.onSurface, lowHeadroom.background) >= 4.5)
+        assertTrue(mixShare(NativeMessageHtmlTheme.readerCanvas(lowHeadroom, darkAuthoredDocument = true), "#ffffffff") == 0)
+    }
+
+    @Test
     fun readerCanvasPreservesLeadingZeroesHighBitsAndAlphaInCssByteOrder() {
         val cases = mapOf(
             0x00000000 to "#00000000",
