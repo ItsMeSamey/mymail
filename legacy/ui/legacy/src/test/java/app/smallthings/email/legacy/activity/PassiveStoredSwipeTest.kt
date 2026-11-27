@@ -154,7 +154,19 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
             val factory = MessageLoaderHelperFactory(extractors, settings, mock(), accounts, opened)
             val reference = MessageReference(id, folderId, uid)
             val generation = cache.currentGeneration()
+            var stagedPlain: String? = null
+            runBlocking {
+                factory.prepareLocalReaderDocument(reference, generation, selected.databaseId, includePlainText = true,
+                    onPressedPlain = { html, policy ->
+                        assertEquals(reference, policy.reference)
+                        assertEquals(selected.messagePartId, policy.messagePartId)
+                        assertFalse(policy.hasExternalImages)
+                        stagedPlain = html
+                    }, onImagePolicy = null)
+            }
+            if (!contentType.startsWith("text/plain")) assertNull(stagedPlain)
             if (checkTouchPreparation) {
+                assertNotNull(stagedPlain)
                 assertNull("Passive lookahead keeps its authored-only admission", runBlocking {
                     factory.prepareLocalReaderDocument(reference, generation, selected.databaseId, onImagePolicy = null)
                 })
@@ -182,6 +194,7 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
                 val cached = extractors.create(options).forHtmlDisplayOnly()
                     .extractMessageForView(selected, null, false, owner.withQaObserver { phases.add(it) })
                 assertEquals(authoritative.text, cached.text)
+                assertSame("The selected cache hit carries the same immutable document", stagedPlain, cached.text)
                 assertTrue(checkNotNull(cached.text).contains("&lt;b&gt;plain&lt;/b&gt;"))
                 assertTrue("Selected extraction phases: $phases", "cache-hit" in phases)
             }

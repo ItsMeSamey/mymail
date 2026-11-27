@@ -67,9 +67,13 @@ class CompactReaderBehaviorTest {
         check(args.getString("visualFixtureScope") == "isolated-demo-compact-reader")
         val id = checkNotNull(args.getString("visualFixture"))
         val consentPlacement = args.getString("readerConsentPlacement") ?: "overflow"
-        check(consentPlacement == "overflow" || consentPlacement == "standalone-row")
-        val overflowConsent = consentPlacement == "overflow"
-        val multipartMode = if (id == "reader-compact-multipart-image-ltr") {
+        val footer = consentPlacement == "footer"
+        val fallback = consentPlacement == "short-pane-overflow"
+        val fallbackMaxHeightDp = if (fallback) checkNotNull(args.getString("readerShortPaneMaxHeightDp")).toInt() else 0
+        if (fallback) check(fallbackMaxHeightDp in 1..400)
+        check(footer || fallback || consentPlacement in setOf("overflow", "standalone-row"))
+        val overflowConsent = fallback || consentPlacement == "overflow"
+        val multipartMode = if (id in setOf("reader-compact-multipart-image-ltr", "reader-compact-multipart-image-rtl-2x")) {
             checkNotNull(args.getString("readerMultipartSwipe")).also {
                 check(it == "baseline-native" || it == "passive-handoff")
             }
@@ -81,7 +85,9 @@ class CompactReaderBehaviorTest {
         val plainNeighbor = !externalImageNeighbor
         val observesPassiveRenderer = multipartMode != null || plainNeighbor
         check(externalImageNeighbor || id in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
-        val imageGeometry = if (externalImageNeighbor && overflowConsent) {
+        val imageGeometry = if (externalImageNeighbor && footer) {
+            "footer-equal"
+        } else if (externalImageNeighbor && overflowConsent) {
             "overflow-equal"
         } else if (multipartMode != null) {
             "projected-equal"
@@ -100,7 +106,7 @@ class CompactReaderBehaviorTest {
         check(largeArg == null || palette != null)
         if (palette != null) {
             check(palette == "light" || palette == "dark")
-            check(id in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
+            check(((footer || fallback) && multipartMode != null) || id in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
             check(!id.endsWith("-2x") || large)
         }
         fun config(resources: Resources) = resources.configuration.let {
@@ -205,10 +211,12 @@ class CompactReaderBehaviorTest {
                     val consentLabel = c.onMain {
                         home.getString(targetResource("string", "message_view_show_remote_images_action"))
                     }
-                    val consentRowId = if (!overflowConsent) c.onMain {
+                    val footerId = if (footer || fallback) c.onMain { targetResource("id", "reader_footer_images") } else View.NO_ID
+                    val actionId = if (footer) footerId else R.id.show_pictures
+                    val consentRowId = if (!overflowConsent && !footer) c.onMain {
                         targetResource("id", "extra_header_container")
                     } else View.NO_ID
-                    val consentMenuId = if (overflowConsent) c.onMain {
+                    val consentMenuId = if (overflowConsent || footer) c.onMain {
                         targetResource("id", "show_remote_images_from_menu")
                     } else View.NO_ID
                     val accountBadgeId = if (overflowConsent) c.onMain { targetResource("id", "account_name") } else View.NO_ID
@@ -241,7 +249,7 @@ class CompactReaderBehaviorTest {
                         val page = pageWith(R.id.subject, PerfMail.BLOCKEDIMAGE.subject)
                         val web = page?.findViewById<MessageWebView>(R.id.message_content)
                         val cover = page?.findViewById<View>(R.id.reader_pending_excerpt)
-                        val consent = page?.findViewById<NativeXmlButton>(R.id.show_pictures)
+                        val consent = page?.findViewById<NativeXmlButton>(actionId)
                         val document = web?.committedReaderDocumentUrl
                         missing = buildList {
                             if (page == null) add("matchingSubjectPage")
@@ -272,7 +280,14 @@ class CompactReaderBehaviorTest {
                         check(toolbar.descendants.any { visible(it) && it.contentDescription == overflowLabel && it.isEnabled })
                         check(visible(checkNotNull(first.findViewById<View>(R.id.flagged))))
                         check(!visible(first.findViewById(R.id.menu_primary_action)) && !visible(first.findViewById(R.id.menu_overflow)))
-                        if (!overflowConsent) {
+                        if (footer) {
+                            check(!hasInlineConsent(first) && menuConsent() == null)
+                            footerBounds(first, checkNotNull(first.findViewById(footerId)))
+                        } else if (fallback) {
+                            check(first.findViewById<View>(footerId) == null)
+                            val pane = first.findViewById<View>(R.id.message_scrollview).parent as View
+                            check(pane.height in 1..(fallbackMaxHeightDp * pane.resources.displayMetrics.density).roundToInt())
+                        } else if (!overflowConsent) {
                             val header = first.findViewById<ViewGroup>(R.id.header_container)
                             check(header.findViewById<View>(R.id.show_pictures) === first.findViewById<View>(R.id.show_pictures))
                         }
@@ -392,8 +407,13 @@ class CompactReaderBehaviorTest {
                         }
                     }
                     fun consentOn(page: ViewGroup): ConsentWitness? {
-                        val button = page.findViewById<View>(R.id.show_pictures)
+                        val button = page.findViewById<NativeXmlButton>(actionId)
                         if (button == null || !visible(button)) return null
+                        if (footer) {
+                            check(button.text.toString() == consentLabel && !hasInlineConsent(page))
+                            val bounds = footerBounds(page, button)
+                            return ConsentWitness(button, bounds.group.height(), button.isEnabled, button.isClickable, bounds)
+                        }
                         val row = checkNotNull(page.findViewById<View>(consentRowId))
                         return ConsentWitness(button, row.height, button.isEnabled, button.isClickable)
                     }
@@ -497,6 +517,7 @@ class CompactReaderBehaviorTest {
                         } else if (recipientMetadata(page) == null) return null
                         if (overflowConsent && (hasAccountBadge(page) || hasInlineConsent(page) || menuConsent() !== retainedConsentMenu ||
                                 toolbar.isOverflowMenuShowing)) return null
+                        if (fallback && page.findViewById<View>(footerId) != null) return null
                         val consent = if (externalImageNeighbor && !overflowConsent) consentOn(page) else null
                         val visibleRenderers = page.descendants.filterIsInstance<MessageWebView>().filter(::visible).toList()
                         if (observesPassiveRenderer && visibleRenderers.size > 1) return null
@@ -748,11 +769,23 @@ class CompactReaderBehaviorTest {
                         if (pendingRecipients != null) {
                             check(pendingRecipients == recipientMetadata(next)) { "Recipient row changed at handoff" }
                         }
+                        if (footer || fallback) {
+                            val subject = next.findViewById<View>(R.id.subject)
+                            val star = next.findViewById<View>(R.id.flagged)
+                            check(visible(star) && visible(subject) && subject.parent === star.parent)
+                            check(subject.background == null && star.background == null && (star.parent as View).background == null)
+                            val decoded = checkNotNull(next.findViewById<ViewGroup>(R.id.message_container).getChildAt(0)) as ViewGroup
+                            check(decoded.findViewById<View>(R.id.message_content) === web)
+                            check(next.descendants.filterIsInstance<MessageWebView>().single(::visible) === web)
+                            check(web.committedReaderDocumentUrl == activeDocument && web.settings.blockNetworkLoads)
+                        }
+                        if (footer) check(menuConsent() == null && !hasInlineConsent(next))
+                        if (fallback) check(next.findViewById<View>(footerId) == null)
                         if (overflowConsent) check(!hasAccountBadge(next) && !hasInlineConsent(next))
                         readerGeometry(next, web) to (if (externalImageNeighbor && !overflowConsent) consentOn(next) else null)
                     }
                     if (imageGeometry != null) {
-                        assertExternalImageGeometry(imageGeometry, pending, settled, selectedConsent)
+                        c.onMain { assertExternalImageGeometry(imageGeometry, pending, settled, selectedConsent) }
                     } else {
                         check(pending.geometry == settled) {
                             "Neighbor geometry changed at handoff. Pending=${pending.geometry} settled=$settled"
@@ -762,7 +795,27 @@ class CompactReaderBehaviorTest {
                         val item = await(c, onTimeout = { "Selected neighbor did not publish its own overflow consent" }) {
                             menuConsent()?.takeIf { it !== retainedConsentMenu }
                         }
-                        verifyOverflowConsent(c, home, decor, toolbar, overflowLabel, consentLabel) {
+                        val capturePopup: ((ViewGroup) -> Unit)? = if (fallback) { popup ->
+                            val pane = c.onMain { next.findViewById<View>(R.id.message_scrollview).parent as View }
+                            fun witness() = c.onMain {
+                                val evidence = org.json.JSONObject(checkNotNull(IsolatedVisualDisplay.snapshot(home, popup)))
+                                check(evidence.getString("nonce") == args.getString("visualRouteNonce"))
+                                val density = pane.resources.displayMetrics
+                                check(pane.height in 1..(fallbackMaxHeightDp * density.density).roundToInt())
+                                check(next.findViewById<View>(footerId) == null && menuConsent() === item)
+                                evidence.put("popupOwner", "neighbor").put("paneHeightPx", pane.height)
+                                    .put("paneMaxHeightDp", fallbackMaxHeightDp).put("popupWidthPx", popup.width)
+                                    .put("popupHeightPx", popup.height)
+                            }
+                            val before = witness()
+                            val png = c.captureViewWindow(home, popup, "$id-overflow")
+                            val after = witness()
+                            check(before.toString() == after.toString())
+                            ins.sendStatus(0, Bundle().apply {
+                                putString("compactReaderFallbackPopup", after.put("capture", png.name).toString())
+                            })
+                        } else null
+                        verifyOverflowConsent(c, home, decor, toolbar, overflowLabel, consentLabel, capturePopup) {
                             val web = next.findViewById<MessageWebView>(R.id.message_content)
                             heading(nextSender) != null && heading("fixture@example.invalid") == null && menuConsent() === item &&
                                 web != null && web.committedReaderDocumentUrl == activeDocument && web.url == activeDocument &&
@@ -792,7 +845,8 @@ class CompactReaderBehaviorTest {
                             "sameTargetRetry=true htmlPartOnly=true imageConsentInertWhilePending=true handoff=$handoff")
                         if (multipartMode == "passive-handoff") putString("compactReaderPassiveInline",
                             "cancelled=${checkNotNull(cancelled?.second).receipt()} retry=${checkNotNull(retriedInline).receipt()}")
-                        if (overflowConsent) putString("compactReaderConsent", "placement=overflow pendingTargetAction=false " +
+                        if (footer) putString("compactReaderConsent", "placement=footer geometry=${selectedConsent?.footer} handoff=$handoff")
+                        if (overflowConsent) putString("compactReaderConsent", "placement=$consentPlacement pendingTargetAction=false " +
                             "popupActionEnabled=true popupActionActivated=false popupOwner=${if (externalImageNeighbor) "neighbor" else "initial"}")
                     })
                 } finally { c.onMain { decor.layoutDirection = prior } }
@@ -836,7 +890,24 @@ class CompactReaderBehaviorTest {
         fun receipt() = "$publicUrlKind,served=$served,blocked=$blocked,html=$html,plain=${checkNotNull(alternate)},origin=$origin"
     }
 
-    private data class ConsentWitness(val view: View, val height: Int, val enabled: Boolean, val clickable: Boolean)
+    private data class ConsentWitness(val view: View, val height: Int, val enabled: Boolean, val clickable: Boolean, val footer: FooterBounds? = null)
+
+    private data class FooterBounds(val viewport: Rect, val group: Rect, val action: Rect)
+
+    private fun footerBounds(page: ViewGroup, action: View): FooterBounds {
+        val scroll = checkNotNull(page.findViewById<View>(R.id.message_scrollview))
+        val parent = scroll.parent as ViewGroup
+        val group = parent.getChildAt(parent.indexOfChild(scroll) + 1) as ViewGroup
+        check(group.findViewById<View>(action.id) === action)
+        fun rect(view: View) = Rect(0, 0, view.width, view.height).also {
+            page.offsetDescendantRectToMyCoords(view, it)
+        }
+        val bounds = FooterBounds(rect(scroll), rect(group), rect(action))
+        check(bounds.viewport.height() > 0 && bounds.viewport.bottom <= bounds.group.top)
+        check(bounds.group.contains(bounds.action) && bounds.action.height() > 0)
+        check(Rect(0, 0, page.width, page.height).contains(bounds.group))
+        return bounds
+    }
 
     private data class FullscreenRecipientMetadata(
         val label: String,
@@ -880,6 +951,16 @@ class CompactReaderBehaviorTest {
         }
         checkNotNull(consent) { "The selected reader did not show blocked-image consent" }
         check(consent.height > 0 && consent.enabled && consent.clickable)
+        if (mode == "footer-equal") {
+            val held = checkNotNull(pending.consent)
+            check(!held.enabled && !held.clickable && held.view !== consent.view)
+            check(!held.view.isAttachedToWindow && !held.view.isClickable && !held.view.isEnabled)
+            val shown = Rect()
+            check(consent.view.getLocalVisibleRect(shown) && shown == Rect(0, 0, consent.view.width, consent.view.height))
+            check(consent.view.isAttachedToWindow && held.footer != null && held.footer == consent.footer)
+            check(before == selected)
+            return
+        }
         if (mode == "baseline-shift") {
             check(pending.consent == null && bodyDelta == consent.height && headerDelta == consent.height)
             val selectedWithoutConsent = selected.copy(
@@ -903,6 +984,7 @@ class CompactReaderBehaviorTest {
         toolbar: Toolbar,
         overflowLabel: String,
         consentLabel: String,
+        capturePopup: ((ViewGroup) -> Unit)? = null,
         ownsSelectedReader: () -> Boolean,
     ) {
         c.onMain {
@@ -950,7 +1032,11 @@ class CompactReaderBehaviorTest {
             root.takeIf { context === home && toolbar.isOverflowMenuShowing }
         }
         try {
-            await(c, onTimeout = { "Owned overflow did not show the full enabled image consent label" }) {
+            fun verifyPopup() = await(c, onTimeout = { "Owned overflow did not show the full enabled image consent label" }) {
+                val params = popup.layoutParams as? WindowManager.LayoutParams ?: return@await null
+                check(popup.hasWindowFocus() && toolbar.isOverflowMenuShowing &&
+                    params.type == WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL &&
+                    params.token == decor.applicationWindowToken && popup.display?.displayId == home.display?.displayId)
                 check(ownsSelectedReader())
                 checkNotNull(IsolatedVisualDisplay.snapshot(home, popup))
                 val label = popup.descendants.filterIsInstance<ParagraphView>().singleOrNull {
@@ -968,6 +1054,11 @@ class CompactReaderBehaviorTest {
                     @Suppress("DEPRECATION")
                     node.recycle()
                 }
+            }
+            verifyPopup()
+            if (capturePopup != null) {
+                capturePopup(popup)
+                verifyPopup()
             }
         } finally {
             c.onMain {

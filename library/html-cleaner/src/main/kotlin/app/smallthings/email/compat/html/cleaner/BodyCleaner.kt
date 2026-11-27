@@ -133,7 +133,9 @@ internal class BodyCleaner {
             dirtyDocument.head().parent()?.attributes()?.all { it.key == "lang" || it.key == "dir" } == true &&
             ReaderWhitePaper.optsIntoDarkScheme(dirtyDocument)
         ) {
-            ReaderNeutralPaper.markSimpleProse(body, sources.singleOrNull())
+            ReaderNeutralPaper.markSimpleProse(body, sources.singleOrNull()) { surface, declarations ->
+                markSimplePaperProseGutter(surface, declarations, paintComesFromStylesheet = surface !== body)
+            }
         }
         if ((hasBodyResetStylesheet || paintStyle?.resetsPadding == true) && body.hasAttr("data-email-reader-prose")) {
             // The proven body selector outranks the reader's zero-specificity default.
@@ -378,6 +380,40 @@ internal class BodyCleaner {
         node.tagName() in PROSE_TAGS && !node.hasAttr("background") &&
             !node.hasAttr("bgcolor") && (!node.hasAttr("style") || isTextStyle(node.attr("style")))
 
+    private fun markSimplePaperProseGutter(surface: Element, declarations: String, paintComesFromStylesheet: Boolean) {
+        // The paper proof admits physical padding. Inspect every horizontal value, including
+        // shorthand, before adding an inset. Keep the author's vertical shorthand values.
+        var hasHorizontalReset = false
+        val rewritten = declarations.split(';').map { original ->
+            val declaration = original.trim()
+            val property = declaration.substringBefore(':').trimEnd().lowercase()
+            when (property) {
+                "padding" -> {
+                    val lengths = declaration.substringAfter(':').trim().split(PADDING_WHITESPACE)
+                    val right = lengths.getOrElse(1) { lengths[0] }
+                    val left = lengths.getOrElse(3) { right }
+                    if (!ZERO_PADDING_LENGTH.matches(right) || !ZERO_PADDING_LENGTH.matches(left)) return
+                    hasHorizontalReset = true
+                    val top = lengths[0]
+                    val bottom = lengths.getOrElse(2) { top }
+                    "padding: $top $READER_GUTTER $bottom"
+                }
+                "padding-left", "padding-right" -> {
+                    if (zeroPaddingProperty(declaration) == null) return
+                    hasHorizontalReset = true
+                    "$property: $READER_GUTTER"
+                }
+                else -> original
+            }
+        }.joinToString(";")
+        surface.attr("data-email-reader-prose", "")
+        if (hasHorizontalReset) {
+            // Author padding wins the cascade. Keep the same vertical values and a zero
+            // horizontal fallback outside reader projection.
+            surface.attr("style", if (paintComesFromStylesheet) "padding-inline: $READER_GUTTER" else rewritten)
+        }
+    }
+
     private fun markReaderProse(element: Element) {
         element.attr("data-email-reader-prose", "")
         val style = element.attr("style")
@@ -460,6 +496,8 @@ internal class BodyCleaner {
             RegexOption.IGNORE_CASE,
         )
         const val READER_GUTTER = "var(--smallthings-email-reader-prose-gutter, 0px)"
+        val ZERO_PADDING_LENGTH = Regex(ZERO_LENGTH)
+        val PADDING_WHITESPACE = Regex("""\s+""")
         val ZERO_PADDING = Regex(
             """(?:padding\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH){0,3}""" +
                 """|padding-(?:inline|block)\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH)?""" +

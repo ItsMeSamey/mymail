@@ -87,7 +87,8 @@ object ReaderContentVisualFixtures {
     const val classPaperId = "reader-content-class-paper"
     const val inlinePaperId = "reader-content-inline-paper"
     const val darkMediaPaperId = "reader-content-dark-media-paper"
-    val paperIds = setOf(classPaperId, inlinePaperId, darkMediaPaperId)
+    const val noInsetPaperId = "reader-content-inline-paper-no-inset"
+    val paperIds = setOf(classPaperId, inlinePaperId, darkMediaPaperId, noInsetPaperId)
     val ids: Set<String> = setOf(
         "reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId, newsletterCardId, blockedImageId,
         proseResetId, proseInsetControlId,
@@ -467,6 +468,8 @@ object ReaderContentVisualFixtures {
         val blue = "<span style='color:#0000ff'>MMMM BLUE MMMM</span>"
         val (styles, htmlBody) = when (id) {
             classPaperId -> sheet to "<body><div class='paper'>Class paper MMMM<br><a href='#local'>$blue</a></div></body>"
+            noInsetPaperId -> "" to "<body style='background:#fff;color:#000'><p dir='ltr'>Left MMMM</p>" +
+                "<p dir='rtl'>Right MMMM</p>$blue</body>"
             inlinePaperId -> "" to "<body style='background:#fff;color:#000;padding:16px'>Inline paper MMMM<br>$blue</body>"
             darkMediaPaperId -> (sheet + ".paper span{color:#0000ff}" +
                 "@media(prefers-color-scheme:dark){.paper{background:#22354a;color:#ffe9bb}.paper span{color:#ffa24d}}") to
@@ -490,7 +493,8 @@ object ReaderContentVisualFixtures {
                     check(cleaned.contains("data-email-reader-neutral=\"backdrop\""))
                     check(cleaned.contains("data-email-reader-neutral=\"accent\""))
                 }
-                inlinePaperId -> {
+                inlinePaperId, noInsetPaperId -> {
+                    if (id == noInsetPaperId) check(cleaned.contains("data-email-reader-prose"))
                     check(cleaned.contains("data-email-reader-neutral=\"canvas\""))
                     check(cleaned.contains("data-email-reader-neutral=\"accent\""))
                 }

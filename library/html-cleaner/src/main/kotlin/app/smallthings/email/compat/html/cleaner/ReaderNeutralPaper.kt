@@ -132,7 +132,7 @@ internal object ReaderNeutralPaper {
     private val accentDeclaration = Regex("""\s*color\s*:\s*([^;]+?)\s*;?\s*""", RegexOption.IGNORE_CASE)
 
     /** Prove a text-only surface. Every marker is deferred until the complete shape is known. */
-    fun markSimpleProse(body: Element, css: String?) {
+    fun markSimpleProse(body: Element, css: String?, onProvenSurface: (Element, String) -> Unit) {
         val surface: Element
         val declarations: String
         if (css == null) {
@@ -193,6 +193,7 @@ internal object ReaderNeutralPaper {
         // empty outer body transparent even if that class matches the sole sender rule.
         body.attr("data-email-reader-neutral", "canvas")
         if (surface !== body) surface.attr("data-email-reader-neutral", "backdrop")
+        onProvenSurface(surface, declarations)
         for (link in links) link.attr("data-email-reader-neutral", "link")
         for ((span, ink) in accents) {
             val original = span.attr("style").trimEnd().removeSuffix(";")

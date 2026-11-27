@@ -1,6 +1,9 @@
 package app.smallthings.email.core.android.common.view
 
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicReference
 
 internal fun <T : Any> weakProviderListener(owner: WeakReference<T>, notify: (T, Boolean) -> Unit): (Boolean) -> Unit =
     { success -> owner.get()?.let { notify(it, success) } }
@@ -48,6 +51,49 @@ internal class ReaderProviderStartup {
             if (listener != null) {
                 listener.callback = null
                 listeners.remove(listener)
+            }
+        }
+    }
+}
+
+/** AndroidX 1.18 submits its provider bootstrap before installing the outcome receiver. */
+internal class ReaderProviderBootstrapExecutor(
+    private val delegate: Executor,
+    onBootstrapFailure: () -> Unit,
+) : Executor {
+    private val initialFailure = AtomicReference<(() -> Unit)?>(onBootstrapFailure)
+
+    override fun execute(command: Runnable) {
+        val reportFailure = initialFailure.getAndSet(null)
+        if (reportFailure == null) {
+            delegate.execute(command)
+            return
+        }
+        try {
+            delegate.execute {
+                try {
+                    command.run()
+                } catch (_: RuntimeException) {
+                    reportFailure()
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            reportFailure()
+        }
+    }
+}
+
+/** The dispatcher queues work on main. Only the first delivered outcome finishes this request. */
+internal fun postFirstProviderOutcome(
+    post: (() -> Unit) -> Unit,
+    finish: (Boolean) -> Unit,
+): (Boolean) -> Unit {
+    var delivered = false
+    return { success ->
+        post {
+            if (!delivered) {
+                delivered = true
+                finish(success)
             }
         }
     }

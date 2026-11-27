@@ -845,6 +845,43 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     }
 
     @Test
+    fun invalidatedPromotionAtTheSelectedVisualFenceReloadsBehindTheCover() {
+        val renderer = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+        ReflectionHelpers.setField(container, "waitingForSelectedFrame", true)
+        var coverReady = 0
+        container.onDocumentReadyForDraw = { coverReady++ }
+        val info = MessageViewInfo(mock(), false, null, null, false, "Current selected text", null, emptyList(),
+            null, null, null, emptyList(), null)
+        val commit = argumentCaptor<() -> Unit>()
+        val fence = argumentCaptor<WebView.VisualStateCallback>()
+        val generation = argumentCaptor<Long>()
+        container.displayMessageViewContainer(info, false, { false }, false, callback, model)
+        verify(renderer).displayReaderDocument(eq("Current selected text"), anyOrNull(), commit.capture())
+        whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=1")
+        commit.firstValue()
+        verify(renderer).postVisualStateCallback(generation.capture(), fence.capture())
+        assertEquals(0, coverReady)
+        whenever(renderer.promotionInvalidated()).thenReturn(true, false)
+        fence.firstValue.onComplete(generation.firstValue)
+        assertEquals(0, coverReady)
+        verify(renderer, never()).visibility = View.VISIBLE
+        verify(renderer, times(2)).displayReaderDocument(eq("Current selected text"), anyOrNull(), commit.capture())
+        fence.firstValue.onComplete(generation.firstValue)
+        assertEquals(0, coverReady)
+        verify(renderer, never()).visibility = View.VISIBLE
+
+        whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=2")
+        commit.lastValue()
+        verify(renderer, times(2)).postVisualStateCallback(generation.capture(), fence.capture())
+        assertEquals(0, coverReady)
+        fence.lastValue.onComplete(generation.lastValue)
+        assertEquals(1, coverReady)
+        verify(renderer).visibility = View.VISIBLE
+        fence.firstValue.onComplete(generation.firstValue)
+        assertEquals(1, coverReady)
+    }
+
+    @Test
     fun switchingToPlainTextPassesTheGeneratedDocumentToTheReader() {
         startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
         try {

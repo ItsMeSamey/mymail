@@ -17,7 +17,7 @@ import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.controls.ControlPalette
 
 /** Typed Glide output used by the reader. The existing native view clips its contents. */
-internal class NativeContactAvatarDrawable(drawable: Drawable) : DrawableWrapper(drawable)
+internal open class NativeContactAvatarDrawable(drawable: Drawable) : DrawableWrapper(drawable)
 
 internal class NativeContactAvatarDecoder(
     private val resources: Resources,

@@ -9,6 +9,7 @@ import android.view.ViewTreeObserver
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.legacy.ui.messageview.ReaderRouteQaProbe
+import java.lang.ref.WeakReference
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,7 +17,7 @@ import org.json.JSONObject
 internal class ReaderOpenTiming(private val mode: String, private val capture: WindowCapture) : AutoCloseable {
     val usesRowTouch get() = mode == "touch-down-open"
 
-    private data class Phase(val name: String, val nanos: Long)
+    private data class Phase(val name: String, val nanos: Long, val web: WeakReference<WebView>? = null)
     private data class Fence(val web: WebView, val documentIsCurrent: () -> Boolean)
     private class Attempt(val decor: View, val matchingWeb: () -> WebView?) {
         val selection = Any()
@@ -34,6 +35,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
     private val contextPhases = mutableListOf<Phase>()
     private var active: Attempt? = null
     private var complete = emptyList<Phase>()
+    private var submittedRenderer: WebView? = null
     private var precedingContextEnd = Long.MIN_VALUE
     private var closed = false
 
@@ -100,7 +102,8 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         val attempt = synchronized(phaseLock) {
             if (closed) return
             if (selection == null) {
-                contextPhases += Phase(name, nanos)
+                val renderer = web?.takeIf { usesRowTouch && name in rowRendererPhases }?.let(::WeakReference)
+                contextPhases += Phase(name, nanos, renderer)
                 return
             }
             val current = active?.takeIf { it.selection === selection } ?: return
@@ -170,7 +173,10 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         val attempt = synchronized(phaseLock) {
             val retiring = active
             active = null
-            if (retiring != null) complete = retiring.phases.toList()
+            if (retiring != null) {
+                complete = retiring.phases.toList()
+                submittedRenderer = retiring.submitted?.takeIf { matchingFence(retiring) === it }?.web
+            }
             retiring
         }
         try {
@@ -189,16 +195,23 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
     }
 
     fun report(pass: Int, click: Long, end: Long) {
-        val (selected, context) = synchronized(phaseLock) {
+        val (selected, context, renderer) = synchronized(phaseLock) {
             val selected = complete.filter { it.nanos in click..end }
             val context = contextPhases.filter { it.nanos > precedingContextEnd && it.nanos <= end }
+            val renderer = submittedRenderer
             complete = emptyList()
+            submittedRenderer = null
             precedingContextEnd = end
-            selected to context
+            Triple(selected, context, renderer)
         }
         fun events(phases: List<Phase>): JSONArray = JSONArray().apply {
-            phases.sortedBy { it.nanos }.forEach {
-                put(JSONObject().put("name", it.name).put(if (usesRowTouch) "msFromDown" else "msFromClick", (it.nanos - click) / 1_000_000.0))
+            val clock = if (usesRowTouch) "msFromDown" else "msFromClick"
+            for (phase in phases.sortedBy { it.nanos }) {
+                val elapsed = (phase.nanos - click) / 1_000_000.0
+                put(JSONObject().put("name", phase.name).put(clock, elapsed))
+                if (renderer != null && phase.web?.get() === renderer && phase.nanos >= click) {
+                    put(JSONObject().put("name", "submitted-renderer-${phase.name}").put(clock, elapsed))
+                }
             }
         }
         instrumentation.sendStatus(0, Bundle().apply {
@@ -208,6 +221,14 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
                     .put("phases", events(selected)).put("contextPhases", events(context)).toString(),
             )
         })
+    }
+
+    private companion object {
+        val rowRendererPhases = setOf(
+            "row-passive-load-dispatched",
+            "qa-passive-main-frame-served-inline",
+            "row-passive-matching-commit",
+        )
     }
 
     override fun close() {

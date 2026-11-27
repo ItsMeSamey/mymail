@@ -13,6 +13,7 @@ import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executor
 import java.util.concurrent.ForkJoinPool
 
 private val providerStartup = ReaderProviderStartup()
@@ -39,16 +40,40 @@ fun <T : Any> observeReaderWebViewProvider(
     onComplete: (T, Boolean) -> Unit,
 ): () -> Unit = requestProvider(context, weakProviderListener(WeakReference(owner), onComplete))
 
-private fun requestProvider(context: Context, callback: ((Boolean) -> Unit)?): () -> Unit {
-    if (providerStartup.ready) ReaderOpenQaTrace.markContext("provider-already-ready")
+internal fun requestProvider(
+    context: Context,
+    callback: ((Boolean) -> Unit)?,
+    startup: ReaderProviderStartup = providerStartup,
+    startupExecutor: () -> Executor = { ForkJoinPool.commonPool() },
+): () -> Unit {
+    if (startup.ready) ReaderOpenQaTrace.markContext("provider-already-ready")
     val application = context.applicationContext
-    return providerStartup.request(callback) { finish -> startProvider(application, runUiTasks = true, finish = finish) }
+    return startup.request(callback) { finish ->
+        startProvider(application, runUiTasks = true, finish = finish, backgroundExecutor = startupExecutor())
+    }
 }
 
-private fun startProvider(context: Context, runUiTasks: Boolean, finish: ((Boolean) -> Unit)? = null) {
+private fun startProvider(
+    context: Context,
+    runUiTasks: Boolean,
+    finish: ((Boolean) -> Unit)? = null,
+    backgroundExecutor: Executor = ForkJoinPool.commonPool(),
+) {
     val trace = ReaderOpenQaTrace.contextTrace()
     trace?.mark(if (runUiTasks) "provider-start" else "provider-background-start")
-    val config = WebViewStartUpConfig.Builder(ForkJoinPool.commonPool())
+    val report = postFirstProviderOutcome(
+        post = { action -> Handler(Looper.getMainLooper()).post { action() } },
+    ) { success ->
+        val mark = if (runUiTasks) {
+            if (success) "provider-ready" else "provider-error"
+        } else {
+            if (success) "provider-background-ready" else "provider-background-error"
+        }
+        trace?.mark(mark)
+        finish?.invoke(success)
+    }
+    val executor = ReaderProviderBootstrapExecutor(backgroundExecutor) { report(false) }
+    val config = WebViewStartUpConfig.Builder(executor)
         .setShouldRunUiThreadStartUpTasks(runUiTasks)
         .build()
     WebViewCompat.startUpWebView(
@@ -56,17 +81,11 @@ private fun startProvider(context: Context, runUiTasks: Boolean, finish: ((Boole
         config,
         object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
             override fun onResult(result: WebViewStartUpResult) {
-                Handler(Looper.getMainLooper()).post {
-                    trace?.mark(if (runUiTasks) "provider-ready" else "provider-background-ready")
-                    finish?.invoke(true)
-                }
+                report(true)
             }
 
             override fun onError(error: WebViewStartupException) {
-                Handler(Looper.getMainLooper()).post {
-                    trace?.mark(if (runUiTasks) "provider-error" else "provider-background-error")
-                    finish?.invoke(false)
-                }
+                report(false)
             }
         },
     )

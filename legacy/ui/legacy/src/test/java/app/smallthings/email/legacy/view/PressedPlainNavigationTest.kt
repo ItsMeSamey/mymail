@@ -1,15 +1,36 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.ShowPictures
+import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
+import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.mailstore.LocalFolder
+import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.ui.messageview.PressedReaderDocument
+import app.smallthings.email.legacy.ui.messagelist.MessageListItem
+import org.mockito.kotlin.whenever
+import android.content.res.Configuration
 import android.net.Uri
 import android.util.Base64
+import android.view.LayoutInflater
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.WebViewFeature
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
+import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.messageview.MessageContainerView
 import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
 import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPoolTest.Home
 import org.junit.Assert.*
@@ -21,42 +42,78 @@ import org.mockito.Mockito.mockStatic
 import org.mockito.kotlin.mock
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWebView
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
+@Config(shadows = [PressedPlainNavigationTest.FramedWebViewShadow::class])
 class PressedPlainNavigationTest : RobolectricTest() {
+    @Implements(WebView::class)
+    class FramedWebViewShadow : ShadowWebView() {
+        @RealObject
+        private lateinit var webView: WebView
+
+        @Implementation
+        protected fun setFrame(left: Int, top: Int, right: Int, bottom: Int): Boolean {
+            // WebView's provider delegate normally calls the base View frame implementation.
+            // Robolectric's fake provider returns false without applying the parent's bounds.
+            return Shadow.directlyOn(
+                webView as View, View::class.java, "setFrame",
+                ClassParameter.from(Int::class.java, left),
+                ClassParameter.from(Int::class.java, top),
+                ClassParameter.from(Int::class.java, right),
+                ClassParameter.from(Int::class.java, bottom),
+            )
+        }
+    }
+
     private val html = "<html><head>" + MessageHtmlThemeSlot.HEAD_PREFIX_HTML +
         "</head><body><pre>First local message</pre></body></html>"
     private val config = WebViewConfig(false, false, 100)
 
-    private fun fixture(run: (Home, ReaderWebViewPool, FrameLayout, MessageWebView) -> Unit) {
+    private fun fixture(run: (Home, ReaderWebViewPool, FrameLayout, MessageWebView) -> Unit) =
+        withPool { home, pool, slot ->
+            pool.warm()
+            val renderer = requireNotNull(pool.acquireReady(home))
+            try {
+                renderer.configure(config)
+                renderer.setReaderNetworkAllowed(false)
+                slot.addView(renderer)
+                layout(slot, 320)
+                run(home, pool, slot, renderer)
+            } finally {
+                (renderer.parent as? android.view.ViewGroup)?.removeView(renderer)
+                pool.release(renderer)
+            }
+        }
+
+    private fun withPool(run: (Home, ReaderWebViewPool, FrameLayout) -> Unit) {
         val variables = object : CssVariableNameProvider {
             override val blockquoteDefaultBorderLeftColor = "--quote-border"
         }
         startKoin {
             modules(module {
                 single { WebViewClientFactory() }
+                single<WebViewConfigProvider> { mock { on { createForMessageView() }.thenReturn(config) } }
                 single<CssVariableNameProvider> { variables }
                 factory { LegacyMailWebViewClient(mock(), null, null) }
             })
         }
         try {
             mockStatic(WebViewFeature::class.java).use {
-                Robolectric.buildActivity(Home::class.java).setup().visible().use { activity ->
+                Robolectric.buildActivity(Home::class.java).use { activity ->
                     val home = activity.get()
+                    activity.create().start().postCreate(null)
                     val slot = FrameLayout(home)
                     home.setContentView(slot)
+                    activity.resume().visible().topActivityResumed(true)
+                    activity.windowFocusChanged(true)
                     home.readerWebViewPool.use { pool ->
-                        pool.warm()
-                        val renderer = requireNotNull(pool.acquireReady(home))
-                        try {
-                            renderer.configure(config)
-                            renderer.setReaderNetworkAllowed(false)
-                            slot.addView(renderer)
-                            layout(slot, 320)
-                            run(home, pool, slot, renderer)
-                        } finally {
-                            (renderer.parent as? android.view.ViewGroup)?.removeView(renderer)
-                            pool.release(renderer)
-                        }
+                        run(home, pool, slot)
                     }
                 }
             }
@@ -69,6 +126,18 @@ class PressedPlainNavigationTest : RobolectricTest() {
         slot.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY))
         slot.layout(0, 0, width, 480)
+    }
+
+    private fun assertRendererLayout(phase: String, slot: FrameLayout, renderer: MessageWebView, width: Int) {
+        val observed = "$phase: slot measured=${slot.measuredWidth}×${slot.measuredHeight}, " +
+            "laid out=${slot.width}×${slot.height}, attached=${slot.isAttachedToWindow}, " +
+            "renderer measured=${renderer.measuredWidth}×${renderer.measuredHeight}, " +
+            "laid out=${renderer.width}×${renderer.height}, attached=${renderer.isAttachedToWindow}, " +
+            "layout complete=${renderer.isLaidOut}, layout requested=${renderer.isLayoutRequested}, " +
+            "window token=${renderer.windowToken != null}, focus=${renderer.hasWindowFocus()}"
+        assertEquals(observed, width, renderer.width)
+        assertTrue(observed, renderer.height > 0 && renderer.isAttachedToWindow && renderer.isLaidOut &&
+            !renderer.isLayoutRequested && renderer.windowToken != null)
     }
 
     @Test
@@ -161,6 +230,272 @@ class PressedPlainNavigationTest : RobolectricTest() {
     }
 
     @Test
+    fun selectedRichHtmlReusesDisplayCopyButStillNavigatesAndCommitsAgain() = fixture { _, _, _, renderer ->
+        val rich = "<html><head><style>.mail { color: navy; }</style></head><body>" +
+            "<p class=mail>Sender body and inline image</p><img src=cid:local>" +
+            "<p>Long rendered copy</p>".repeat(8192) + "</body></html>"
+        var commits = 0
+        renderer.displayReaderDocument(rich, null) { commits++ }
+        val first = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+        val firstClient = renderer.webViewClient
+        renderer.displayReaderDocument(rich, null) { commits++ }
+        val second = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+        assertNotEquals(first.baseUrl, second.baseUrl)
+        assertNotSame(firstClient, renderer.webViewClient)
+        assertTrue(second.data.contains("Content-Security-Policy"))
+        assertTrue(second.data.contains("<img src=cid:local>"))
+        assertTrue(second.data.contains(".mail { color: navy; }"))
+        firstClient.onPageCommitVisible(renderer, first.baseUrl)
+        assertEquals(0, commits)
+        renderer.webViewClient.onPageCommitVisible(renderer, second.baseUrl)
+        assertEquals(1, commits)
+        assertEquals(first.data, second.data)
+        assertTrue("Repeated selected navigation rebuilt the rich HTML display copy", first.data === second.data)
+    }
+
+    @Test
+    fun selectedHtmlProjectionChangesWithBodyIdentityImagePolicyPaletteAndRetirement() =
+        fixture { home, _, _, renderer ->
+            fun navigate(source: String = html): String {
+                renderer.displayReaderDocument(source, null) {}
+                return checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL).data
+            }
+
+            home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light)
+            val first = navigate()
+            val equalButDistinctSource = String(html.toCharArray())
+            assertNotSame(html, equalButDistinctSource)
+            val differentSource = navigate(equalButDistinctSource)
+            assertEquals(first, differentSource)
+            assertNotSame(first, differentSource)
+
+            renderer.setReaderNetworkAllowed(true)
+            val allowed = navigate(equalButDistinctSource)
+            assertTrue(differentSource.contains("Content-Security-Policy"))
+            assertFalse(allowed.contains("Content-Security-Policy"))
+            assertTrue(allowed.contains("color-scheme: light"))
+
+            home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Dark)
+            val dark = navigate(equalButDistinctSource)
+            assertTrue(dark.contains("color-scheme: dark"))
+            assertFalse(dark.contains("Content-Security-Policy"))
+            renderer.setReaderNetworkAllowed(false)
+            val darkBlocked = navigate(equalButDistinctSource)
+            assertTrue(darkBlocked.contains("Content-Security-Policy"))
+
+            renderer.retireReaderDocument()
+            val afterRetire = navigate(equalButDistinctSource)
+            assertEquals(darkBlocked, afterRetire)
+            assertNotSame(darkBlocked, afterRetire)
+        }
+
+    @Test
+    fun unsupportedSelectedHeadStillLoadsUnchangedAndKeepsImagesBlockedAfterCommit() = fixture { _, _, _, renderer ->
+        val unsupported = "<p>Opaque fallback markup</p>"
+        renderer.setReaderNetworkAllowed(true)
+        var commits = 0
+        repeat(2) {
+            renderer.displayReaderDocument(unsupported, null) { commits++ }
+            val load = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+            assertEquals(unsupported, load.data)
+            renderer.webViewClient.onPageCommitVisible(renderer, load.baseUrl)
+            assertTrue(renderer.settings.blockNetworkLoads)
+            assertTrue(renderer.settings.blockNetworkImage)
+        }
+        assertEquals(2, commits)
+    }
+
+    @Test
+    fun preparedRichHtmlTransfersOnlyWithMatchingWindowSourceAndImagePolicy() = fixture { home, _, _, renderer ->
+        val light = app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light
+        val dark = app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Dark
+        val source = "<html><head><style>.body{color:navy}</style></head>" +
+            "<body><p class=body>Receipt</p><img src='cid:local'/>" +
+            "<img src='https://example.invalid/blocked.png'/></body></html>"
+        val info = decodedSource(source)
+        assertTrue(info.hasExternalImages)
+        home.setTheme(light)
+        val request = ReaderWorkerProjection.capture(home, imagesAuthorized = false)
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+
+        fun prepare(owner: ReaderWorkerProjection = request): ReaderWorkerProjection.Prepared {
+            val slot = checkNotNull(owner.newSlot(generation))
+            val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+            try {
+                worker.submit { slot.prepare(info) }.get(3, java.util.concurrent.TimeUnit.SECONDS)
+            } finally {
+                worker.shutdownNow()
+            }
+            return checkNotNull(slot.take(owner, generation, info))
+        }
+
+        val projected = prepare()
+        val lightColors = home.nativeColorScheme()
+        val recipe = ReaderProjectionRecipe(NativeMessageHtmlTheme.readerCanvas(lightColors), null, false, false)
+        val expected = checkNotNull(projected.forReader(source, recipe))
+        var commits = 0
+        fun load(html: String, prepared: ReaderWorkerProjection.Prepared) =
+            renderer.run {
+                displayPreparedReaderDocument(html, null, prepared, trace = null) { commits++ }
+                checkNotNull(shadowOf(this).lastLoadDataWithBaseURL)
+            }
+
+        val first = load(source, projected)
+        val firstClient = renderer.webViewClient
+        assertSame(expected, first.data)
+        assertTrue(first.data.contains("Content-Security-Policy"))
+        assertTrue(first.data.contains("cid:local"))
+        val second = load(String(source.toCharArray()), prepare())
+        assertNotEquals(first.baseUrl, second.baseUrl)
+        assertEquals(first.data, second.data)
+        assertNotSame(first.data, second.data)
+
+        renderer.setReaderNetworkAllowed(true)
+        val permitted = load(source, prepare())
+        assertFalse(permitted.data.contains("Content-Security-Policy"))
+        assertNotSame(expected, permitted.data)
+
+        val preparedWithPermission = prepare(ReaderWorkerProjection.capture(home, imagesAuthorized = true))
+        val permissiveHtml = checkNotNull(preparedWithPermission.forReader(source, recipe.copy(allowRemoteImages = true)))
+        assertFalse(permissiveHtml.contains("Content-Security-Policy"))
+        renderer.setReaderNetworkAllowed(false)
+        val blockedAgain = load(source, preparedWithPermission)
+        assertTrue(blockedAgain.data.contains("Content-Security-Policy"))
+        assertNotSame(permissiveHtml, blockedAgain.data)
+
+        home.setTheme(dark)
+        val reprojected = load(source, prepare())
+        assertTrue(reprojected.data.contains("data-email-reader-neutral"))
+        assertTrue(reprojected.data.contains("Content-Security-Policy"))
+        assertNotEquals(first.data, reprojected.data)
+        firstClient.onPageCommitVisible(renderer, first.baseUrl)
+        assertEquals(0, commits)
+        renderer.webViewClient.onPageCommitVisible(renderer, reprojected.baseUrl)
+        assertEquals(1, commits)
+    }
+
+    @Test
+    fun workerProjectionRejectsReplacedDecodedResultSourceGenerationAndRetiredOwner() = fixture { home, _, _, _ ->
+        val owner = ReaderWorkerProjection.capture(home, imagesAuthorized = false)
+        val replacement = ReaderWorkerProjection.capture(home, imagesAuthorized = false)
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val source = "<html><head></head><body>Receipt</body></html>"
+        val info = decodedSource(source)
+        fun prepare() = checkNotNull(owner.newSlot(generation)).also { it.prepare(info) }
+        assertNull(prepare().take(owner, generation, decodedSource(source)))
+        assertNull(prepare().take(owner, generation + 1, info))
+        assertNull(prepare().take(replacement, generation, info))
+        val consumed = prepare()
+        assertNotNull(consumed.take(owner, generation, info))
+        assertNull(consumed.take(owner, generation, info))
+        val replaced = prepare()
+        val current = prepare()
+        assertNull(replaced.take(owner, generation, info))
+        owner.retire()
+        current.prepare(info)
+        assertNull(current.take(owner, generation, info))
+        assertNull(owner.newSlot(generation))
+        val unsupported = decodedSource("<p>Fallback body</p>")
+        val unsupportedSlot = checkNotNull(replacement.newSlot(generation)).also { it.prepare(unsupported) }
+        assertNull(unsupportedSlot.take(replacement, generation, unsupported))
+    }
+
+    @Test
+    fun realSelectedDecoderProducesOneProjectionForItsOwnResult() = fixture { home, _, _, _ ->
+        val context = home
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val source = "<html><head></head><body>Decoder-owned receipt</body></html>"
+        val info = decodedSource(source)
+        val local = info.message as app.smallthings.email.legacy.mailstore.LocalMessage
+        val extractor = mock<app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor>()
+        org.mockito.kotlin.whenever(extractor.forHtmlDisplayOnly()).thenReturn(extractor)
+        org.mockito.kotlin.whenever(extractor.extractMessageForView(local, null, false, null)).thenReturn(info)
+        val owner = ReaderWorkerProjection.capture(context, imagesAuthorized = true)
+        val throwDuringProjection = java.util.concurrent.atomic.AtomicBoolean()
+        val injectedFailures = java.util.concurrent.atomic.AtomicInteger()
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            ReaderOpenQaTrace.observeForQa { _, phase, _, _, _ ->
+                if (phase == "rich-project-worker-start" && throwDuringProjection.get()) {
+                    injectedFailures.incrementAndGet()
+                    throw IllegalStateException("Synthetic optional projection failure")
+                }
+            }
+            val decoder = app.smallthings.email.legacy.ui.message.LocalMessageExtractorLoader(
+                context, mock(), local, null, extractor, false, generation,
+                checkNotNull(ReaderOpenQaTrace.contextTrace()), owner,
+            )
+            val decoded = worker.submit<app.smallthings.email.legacy.mailstore.MessageViewInfo> {
+                decoder.loadInBackground()
+            }.get(3, java.util.concurrent.TimeUnit.SECONDS)
+            assertSame(info, decoded)
+            val prepared = checkNotNull(decoder.takeProjection(owner, generation, decoded))
+            val dark = context.nativeThemeIsDark()
+            val css = NativeMessageHtmlTheme.readerCanvas(context.nativeColorScheme(), dark)
+            val html = checkNotNull(prepared.forReader(source, ReaderProjectionRecipe(css, null, dark, false)))
+            assertTrue(html.contains("Content-Security-Policy"))
+            assertTrue(html.contains("Decoder-owned receipt"))
+            assertNull(decoder.takeProjection(owner, generation, decoded))
+            throwDuringProjection.set(true)
+            assertSame(info, worker.submit<app.smallthings.email.legacy.mailstore.MessageViewInfo> {
+                decoder.loadInBackground()
+            }.get(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1, injectedFailures.get())
+            assertNull(decoder.takeProjection(owner, generation, decoded))
+
+            throwDuringProjection.set(false)
+            assertSame(info, worker.submit<app.smallthings.email.legacy.mailstore.MessageViewInfo> {
+                decoder.loadInBackground()
+            }.get(3, java.util.concurrent.TimeUnit.SECONDS))
+            decoder.reset()
+            assertNull(decoder.takeProjection(owner, generation, decoded))
+        } finally {
+            ReaderOpenQaTrace.observeForQa(null)
+            worker.shutdownNow()
+        }
+    }
+
+    @Test
+    fun cacheInvalidationAfterHandoffDiscardsPreparedCopyBeforeNavigation() = fixture { home, _, _, renderer ->
+        val source = "<html><head></head><body>Selected reader receipt</body></html>"
+        val info = decodedSource(source)
+        val cache = ReaderHtmlCache.shared
+        val sourceGeneration = cache.currentGeneration()
+        val request = ReaderWorkerProjection.capture(home, imagesAuthorized = false)
+        val slot = checkNotNull(request.newSlot(sourceGeneration))
+        slot.prepare(info)
+        val prepared = checkNotNull(slot.take(request, sourceGeneration, info))
+        val dark = home.nativeThemeIsDark()
+        val css = NativeMessageHtmlTheme.readerCanvas(home.nativeColorScheme(), dark)
+        val recipe = ReaderProjectionRecipe(css, null, dark, false)
+        val original = checkNotNull(prepared.forReader(source, recipe))
+        cache.clear()
+        assertNull(prepared.forReader(source, recipe))
+
+        renderer.displayPreparedReaderDocument(source, null, prepared, trace = null) {}
+        val load = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+        assertEquals(original, load.data)
+        assertNotSame(original, load.data)
+        assertTrue(load.data.contains("Content-Security-Policy"))
+    }
+
+    @Test
+    fun oversizedRichBodyDoesNotRetainAWorkerProjection() = fixture { home, _, _, _ ->
+        val owner = ReaderWorkerProjection.capture(home, imagesAuthorized = false)
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val source = "<html><head></head><body>" + "a".repeat(ReaderHtmlCache.MAX_INPUT_CHARS) + "</body></html>"
+        val info = decodedSource(source)
+        val slot = checkNotNull(owner.newSlot(generation))
+        slot.prepare(info)
+        assertNull(slot.take(owner, generation, info))
+    }
+
+    private fun decodedSource(source: String) = app.smallthings.email.legacy.mailstore.MessageViewInfo(
+        mock<app.smallthings.email.legacy.mailstore.LocalMessage>(), false, null, null, false, source, null, emptyList(),
+        null, null, null, emptyList(), null,
+    )
+
+    @Test
     fun ordinaryPassiveHandoffSendsASecondNavigationForIdenticalContent() = fixture { home, pool, slot, renderer ->
         renderer.displayPassiveReaderDocument(html) {}
         val passive = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
@@ -180,5 +515,377 @@ class PressedPlainNavigationTest : RobolectricTest() {
         assertEquals(passive.data, selected.data)
         renderer.webViewClient.onPageCommitVisible(renderer, selected.baseUrl)
         assertEquals(1, commits)
+    }
+
+    @Test
+    fun exactCommittedPlainGetsANewSelectedClientAndKeepsTheNavigationUntilItsSelectedFence() =
+        fixture { home, pool, slot, renderer ->
+            renderer.displayPressedPlainDocument(html)
+            val passive = shadowOf(renderer).lastLoadDataWithBaseURL
+            val oldClient = renderer.webViewClient
+            assertServedInline(renderer, oldClient, passive.data)
+            oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+            assertNull(checkNotNull(oldClient.shouldInterceptRequest(renderer, request(inlinePrefix))).data)
+            val stagedWidth = renderer.width
+            assertRendererLayout("exact passive adoption", slot, renderer, 320)
+            slot.removeView(renderer)
+            var current = true
+            assertSame(renderer, pool.adoptReady(home, renderer, stagedWidth) { current })
+            slot.addView(renderer)
+            renderer.configure(config)
+            var selectedCommits = 0
+            renderer.displayReaderDocument(html, null) { selectedCommits++ }
+            assertNotSame(oldClient, renderer.webViewClient)
+            assertNull(renderer.webViewClient.shouldInterceptRequest(renderer, request(inlinePrefix)))
+            assertEquals(View.INVISIBLE, renderer.visibility)
+            assertEquals(0, selectedCommits)
+            assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
+            oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+            assertEquals(0, selectedCommits)
+            layout(slot, stagedWidth)
+            renderer.viewTreeObserver.dispatchOnPreDraw()
+            assertEquals(1, selectedCommits)
+            assertEquals(passive.baseUrl, renderer.committedReaderDocumentUrl)
+            assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
+            assertTrue(renderer.settings.blockNetworkLoads)
+            // The selected container rechecks this before it may reveal the renderer.
+            current = false
+            assertTrue(renderer.promotionInvalidated())
+        }
+
+    @Test
+    fun changedBytesEqualCopyDifferentWidthAndChangedZoomKeepSelectedReload() {
+        for (mismatch in listOf("changed", "copy", "width", "zoom", "policy", "unfinished")) {
+            fixture { home, pool, slot, renderer ->
+                renderer.displayPressedPlainDocument(html)
+                val previous = shadowOf(renderer).lastLoadDataWithBaseURL
+                val passive = renderer.webViewClient
+                if (mismatch != "unfinished") passive.onPageCommitVisible(renderer, previous.baseUrl)
+                val width = renderer.width
+                slot.removeView(renderer)
+                var owner = true
+                assertSame(renderer, pool.adoptReady(home, renderer, width) { owner })
+                slot.addView(renderer)
+                val selected = when (mismatch) {
+                    "changed" -> html.replace("First", "Second")
+                    "copy" -> String(html.toCharArray()).also { assertNotSame(it, html) }
+                    else -> html
+                }
+                renderer.configure(if (mismatch == "zoom") config.copy(textZoom = 150) else config)
+                var commits = 0
+                renderer.displayReaderDocument(selected, null) { commits++ }
+                if (mismatch == "policy") owner = false
+                layout(slot, if (mismatch == "width") width + 12 else width)
+                renderer.viewTreeObserver.dispatchOnPreDraw()
+                val active = shadowOf(renderer).lastLoadDataWithBaseURL
+                assertNotEquals(mismatch, previous.baseUrl, active.baseUrl)
+                assertEquals(mismatch, 0, commits)
+                passive.onPageCommitVisible(renderer, previous.baseUrl)
+                assertEquals(mismatch, 0, commits)
+                renderer.webViewClient.onPageCommitVisible(renderer, active.baseUrl)
+                assertEquals(mismatch, 1, commits)
+            }
+        }
+    }
+
+    @Test
+    fun passiveDispatchConfigurationAndZoomMustStillMatchAtCommit() {
+        for (change in listOf("resources", "web configuration", "text zoom")) fixture { home, pool, slot, renderer ->
+            renderer.displayPressedPlainDocument(html)
+            val navigation = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+            val passive = renderer.webViewClient
+            assertServedInline(renderer, passive, navigation.data)
+            val resources = renderer.resources
+            val originalConfiguration = Configuration(resources.configuration)
+            val width = renderer.width
+            try {
+                when (change) {
+                    "resources" -> {
+                        val changed = Configuration(originalConfiguration).apply { screenWidthDp += 8 }
+                        @Suppress("DEPRECATION")
+                        resources.updateConfiguration(changed, resources.displayMetrics)
+                        assertEquals(changed.screenWidthDp, resources.configuration.screenWidthDp)
+                    }
+                    "web configuration" -> renderer.configure(config.copy(autoFitWidth = !config.autoFitWidth))
+                    "text zoom" -> renderer.settings.textZoom += 12
+                }
+                passive.onPageCommitVisible(renderer, navigation.baseUrl)
+                assertEquals(change, navigation.baseUrl, renderer.committedReaderDocumentUrl)
+                slot.removeView(renderer)
+                assertSame(renderer, pool.adoptReady(home, renderer, width) { true })
+                slot.addView(renderer)
+                // Keep the changed settings in the selected bind. The old code sampled them at
+                // commit and would have mistaken them for the settings used to dispatch the DOM.
+                var commits = 0
+                renderer.displayReaderDocument(html, null) { commits++ }
+                assertFalse(change, renderer.schedulingPlainPromotion)
+                val selected = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+                assertNotEquals(change, navigation.baseUrl, selected.baseUrl)
+                assertEquals(0, commits)
+                passive.onPageCommitVisible(renderer, navigation.baseUrl)
+                assertEquals(0, commits)
+                renderer.webViewClient.onPageCommitVisible(renderer, selected.baseUrl)
+                assertEquals(1, commits)
+            } finally {
+                if (change == "resources") {
+                    @Suppress("DEPRECATION")
+                    resources.updateConfiguration(originalConfiguration, resources.displayMetrics)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun selectedGeometryConfigurationAndWindowChangesAfterPredrawInvalidatePromotion() {
+        for (change in listOf("width", "layout", "configuration", "detach")) fixture { home, pool, slot, renderer ->
+            renderer.displayPressedPlainDocument(html)
+            val passive = shadowOf(renderer).lastLoadDataWithBaseURL
+            renderer.webViewClient.onPageCommitVisible(renderer, passive.baseUrl)
+            val width = renderer.width
+            assertRendererLayout("passive adoption before $change", slot, renderer, 320)
+            slot.removeView(renderer)
+            assertSame(renderer, pool.adoptReady(home, renderer, width) { true })
+            slot.addView(renderer)
+            var selectedCommits = 0
+            renderer.displayReaderDocument(html, null) { selectedCommits++ }
+            layout(slot, width)
+            renderer.viewTreeObserver.dispatchOnPreDraw()
+            assertEquals(change, 1, selectedCommits)
+            assertTrue(renderer.confirmingPlainPromotion)
+            val resources = renderer.resources
+            val originalConfiguration = Configuration(resources.configuration)
+            try {
+                when (change) {
+                    "width" -> layout(slot, width + 24)
+                    "layout" -> renderer.requestLayout()
+                    "configuration" -> {
+                        val changed = Configuration(originalConfiguration).apply { screenWidthDp += 8 }
+                        @Suppress("DEPRECATION")
+                        resources.updateConfiguration(changed, resources.displayMetrics)
+                        assertEquals(width, renderer.width)
+                        assertEquals(changed.screenWidthDp, resources.configuration.screenWidthDp)
+                    }
+                    "detach" -> {
+                        assertNotNull(renderer.windowToken)
+                        slot.removeView(renderer)
+                        assertNull(renderer.windowToken)
+                    }
+                }
+                assertTrue(change, renderer.promotionInvalidated())
+                assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
+            } finally {
+                if (change == "configuration") {
+                    @Suppress("DEPRECATION")
+                    resources.updateConfiguration(originalConfiguration, resources.displayMetrics)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun retiredLayoutObserverCannotCommitOrRestartTheDiscardedDocument() = fixture { home, pool, slot, renderer ->
+        renderer.displayPressedPlainDocument(html)
+        val original = shadowOf(renderer).lastLoadDataWithBaseURL
+        renderer.webViewClient.onPageCommitVisible(renderer, original.baseUrl)
+        val width = renderer.width
+        slot.removeView(renderer)
+        assertSame(renderer, pool.adoptReady(home, renderer, width) { true })
+        slot.addView(renderer)
+        var commits = 0
+        renderer.displayReaderDocument(html, null) { commits++ }
+        renderer.retireReaderDocument()
+        layout(slot, width)
+        renderer.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(0, commits)
+        assertNull(renderer.committedReaderDocumentUrl)
+        assertSame(original, shadowOf(renderer).lastLoadDataWithBaseURL)
+    }
+
+    @Test
+    fun cancellationAndTrimRetireTheSingleStagedViewAndRejectLatePublication() {
+        for (trim in listOf(false, true)) withPool { _, pool, slot ->
+            val row = mock<MessageListItem>()
+            val reference = MessageReference(AccountIdFactory.create(), 5L, "pressed")
+            whenever(row.messageReference).thenReturn(reference)
+            whenever(row.databaseId).thenReturn(21)
+            val generation = ReaderHtmlCache.shared.currentGeneration()
+            val source = PreparedReaderImagePolicy(reference, 21, 22, generation,
+                HtmlSettings(false, false), ShowPictures.NEVER, false)
+            val configProvider = mock<WebViewConfigProvider>()
+            whenever(configProvider.createForMessageView()).thenReturn(config)
+            pool.warm()
+            val press = PressedReaderDocument(pool, row, generation)
+            try {
+                press.stage(slot, 320, 480, html, source, configProvider)
+                val hidden = slot.getChildAt(0) as MessageWebView
+                assertEquals(View.INVISIBLE, hidden.visibility)
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, hidden.importantForAccessibility)
+                assertTrue(hidden.settings.blockNetworkLoads)
+                assertFalse(pool.hasReady)
+                val old = hidden.webViewClient
+                val url = shadowOf(hidden).lastLoadDataWithBaseURL.baseUrl
+                if (trim) pool.trim() else press.close()
+                assertEquals(0, slot.childCount)
+                assertFalse(press.hasLease)
+                assertNull(pool.pressedDocument)
+                old.onPageCommitVisible(hidden, url)
+                assertNull(hidden.committedReaderDocumentUrl)
+                press.stage(slot, 320, 480, html, source, configProvider)
+                assertEquals(0, slot.childCount)
+            } finally {
+                press.close()
+            }
+        }
+    }
+
+    @Test
+    fun wrongRowUnselectedPageAndForeignContextCannotClaimTheLease() = withPool { home, pool, slot ->
+        val staged = stagePlain(pool, slot)
+        staged.press.use { press ->
+            val (account, message, original, _) = staged
+            val info = selectedInfo(message, html)
+            fun take(active: Boolean = true, context: android.content.Context = home) =
+                press.takeSelected(pool, context, info, { account }, { active }, { true })
+            assertNull(take(active = false))
+            assertNull(take(context = home.applicationContext))
+            whenever(message.uid).thenReturn("different")
+            assertNull(take())
+            whenever(message.uid).thenReturn("pressed")
+            assertSame("A quick selection reclaims this unfinished renderer", original, take())
+            assertEquals(0, slot.childCount)
+            assertFalse(press.hasLease)
+            assertNull(pool.pressedDocument)
+            assertNull(take())
+            pool.release(original)
+        }
+    }
+
+    @Test
+    fun selectedMountReusesOneRendererAndReloadsWhenTheAuthoritativeSourceOrPolicyChanges() {
+        listOf(SelectedChange.PART, SelectedChange.ROW, SelectedChange.POLICY,
+            SelectedChange.ACCOUNT, SelectedChange.GENERATION).forEach { change ->
+            exerciseSelectedMount(change)
+        }
+    }
+
+    @Test
+    fun selectedMountKeepsAnExactCommittedDocumentUntilItsSelectedFence() {
+        exerciseSelectedMount(SelectedChange.NONE)
+    }
+
+    private enum class SelectedChange {
+        NONE, PART, ROW, POLICY, ACCOUNT, GENERATION,
+    }
+
+    private fun exerciseSelectedMount(change: SelectedChange) = withPool { home, pool, listSlot ->
+        val staged = stagePlain(pool, listSlot)
+        staged.press.use { press ->
+            val (account, message, renderer, _) = staged
+            val passive = shadowOf(renderer).lastLoadDataWithBaseURL
+            val passiveClient = renderer.webViewClient
+            assertServedInline(renderer, passiveClient, passive.data)
+            passiveClient.onPageCommitVisible(renderer, passive.baseUrl)
+            assertEquals(passive.baseUrl, renderer.committedReaderDocumentUrl)
+            assertEquals(View.INVISIBLE, renderer.visibility)
+            assertRendererLayout("staged row for $change", listSlot, renderer, 320)
+            when (change) {
+                SelectedChange.PART -> whenever(message.messagePartId).thenReturn(23)
+                SelectedChange.ROW -> whenever(message.databaseId).thenReturn(24)
+                SelectedChange.GENERATION -> ReaderHtmlCache.shared.clear()
+                else -> Unit
+            }
+            val selectedAccount = if (change == SelectedChange.ACCOUNT) mock<LegacyAccount>() else account
+            val selectedHtml = if (change == SelectedChange.PART) html.replace("First local message", "Changed selected text") else html
+            val info = selectedInfo(message, selectedHtml)
+            val container = LayoutInflater.from(home).inflate(R.layout.message_container, listSlot, false) as MessageContainerView
+            try {
+                container.mountRenderer { target, context ->
+                    press.takeSelected(target, context, info, { selectedAccount.takeUnless { change == SelectedChange.POLICY } }, { true }, { true })
+                }
+                assertSame("$change must keep the same WebView at the normal selected mount", renderer, container.getChildAt(0))
+                assertEquals("The old passive mount must be empty", 0, listSlot.childCount)
+                assertNull(pool.pressedDocument)
+                assertFalse(pool.hasReady)
+                assertTrue(renderer.settings.blockNetworkLoads)
+                listSlot.addView(container)
+                renderer.minimumHeight = 120
+                var coversRetired = 0
+                container.onDocumentReadyForDraw = { coversRetired++ }
+                container.displayMessageViewContainer(info, false, { false }, false, null, mock())
+                assertNotSame(passiveClient, renderer.webViewClient)
+                assertNull(checkNotNull(passiveClient.shouldInterceptRequest(renderer, request(inlinePrefix))).data)
+                assertNull(renderer.webViewClient.shouldInterceptRequest(renderer, request(inlinePrefix)))
+                assertEquals(View.INVISIBLE, renderer.visibility)
+                assertEquals(0, coversRetired)
+                if (change == SelectedChange.NONE) {
+                    assertTrue(renderer.schedulingPlainPromotion)
+                    assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
+                    layout(listSlot, 320)
+                    renderer.viewTreeObserver.dispatchOnPreDraw()
+                    assertTrue(renderer.confirmingPlainPromotion)
+                    assertEquals(passive.baseUrl, renderer.committedReaderDocumentUrl)
+                    assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
+                } else {
+                    assertFalse(renderer.schedulingPlainPromotion)
+                    assertFalse(renderer.confirmingPlainPromotion)
+                    val selected = shadowOf(renderer).lastLoadDataWithBaseURL
+                    assertNotEquals(passive.baseUrl, selected.baseUrl)
+                    if (change == SelectedChange.PART) assertTrue(selected.data.contains("Changed selected text"))
+                    passiveClient.onPageCommitVisible(renderer, passive.baseUrl)
+                    assertNull(renderer.committedReaderDocumentUrl)
+                    assertEquals(0, coversRetired)
+                }
+            } finally {
+                container.release()
+                listSlot.removeView(container)
+            }
+        }
+    }
+
+    private fun assertServedInline(renderer: MessageWebView, client: WebViewClient, projectedHtml: String) {
+        val response = checkNotNull(client.shouldInterceptRequest(renderer, request(inlinePrefix)))
+        val content = requireNotNull(response.data).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        assertTrue(projectedHtml.contains("Content-Security-Policy"))
+        assertEquals(projectedHtml, content)
+    }
+
+    private fun selectedInfo(message: LocalMessage, html: String) = MessageViewInfo(
+        message, false, message, null, false, html, null, emptyList(), null, null, null, emptyList(), null,
+    )
+
+    private data class StagedRow(
+        val account: LegacyAccount,
+        val message: LocalMessage,
+        val renderer: MessageWebView,
+        val press: PressedReaderDocument,
+    )
+
+    private fun stagePlain(pool: ReaderWebViewPool, slot: FrameLayout): StagedRow {
+        val account = mock<LegacyAccount>()
+        val id = AccountIdFactory.create()
+        val reference = MessageReference(id, 5L, "pressed")
+        val row = mock<MessageListItem>()
+        whenever(row.messageReference).thenReturn(reference)
+        whenever(row.databaseId).thenReturn(21)
+        whenever(row.account).thenReturn(account)
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val source = PreparedReaderImagePolicy(reference, 21, 22, generation,
+            HtmlSettings(false, false), ShowPictures.NEVER, false)
+        val configProvider = mock<WebViewConfigProvider>()
+        whenever(configProvider.createForMessageView()).thenReturn(config)
+        val message = mock<LocalMessage>()
+        val folder = mock<LocalFolder>()
+        whenever(folder.databaseId).thenReturn(5)
+        whenever(message.folder).thenReturn(folder)
+        whenever(message.accountId).thenReturn(id)
+        whenever(message.uid).thenReturn("pressed")
+        whenever(message.isMimeType("text/plain")).thenReturn(true)
+        whenever(message.databaseId).thenReturn(21)
+        whenever(message.messagePartId).thenReturn(22)
+        pool.warm()
+        val press = PressedReaderDocument(pool, row, generation)
+        press.stage(slot, 320, 480, html, source, configProvider)
+        layout(slot, 320)
+        return StagedRow(account, message, slot.getChildAt(0) as MessageWebView, press)
     }
 }

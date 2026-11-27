@@ -749,6 +749,8 @@ open class MessageHomeActivity :
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) observeReaderWarmup() else {
+            messageListFragment?.retirePressedRenderer()
+            messageViewContainerFragment?.releasePressedRenderer()
             touchingWindow = false
             if (swipeSpareOwner != null) retireSwipeOpportunity()
         }
@@ -893,6 +895,7 @@ open class MessageHomeActivity :
             stopObservingReaderWarmup()
             readerWarmup = ReaderWarmup.TRIMMED
             ownedReaderPool?.trim()
+            messageListFragment?.retirePressedRenderer()
         }
     }
 
@@ -1314,6 +1317,11 @@ open class MessageHomeActivity :
         progressBar!!.progress = level
     }
 
+    override fun canStageRowDocument(): Boolean = displayMode == DisplayMode.MESSAGE_LIST &&
+        messageViewContainerFragment == null && warmupResumed && !routeMotion.isRunning &&
+        drawerMotionState == DrawerLayout.STATE_IDLE && (!isDrawerEnabled ||
+            !findViewById<DrawerLayout>(R.id.navigation_drawer_layout).isDrawerVisible(GravityCompat.START))
+
     override fun readerOwnsDocument(reference: MessageReference): Boolean =
         messageViewContainerFragment?.ownsReaderDocument(reference) == true
 
@@ -1334,6 +1342,7 @@ open class MessageHomeActivity :
                 isShowAccountIndicator = isShowAccountIndicator,
             )
             fragment.startSelectedMessageLoad(messageReference, messageListFragment?.takePressedDocument(messageReference))
+            messageListFragment?.transferPressedRenderer(messageReference, fragment)
             // Supply the current mailbox before the pager installs its initial adapter.
             messageListFragment?.let { fragment.setViewModel(it.legacyViewModel) }
             supportFragmentManager.commitNow {
@@ -1641,6 +1650,8 @@ open class MessageHomeActivity :
     }
 
     override fun onPause() {
+        messageListFragment?.retirePressedRenderer()
+        messageViewContainerFragment?.releasePressedRenderer()
         warmupResumed = false
         touchingWindow = false
         stopObservingReaderWarmup()

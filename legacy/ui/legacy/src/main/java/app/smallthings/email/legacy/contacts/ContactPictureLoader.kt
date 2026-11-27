@@ -34,6 +34,21 @@ class ContactPictureLoader(
         setNativeContactPicture(avatar, contactImageModel(address))
     }
 
+    fun setReaderMonogram(avatar: NativeContactAvatarView, address: Address) {
+        val background = contactLetterBitmapCreator.calcUnknownContactColor(address)
+        val palette = avatar.context.nativePalette()
+        val current = avatar.imageView.drawable as? ReaderMonogram
+        if (current != null && current.address.address == address.address && current.address.personal == address.personal &&
+            current.background == background && current.palette == palette) return
+        val glyph = Bitmap.createBitmap(pictureSizeInPx, pictureSizeInPx, Bitmap.Config.ARGB_8888)
+        contactLetterBitmapCreator.drawGlyph(glyph, pictureSizeInPx, address)
+        val layers = arrayOf(
+            smallthingz.ui.components.NativeForeground.foregroundBackground(palette, background),
+            android.graphics.drawable.BitmapDrawable(avatar.resources, glyph),
+        )
+        avatar.setImageDrawable(ReaderMonogram(android.graphics.drawable.LayerDrawable(layers), address, background, palette))
+    }
+
     fun setReaderContactPicture(avatar: NativeContactAvatarView, address: Address) {
         setContactPicture(avatar, address)
     }
@@ -148,6 +163,13 @@ class ContactPictureLoader(
         private const val PICTURE_SIZE = 40
     }
 }
+
+private class ReaderMonogram(
+    content: android.graphics.drawable.Drawable,
+    val address: Address,
+    val background: Int,
+    val palette: ControlPalette,
+) : NativeContactAvatarDrawable(content)
 
 /** Reader and list contacts share a retained, photo-or-monogram Drawable request. */
 internal object NativeContactAvatarRequestStyle : Avatar.ImageRequest.Style {

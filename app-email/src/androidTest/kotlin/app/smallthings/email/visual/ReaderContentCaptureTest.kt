@@ -67,6 +67,7 @@ class ReaderContentCaptureTest {
         val newsletter = id == ReaderContentVisualFixtures.newsletterId || authoredCard
         val blockedImage = id == ReaderContentVisualFixtures.blockedImageId
         val paper = id in ReaderContentVisualFixtures.paperIds
+        val noInsetPaper = id == ReaderContentVisualFixtures.noInsetPaperId
         val prose = id in ReaderContentVisualFixtures.proseIds
         val largeText = args.getString("visualReaderLargeText") == "true"
         val badgeAccent = args.getString("visualReaderBadgeAccent")
@@ -78,7 +79,7 @@ class ReaderContentCaptureTest {
         }
         check(badgeColor == null || (largeText && id == "reader-content-plain"))
         check(!prose || largeText)
-        if (paper) check(IsolatedVisualDisplay.isActive() && !largeText && badgeColor == null &&
+        if (paper) check(IsolatedVisualDisplay.isActive() && (!largeText || noInsetPaper) && badgeColor == null &&
             !args.getString("visualRouteNonce").isNullOrBlank())
         val systemScale = Resources.getSystem().configuration.fontScale
         if (largeText) {
@@ -127,6 +128,7 @@ class ReaderContentCaptureTest {
         var originalCallback: Window.Callback? = null
         try {
             capture.onMain {
+                if (noInsetPaper && largeText) activity.window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
                 originalCallback = activity.window.callback
                 val callback = checkNotNull(originalCallback)
                 activity.window.callback = object : Window.Callback by callback {
@@ -276,6 +278,15 @@ class ReaderContentCaptureTest {
                     } else null
                     capture.onMain { check(web.alpha == 1f && ready.isReady() && bounds == readerBodyBounds(activity, ready)) }
                     val paperWitness = whiteSurfacePixels(png, reference, bounds, palette, dark, media)
+                    if (noInsetPaper) {
+                        if (largeText) capture.onMain { check(web.layoutDirection == View.LAYOUT_DIRECTION_RTL) }
+                        val ink = if (dark) palette else InkPalette(Color.WHITE, Color.BLACK)
+                        val (left, right) = measureInkGutters(png, bounds, ink)
+                        val dp = activity.resources.displayMetrics.density
+                        val expected = (12 * dp).roundToInt()..(22 * dp).roundToInt()
+                        check(left in expected && right in expected) { "Neutral paper gutters: $left/$right in $bounds" }
+                        paperWitness.put("leftGutterPx", left).put("rightGutterPx", right)
+                    }
                     instrumentation.sendStatus(0, Bundle().apply {
                         putString("readerWhiteSurfaceWitness", paperWitness.put("id", id).put("theme", theme)
                             .put("capture", png.name).put("nativeReference", reference?.name ?: JSONObject.NULL).toString())

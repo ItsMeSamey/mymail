@@ -27,6 +27,9 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
     private var spare: MessageWebView? = null
     private val checkedOut = Collections.newSetFromMap(WeakHashMap<MessageWebView, Boolean>())
     private var prediction: WeakReference<MessageWebView>? = null
+    internal var pressedDocument: PressedReaderDocument? = null
+    internal var pressEpoch = 0L
+        private set
     private var ready = false
     private var closed = false
     private var acceptReturns = true
@@ -92,13 +95,17 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
     }
 
     /** The selecting page has separately verified message, source and policy before this transfer. */
-    internal fun adoptReady(context: Context, renderer: MessageWebView): MessageWebView? {
+    internal fun adoptReady(context: Context, renderer: MessageWebView): MessageWebView? =
+        adoptReady(context, renderer, 0, null)
+
+    internal fun adoptReady(
+        context: Context, renderer: MessageWebView, stagedWidth: Int, selectedPlain: (() -> Boolean)?,
+    ): MessageWebView? {
         if (prediction?.get() !== renderer || renderer.parent != null ||
             !acceptReturns || closed || activity.isFinishing || activity.isDestroyed || from(context) !== this
         ) return null
         prediction = null
-        // The authoritative bind owns a new navigation, including when the passive load was still in flight.
-        renderer.retireReaderDocument()
+        if (selectedPlain == null || !renderer.reserveCommittedPlain(stagedWidth, selectedPlain)) renderer.retireReaderDocument()
         renderer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         (renderer.context as MutableContextWrapper).baseContext = context
         return renderer
@@ -171,8 +178,10 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
 
     fun trim() {
         onResetReady = null
+        pressEpoch++
         acceptReturns = false
         prediction = null
+        pressedDocument?.close()
         val view = spare ?: return
         spare = null
         ready = false

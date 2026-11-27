@@ -1,5 +1,8 @@
 package app.smallthings.email.app.common.account.data
 
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -35,26 +38,35 @@ internal class DefaultLegacyAccountManager(
             .map { accounts -> accounts.firstOrNull { it.id == accountId } }
             .distinctUntilChanged()
 
-    private val accountLock = Any()
+    private val accountLock = ReentrantLock()
     @Volatile
     private var accountsLoaded = false
 
     private fun observeLoadedAccounts() = accountCache.observeAll().onStart {
         if (!accountsLoaded) {
             withContext(backgroundDispatcher) {
-                synchronized(accountLock) { loadAccountsIfNeeded() }
+                accountLock.withLock { loadAccountsIfNeeded() }
             }
         }
     }
 
-    override fun findAll(): List<LegacyAccount> = synchronized(accountLock) {
+    override fun findAll(): List<LegacyAccount> = accountLock.withLock {
         loadAccountsIfNeeded()
         accountCache.findAll()
     }
 
-    override fun findById(accountId: AccountId): LegacyAccount? = synchronized(accountLock) {
+    override fun findById(accountId: AccountId): LegacyAccount? = accountLock.withLock {
         loadAccountsIfNeeded()
         accountCache.findById(accountId)
+    }
+
+    override fun tryGetLoadedAccount(accountId: AccountId): LegacyAccount? {
+        if (accountLock.isHeldByCurrentThread || !accountLock.tryLock()) return null
+        return try {
+            if (accountsLoaded) accountCache.findAll().firstOrNull { it.id == accountId } else null
+        } finally {
+            accountLock.unlock()
+        }
     }
 
     private fun loadAccountsIfNeeded() {
@@ -64,7 +76,7 @@ internal class DefaultLegacyAccountManager(
         }
     }
 
-    override fun moveAccount(accountId: AccountId, newPosition: Int) = synchronized(accountLock) {
+    override fun moveAccount(accountId: AccountId, newPosition: Int) = accountLock.withLock {
         loadAccountsIfNeeded()
         accountDisplayOrderManager.moveToPosition(accountId, newPosition)
         accountCache.updateAll(accountStorage.loadAll())
@@ -114,7 +126,7 @@ internal class DefaultLegacyAccountManager(
         pendingFolderSettings: Map<String, String?> = emptyMap(),
         createAccount: (LegacyAccount?) -> LegacyAccount?,
     ): LegacyAccount? {
-        val (savedAccount, isDisplayCountChanged) = synchronized(accountLock) {
+        val (savedAccount, isDisplayCountChanged) = accountLock.withLock {
             loadAccountsIfNeeded()
             val previousAccount = accountCache.findById(accountId)
             val previousMailbox = previousAccount?.incomingServerSettings?.captureIncomingMailboxScope()
@@ -150,7 +162,7 @@ internal class DefaultLegacyAccountManager(
         accountFolderUpdater.resetVisibleLimits(accountId, displayCount)
     }
 
-    fun delete(accountId: AccountId) = synchronized(accountLock) {
+    fun delete(accountId: AccountId) = accountLock.withLock {
         loadAccountsIfNeeded()
         accountStorage.delete(accountId)
         accountCache.delete(accountId)

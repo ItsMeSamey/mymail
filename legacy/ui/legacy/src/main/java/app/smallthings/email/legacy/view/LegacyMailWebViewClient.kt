@@ -132,8 +132,9 @@ class LegacyMailWebViewClient(
             }
             val previous = reports.getAndUpdate(kind.ordinal) { minOf(it + 1, QA_MAIN_FRAME_REPORT_LIMIT) }
             if (previous < QA_MAIN_FRAME_REPORT_LIMIT) {
+                val interceptedAt = System.nanoTime()
                 main.post {
-                    if (!retired && passive) trace.markWebView(kind.phase, web)
+                    if (!retired && passive) trace.markWebView(kind.phase, web, interceptedAt)
                 }
             }
         }

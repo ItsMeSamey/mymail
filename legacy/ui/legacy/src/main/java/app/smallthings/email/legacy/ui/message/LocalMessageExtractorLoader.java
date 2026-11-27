@@ -5,6 +5,7 @@ import android.content.Context;
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 
 import androidx.annotation.Nullable;
+import app.smallthings.email.legacy.view.ReaderWorkerProjection;
 import androidx.annotation.WorkerThread;
 import androidx.loader.content.AsyncTaskLoader;
 import app.smallthings.email.legacy.mailstore.LocalMessage;
@@ -23,6 +24,7 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
     private final MessageViewInfoExtractor messageViewInfoExtractor;
     private final boolean includesPlainText;
     private final long sourceGeneration;
+    @Nullable private final ReaderWorkerProjection.Slot projectionSlot;
     @Nullable private final ReaderOpenQaTrace.Trace readerQaTrace;
 
     private LegacyAccountManager accountManager;
@@ -40,7 +42,8 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
         MessageViewInfoExtractor messageViewInfoExtractor,
         boolean includePlainText,
         long sourceGeneration,
-        @Nullable ReaderOpenQaTrace.Trace readerQaTrace
+        @Nullable ReaderOpenQaTrace.Trace readerQaTrace,
+        @Nullable ReaderWorkerProjection projection
     ) {
         super(context);
         this.accountManager = accountManager;
@@ -48,6 +51,8 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
         this.annotations = annotations;
         this.includesPlainText = includePlainText;
         this.sourceGeneration = sourceGeneration;
+        projectionSlot = projection != null && sourceGeneration >= 0 ?
+                projection.newSlot(sourceGeneration) : null;
         this.readerQaTrace = readerQaTrace;
         this.messageViewInfoExtractor = includePlainText ?
                 messageViewInfoExtractor : messageViewInfoExtractor.forHtmlDisplayOnly();
@@ -86,12 +91,32 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
             boolean isOpenPgpProviderConfigured = account != null && account.isOpenPgpProviderConfigured();
             MessageViewInfo result = messageViewInfoExtractor.extractMessageForView(message, annotations,
                     isOpenPgpProviderConfigured, account == null ? null : owner);
+            if (projectionSlot != null && result != null) {
+                try {
+                    projectionSlot.prepare(result, readerQaTrace);
+                } catch (RuntimeException e) {
+                    // Best-effort preparation must not change authoritative decode success.
+                }
+            }
             if (readerQaTrace != null) readerQaTrace.mark("extract-worker-result");
             return result;
         } catch (Exception e) {
             Log.e(TAG, e, "Error while decoding message");
             return null;
         }
+    }
+
+    @Nullable
+    public ReaderWorkerProjection.Prepared takeProjection(
+            ReaderWorkerProjection owner, long generation, MessageViewInfo result) {
+        return projectionSlot != null && result.message == message ?
+                projectionSlot.take(owner, generation, result) : null;
+    }
+
+    @Override
+    protected void onReset() {
+        if (projectionSlot != null) projectionSlot.retire();
+        super.onReset();
     }
 
     public boolean isCreatedFor(LocalMessage localMessage, MessageCryptoAnnotations messageCryptoAnnotations,

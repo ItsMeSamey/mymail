@@ -14,8 +14,11 @@ object ReaderOpenQaTrace {
         fun mark(phase: String) = observer(selection, phase, null, null, System.nanoTime())
 
         @MainThread
-        fun markWebView(phase: String, web: WebView) =
-            observer(selection, phase, web, null, System.nanoTime())
+        fun markWebView(phase: String, web: WebView) = markWebView(phase, web, System.nanoTime())
+
+        @MainThread
+        fun markWebView(phase: String, web: WebView, observedAtNanos: Long) =
+            observer(selection, phase, web, null, observedAtNanos)
 
         @MainThread
         fun documentFence(web: WebView, isCurrentDocument: () -> Boolean) =
