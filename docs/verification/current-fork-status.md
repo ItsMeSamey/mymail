@@ -1,5 +1,11 @@
 # Current fork status
 
+## C168 reader gutters, current UI and recovered transport
+
+Published producer `254b083` pins Native UI `bd8190af` with 1,262 verified inputs and fixes missing gutters in simple authored-color newsletters. The original failing regression, compile failure, and corrected 63-test pass remain recorded. The latest-pin optimized APK and matching QA pair compiled and passed static checks; a QA staging disk failure recovered without rebuilding or changing APK bytes.
+
+The exact 8,032,414-byte production APK transferred through the user-authorized DC cross-transfer route and was signed and independently verified on CM. C166 remains installed; C168 has not been installed or physically qualified. Earlier C166 first-open, ready-idle, and ART evidence establishes remaining latency and specific constructor work, with failed and unknown caller checks retained. [Exact evidence and limits](c168-reader/README.md)
+
 ## C167 reader fixes and recovered CM delivery
 
 C166 producer `1a3e81e` is installed on CM with independent APK readback and preserved certificate, identity, data-container metadata and permissions. The explicitly authorized DC cross-transfer fallback recovered delivery; native CM upload itself remains unrepaired.
