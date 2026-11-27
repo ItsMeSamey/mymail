@@ -28,6 +28,7 @@ import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation.CryptoError
 import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor;
 import app.smallthings.email.legacy.message.html.HtmlConverter;
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor;
+import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody;
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 import kotlin.jvm.functions.Function0;
 import org.openintents.openpgp.util.OpenPgpUtils;
@@ -250,7 +251,7 @@ public class MessageViewInfoExtractor {
         String plainFormat = includePlainText ? viewable.getFormattedPlainText() : viewable.formattedPlainText;
         return MessageViewInfo.createWithExtractedContent(
                 message, contentPart, isMessageIncomplete, viewable.html, plainFormat,
-                attachmentInfos, attachmentResolver, preferredUnsubscribeUri);
+                attachmentInfos, attachmentResolver, preferredUnsubscribeUri, viewable.hasNoViewableBodyParts, viewable.emptyBodyEvidence);
     }
 
     private ViewableExtractedText extractViewableAndAttachments(List<Part> parts,
@@ -264,7 +265,7 @@ public class MessageViewInfoExtractor {
         }
 
         attachmentInfos.addAll(attachmentInfoExtractor.extractAttachmentInfoForView(attachments));
-        return extractTextFromViewables(viewableParts, needPlainText, owner);
+        return extractTextFromViewables(viewableParts, needPlainText, owner, !attachmentInfos.isEmpty());
     }
 
     /**
@@ -279,11 +280,11 @@ public class MessageViewInfoExtractor {
     @VisibleForTesting
     ViewableExtractedText extractTextFromViewables(List<Viewable> viewables)
             throws MessagingException {
-        return extractTextFromViewables(viewables, includePlainText, null);
+        return extractTextFromViewables(viewables, includePlainText, null, false);
     }
 
     private ViewableExtractedText extractTextFromViewables(List<Viewable> viewables, boolean needPlainText,
-            @Nullable ReaderHtmlCache.Message owner)
+            @Nullable ReaderHtmlCache.Message owner, boolean hasFiles)
             throws MessagingException {
         try {
             // Collect all viewable parts
@@ -298,12 +299,16 @@ public class MessageViewInfoExtractor {
             StringBuilder text = new StringBuilder();
             StringBuilder html = new StringBuilder();
             String formattedPlainText = null;
+            ReaderEmptyBody emptyBodyEvidence = ReaderEmptyBody.UNKNOWN;
 
             for (Viewable viewable : viewables) {
                 if (viewable instanceof Textual) {
                     Part part = ((Textual) viewable).getPart();
                     addHtmlDivider(html, part, !hideDivider);
                     String decoded = getTextFromPart(part);
+                    if (hasFiles && viewables.size() == 1 && decoded != null) {
+                        emptyBodyEvidence = ReaderEmptyBody.classify(decoded, viewable instanceof Text);
+                    }
                     if (needPlainText) {
                         addTextDivider(text, part, !hideDivider);
                         text.append(asPlainText(viewable, decoded));
@@ -373,7 +378,7 @@ public class MessageViewInfoExtractor {
                 sanitizedHtml = htmlProcessor.processForDisplay(source);
             }
 
-            return new ViewableExtractedText(text.toString(), sanitizedHtml, formattedPlainText);
+            return new ViewableExtractedText(text.toString(), sanitizedHtml, formattedPlainText, viewables.isEmpty(), emptyBodyEvidence);
         } catch (Exception e) {
             throw new MessagingException("Couldn't extract viewable parts", e);
         }
@@ -704,10 +709,15 @@ public class MessageViewInfoExtractor {
     static class ViewableExtractedText {
         public final String text;
         public final String html;
+        final boolean hasNoViewableBodyParts;
+        final ReaderEmptyBody emptyBodyEvidence;
 
         @Nullable private final String formattedPlainText;
 
-        ViewableExtractedText(String text, String html, @Nullable String formattedPlainText) {
+        ViewableExtractedText(String text, String html, @Nullable String formattedPlainText, boolean hasNoViewableBodyParts,
+                ReaderEmptyBody emptyBodyEvidence) {
+            this.emptyBodyEvidence = emptyBodyEvidence;
+            this.hasNoViewableBodyParts = hasNoViewableBodyParts;
             this.text = text;
             this.html = html;
             this.formattedPlainText = formattedPlainText;

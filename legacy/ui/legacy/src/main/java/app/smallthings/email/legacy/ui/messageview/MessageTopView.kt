@@ -156,6 +156,8 @@ class MessageTopView(
     var renderPlainFormat = false
 
     internal var onDocumentReadyForDraw: (() -> Unit)? = null
+    internal var onEmptyWindowFrame: (() -> Unit)? = null
+    internal var onDocumentInvalidated: (() -> Unit)? = null
     internal var onBodyDrawn: (() -> Unit)? = null
     internal var isSelectedReader: () -> Boolean = { false }
 
@@ -168,7 +170,10 @@ class MessageTopView(
 
         messageHeaderView = findViewById(R.id.header_container)
         headerFooter = findViewById<ReaderHeaderFooter>(R.id.reader_header_footer).apply {
-            onOverflowPlacementChanged = ::refreshImageConsentMenu
+            onOverflowPlacementChanged = {
+                // An inert pending footer has no action to publish to the activity menu.
+                if (imageConsent != null) refreshImageConsentMenu()
+            }
         }
         layoutInflater = LayoutInflater.from(context)
 
@@ -305,6 +310,19 @@ class MessageTopView(
 
         val hideUnsignedTextDivider = account.isOpenPgpHideSignOnly
         fun ownsBody() = viewAnimator.currentView === containerView && containerView.getChildAt(0) === view
+        view.selectedForPresentation = { ownsBody() && isSelectedReader() }
+        val bodySlot = findViewById<ViewGroup>(R.id.reader_body_slot)
+        view.exposedForPresentation = {
+            (0 until bodySlot.childCount).none { index ->
+                val child = bodySlot.getChildAt(index)
+                child !== viewAnimator && child.visibility == VISIBLE
+            }
+        }
+        val viewport = findViewById<View>(R.id.message_scrollview)
+        val viewportBounds = android.graphics.Rect()
+        view.selectedWindowVisible = { viewport.isShown && viewport.getGlobalVisibleRect(viewportBounds) }
+        view.onEmptyWindowFrame = { if (ownsBody() && isSelectedReader()) onEmptyWindowFrame?.invoke() }
+        view.onDocumentInvalidated = { onDocumentInvalidated?.invoke() }
         val trace = readerQaTrace
         view.onDocumentReadyForDraw = {
             if (ownsBody()) {
@@ -625,6 +643,7 @@ class MessageTopView(
     }
 
     internal fun resumeReaderPresentation() {
+        (containerView.getChildAt(0) as? MessageContainerView)?.resumeFrame()
         scheduleLoadingFeedback()
         resolveContactPictures()
         resolveHeaderContactNames()
@@ -635,7 +654,12 @@ class MessageTopView(
         contactImageGate.resolve(lifecycle.lifecycleScope)
     }
 
+    internal fun pauseSelectedFrame() {
+        (containerView.getChildAt(0) as? MessageContainerView)?.pauseFrame()
+    }
+
     internal fun pauseReaderPresentation() {
+        pauseSelectedFrame()
         hideLoadingFeedback()
         bindNumericProgress(terminal = true)
         contactImageGate.pause()

@@ -19,12 +19,18 @@ import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNamePro
 import app.smallthings.email.feature.mail.message.reader.api.css.CssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import app.smallthings.email.legacy.logging.Log
+import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.mockito.kotlin.mock
 
-class TestApp : Application() {
-    override fun onCreate() {
+open class TestApp : Application() {
+    override fun onCreate() = startTestApplication()
+
+    protected fun startTestApplication(
+        startupModules: List<Module> = emptyList(),
+        prepareStartup: () -> Unit = {},
+    ) {
         Core.earlyInit()
 
         super.onCreate()
@@ -32,11 +38,12 @@ class TestApp : Application() {
         Log.logger = logger
         DI.start(
             application = this,
-            modules = legacyCoreModule + legacyCommonAppModules + legacyUiModules + testModule,
+            modules = legacyCoreModule + legacyCommonAppModules + legacyUiModules + testModule + startupModules,
             allowOverride = true,
         )
 
         LegacyMail.init()
+        prepareStartup()
         Core.init(this)
     }
 

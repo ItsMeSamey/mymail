@@ -388,8 +388,15 @@ class MessageViewFragment :
         }
         val list = checkNotNull(info)
         val row = list.messageListItems[list.readerMailbox.positionOf(messageReference)]
-        if (row === pendingRow) return
-        if (pendingRow != null) retireSwipeDocument()
+        val previous = pendingRow
+        if (row === previous) return
+        val waiting = swipeMountSource ?: swipeResetSource
+        val retryHeld = previous != null && previous.messageReference == row.messageReference &&
+            previous.account === row.account && previous.databaseId == row.databaseId &&
+            (swipeRequest?.let { !it.declined && it.matches(previous, ReaderHtmlCache.shared.currentGeneration()) } == true ||
+                waiting?.let { it.reference == messageReference && it.databaseId == row.databaseId &&
+                    it.generation == ReaderHtmlCache.shared.currentGeneration() } == true)
+        if (previous != null) retireSwipeDocument()
         retirePendingEnvelope()
         retirePendingImagePolicy()
         val subject = header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject)
@@ -439,6 +446,7 @@ class MessageViewFragment :
         pendingRow = row
         val reference = messageReference
         val generation = ReaderHtmlCache.shared.currentGeneration()
+        if (retryHeld && container.isSwipeTarget(reference)) prepareSwipeDocument(waitForReset = true)
         envelopeJob = viewLifecycleOwner.lifecycleScope.launch {
             val envelope = withContext(Dispatchers.IO) {
                 try {
@@ -499,6 +507,7 @@ class MessageViewFragment :
     private val readerConfig: WebViewConfigProvider by inject()
     private val neighborFactory: MessageLoaderHelperFactory by inject()
 
+    private var emptyWindowPresented = false
     internal var bodyPresented = false
         private set
     internal val holdsSwipeRenderer: Boolean get() = passiveBody != null
@@ -507,6 +516,14 @@ class MessageViewFragment :
 
     private var cancelSwipeMountRetry: (() -> Unit)? = null
     private var swipeMountSource: ReaderPagePreparation.Source? = null
+    private var swipeResetSource: ReaderPagePreparation.Source? = null
+    private var cancelSwipeReset: (() -> Unit)? = null
+
+    private fun clearSwipeReset() {
+        cancelSwipeReset?.invoke()
+        cancelSwipeReset = null
+        swipeResetSource = null
+    }
 
     private fun awaitSwipeMount(root: View, source: ReaderPagePreparation.Source, retry: () -> Unit) {
         if (swipeMountSource == source) return
@@ -539,7 +556,9 @@ class MessageViewFragment :
         lifecycle.addObserver(observer)
     }
 
-    internal fun prepareSwipeDocument(): Boolean {
+    internal fun prepareSwipeDocument(): Boolean = prepareSwipeDocument(waitForReset = false)
+
+    private fun prepareSwipeDocument(waitForReset: Boolean): Boolean {
         val container = parentFragment as? MessageViewContainerFragment ?: return false
         val root = view ?: return false
         val row = pendingRow ?: return false
@@ -559,13 +578,25 @@ class MessageViewFragment :
         val source = ReaderPagePreparation.Source(reference, row.databaseId, generation)
         if (root.height <= 0 || !viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             awaitSwipeMount(root, source) {
-                if (rowIsCurrent() && messageReference == reference && parentFragment === container) prepareSwipeDocument()
+                if (rowIsCurrent() && messageReference == reference && parentFragment === container) prepareSwipeDocument(waitForReset)
             }
             return false
         }
         cancelSwipeMountRetry?.invoke()
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
-        if (!rowIsCurrent() || root.height <= 0 || !pool.hasReady) return false
+        if (!rowIsCurrent() || root.height <= 0) return false
+        if (!pool.hasReady) {
+            if (waitForReset && swipeResetSource != source) {
+                clearSwipeReset()
+                cancelSwipeReset = pool.afterPendingReset {
+                    clearSwipeReset()
+                    if (rowIsCurrent() && messageReference == reference && parentFragment === container) prepareSwipeDocument()
+                }
+                if (cancelSwipeReset != null) swipeResetSource = source
+            }
+            return false
+        }
+        clearSwipeReset()
 
         val request = SwipeDocumentRequest(row, generation)
         swipeRequest = request
@@ -633,6 +664,7 @@ class MessageViewFragment :
     }
 
     internal fun retireSwipeDocument() {
+        clearSwipeReset()
         cancelSwipeMountRetry?.invoke()
         swipeJob?.cancel()
         swipeJob = null
@@ -765,9 +797,12 @@ class MessageViewFragment :
         replacementHeader = null
         remainderDownloadPending = false
         bodyPresented = false
+        emptyWindowPresented = false
         messageTopView.retirePendingBody()
         messageTopView.onNativeLoadingFeedback = null
         messageTopView.onDocumentReadyForDraw = null
+        messageTopView.onEmptyWindowFrame = null
+        messageTopView.onDocumentInvalidated = null
         messageTopView.onBodyDrawn = null
         messageTopView.clearHeaderContactNames()
         messageTopView.releaseMessageContent()
@@ -787,7 +822,16 @@ class MessageViewFragment :
         val trace = parent?.traceFor(messageReference)
         trace?.mark("selected-loader-start")
         messageTopView.onDocumentReadyForDraw = ::retireSwipeDocument
+        messageTopView.onDocumentInvalidated = {
+            bodyPresented = false
+            emptyWindowPresented = false
+        }
+        messageTopView.onEmptyWindowFrame = {
+            if (!emptyWindowPresented && isResumed && isActive) parent?.prepareNextInFolder(messageReference)
+            emptyWindowPresented = true
+        }
         messageTopView.onBodyDrawn = {
+            emptyWindowPresented = false
             bodyPresented = true
             if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)
         }
@@ -1713,6 +1757,10 @@ class MessageViewFragment :
         messageTopView.refreshAttachmentThumbnail(attachment)
     }
 
+    internal fun pauseSelectedFrame() {
+        if (view != null && ::messageTopView.isInitialized) messageTopView.pauseSelectedFrame()
+    }
+
     internal fun onReaderSelected() {
         val parent = parentFragment as? MessageViewContainerFragment ?: return
         if (parent.messageReference != messageReference) return
@@ -1720,7 +1768,7 @@ class MessageViewFragment :
         if (view != null) messageTopView.resumeReaderPresentation()
         bindSenderHeading()
         markMessageAsOpened()
-        if (bodyPresented) parent.prepareNextInFolder(messageReference)
+        if (bodyPresented || emptyWindowPresented) parent.prepareNextInFolder(messageReference)
     }
 
     internal fun markMessageAsOpened() {

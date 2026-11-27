@@ -82,6 +82,7 @@ dependencies {
     testImplementation(projects.legacy.common)
     testImplementation(projects.core.testing)
     testImplementation(projects.core.android.testing)
+    testImplementation(projects.feature.mail.message.reader.impl)
     testImplementation(projects.mail.testing)
     testImplementation(projects.legacy.storage)
 

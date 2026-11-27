@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody
 import android.content.res.Configuration
 import android.net.Uri
 import android.view.ContextThemeWrapper
@@ -72,6 +73,8 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.util.ReflectionHelpers
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
 import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.graphics.NoiseDrawable
 import org.robolectric.util.ReflectionHelpers.ClassParameter
@@ -91,6 +94,16 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     private lateinit var host: LinearLayout
     private lateinit var callback: AttachmentViewCallback
     private lateinit var model: RecordingAttachmentModel
+    private class SavedFrameClock(val paused: Boolean, val delay: Duration)
+    private var savedFrameClock: SavedFrameClock? = null
+
+    private fun usePacedFrameClock() {
+        if (savedFrameClock != null) return
+        savedFrameClock = SavedFrameClock(ShadowChoreographer.isPaused(), ShadowChoreographer.getFrameDelay())
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+    }
+
     private val mapper = DefaultAttachmentViewInfoMapper { "$it bytes" }
     private val readerDisplayHtml = DisplayHtml(
         HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
@@ -125,8 +138,16 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     @After
     fun tearDown() {
-        reset()
-        if (!activity.isDestroyed) controller.pause().stop().destroy()
+        try {
+            reset()
+            if (!activity.isDestroyed) controller.pause().stop().destroy()
+        } finally {
+            savedFrameClock?.let { saved ->
+                ShadowChoreographer.setFrameDelay(saved.delay)
+                ShadowChoreographer.setPaused(saved.paused)
+            }
+            savedFrameClock = null
+        }
     }
 
     @Test
@@ -247,6 +268,580 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         verify(renderer, times(2)).postVisualStateCallback(generation.capture(), fence.capture())
         fence.lastValue.onComplete(generation.lastValue)
         verify(renderer).visibility = View.VISIBLE
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun selectedAttachmentsAndPagerWaitForSubmittedFrame() {
+        val frame = FrameFixture(true)
+        frame.bind("selected text")
+        frame.fence()
+        frame.idle()
+        frame.assertCounts(0, 0)
+        frame.preDraw()
+        frame.idle()
+        frame.assertCounts(0, 0)
+        val submitted = frame.commits.single()
+        submitted.run()
+        frame.idle()
+        frame.assertCounts(1, 1)
+        submitted.run()
+        frame.idle()
+        frame.assertCounts(1, 1)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun frameFixtureAdvancesSuccessiveVsyncsDuringIdle() {
+        val frame = FrameFixture(true)
+        val scheduler = android.view.Choreographer.getInstance()
+        val timestamps = mutableListOf<Long>()
+        scheduler.postFrameCallback { first ->
+            timestamps += first
+            scheduler.postFrameCallback { second -> timestamps += second }
+        }
+        val start = android.os.SystemClock.uptimeMillis()
+        frame.idle()
+        assertEquals(2, timestamps.size)
+        assertTrue(timestamps.last() > timestamps.first())
+        assertTrue(android.os.SystemClock.uptimeMillis() >= start + 120L)
+    }
+
+    private inner class FrameFixture(hardware: Boolean) {
+        val renderer = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+        private val observer = mock<android.view.ViewTreeObserver>()
+        private val before = mutableListOf<android.view.ViewTreeObserver.OnPreDrawListener>()
+        private val draws = mutableListOf<android.view.ViewTreeObserver.OnDrawListener>()
+        val commits = mutableListOf<Runnable>()
+        private val viewport = android.widget.ScrollView(activity)
+        private val anchor = View(activity)
+        private val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        private val gap = View(activity)
+        private var presented = 0
+
+        init {
+            usePacedFrameClock()
+            // Use real viewport clipping for below-fold, scroll and zero-height controls.
+            content.addView(gap, LinearLayout.LayoutParams(200, 0))
+            content.addView(anchor, LinearLayout.LayoutParams(200, 80))
+            content.addView(View(activity), LinearLayout.LayoutParams(200, 300))
+            viewport.addView(content)
+            container.orientation = LinearLayout.VERTICAL
+            container.addView(viewport, LinearLayout.LayoutParams(200, 120))
+            layoutViewport()
+            whenever(renderer.isHardwareAccelerated).thenReturn(hardware)
+            whenever(renderer.isAttachedToWindow).thenReturn(true)
+            whenever(renderer.windowToken).thenReturn(android.os.Binder())
+            whenever(renderer.viewTreeObserver).thenReturn(observer)
+            whenever(renderer.isShown).thenReturn(true)
+            whenever(renderer.windowVisibility).thenReturn(View.VISIBLE)
+            whenever(renderer.hasWindowFocus()).thenReturn(true)
+            whenever(renderer.getGlobalVisibleRect(any())).thenAnswer {
+                anchor.getGlobalVisibleRect(it.getArgument(0))
+            }
+            whenever(observer.isAlive).thenReturn(true)
+            doAnswer { before.add(it.getArgument(0)); null }.whenever(observer).addOnPreDrawListener(any())
+            doAnswer { before.remove(it.getArgument<android.view.ViewTreeObserver.OnPreDrawListener>(0)); null }
+                .whenever(observer).removeOnPreDrawListener(any())
+            doAnswer { draws.add(it.getArgument(0)); null }.whenever(observer).addOnDrawListener(any())
+            doAnswer { draws.remove(it.getArgument<android.view.ViewTreeObserver.OnDrawListener>(0)); null }
+                .whenever(observer).removeOnDrawListener(any())
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                doAnswer { commits.add(it.getArgument(0)); null }.whenever(observer).registerFrameCommitCallback(any())
+            }
+            container.onBodyDrawn = { presented++ }
+            whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=owned")
+        }
+
+        private fun layoutViewport() {
+            viewport.measure(View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY))
+            viewport.layout(0, 0, 200, 120)
+        }
+
+        fun placeBody(gapPx: Int, height: Int) {
+            gap.layoutParams = LinearLayout.LayoutParams(200, gapPx)
+            anchor.layoutParams = LinearLayout.LayoutParams(200, height)
+            layoutViewport()
+        }
+
+        fun hasVisibleBody() = anchor.isAttachedToWindow && anchor.getGlobalVisibleRect(android.graphics.Rect())
+
+        fun scrollToBody() = viewport.scrollTo(0, gap.height)
+        fun preDraw() { before.toList().forEach { it.onPreDraw() } }
+        fun draw() { draws.toList().forEach { it.onDraw() } }
+        fun idle() {
+            val main = shadowOf(android.os.Looper.getMainLooper())
+            // A paused display receiver wakes on clock advances. Pump each interval so a VSync
+            // requested by one frame is still inside this same 120 ms observation window.
+            repeat(7) { main.idleFor(Duration.ofMillis(16)) }
+            main.idleFor(Duration.ofMillis(8))
+        }
+
+        fun bind(text: String?, files: List<AttachmentViewInfo> = listOf(attachment()),
+            extractedWithoutViewables: Boolean = false, evidence: ReaderEmptyBody = ReaderEmptyBody.UNKNOWN,
+            plainPresentation: Boolean = false) {
+            model.publish(with(mapper) { files.map { it.toUiItem(encrypted = false) } })
+            val info = MessageViewInfo(mock(), false, null, null, false, text,
+                if (plainPresentation) text else null, files, null, null, null, emptyList(), null)
+            if (extractedWithoutViewables) ReflectionHelpers.setField(info, "hasNoViewableBodyParts", true)
+            if (evidence != ReaderEmptyBody.UNKNOWN) ReflectionHelpers.setField(info, "emptyBodyEvidence", evidence)
+            container.displayMessageViewContainer(info, plainPresentation, { false }, false, callback, model)
+        }
+
+        fun fence() {
+            val commit = argumentCaptor<() -> Unit>()
+            val fence = argumentCaptor<WebView.VisualStateCallback>()
+            val generation = argumentCaptor<Long>()
+            verify(renderer, org.mockito.kotlin.atLeastOnce()).displayReaderDocument(any(), anyOrNull(), commit.capture())
+            commit.lastValue()
+            verify(renderer, org.mockito.kotlin.atLeastOnce()).postVisualStateCallback(generation.capture(), fence.capture())
+            fence.lastValue.onComplete(generation.lastValue)
+        }
+
+        fun assertCounts(updates: Int, notifications: Int) {
+            assertEquals("native attachment updates", updates, model.events.count {
+                it is MessageReaderViewContract.Event.UpdateAttachments<*>
+            })
+            assertEquals("selected pager notifications", notifications, presented)
+            assertEquals("native attachment groups", updates, host.childCount)
+        }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun selectedFrameAfterPauseOrDocumentReuseCannotPublishToReplacement() {
+        val frame = FrameFixture(true)
+        var selected = true
+        container.selectedForPresentation = { selected }
+        frame.bind("first document")
+        frame.fence()
+        frame.preDraw()
+        val paused = frame.commits.single()
+        selected = false
+        container.pauseFrame()
+        selected = true
+        container.resumeFrame()
+        frame.preDraw()
+        val resumed = frame.commits.last()
+        assertNotSame(paused, resumed)
+        paused.run()
+        frame.idle()
+        frame.assertCounts(0, 0)
+        // Same physical renderer now starts another authoritative document generation.
+        container.showPictures()
+        whenever(frame.renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=rebound")
+        frame.fence()
+        frame.preDraw()
+        val rebound = frame.commits.last()
+        assertNotSame(resumed, rebound)
+        resumed.run()
+        frame.idle()
+        frame.assertCounts(0, 0)
+        rebound.run()
+        frame.idle()
+        frame.assertCounts(1, 1)
+        paused.run()
+        resumed.run()
+        frame.idle()
+        frame.assertCounts(1, 1)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun selectedBodyBelowViewportArmsOnlyAfterScroll() {
+        val frame = FrameFixture(true)
+        frame.bind("below viewport")
+        frame.fence()
+        frame.idle()
+        frame.placeBody(240, 80)
+        frame.preDraw()
+        assertTrue(frame.commits.isEmpty())
+        frame.assertCounts(0, 0)
+        frame.scrollToBody()
+        frame.preDraw()
+        frame.commits.single().run()
+        frame.idle()
+        frame.assertCounts(1, 1)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun zeroHeightAttachmentOnlyBodyCanPresentItsNativeCards() {
+        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        try {
+            val frame = FrameFixture(true)
+            // The extractor can wrap an empty source in a nonempty HTML document.
+            frame.bind("<html><body></body></html>", extractedWithoutViewables = true)
+            frame.placeBody(0, 0)
+            whenever(frame.renderer.isLaidOut).thenReturn(true)
+            whenever(frame.renderer.width).thenReturn(200)
+            whenever(frame.renderer.height).thenReturn(0)
+            frame.fence()
+            frame.preDraw()
+            frame.assertCounts(0, 0)
+            frame.idle()
+            frame.assertCounts(1, 0)
+            assertEquals(1, cards().childCount)
+            host.visibility = View.INVISIBLE
+            frame.preDraw()
+            assertTrue(frame.commits.isEmpty())
+            host.visibility = View.VISIBLE
+            frame.idle()
+            val bounds = android.graphics.Rect()
+            assertTrue("The restored native attachment host must have a visible window rectangle",
+                host.isShown && host.isLaidOut && host.getGlobalVisibleRect(bounds) && !bounds.isEmpty)
+            val row = cardAt(0)
+            assertTrue("The attachment card must occupy the viewport before its frame is armed",
+                row.isShown && row.getGlobalVisibleRect(bounds) && !bounds.isEmpty)
+            frame.preDraw()
+            frame.commits.single().run()
+            frame.idle()
+            frame.assertCounts(1, 1)
+        } finally {
+            stopKoin()
+        }
+    }
+
+    @Test
+    fun api28FollowupWaitsForObservedDrawAndReturnsFromTraversal() {
+        val frame = FrameFixture(false)
+        frame.bind("software traversal")
+        frame.fence()
+        frame.preDraw()
+        frame.idle()
+        frame.assertCounts(0, 0)
+        frame.draw()
+        frame.assertCounts(0, 0)
+        frame.idle()
+        frame.assertCounts(1, 1)
+        frame.draw()
+        frame.idle()
+        frame.assertCounts(1, 1)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun releasedContainerCannotPublishIntoSameRendererHeldByNewContainer() {
+        val first = FrameFixture(true)
+        first.bind("old document")
+        first.fence()
+        first.preDraw()
+        val stale = first.commits.single()
+        val pool = mock<ReaderWebViewPool>()
+        ReflectionHelpers.setField(container, "webPool", pool)
+        container.release()
+        verify(pool).release(first.renderer)
+        container = MessageContainerView(activity, null)
+        host = LinearLayout(activity)
+        container.addView(host)
+        ReflectionHelpers.setField(container, "attachmentsContainer", host)
+        ReflectionHelpers.setField(container, "messageContentView", first.renderer)
+        activity.setContentView(container)
+        val second = FrameFixture(true)
+        assertSame(first.renderer, second.renderer)
+        second.bind("new document")
+        second.fence()
+        // The replacement parent has just been installed; lay it out before the synthetic pre-draw.
+        second.idle()
+        assertTrue(container.isLaidOut)
+        assertTrue("The replacement body must occupy the real viewport", second.hasVisibleBody())
+        second.preDraw()
+        stale.run()
+        second.idle()
+        second.assertCounts(0, 0)
+        second.commits.single().run()
+        second.idle()
+        second.assertCounts(1, 1)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun emptyMessagePresentsItsLocalizedStatusDocumentWithoutAttachments() {
+        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        try {
+            val frame = FrameFixture(true)
+            frame.bind(null, emptyList())
+            val html = argumentCaptor<String>()
+            verify(frame.renderer).displayReaderDocument(html.capture(), anyOrNull(), any())
+            assertTrue(html.firstValue.contains(activity.getString(R.string.webview_empty_message)))
+            var notifications = 0
+            container.onBodyDrawn = { notifications++ }
+            frame.fence()
+            frame.preDraw()
+            assertEquals(0, notifications)
+            frame.commits.single().run()
+            frame.idle()
+            assertEquals(1, notifications)
+            assertEquals(0, host.childCount)
+        } finally {
+            stopKoin()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun coveredTraversalRetiresPreviouslyArmedFrameTicket() {
+        val frame = FrameFixture(true)
+        var uncovered = true
+        container.exposedForPresentation = { uncovered }
+        frame.bind("body")
+        frame.fence()
+        frame.preDraw()
+        val stale = frame.commits.single()
+        uncovered = false
+        frame.preDraw()
+        uncovered = true
+        frame.preDraw()
+        val current = frame.commits.last()
+        assertNotSame(stale, current)
+        stale.run()
+        frame.idle()
+        frame.assertCounts(0, 0)
+        current.run()
+        frame.idle()
+        frame.assertCounts(1, 1)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun zeroHeightProseCannotUseItsAttachmentFrameAsTheBodyFrame() {
+        val frame = FrameFixture(true)
+        container.selectedWindowVisible = { true }
+        var emptyWindows = 0
+        container.onEmptyWindowFrame = { emptyWindows++ }
+        frame.bind("<p>Readable prose</p>")
+        frame.placeBody(0, 0)
+        whenever(frame.renderer.isLaidOut).thenReturn(true)
+        whenever(frame.renderer.width).thenReturn(200)
+        whenever(frame.renderer.height).thenReturn(0)
+        frame.fence()
+        frame.preDraw()
+        frame.idle()
+        frame.assertCounts(1, 0)
+        assertEquals(1, cards().childCount)
+        repeat(2) { frame.preDraw(); frame.idle() }
+        assertTrue("A visible card cannot arm a body ticket", frame.commits.isEmpty())
+        assertEquals(0, emptyWindows)
+        // Force an unrelated window commit while only the native card occupies the screen.
+        var submitted = false
+        frame.renderer.viewTreeObserver.registerFrameCommitCallback { submitted = true }
+        frame.commits.single().run()
+        assertTrue(submitted)
+        frame.assertCounts(1, 0)
+        frame.placeBody(0, 80)
+        whenever(frame.renderer.height).thenReturn(80)
+        frame.preDraw()
+        assertEquals(2, frame.commits.size)
+        frame.commits.last().run()
+        frame.idle()
+        frame.assertCounts(1, 1)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun blankPlainTextAndPdfCanPresentTheWindowWithoutClaimingBodyPixels() =
+        assertCardWindowThenBody("<pre>   </pre>", ReaderEmptyBody.classify("   ", true))
+
+    @Test
+    @Config(sdk = [29])
+    fun blockedRemoteOnlyAndPdfCanPresentTheWindowWithoutClaimingBodyPixels() {
+        val image = "<div><img src='https://fixture.invalid/picture' alt=''></div>"
+        assertCardWindowThenBody(image, ReaderEmptyBody.classify(image, false))
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun perMessagePlainPresentationAdmitsDirectBlankTextWithPdf() =
+        assertPlainCardWindow("<pre>   </pre>", ReaderEmptyBody.classify("   ", true), true)
+
+    @Test
+    @Config(sdk = [29])
+    fun perMessagePlainPresentationHoldsNonblankPlainTextWithPdf() =
+        assertPlainCardWindow("<pre>Readable prose</pre>", ReaderEmptyBody.classify("Readable prose", true), false)
+
+    @Test
+    @Config(sdk = [29])
+    fun perMessagePlainPresentationRejectsEmptyHtmlEvidenceWithPdf() =
+        assertPlainCardWindow("<pre>Converted text</pre>", ReaderEmptyBody.classify("<p></p>", false), false)
+
+    @Test
+    @Config(sdk = [29])
+    fun perMessagePlainPresentationRejectsRemoteImageEvidenceWithPdf() =
+        assertPlainCardWindow("<pre>Converted text</pre>", ReaderEmptyBody.classify("<img src='https://fixture.invalid/i'>", false), false)
+
+    private fun assertPlainCardWindow(formatted: String, evidence: ReaderEmptyBody, expected: Boolean) {
+        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        try {
+            assertCardWindowThenBody(formatted, evidence, plainPresentation = true, expectWindow = expected)
+        } finally {
+            stopKoin()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun grantingImageConsentInvalidatesAnArmedEmptyCardWindow() {
+        val image = "<img src='https://fixture.invalid/image'>"
+        assertCardWindowThenBody(image, ReaderEmptyBody.classify(image, false), grantBeforeCommit = true)
+    }
+
+    private fun assertCardWindowThenBody(html: String, evidence: ReaderEmptyBody, grantBeforeCommit: Boolean = false,
+        plainPresentation: Boolean = false, expectWindow: Boolean = true) {
+        val frame = FrameFixture(true)
+        var windows = 0
+        container.selectedWindowVisible = { true }
+        container.onEmptyWindowFrame = { windows++ }
+        frame.bind(html, evidence = evidence, plainPresentation = plainPresentation)
+        frame.placeBody(0, 0)
+        whenever(frame.renderer.isLaidOut).thenReturn(true)
+        whenever(frame.renderer.width).thenReturn(200)
+        whenever(frame.renderer.height).thenReturn(0)
+        frame.fence()
+        frame.preDraw()
+        frame.idle()
+        frame.assertCounts(1, 0)
+        host.visibility = View.INVISIBLE
+        frame.preDraw()
+        assertTrue(frame.commits.isEmpty())
+        host.visibility = View.VISIBLE
+        frame.preDraw()
+        if (expectWindow) {
+            val ticket = frame.commits.single()
+            if (grantBeforeCommit) {
+                container.showPictures()
+                frame.fence()
+                frame.preDraw()
+                assertEquals("An allowed remote image can still acquire body geometry", 1, frame.commits.size)
+            }
+            ticket.run()
+        } else {
+            frame.preDraw()
+            assertTrue("The card cannot release this plain-text presentation", frame.commits.isEmpty())
+        }
+        frame.idle()
+        frame.assertCounts(1, 0)
+        assertEquals(if (expectWindow && !grantBeforeCommit) 1 else 0, windows)
+        frame.placeBody(0, 80)
+        whenever(frame.renderer.height).thenReturn(80)
+        frame.preDraw()
+        frame.commits.last().run()
+        frame.idle()
+        frame.assertCounts(1, 1)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun wrappedEmptyDocumentReportsOnlyAWindowFrame() =
+        assertEmptyWindowThenBody("<html><body></body></html>")
+
+    @Test
+    @Config(sdk = [29])
+    fun blockedRemoteOnlyDocumentReportsOnlyAWindowFrame() =
+        assertEmptyWindowThenBody("<img src='https://fixture.invalid/blocked'>")
+
+    private fun assertEmptyWindowThenBody(html: String) {
+        val frame = FrameFixture(true)
+        var windowVisible = false
+        var windowFrames = 0
+        var bodyFrames = 0
+        container.selectedWindowVisible = { windowVisible }
+        container.onEmptyWindowFrame = { windowFrames++ }
+        container.onBodyDrawn = { bodyFrames++ }
+        frame.bind(html, emptyList())
+        frame.placeBody(0, 0)
+        whenever(frame.renderer.isLaidOut).thenReturn(true)
+        whenever(frame.renderer.width).thenReturn(200)
+        whenever(frame.renderer.height).thenReturn(0)
+        frame.fence()
+        frame.preDraw()
+        assertTrue(frame.commits.isEmpty())
+        windowVisible = true
+        frame.preDraw()
+        frame.commits.single().run()
+        frame.idle()
+        frame.preDraw()
+        assertEquals(1, frame.commits.size)
+        assertEquals(1, windowFrames)
+        assertEquals(0, bodyFrames)
+        val update = model.events.single() as MessageReaderViewContract.Event.UpdateAttachments<Part>
+        assertTrue(update.nonInlineAttachments.isEmpty() && update.extraNonInlineAttachments.isEmpty())
+        assertEquals(0, host.childCount)
+        verify(frame.renderer, never()).setReaderNetworkAllowed(true)
+        frame.placeBody(0, 80)
+        whenever(frame.renderer.height).thenReturn(80)
+        frame.preDraw()
+        frame.commits.last().run()
+        frame.idle()
+        assertEquals(1, windowFrames)
+        assertEquals(1, bodyFrames)
+        assertEquals(1, model.events.size)
+        assertEquals(0, host.childCount)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun emptyWindowClearsPreviouslyPublishedAttachmentsBeforeNavigationExactlyOnce() =
+        assertEmptyReplacementClearsModel(nullableMetadata = false)
+
+    @Test
+    @Config(sdk = [29])
+    fun emptyWindowWithNullJavaAttachmentListsClearsPreviouslyPublishedAttachments() =
+        assertEmptyReplacementClearsModel(nullableMetadata = true)
+
+    private fun assertEmptyReplacementClearsModel(nullableMetadata: Boolean) {
+        val frame = FrameFixture(true)
+        val retained = app.smallthings.email.feature.mail.message.reader.impl.ui.MessageReaderViewModel(mapper)
+        retained.event(MessageReaderViewContract.Event.UpdateAttachments(listOf(attachment()), emptyList()))
+        val oldItem = retained.state.value.attachments.single()
+        var replacements = 0
+        val observed = object : MessageReaderViewContract.ViewModel<Part>(MessageReaderViewContract.State()) {
+            override fun event(event: MessageReaderViewContract.Event<Part>) {
+                if (event is MessageReaderViewContract.Event.UpdateAttachments<*>) replacements++
+                retained.event(event)
+            }
+        }
+        // FrameFixture.bind() seeds a recording model; here the existing state must survive until the fence.
+        val html = "<img src='https://fixture.invalid/blocked'>"
+        val files: List<AttachmentViewInfo>? = if (nullableMetadata) null else emptyList()
+        val info = MessageViewInfo(mock(), false, null, null, false, html, null, files, null, null, null, files, null)
+        var windows = 0
+        var bodyFrames = 0
+        container.selectedWindowVisible = { true }
+        container.onEmptyWindowFrame = {
+            windows++
+            assertTrue("Clear the previous attachment state before allowing neighbor preparation",
+                retained.state.value.attachments.isEmpty())
+        }
+        container.onBodyDrawn = { bodyFrames++ }
+        container.displayMessageViewContainer(info, false, { false }, false, callback, observed)
+        frame.placeBody(0, 0)
+        whenever(frame.renderer.isLaidOut).thenReturn(true)
+        whenever(frame.renderer.width).thenReturn(200)
+        whenever(frame.renderer.height).thenReturn(0)
+        frame.fence()
+        frame.preDraw()
+        assertSame(oldItem, retained.state.value.attachments.single())
+        assertEquals(0, replacements)
+        val ticket = frame.commits.single()
+        ticket.run()
+        frame.idle()
+        assertEquals(1, windows)
+        assertEquals(0, bodyFrames)
+        assertEquals(1, replacements)
+        assertEquals(0, host.childCount)
+        ticket.run()
+        frame.idle()
+        frame.placeBody(0, 80)
+        whenever(frame.renderer.height).thenReturn(80)
+        frame.preDraw()
+        frame.commits.last().run()
+        frame.idle()
+        assertEquals(1, bodyFrames)
+        assertEquals(1, windows)
+        assertEquals(1, replacements)
+        assertTrue(retained.state.value.attachments.isEmpty())
+        assertEquals(0, host.childCount)
     }
 
     @Test

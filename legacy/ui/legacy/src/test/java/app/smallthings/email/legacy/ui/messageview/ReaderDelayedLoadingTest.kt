@@ -43,12 +43,14 @@ import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.core.ui.theme.api.ThemeProvider
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
+import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.activity.MessageLoaderHelper
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
@@ -68,6 +70,7 @@ import app.smallthings.email.legacy.view.ReaderSenderHeading
 import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.NonLockingScrollView
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import java.nio.file.Files
@@ -78,6 +81,8 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -92,8 +97,10 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.argThat
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.eq
@@ -114,7 +121,11 @@ import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h480dp-notnight-mdpi")
+@Config(
+    application = ReaderTestApp::class,
+    sdk = [35],
+    qualifiers = "en-rUS-w320dp-h480dp-notnight-mdpi",
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
@@ -181,6 +192,221 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         } finally {
             page.retireSwipeDocument()
             owner.registry.currentState = Lifecycle.State.DESTROYED
+        }
+    }
+
+    private enum class HeldRowCase {
+        READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
+        DIRECT_BIND,
+    }
+
+    @Test
+    fun heldRowReplacementReissuesTheCanceledBoundedRead() = exercise { checkHeldRow(HeldRowCase.READING) }
+
+    @Test
+    fun heldRowReplacementRetriesOnceOnlyAfterItsRendererScrubs() = exercise { checkHeldRow(HeldRowCase.DISPLAYED) }
+
+    @Test
+    fun secondRowReplacementDuringScrubRetriesOnlyTheLatestRow() = exercise { checkHeldRow(HeldRowCase.REPEATED) }
+
+    @Test
+    fun canceledHeldRowCannotRestartFromItsNeutralCommit() = exercise { checkHeldRow(HeldRowCase.CANCEL) }
+
+    @Test
+    fun differentDatabaseRowCannotInheritTheHeldSource() = exercise { checkHeldRow(HeldRowCase.REPLACED) }
+
+    @Test
+    fun changedGenerationCannotInheritTheHeldSource() = exercise { checkHeldRow(HeldRowCase.OLD_GENERATION) }
+
+    @Test
+    fun newlyEncryptedRowCannotInheritTheHeldSource() = exercise { checkHeldRow(HeldRowCase.ENCRYPTED) }
+
+    @Test
+    fun heldRowChecksTheReplacementReadPolicyBeforeCheckout() = exercise { checkHeldRow(HeldRowCase.STALE_POLICY) }
+
+    @Test
+    fun cancelDuringTheReplacementReadDiscardsTheResult() = exercise { checkHeldRow(HeldRowCase.LATE_CANCEL) }
+
+    @Test
+    fun heldReaderFixtureCanBindDirectly() = exercise { checkHeldRow(HeldRowCase.DIRECT_BIND) }
+
+    private fun Session.checkHeldRow(mode: HeldRowCase) {
+        // Robolectric has no AndroidX provider for the optional darkening API. Keep the real renderer,
+        // source read, navigation and image policy; physical QA owns provider darkening qualification.
+        org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
+            checkHeldRowWithHostProvider(mode)
+        }
+    }
+
+    private fun Session.checkHeldRowWithHostProvider(mode: HeldRowCase) {
+        // TestApp does not include the app's theme resource provider.
+        loadKoinModules(module {
+            single<ThemeProvider> {
+                object : ThemeProvider {
+                    override val appThemeResourceId = ThemeR.style.Theme2_Main_DayNight
+                    override val appLightThemeResourceId = ThemeR.style.Theme2_Main_Light
+                    override val appDarkThemeResourceId = ThemeR.style.Theme2_Main_Dark
+                    override val dialogThemeResourceId = android.R.style.Theme_Material_Light_Dialog
+                    override val translucentDialogThemeResourceId = dialogThemeResourceId
+                }
+            }
+        })
+        // Resolve the real configuration before launching a coroutine so fixture DI failures are direct.
+        val readerConfig = org.koin.core.context.GlobalContext.get().get<WebViewConfigProvider>()
+        readerConfig.createForMessageView()
+        val pool = ReaderWebViewPool(host)
+        val context = object : android.content.ContextWrapper(host), ReaderWebViewPool.Owner {
+            override val readerWebViewPool = pool
+        }
+        val root = FrameLayout(context)
+        (top.parent as android.view.ViewGroup).removeView(top)
+        root.addView(top)
+        host.setContentView(root)
+        root.layout(0, 0, 320, 480)
+        top.renderPlainFormat = false
+        top.isSelectedReader = { false }
+        val parent = mock<MessageViewContainerFragment>()
+        whenever(parent.isActive).thenReturn(true)
+        whenever(parent.isSwipeTarget(reference)).thenReturn(true)
+        whenever(parent.messageReference).thenReturn(MessageReference(reference.accountId, reference.folderId, "origin"))
+        val page = spy(reader)
+        doReturn(root).whenever(page).view
+        doReturn(parent).whenever(page).parentFragment
+        doReturn(host).whenever(page).viewLifecycleOwner
+        fun row(id: Long, title: String, encrypted: Boolean = false): MessageListItem {
+            val item = mock<MessageListItem>()
+            whenever(item.messageReference).thenReturn(reference)
+            whenever(item.account).thenReturn(account)
+            whenever(item.uniqueId).thenReturn(17L)
+            whenever(item.databaseId).thenReturn(id)
+            whenever(item.folderId).thenReturn(reference.folderId)
+            whenever(item.threadCount).thenReturn(1)
+            whenever(item.displayName).thenReturn("Stored correspondent")
+            whenever(item.subject).thenReturn(title)
+            whenever(item.previewText).thenReturn(title)
+            whenever(item.isMessageEncrypted).thenReturn(encrypted)
+            return item
+        }
+        fun info(item: MessageListItem) = MessageListInfo(listOf(item), false, false, false, false)
+        val generation = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration()
+        val policy = PreparedReaderImagePolicy(
+            reference, 317L, 71L, generation, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            ShowPictures.NEVER, true,
+        )
+        val contentMarker = "held-replacement-body"
+        val reply = MessageLoaderHelperFactory.NeighborDocument("<p>$contentMarker</p>", 71L, policy)
+        val finishRead = CompletableDeferred<Unit>()
+        runBlocking {
+            whenever(loaderFactory.neighborDocument(reference, 317L, generation)) doSuspendableAnswer {
+                finishRead.await()
+                reply
+            }
+        }
+        whenever(loaderFactory.isCurrentReaderImagePolicy(policy)).thenReturn(mode != HeldRowCase.STALE_POLICY)
+        val oldRow = row(317L, "Old")
+        val newRow = row(if (mode == HeldRowCase.REPLACED) 319L else 317L, "New", mode == HeldRowCase.ENCRYPTED)
+        val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
+        var finalRow = newRow
+        try {
+            if (mode == HeldRowCase.DIRECT_BIND) {
+                pool.warm()
+                val renderer = checkNotNull(pool.acquireReady(slot.context))
+                val body = SwipeDocumentPresentation(pool, renderer, slot)
+                try {
+                    body.bind(reply.html, readerConfig, (root.height - slot.top).coerceAtLeast(1)) { true }
+                    assertSame(slot, renderer.parent)
+                    assertTrue(renderer.isAttachedToWindow)
+                    assertTrue(renderer.settings.blockNetworkLoads)
+                    assertTrue(checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL).data.contains(contentMarker))
+                } finally {
+                    body.release()
+                }
+                return
+            }
+            page.refreshLoadingHeader(info(oldRow))
+            assertSame(oldRow, ReflectionHelpers.getField<MessageListItem>(page, "pendingRow"))
+            val oldWork = kotlinx.coroutines.Job()
+            ReflectionHelpers.setField(page, "swipeJob", oldWork)
+            val issued = if (mode == HeldRowCase.OLD_GENERATION) generation - 1 else generation
+            ReflectionHelpers.setField(page, "swipeRequest", SwipeDocumentRequest(oldRow, issued))
+            pool.warm()
+            val oldLease = if (mode == HeldRowCase.READING) null else checkNotNull(pool.acquireReady(context))
+            if (oldLease != null) {
+                slot.addView(oldLease)
+                ReflectionHelpers.setField(page, "passiveBody", SwipeDocumentPresentation(pool, oldLease, slot))
+            }
+            page.refreshLoadingHeader(info(newRow))
+            assertTrue("The old source loses authority immediately", oldWork.isCancelled)
+            if (oldLease != null) {
+                assertFalse(slot === oldLease.parent)
+                assertFalse(pool.hasReady)
+                verify(parent, never()).prioritizeSwipeRenderer(any())
+                val scrub = oldLease.webViewClient
+                val neutral = checkNotNull(shadowOf(oldLease).lastLoadedUrl)
+                scrub.onPageCommitVisible(oldLease, "about:blank")
+                verify(parent, never()).prioritizeSwipeRenderer(any())
+                if (mode == HeldRowCase.REPEATED) {
+                    finalRow = row(317L, "Latest")
+                    page.refreshLoadingHeader(info(finalRow))
+                } else if (mode == HeldRowCase.CANCEL) {
+                    whenever(parent.isSwipeTarget(reference)).thenReturn(false)
+                    page.retireSwipeDocument()
+                }
+                scrub.onPageCommitVisible(oldLease, neutral)
+                scrub.onPageCommitVisible(oldLease, neutral)
+            }
+            page.refreshLoadingHeader(info(finalRow))
+            assertSame(finalRow, ReflectionHelpers.getField<MessageListItem>(page, "pendingRow"))
+            val expected = when (mode) {
+                HeldRowCase.READING, HeldRowCase.DISPLAYED, HeldRowCase.REPEATED,
+                HeldRowCase.STALE_POLICY, HeldRowCase.LATE_CANCEL -> 1
+                else -> 0
+            }
+            val target = reference
+            verify(parent, times(expected)).prioritizeSwipeRenderer(argThat {
+                this.reference == target && databaseId == 317L && this.generation == generation
+            })
+            verify(parent, times(expected)).prioritizeSwipeRenderer(any())
+            advance(16)
+            runBlocking {
+                verify(loaderFactory, times(expected)).neighborDocument(reference, 317L, generation)
+                verify(loaderFactory, times(expected)).neighborDocument(any(), any(), any())
+            }
+            // The suspended read cannot reserve a view or publish policy.
+            assertTrue(pool.hasReady)
+            verify(parent, never()).publishPreparedImagePolicy(any())
+            if (mode == HeldRowCase.LATE_CANCEL) {
+                whenever(parent.isSwipeTarget(reference)).thenReturn(false)
+                page.retireSwipeDocument()
+            }
+            finishRead.complete(Unit)
+            advance(16)
+            val checked = expected == 1 && mode != HeldRowCase.LATE_CANCEL
+            verify(loaderFactory, if (checked) atLeastOnce() else never()).isCurrentReaderImagePolicy(same(policy))
+            val accepted = checked && mode != HeldRowCase.STALE_POLICY
+            verify(parent, times(if (accepted) 1 else 0)).publishPreparedImagePolicy(policy)
+            val renderers = (0 until slot.childCount).map(slot::getChildAt).filterIsInstance<MessageWebView>()
+            if (accepted) {
+                verify(parent, never()).prepareSwipeDocumentFallback(any(), any())
+                assertEquals("The accepted source mounts one renderer in the body slot", 1, renderers.size)
+                val active = renderers.single()
+                assertTrue(active.isAttachedToWindow)
+                assertSame(slot, active.parent)
+                if (oldLease != null) assertSame(oldLease, active)
+                val navigation = checkNotNull(shadowOf(active).lastLoadDataWithBaseURL)
+                assertTrue(navigation.data.contains(contentMarker))
+                assertTrue(active.settings.blockNetworkLoads)
+                assertEquals(View.INVISIBLE, active.visibility)
+            } else {
+                assertTrue(renderers.isEmpty())
+                assertTrue(pool.hasReady)
+            }
+            assertFalse(page.readerLoadStarted)
+        } finally {
+            page.retireSwipeDocument()
+            finishRead.cancel()
+            ReflectionHelpers.callInstanceMethod<Unit>(page, "retirePendingEnvelope")
+            pool.close()
         }
     }
 
@@ -390,6 +616,101 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals(blocked, bodyTop())
         assertNull(top.imageConsentMenuOwner())
         assertFalse(top.consentToImagesFromMenu(owner))
+        verify(currentBodyRenderer()).setReaderNetworkAllowed(true)
+    }
+
+    @Test
+    fun pendingNeighborDoesNotInvalidateSelectedOverflowConsent() = exercise {
+        val neighbor = LayoutInflater.from(host).inflate(R.layout.message, null) as MessageTopView
+        neighbor.messageHeaderView.visibility = View.VISIBLE
+        val pages = FrameLayout(host)
+        (top.parent as ViewGroup).removeView(top)
+        pages.addView(top)
+        pages.addView(neighbor)
+        host.setContentView(pages)
+        top.isSelectedReader = { true }
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        // The session uses a mock header for data callbacks. Measure the actual selected footer.
+        header.visibility = View.VISIBLE
+
+        val actionId = R.id.show_remote_images_from_menu
+        lateinit var selectedMenu: Menu
+        var invalidations = 0
+        fun invalidateSharedMenu() {
+            invalidations++
+            selectedMenu = PopupMenu(host, top).apply { inflate(R.menu.message_view_option_menu) }.menu
+            val item = checkNotNull(selectedMenu.findItem(actionId))
+            ReflectionHelpers.callInstanceMethod<Unit>(reader, "prepareImageConsentMenu",
+                ReflectionHelpers.ClassParameter.from(MenuItem::class.java, item))
+        }
+        top.onImageConsentMenuChanged = ::invalidateSharedMenu
+        neighbor.onImageConsentMenuChanged = ::invalidateSharedMenu
+        fun measure(page: MessageTopView) {
+            page.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY))
+            page.layout(0, 0, 320, 480)
+        }
+
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        top.presentPendingBody("Matching selected excerpt")
+        val html = "<img src='https://fixture.invalid/selected.png'>"
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = html))
+        measure(top)
+        val cover = top.findViewById<View>(R.id.reader_pending_excerpt)
+        val (generation, fence) = captureVisualFence(currentBodyRenderer(), html, "about:blank?email-reader=1")
+        assertTrue(cover.isShown)
+        fence.onComplete(generation)
+        assertEquals(View.GONE, cover.visibility)
+        advance(16)
+        assertTrue("The visible selected footer must route consent to overflow",
+            top.findViewById<ReaderHeaderFooter>(R.id.reader_header_footer).isConsentInOverflow)
+        val owner = checkNotNull(top.imageConsentMenuOwner())
+        val selectedAction = checkNotNull(selectedMenu.findItem(actionId))
+        assertTrue(selectedAction.isVisible && selectedAction.isEnabled)
+        assertEquals(host.getString(R.string.message_view_show_remote_images_action), selectedAction.title.toString())
+        val initialInvalidations = invalidations
+
+        neighbor.presentPendingImageConsent(true, ShowPictures.NEVER)
+        measure(neighbor)
+        val pendingFooter = neighbor.findViewById<ReaderHeaderFooter>(R.id.reader_header_footer)
+        val pendingAction = neighbor.findViewById<NativeXmlButton>(R.id.show_pictures)
+        assertTrue(pendingFooter.isConsentInOverflow)
+        assertFalse(pendingAction.isShown || pendingAction.isEnabled || pendingAction.isClickable)
+        assertFalse(pendingAction.mergedRowAccessibility.isNodePresent())
+        assertNull(neighbor.imageConsentMenuOwner())
+        assertFalse(neighbor.consentToImagesFromMenu(owner))
+        advance(16)
+        assertEquals("Pending overflow placement invalidated the selected menu", initialInvalidations, invalidations)
+        assertSame(selectedAction, selectedMenu.findItem(actionId))
+        assertSame(owner, top.imageConsentMenuOwner())
+        verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
+
+        neighbor.retirePendingImageConsent()
+        measure(neighbor)
+        assertFalse(pendingFooter.isConsentInOverflow)
+        advance(16)
+        assertEquals("Pending overflow retirement invalidated the selected menu", initialInvalidations, invalidations)
+
+        header.bindAccountIndicator(account, true)
+        measure(top)
+        advance(16)
+        assertTrue(top.findViewById<ReaderHeaderFooter>(R.id.reader_header_footer).isConsentInline)
+        assertTrue(invalidations > initialInvalidations)
+        assertFalse(selectedMenu.findItem(actionId).isVisible)
+        assertNull(top.imageConsentMenuOwner())
+
+        val inlineInvalidations = invalidations
+        header.bindAccountIndicator(account, false)
+        measure(top)
+        advance(16)
+        assertTrue(invalidations > inlineInvalidations)
+        assertTrue(selectedMenu.findItem(actionId).isVisible)
+        assertSame(owner, top.imageConsentMenuOwner())
+        assertTrue(selectedMenu.performIdentifierAction(actionId, 0))
+        advance(16)
+        assertFalse(selectedMenu.findItem(actionId).isVisible)
+        assertNull(top.imageConsentMenuOwner())
         verify(currentBodyRenderer()).setReaderNetworkAllowed(true)
     }
 
@@ -658,26 +979,30 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertTrue(cover.isShown)
         fence.onComplete(generation + 1)
         assertTrue(cover.isShown)
+        val observer = mock<android.view.ViewTreeObserver>()
+        val before = argumentCaptor<android.view.ViewTreeObserver.OnPreDrawListener>()
+        whenever(observer.isAlive).thenReturn(true)
+        whenever(webView.viewTreeObserver).thenReturn(observer)
+        whenever(webView.windowToken).thenReturn(android.os.Binder())
+        whenever(webView.isAttachedToWindow).thenReturn(true)
+        whenever(webView.isHardwareAccelerated).thenReturn(true)
+        whenever(webView.isShown).thenReturn(true)
+        whenever(webView.hasWindowFocus()).thenReturn(true)
+        whenever(webView.getGlobalVisibleRect(any())).thenReturn(true)
         fence.onComplete(generation)
         assertEquals("The next draw already owns the authoritative body", View.GONE, cover.visibility)
         assertFalse("Neighbor preparation is still deferred", reader.bodyPresented)
         assertNotNull(ReflectionHelpers.getField<Any?>(content, "pendingAttachmentRender"))
-        fun nextFrame(after: Long): Long {
-            var witnessed = 0L
-            Choreographer.getInstance().postFrameCallback { witnessed = it }
-            advance(ShadowChoreographer.getFrameDelay().toMillis())
-            assertTrue("Expected a distinct animation frame after $after, observed $witnessed", witnessed > after)
-            assertTrue("The original body must remain attached", content.isAttachedToWindow)
-            assertSame(content.parent, animator.currentView)
-            assertEquals(generation, ReflectionHelpers.getField<Long>(content, "documentGeneration"))
-            assertEquals("about:blank?email-reader=1", webView.committedReaderDocumentUrl)
-            return witnessed
-        }
-        val first = nextFrame(0L)
-        assertFalse("The first animation callback only schedules the second", reader.bodyPresented)
+        val commit = argumentCaptor<Runnable>()
+        verify(observer).addOnPreDrawListener(before.capture())
+        before.firstValue.onPreDraw()
+        verify(observer).registerFrameCommitCallback(commit.capture())
+        advance(32)
+        assertFalse("Animation callbacks do not submit a window frame", reader.bodyPresented)
         assertNotNull(ReflectionHelpers.getField<Any?>(content, "pendingAttachmentRender"))
-        nextFrame(first)
-        assertNull("The second frame consumes pending attachments",
+        commit.firstValue.run()
+        advance(1)
+        assertNull("A submitted frame consumes pending attachments",
             ReflectionHelpers.getField<Any?>(content, "pendingAttachmentRender"))
         assertTrue("The mounted reader received the deferred body callback", reader.bodyPresented)
     }

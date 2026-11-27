@@ -130,9 +130,11 @@ class CompactReaderBehaviorTest {
                 check(IsolatedVisualDisplay.isActive())
                 var swipeSparesDispatched = 0
                 var spareResetsCommitted = 0
+                var spareCheckouts = 0
                 val poolPhases = linkedSetOf<String>()
                 if (multipartMode != null) ins.runOnMainSync {
                     ReaderOpenQaTrace.observeForQa { _, phase, _, _, _ ->
+                        if (phase == "renderer-acquired-spare") spareCheckouts++
                         when (phase) {
                             "reader-idle-spare-dispatched" -> swipeSparesDispatched++
                             "spare-reset-committed" -> spareResetsCommitted++
@@ -313,9 +315,50 @@ class CompactReaderBehaviorTest {
                         return ConsentWitness(button, row.height, button.isEnabled, button.isClickable)
                     }
                     var retainedConsentMenu: MenuItem? = null
+                    var beforeCheckouts = 0
+                    var beforeResets = 0
                     fun beginDrag() {
-                        if (overflowConsent) retainedConsentMenu = c.onMain { checkNotNull(menuConsent()) }
+                        c.onMain {
+                            beforeCheckouts = spareCheckouts
+                            beforeResets = spareResetsCommitted
+                            if (overflowConsent) retainedConsentMenu = checkNotNull(menuConsent())
+                        }
                         touch(MotionEvent.ACTION_DOWN, .9f)
+                    }
+                    fun heldDiagnostic(): String = c.onMain {
+                        val destination = if (destinationIsNext) 1 else 0
+                        val holder = pages.findViewHolderForAdapterPosition(destination)
+                        val page = holder?.itemView?.findViewById<ViewGroup>(R.id.message_view)
+                        val subject = page?.findViewById<TextView>(R.id.subject)
+                        val sender = page?.findViewById<TextView>(R.id.from)
+                        val slot = page?.findViewById<View>(R.id.reader_body_slot)
+                        val cover = page?.findViewById<TextView>(R.id.reader_pending_excerpt)
+                        val clipped = Rect()
+                        val exposedWidth = if (page?.getGlobalVisibleRect(clipped) == true) clipped.width() else 0
+                        val renderers = page?.descendants?.filterIsInstance<MessageWebView>()?.toList().orEmpty()
+                        val currentMenu = if (overflowConsent) menuConsent() else null
+                        buildString {
+                            append(" dest=$destination center=${centerPosition()} scroll=${pages.scrollState}")
+                            append(" holders=${pages.childCount} targetHolder=${holder != null} targetPage=${page != null}")
+                            append(" exposedWidth=$exposedWidth pagerWidth=${pager.width}")
+                            append(" targetSubject=${subject?.text?.toString() == nextSubject}/${visible(subject)}")
+                            append(" header=${visible(page?.findViewById(R.id.header_container))}")
+                            append(" targetSender=${sender?.text?.toString() == nextSender}/${visible(sender)}")
+                            append(" originHeading=${heading("fixture@example.invalid") != null} targetHeading=${heading(nextSender) != null}")
+                            append(" menuPresent=${currentMenu != null} menuSame=${currentMenu != null && currentMenu === retainedConsentMenu}")
+                            append(" popup=${toolbar.isOverflowMenuShowing} badge=${hasAccountBadge(page)} inline=${hasInlineConsent(page)}")
+                            append(" cover=${visible(cover)} plainExcerpt=${cover?.text?.toString() == plainBranch}")
+                            append(" htmlExcerpt=${cover?.text?.toString() == nextBody}")
+                            append(" acquired=${spareCheckouts - beforeCheckouts} resets=${spareResetsCommitted - beforeResets}")
+                            append(" webCount=${renderers.size}")
+                            for (web in renderers.take(2)) {
+                                val committed = web.committedReaderDocumentUrl
+                                append(" [slot=${web.parent === slot} visible=${visible(web)} progress=${web.progress}")
+                                append(" committed=${committed != null} matchingUrl=${committed != null && web.url == committed}")
+                                append(" blocked=${web.settings.blockNetworkLoads} focusable=${web.isFocusable}")
+                                append(" longClick=${web.isLongClickable} inertA11y=${web.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS}]")
+                            }
+                        }
                     }
                     fun readPending(): PendingReader? {
                         val page = pageWith(R.id.subject, nextSubject) ?: return null
@@ -394,7 +437,7 @@ class CompactReaderBehaviorTest {
                         beginDrag()
                         val witness = try {
                             moveBetween(.9f, heldAt)
-                            val held = await(c, onTimeout = { "Multipart target did not expose the expected cancelled-drag body" },
+                            val held = await(c, onTimeout = { "Multipart target did not expose the expected cancelled-drag body" + heldDiagnostic() },
                                 read = ::readRequiredPending)
                             check(!seen(nextUid))
                             val document = held.web?.let { verifyBody(c, home, held.page, nextBody, it, plainBranch) }
@@ -426,7 +469,8 @@ class CompactReaderBehaviorTest {
                         moveBetween(.9f, heldAt)
                         val exposed = await(
                             c,
-                            onTimeout = { "Neighbor did not expose its pending header, body and image-policy geometry" },
+                            onTimeout = { "Neighbor did not expose its pending header, body and image-policy geometry" +
+                                if (multipartMode != null) heldDiagnostic() else "" },
                             read = ::readRequiredPending,
                         )
                         if (multipartMode == "baseline-native") {
