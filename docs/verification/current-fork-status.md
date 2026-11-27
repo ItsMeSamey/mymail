@@ -1,16 +1,22 @@
 # Current fork status
 
+## C171 stable pending image-consent row
+
+The baseline reproduced a 52-pixel reader-body jump when the remote-image action appeared. Eligible pending messages now reserve an inert row and retain it through selected-header loading. Source review caught and corrected an intermediate collapse; stale message parts and policies retire the row. The candidate passed 149 host tests and Android fixture compilation. Ten retained header frames match C170. Physical geometry and latency remain unverified, and sealed APKs remain C170. [Evidence and limitations](c171-reader/README.md)
+
 ## C170 reader preparation and shared chrome
 
 The candidate pins Native UI `dafb466e` with 1,265 verified inputs. It removes the reader subject card, adapts attachment and recipient layout, applies shared grain and bounded neutral HTML theming, and starts local preparation on row touch and swipe intent. A ready renderer can be adopted by the selected message, with its authoritative document kept behind a matching visual fence.
 
-The integrated reader checks, final eight focused checks and Android fixture compilation passed with the original failures retained. Actual light/dark and large-text frames exposed and corrected attachment icon and composed focus-ring defects. No C170 physical speed, universal swipe-layout parity, APK delivery or installation is claimed. Remote-image consent and attachment metadata can still add rows after selection. Personal CM remains C166. [Evidence and open work](c170-reader/README.md)
+The final eight focused host tests and Android fixture compilation passed. The reviewed light, dark and large-text frames include the corrected attachment icon and keyboard focus outline. Earlier failures remain recorded. Remote-image consent and attachment metadata can still add rows after selection.
+
+Published producer `39c7a9e` built an 8,048,882-byte optimized unsigned APK and a matching isolated QA pair. All three passed cloud static checks and reached the RD exchange host with matching SHA-256 hashes. CM upload returned `permission_denied`, and CM process capacity blocked a new preflight before it started. C166 remains the last verified CM installation. The earlier C168 submission is unresolved. C170 physical rendering, latency, signing and installation remain unverified. [Evidence and open work](c170-reader/README.md)
 
 ## C168 reader gutters, current UI and recovered transport
 
 Published producer `254b083` pins Native UI `bd8190af` with 1,262 verified inputs and fixes missing gutters in simple authored-color newsletters. The original failing regression, compile failure, and corrected 63-test pass remain recorded. The latest-pin optimized APK and matching QA pair compiled and passed static checks; a QA staging disk failure recovered without rebuilding or changing APK bytes.
 
-The exact 8,032,414-byte production APK transferred through the user-authorized DC cross-transfer route and was signed and independently verified on CM. C166 remains installed; C168 has not been installed or physically qualified. Earlier C166 first-open, ready-idle, and ART evidence establishes remaining latency and specific constructor work, with failed and unknown caller checks retained. [Exact evidence and limits](c168-reader/README.md)
+The exact 8,032,414-byte production APK transferred through the user-authorized DC cross-transfer route and was signed and independently verified on CM. C166 remains the last verified personal installation. The isolated QA pair was updated to C168, but personal C168 installation and physical qualification remain unverified. Earlier C166 first-open, ready-idle, and ART evidence establishes remaining latency and specific constructor work, with failed and unknown caller checks retained. [Exact evidence and limits](c168-reader/README.md)
 
 ## C167 reader fixes and recovered CM delivery
 

@@ -103,7 +103,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
 
     @Test
     public void eligibleReaderLookaheadMatchesNormalMimeDecodeAndSanitizedDisplay() throws Exception {
-        String source = "<p>R\u00e9sum\u00e9</p><script>alert(1)</script>";
+        String source = "<p>R\u00e9sum\u00e9</p><script>alert(1)</script><img src='https://fixture.invalid/image.png'>";
         LocalMessage message = readerHtmlMessage(new BinaryMemoryBody(source.getBytes(StandardCharsets.UTF_8), ENC_8BIT));
         HtmlProcessor processor = new HtmlProcessor(Set.of("reader"), () -> "");
         MessageViewInfoExtractor extractor = new MessageViewInfoExtractor(attachmentInfoExtractor, processor,
@@ -114,11 +114,14 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
             ReaderHtmlCache.Message owner = cache.messageAtGeneration(cache.currentGeneration(), "lookahead", 1, 2, "neighbor");
             List<String> phases = new ArrayList<>();
             String uncached = extractor.extractMessageForView(message, null, false).text;
-            assertTrue(extractor.prepareReaderDocument(message, owner, () -> true));
+            String prepared = extractor.prepareReaderDocumentHtml(message, owner, () -> true);
             String cached = extractor.extractMessageForView(message, null, false,
                     owner.withQaObserver(phase -> { phases.add(phase); return kotlin.Unit.INSTANCE; })).text;
 
             assertEquals(uncached, cached);
+            assertEquals(cached, prepared);
+            assertTrue(app.smallthings.email.legacy.helper.Utility.hasExternalImages(prepared));
+            assertNull(extractor.prepareReaderDocumentHtml(message, owner, () -> false));
             assertTrue(cached.contains("R\u00e9sum\u00e9"));
             assertFalse(cached.contains("<script"));
             assertTrue(phases.contains("cache-hit"));

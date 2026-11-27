@@ -33,8 +33,11 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeR
+import app.smallthings.email.compat.core.android.common.contact.ContactPermissionResolver
+import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -46,6 +49,7 @@ import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.activity.MessageLoaderHelper
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
+import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Part
@@ -68,6 +72,8 @@ import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import java.time.Duration
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -88,6 +94,7 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.same
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -116,6 +123,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         fun bind(subject: String?, sender: String) {
             val row = mock<MessageListItem>()
             whenever(row.messageReference).thenReturn(reference)
+            whenever(row.account).thenReturn(account)
             whenever(row.uniqueId).thenReturn(12L)
             whenever(row.threadCount).thenReturn(1)
             whenever(row.subject).thenReturn(subject)
@@ -158,6 +166,151 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals("Ben", sender.text.toString())
         assertEquals(1, subjectWrites)
         assertEquals(2, senderWrites)
+    }
+
+    @Test
+    fun pendingRowBindsKnownAccountBadgeAndCryptoWithoutALocalEnvelope() = exercise {
+        ReflectionHelpers.setField(reader, "showAccountIndicator", true)
+        val configured = account.copy(openPgpProvider = "app.fixture.crypto")
+        val row = mock<MessageListItem>()
+        whenever(row.messageReference).thenReturn(reference)
+        whenever(row.account).thenReturn(configured)
+        whenever(row.uniqueId).thenReturn(12L)
+        whenever(row.threadCount).thenReturn(1)
+        whenever(row.subject).thenReturn("Pending subject")
+        whenever(row.displayName).thenReturn("Pending sender")
+        whenever(row.previewText).thenReturn("Pending body")
+
+        reader.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
+        val badge = top.findViewById<NativeReaderAccountBadge>(R.id.account_name)
+        assertEquals(configured.profile.name, badge.text.toString())
+        assertEquals(View.VISIBLE, badge.visibility)
+        assertEquals(View.VISIBLE, top.findViewById<View>(R.id.crypto_status_icon).visibility)
+    }
+
+    @Test
+    fun preparedRemoteConsentUsesTheSameBodyOriginAndBecomesActiveOnlyOnSelection() = exercise {
+        assertPreparedRemoteConsentGeometry()
+    }
+
+    @Test
+    fun contactBasedRemoteConsentSharesTheBodyOriginWithoutAPendingContactLookup() {
+        val selectedLookup = CountDownLatch(1)
+        val contacts = mock<ContactRepository>()
+        whenever(contacts.hasContactFor(any())).thenAnswer {
+            selectedLookup.countDown()
+            false
+        }
+        exercise(contactRepository = contacts, showPictures = ShowPictures.ONLY_FROM_CONTACTS) {
+            whenever(localMessage.from).thenReturn(arrayOf(Address("sender@example.invalid", "Synthetic sender")))
+            assertPreparedRemoteConsentGeometry {
+                advance(500)
+                verifyNoInteractions(contacts)
+                verify(webView, never()).setReaderNetworkAllowed(true)
+            }
+
+            advance(16)
+            assertTrue(selectedLookup.await(5, TimeUnit.SECONDS))
+            advance(16)
+            verify(contacts).hasContactFor(any())
+            verify(webView, never()).setReaderNetworkAllowed(true)
+            assertTrue(top.findViewById<View>(R.id.show_pictures).isShown)
+        }
+    }
+
+    @Test
+    fun stagedConsentRetiresWhenItsPolicyIsInvalidBeforeAnotherSwipe() = exercise {
+        val policy = PreparedReaderImagePolicy(
+            reference, 2, 3, 1, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            ShowPictures.ONLY_FROM_CONTACTS, true,
+        )
+        val realHeader = top.findViewById<MessageHeader>(R.id.header_container)
+        realHeader.visibility = View.VISIBLE
+        top.presentPendingImageConsent(policy.hasExternalImages, policy.showPictures)
+        val pending = top.findViewById<View>(R.id.show_pictures)
+        assertTrue(pending.isShown)
+        ReflectionHelpers.setField(reader, "pendingImagePolicy", policy)
+        // The host factory rejects the stale advisory snapshot. The swipe admission path uses the same check.
+        reader.revalidatePendingImagePolicy()
+        assertFalse(pending.isShown)
+    }
+
+    @Test
+    fun selectedHeaderWithAReplacementPartDropsPendingConsent() = exercise {
+        val projection = PreparedReaderImagePolicy(
+            reference, 2, 3, 1, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            ShowPictures.NEVER, true,
+        )
+        whenever(loaderFactory.isCurrentReaderImagePolicy(projection)).thenReturn(true)
+        whenever(localMessage.databaseId).thenReturn(projection.databaseId)
+        whenever(localMessage.messagePartId).thenReturn(projection.messagePartId + 1)
+        ReflectionHelpers.setField(reader, "pendingImagePolicy", projection)
+        top.findViewById<MessageHeader>(R.id.header_container).visibility = View.VISIBLE
+        top.presentPendingImageConsent(true, ShowPictures.NEVER)
+        val pending = top.findViewById<View>(R.id.show_pictures)
+        assertTrue(pending.isShown)
+
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+
+        assertEquals(0, animator.displayedChild)
+        assertFalse(pending.isShown)
+    }
+
+    private fun Session.assertPreparedRemoteConsentGeometry(
+        verifyPending: () -> Unit = {},
+    ) {
+        val realHeader = top.findViewById<MessageHeader>(R.id.header_container)
+        val slot = top.findViewById<View>(R.id.reader_body_slot)
+        realHeader.visibility = View.VISIBLE
+        fun bodyTop(): Int {
+            top.measure(
+                View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),
+            )
+            top.layout(0, 0, 320, 480)
+            return slot.top
+        }
+
+        val unpreparedTop = bodyTop()
+        val html = "<p>Pending body</p><img src='https://fixture.invalid/image.png'>"
+        val decoded = decodedBody(html = html)
+        val projection = PreparedReaderImagePolicy(
+            reference, 2, 3, 1, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            account.showPictures, true,
+        )
+        whenever(localMessage.databaseId).thenReturn(projection.databaseId)
+        whenever(localMessage.messagePartId).thenReturn(projection.messagePartId)
+        whenever(loaderFactory.isCurrentReaderImagePolicy(projection)).thenReturn(true)
+        ReflectionHelpers.setField(reader, "pendingImagePolicy", projection)
+        assertTrue(decoded.hasExternalImages)
+        top.isSelectedReader = { false }
+        top.presentPendingImageConsent(decoded.hasExternalImages, account.showPictures)
+        val pending = top.findViewById<NativeXmlButton>(R.id.show_pictures)
+        val preparedTop = bodyTop()
+        assertTrue(preparedTop > unpreparedTop)
+        assertTrue(pending.isShown)
+        assertFalse(pending.isClickable)
+        assertFalse(pending.isEnabled)
+        pending.performClick()
+        verifyPending()
+
+        top.isSelectedReader = { true }
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        advance(16)
+        assertEquals(0, animator.displayedChild)
+        assertEquals(preparedTop, bodyTop())
+        assertTrue(pending.isShown)
+        assertFalse(pending.isEnabled || pending.isClickable)
+        pending.performClick()
+        verifyPending()
+
+        callbacks.onMessageViewInfoLoadFinished(decoded)
+        assertEquals(preparedTop, bodyTop())
+        assertSame(pending, top.findViewById(R.id.show_pictures))
+        assertTrue(pending.isShown && pending.isEnabled && pending.isClickable)
+        assertTrue(content.hasHiddenExternalImages)
     }
 
     @Test
@@ -1251,11 +1404,16 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         verifySingleReaderStart()
     }
 
-    private fun exercise(focusWindow: Boolean = false, testBody: Session.() -> Unit) {
+    private fun exercise(
+        focusWindow: Boolean = false,
+        contactRepository: ContactRepository? = null,
+        showPictures: ShowPictures = ShowPictures.NEVER,
+        testBody: Session.() -> Unit,
+    ) {
         val loader = mock<MessageLoaderHelper>()
         val factory = mock<MessageLoaderHelperFactory>()
         val accounts = mock<LegacyAccountManager>()
-        val account = FakeLegacyAccount.create()
+        val account = FakeLegacyAccount.create().copy(showPictures = showPictures)
         val readerModel = FixtureReaderViewModel()
         val reference = MessageReference(account.id, 9L, "reader-loading-fixture")
         whenever(factory.createForMessageView(any(), any(), any(), any())).thenReturn(loader)
@@ -1263,6 +1421,12 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         loadKoinModules(module {
             single<MessageLoaderHelperFactory> { factory }
             single<LegacyAccountManager> { accounts }
+            contactRepository?.let { contacts ->
+                single<ContactRepository> { contacts }
+                single<ContactPermissionResolver> {
+                    mock { on { hasContactPermission() }.thenReturn(true) }
+                }
+            }
             viewModel<MessageReaderViewContract.ViewModel<Part>> { readerModel }
             single(named("MessageView")) {
                 val cssClasses = mock<CssClassNameProvider> {
@@ -1284,7 +1448,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     .add(reader, "reader")
                     .setMaxLifecycle(reader, Lifecycle.State.CREATED)
                     .commitNow()
-                val session = Session(host, reader, loader, reference, account, readerModel)
+                val session = Session(host, reader, loader, factory, reference, account, readerModel)
                 try {
                     if (focusWindow) {
                         // Session has attached the real reader and advanced the first window traversal.
@@ -1312,8 +1476,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val host: Host,
         val reader: MessageViewFragment,
         private val loader: MessageLoaderHelper,
+        val loaderFactory: MessageLoaderHelperFactory,
         val reference: MessageReference,
-        private val account: LegacyAccount,
+        val account: LegacyAccount,
         readerModel: MessageReaderViewContract.ViewModel<Part>,
     ) {
         val top = LayoutInflater.from(host).inflate(R.layout.message, null) as MessageTopView

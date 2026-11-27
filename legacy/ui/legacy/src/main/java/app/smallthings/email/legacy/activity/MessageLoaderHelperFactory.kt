@@ -18,7 +18,10 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
 import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.legacy.helper.Utility
 import app.smallthings.email.feature.mail.message.composer.html.MessageComposerHtmlSettingsProvider
 import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
 
@@ -69,7 +72,28 @@ class MessageLoaderHelperFactory(
         return account.isFinishedSetup && !account.isOpenPgpProviderConfigured()
     }
 
-    internal data class NeighborDocument(val html: String, val messagePartId: Long)
+    internal data class PreparedReaderImagePolicy(
+        val reference: MessageReference,
+        val databaseId: Long,
+        val messagePartId: Long,
+        val generation: Long,
+        val htmlSettings: HtmlSettings,
+        val showPictures: ShowPictures,
+        val hasExternalImages: Boolean,
+    )
+
+    internal fun isCurrentReaderImagePolicy(policy: PreparedReaderImagePolicy): Boolean {
+        if (ReaderHtmlCache.shared.currentGeneration() != policy.generation) return false
+        val account = accountManager.findById(policy.reference.accountId) ?: return false
+        return account.isFinishedSetup && !account.isOpenPgpProviderConfigured() && account.showPictures == policy.showPictures &&
+            messageReaderHtmlSettingsProvider.create() == policy.htmlSettings
+    }
+
+    internal data class NeighborDocument(
+        val html: String,
+        val messagePartId: Long,
+        val imagePolicy: PreparedReaderImagePolicy? = null,
+    )
 
     /** Only a fully cached, small, single text part without attachments can enter a passive renderer. */
     internal suspend fun neighborDocument(reference: MessageReference, databaseId: Long, generation: Long): NeighborDocument? =
@@ -81,16 +105,30 @@ class MessageLoaderHelperFactory(
                 ?: folder.getSmallCachedReaderBody(reference.uid, "text/plain") ?: return@withContext null
             if (part.databaseId != databaseId) return@withContext null
             currentCoroutineContext().ensureActive()
-            val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+            val policy = messageReaderHtmlSettingsProvider.create()
+            val extractor = messageViewInfoExtractorFactory.create(policy)
             val result = extractor.forHtmlDisplayOnly().extractMessageForView(part, null, false, null)
             if (result.cryptoResultAnnotation != null || result.extraText != null ||
                 !result.attachments.isNullOrEmpty() || !result.extraAttachments.isNullOrEmpty() ||
                 !canPrepareSelectedReaderHtml(reference.accountId, generation)) return@withContext null
-            result.text?.takeIf { it.length <= 262144 }?.let { NeighborDocument(it, part.messagePartId) }
+            val showPictures = accountManager.findById(reference.accountId)?.showPictures ?: return@withContext null
+            result.text?.takeIf { it.length <= 262144 }?.let {
+                val imagePolicy = PreparedReaderImagePolicy(
+                    reference, databaseId, part.messagePartId, generation, policy, showPictures, result.hasExternalImages,
+                )
+                NeighborDocument(it, part.messagePartId, imagePolicy)
+            }
         }
 
     /** Returns the issuing generation if the bounded local source populated or matched the reader cache. */
-    suspend fun prepareLocalReaderDocument(reference: MessageReference, sourceGeneration: Long): Long? {
+    suspend fun prepareLocalReaderDocument(reference: MessageReference, sourceGeneration: Long): Long? =
+        prepareLocalReaderDocument(reference, sourceGeneration, onImagePolicy = null)
+
+    internal suspend fun prepareLocalReaderDocument(
+        reference: MessageReference,
+        sourceGeneration: Long,
+        onImagePolicy: ((PreparedReaderImagePolicy) -> Unit)?,
+    ): Long? {
         return withContext(readerPreparation) {
             val job = currentCoroutineContext().job
             try {
@@ -99,13 +137,25 @@ class MessageLoaderHelperFactory(
                 val message = store.getFolder(reference.folderId).getSmallCachedHtmlForReader(reference.uid)
                     ?: return@withContext null
                 job.ensureActive()
-                val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+                val policy = messageReaderHtmlSettingsProvider.create()
+                val extractor = messageViewInfoExtractorFactory.create(policy)
                 val owner = ReaderHtmlCache.shared.messageAtGeneration(
                     sourceGeneration, reference.accountId.toString(), reference.folderId, message.databaseId, reference.uid,
                 ) ?: return@withContext null
                 if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext null
-                val prepared = extractor.prepareReaderDocument(message, owner) { job.isActive }
-                if (prepared) sourceGeneration else null
+                val html = extractor.prepareReaderDocumentHtml(message, owner) { job.isActive } ?: return@withContext null
+                if (onImagePolicy != null) {
+                    job.ensureActive()
+                    val showPictures = accountManager.findById(reference.accountId)?.showPictures
+                    if (showPictures != null) {
+                        val imagePolicy = PreparedReaderImagePolicy(
+                            reference, message.databaseId, message.messagePartId, sourceGeneration, policy, showPictures,
+                            Utility.hasExternalImages(html),
+                        )
+                        if (isCurrentReaderImagePolicy(imagePolicy)) onImagePolicy(imagePolicy)
+                    }
+                }
+                sourceGeneration
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

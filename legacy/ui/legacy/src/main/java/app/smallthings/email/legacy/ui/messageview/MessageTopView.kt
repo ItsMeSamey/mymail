@@ -128,6 +128,7 @@ class MessageTopView(
     private lateinit var attachmentCallback: AttachmentViewCallback
     private lateinit var messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>
     private var extraHeaderContainer: View? = null
+    private var pendingPictureConsent = false
 
     private var loadFailurePane: View? = null
     private var remainderError: View? = null
@@ -222,8 +223,8 @@ class MessageTopView(
         setShowDownloadButton(messageViewInfo)
     }
 
-    private fun hideContentActions() {
-        hideShowPicturesButton()
+    private fun hideContentActions(keepPendingImageConsent: Boolean = false) {
+        if (!keepPendingImageConsent || !pendingPictureConsent) hideShowPicturesButton()
         messageHeaderView.hideAttachmentSummary()
     }
 
@@ -507,22 +508,42 @@ class MessageTopView(
         }
     }
 
-    private fun showShowPicturesButton() {
+    internal fun presentPendingImageConsent(hasExternalImages: Boolean, showPictures: ShowPictures) {
+        // Contact-based accounts start blocked. Selection alone owns the later contact lookup.
+        if (hasExternalImages && showPictures != ShowPictures.ALWAYS && !showPicturesButtonClicked && !renderPlainFormat) {
+            showShowPicturesButton(pending = true)
+        } else {
+            retirePendingImageConsent()
+        }
+    }
+
+    internal fun retirePendingImageConsent() {
+        if (pendingPictureConsent) hideShowPicturesButton()
+    }
+
+    private fun showShowPicturesButton(pending: Boolean = false) {
         val header = extraHeaderContainer ?: findViewById<ViewStub>(R.id.reader_show_pictures_stub)
             .inflate().also {
                 it.findViewById<View>(R.id.show_pictures).setOnClickListener {
-                    if (!isSelectedReader()) return@setOnClickListener
+                    if (pendingPictureConsent || !isSelectedReader()) return@setOnClickListener
                     showPicturesButtonClicked = true
                     contactImageGate.clear()
                     showPicturesInAllContainerViews()
                 }
                 extraHeaderContainer = it
             }
+        pendingPictureConsent = pending
+        header.findViewById<View>(R.id.show_pictures).apply {
+            isEnabled = !pending
+            isClickable = !pending
+            importantForAccessibility = if (pending) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
         header.visibility = VISIBLE
     }
 
     private fun hideShowPicturesButton() {
         extraHeaderContainer?.visibility = GONE
+        pendingPictureConsent = false
     }
 
     private fun deferContactPictures(account: LegacyAccount, message: Message, container: MessageContainerView) {
@@ -623,10 +644,11 @@ class MessageTopView(
         viewAnimator.removeView(pane)
     }
 
-    fun setToLoadingState() {
+    @JvmOverloads
+    fun setToLoadingState(keepPendingImageConsent: Boolean = false) {
         clearLoadFailure()
         contactImageGate.clear()
-        hideContentActions()
+        hideContentActions(keepPendingImageConsent)
         viewAnimator.displayedChild = 0
         showPendingCover(loadingIndicator?.visibility != VISIBLE)
         numericFraction = 0f

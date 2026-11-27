@@ -56,6 +56,7 @@ import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.activity.MessageLoaderHelper
 import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCallbacks
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
+import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
 import app.smallthings.email.legacy.activity.compose.MessageActions
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.controller.MessagingControllerWrapper
@@ -354,17 +355,21 @@ class MessageViewFragment :
     private var pendingControls = emptyList<PendingControl>()
     private val dateFormatter: RelativeDateTimeFormatter by inject()
     private var pendingRow: MessageListItem? = null
+    private var pendingEnvelopePartId: Long? = null
+    private var pendingImagePolicy: PreparedReaderImagePolicy? = null
     private var envelopeJob: Job? = null
     private val localStores: LocalStoreProvider by inject()
 
     internal fun refreshLoadingHeader(info: MessageListInfo?) {
         val root = view ?: return
+        revalidatePendingImagePolicy()
         if (message != null || attachmentMetadataLoadFailed) return
         val header = info?.loadingHeader(messageReference)
         val cells = root.findViewById<app.smallthings.email.legacy.view.MessageHeader>(R.id.header_container)
         if (header == null) {
             retireSwipeDocument()
             retirePendingEnvelope()
+            retirePendingImagePolicy()
             clearSenderHeading()
             cells.visibility = View.GONE
             messageTopView.presentPendingBody(getString(R.string.message_progress_text))
@@ -375,8 +380,11 @@ class MessageViewFragment :
         if (row === pendingRow) return
         if (pendingRow != null) retireSwipeDocument()
         retirePendingEnvelope()
+        retirePendingImagePolicy()
         val subject = header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject)
         cells.setSenderInToolbar(usesFullscreenReaderToolbar())
+        cells.bindAccountIndicator(row.account, showAccountIndicator)
+        if (row.account.isOpenPgpProviderConfigured()) cells.setCryptoStatusLoading() else cells.hideCryptoStatus()
         if (pendingControls.isEmpty()) {
             pendingControls = listOf(R.id.subject, R.id.flagged, R.id.participants_container, R.id.menu_primary_action,
                 R.id.menu_overflow).map { PendingControl(cells.findViewById(it)) }
@@ -438,7 +446,34 @@ class MessageViewFragment :
                 container.messageReference.folderId != reference.folderId ||
                 ReaderHtmlCache.shared.currentGeneration() != generation) return@launch
             messageTopView.setHeaders(envelope, row.account, envelope.folder.type != FolderType.OUTBOX)
+            pendingEnvelopePartId = envelope.messagePartId
+            container.imagePolicyFor(reference)?.let(::bindPendingImagePolicy)
         }
+    }
+
+    internal fun bindPendingImagePolicy(policy: PreparedReaderImagePolicy) {
+        val row = pendingRow ?: return
+        val parent = parentFragment as? MessageViewContainerFragment ?: return
+        if (view == null || message != null || readerLoadStarted || attachmentMetadataLoadFailed ||
+            !parent.isActive || !viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+            row.messageReference != policy.reference || policy.reference != messageReference ||
+            row.databaseId != policy.databaseId || pendingEnvelopePartId != policy.messagePartId ||
+            accountManager.findById(policy.reference.accountId) != row.account ||
+            !neighborFactory.isCurrentReaderImagePolicy(policy)) return
+
+        pendingImagePolicy = policy
+        messageTopView.presentPendingImageConsent(policy.hasExternalImages, policy.showPictures)
+    }
+
+    internal fun revalidatePendingImagePolicy() {
+        val policy = pendingImagePolicy ?: return
+        if (!neighborFactory.isCurrentReaderImagePolicy(policy)) retirePendingImagePolicy()
+    }
+
+    internal fun retirePendingImagePolicy() {
+        if (pendingImagePolicy == null) return
+        pendingImagePolicy = null
+        messageTopView.retirePendingImageConsent()
     }
 
     private var swipeJob: Job? = null
@@ -483,6 +518,7 @@ class MessageViewFragment :
                 retireSwipeDocument()
                 return@launch
             }
+            document.imagePolicy?.let(container::publishPreparedImagePolicy)
             val renderer = pool.acquireReady(slot.context) ?: return@launch
             val body = SwipeDocumentPresentation(pool, renderer, slot)
             passiveBody = body
@@ -532,6 +568,7 @@ class MessageViewFragment :
         envelopeJob?.cancel()
         envelopeJob = null
         pendingRow = null
+        pendingEnvelopePartId = null
     }
 
     private fun hideLoadingHeader() {
@@ -621,12 +658,19 @@ class MessageViewFragment :
     override fun onStop() {
         retireSwipeDocument()
         retirePendingEnvelope()
+        retirePendingImagePolicy()
         super.onStop()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        retirePendingImagePolicy()
     }
 
     override fun onDestroyView() {
         retireSwipeDocument()
         retirePendingEnvelope()
+        retirePendingImagePolicy()
         pendingControls = emptyList()
         clearSenderHeading()
         readToggleIcons = null
@@ -947,6 +991,7 @@ class MessageViewFragment :
         if (messageViewInfo.subject != null) {
             displaySubject(messageViewInfo.subject)
         }
+        pendingImagePolicy = null
     }
 
     private fun hideKeyboard() {
@@ -958,6 +1003,11 @@ class MessageViewFragment :
     }
 
     private fun displayHeaderForLoadingMessage(message: LocalMessage) {
+        val projection = pendingImagePolicy
+        if (projection != null && (projection.databaseId != message.databaseId ||
+                projection.messagePartId != message.messagePartId || !neighborFactory.isCurrentReaderImagePolicy(projection))) {
+            retirePendingImagePolicy()
+        }
         retirePendingEnvelope()
         pendingControls.forEach { it.restore() }
         pendingControls = emptyList()
@@ -1620,6 +1670,7 @@ class MessageViewFragment :
     private fun showReaderLoadFailure(reason: Int) {
         retireSwipeDocument()
         retirePendingEnvelope()
+        retirePendingImagePolicy()
         hideLoadingHeader()
         val owner = view ?: return
         val reference = messageReference
@@ -1678,7 +1729,7 @@ class MessageViewFragment :
 
             displayHeaderForLoadingMessage(message)
             readerQaTrace?.mark("header-bound")
-            messageTopView.setToLoadingState()
+            messageTopView.setToLoadingState(keepPendingImageConsent = pendingImagePolicy != null)
             markMessageAsOpened()
         }
 
