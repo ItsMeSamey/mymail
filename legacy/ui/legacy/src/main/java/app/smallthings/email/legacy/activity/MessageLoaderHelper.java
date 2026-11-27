@@ -37,6 +37,7 @@ import app.smallthings.email.legacy.ui.crypto.MessageCryptoCallback;
 import app.smallthings.email.legacy.ui.crypto.MessageCryptoHelper;
 import app.smallthings.email.legacy.ui.crypto.OpenPgpApiFactory;
 import app.smallthings.email.legacy.ui.message.LocalMessageExtractorLoader;
+import app.smallthings.email.legacy.view.ReaderWorkerProjection;
 import app.smallthings.email.legacy.ui.message.LocalMessageLoader;
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace;
 import app.smallthings.email.feature.account.AccountId;
@@ -100,6 +101,7 @@ public class MessageLoaderHelper {
     @Nullable private LocalMessageLoader.InitialRead initialReaderRead;
     @Nullable private ReaderOpenQaTrace.Trace readerQaTrace;
     private long sourceGeneration = -1L;
+    @Nullable private ReaderWorkerProjection readerProjection;
     private MessageCryptoAnnotations messageCryptoAnnotations;
     private OpenPgpDecryptionResult cachedDecryptionResult;
 
@@ -139,6 +141,22 @@ public class MessageLoaderHelper {
         } finally {
             initialReaderRead = null;
         }
+    }
+
+    @UiThread
+    public void setReaderProjection(@Nullable ReaderWorkerProjection projection) {
+        if (readerProjection != null) readerProjection.retire();
+        readerProjection = projection;
+    }
+
+    @Nullable
+    @UiThread
+    public ReaderWorkerProjection.Prepared takeReaderProjection(MessageViewInfo result) {
+        if (readerProjection == null || result.message != localMessage ||
+                decodeMessageLoaderCallback.messageViewInfo != result ||
+                !(decodeMessageLoaderCallback.lastResultLoader instanceof LocalMessageExtractorLoader)) return null;
+        LocalMessageExtractorLoader loader = (LocalMessageExtractorLoader) decodeMessageLoaderCallback.lastResultLoader;
+        return loader.takeProjection(readerProjection, sourceGeneration, result);
     }
 
     // public interface
@@ -275,6 +293,7 @@ public class MessageLoaderHelper {
     /** Cancels all loading processes and releases the owner. */
     @UiThread
     public void onDestroy() {
+        setReaderProjection(null);
         if (messageCryptoHelper != null) {
             messageCryptoHelper.cancelIfRunning();
         }
@@ -291,6 +310,7 @@ public class MessageLoaderHelper {
      */
     @UiThread
     public void onDestroyChangingConfigurations() {
+        setReaderProjection(null);
         cancelAndClearDecodeLoader();
 
         if (messageCryptoHelper != null) {
@@ -592,7 +612,8 @@ public class MessageLoaderHelper {
                 messageViewInfoExtractor,
                 includePlainText,
                 sourceGeneration,
-                readerQaTrace
+                readerQaTrace,
+                selectedReader ? readerProjection : null
             );
         }
 

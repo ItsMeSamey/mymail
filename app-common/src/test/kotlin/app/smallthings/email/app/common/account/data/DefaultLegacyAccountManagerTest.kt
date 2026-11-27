@@ -14,6 +14,7 @@ import assertk.assertions.prop
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -576,6 +577,58 @@ class DefaultLegacyAccountManagerTest {
         override fun resetVisibleLimits(accountId: AccountId, visibleLimit: Int) {
             resets.add(accountId to visibleLimit)
             onReset()
+        }
+    }
+
+    @Test
+    fun `failed storage save releases the account lock and preserves the published account`() {
+        val account = createFakeAccount("Press fixture")
+        accountStorage.accounts.add(account)
+        val original = checkNotNull(testSubject.findById(account.id))
+        accountStorage.onSave = { error("Synthetic save failure") }
+        assertFailure { testSubject.updateSync(account.id) { it.copy(isFinishedSetup = !it.isFinishedSetup) } }
+            .isInstanceOf<IllegalStateException>()
+        // A leaked lock could be re-entered on the writer. Read from a different thread.
+        val reader = Executors.newSingleThreadExecutor()
+        try {
+            val published = reader.submit<LegacyAccount?> { testSubject.tryGetLoadedAccount(account.id) }
+            check(published.get(3, TimeUnit.SECONDS) === original)
+        } finally {
+            reader.shutdownNow()
+        }
+        assertThat(accountStorage.savedAccounts).isEmpty()
+    }
+
+    @Test
+    fun `speculative account access skips cold storage and an in-flight save`() {
+        val account = createFakeAccount("Press fixture")
+        accountStorage.accounts.add(account)
+        assertThat(testSubject.tryGetLoadedAccount(account.id)).isNull()
+        assertThat(accountStorage.loadAllCalls).isEqualTo(0)
+        testSubject.findById(account.id)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        accountStorage.onSave = {
+            entered.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            it
+        }
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            val save = workers.submit<LegacyAccount?> {
+                testSubject.updateSync(account.id) { it.copy(isFinishedSetup = !it.isFinishedSetup) }
+            }
+            check(entered.await(3, TimeUnit.SECONDS))
+            val during = workers.submit<LegacyAccount?> { testSubject.tryGetLoadedAccount(account.id) }
+            assertThat(during.get(3, TimeUnit.SECONDS)).isNull()
+            release.countDown()
+            val saved = checkNotNull(save.get(3, TimeUnit.SECONDS))
+            check(testSubject.tryGetLoadedAccount(account.id) === saved)
+            testSubject.delete(account.id)
+            assertThat(testSubject.tryGetLoadedAccount(account.id)).isNull()
+        } finally {
+            release.countDown()
+            workers.shutdownNow()
         }
     }
 

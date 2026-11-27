@@ -48,6 +48,7 @@ import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.ReaderWorkerProjection
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
@@ -517,6 +518,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         hideUnsignedTextDivider: Boolean,
         attachmentCallback: AttachmentViewCallback?,
         messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>,
+        projection: ReaderWorkerProjection.Prepared? = null,
     ) {
         // Only this container may use its renderer until release completes.
         check(!released && currentHtmlText == null)
@@ -557,7 +559,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             section.findViewById<NativeXmlTextView>(R.id.message_unsigned_text).text = extraText
             bindUnsignedDividerPalette()
         }
-        refreshDisplayedContent()
+        refreshDisplayedContent(projection)
     }
 
     private fun bindUnsignedDividerPalette() {
@@ -593,7 +595,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         if (disarmFrame == null && selectedForPresentation()) armFrame?.invoke()
     }
 
-    private fun refreshDisplayedContent() {
+    private fun refreshDisplayedContent(projection: ReaderWorkerProjection.Prepared? = null) {
         pauseFrame()
         armFrame = null
         onDocumentInvalidated?.invoke()
@@ -604,15 +606,22 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         fun isCurrent() = !released && documentGeneration == generation
         val trace = readerQaTrace
         trace?.mark("document-bind-start")
-        messageContentView.displayReaderDocument(htmlText, currentAttachmentResolver) committed@{
+        val onCommit: () -> Unit = committed@{
             if (!isCurrent()) return@committed
             val committedUrl = messageContentView.committedReaderDocumentUrl ?: return@committed
             fun ownsDocument() = isCurrent() && messageContentView.committedReaderDocumentUrl == committedUrl
-            trace?.mark("matching-document-commit")
+            trace?.mark(if (messageContentView.confirmingPlainPromotion) "selected-existing-document" else "matching-document-commit")
             // The visual fence includes the committed DOM without waiting for remote resource completion.
             messageContentView.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
                     if (requestId != generation || !ownsDocument()) return
+                    val promoted = messageContentView.confirmingPlainPromotion
+                    if (messageContentView.promotionInvalidated()) {
+                        trace?.mark("selected-existing-document-fence-rejected")
+                        refreshDisplayedContent()
+                        return
+                    }
+                    if (promoted) trace?.mark("selected-existing-document-fence")
                     if (waitingForSelectedFrame) {
                         waitingForSelectedFrame = false
                         messageContentView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -751,7 +760,12 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 }
             })
         }
-        trace?.mark("document-load-dispatched")
+        if (projection == null) {
+            messageContentView.displayReaderDocument(htmlText, currentAttachmentResolver, onCommit)
+        } else {
+            messageContentView.displayPreparedReaderDocument(htmlText, currentAttachmentResolver, projection, trace, onCommit)
+        }
+        trace?.mark(if (messageContentView.schedulingPlainPromotion) "selected-existing-document-scheduled" else "document-load-dispatched")
     }
 
     private fun renderAttachments(

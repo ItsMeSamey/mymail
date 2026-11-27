@@ -91,6 +91,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private boolean senderInToolbar;
     private Address boundSender;
     private boolean showSenderAvatar;
+    private boolean senderPhotoSelected;
     private DisplayRecipients boundRecipientNames;
 
 
@@ -270,6 +271,13 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     @Nullable
     public Supplier<ReaderHeaderNames> populate(final Message message, final LegacyAccount account, boolean showStar,
         boolean showAccountIndicator) {
+        return populate(message, account, showStar, showAccountIndicator, true);
+    }
+
+    @Nullable
+    public Supplier<ReaderHeaderNames> populate(final Message message, final LegacyAccount account, boolean showStar,
+        boolean showAccountIndicator, boolean selected) {
+        senderPhotoSelected = selected;
         bindAccountIndicator(account, showAccountIndicator);
 
         DisplayMessageListSettings settings = messageListPreferencesManager.getConfig();
@@ -402,6 +410,24 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         return actions;
     }
 
+    public void bindIndexedSender(@Nullable Address address, @Nullable CharSequence indexedName,
+        boolean selected, boolean fullscreen) {
+        boundSender = address;
+        showSenderAvatar = messageListPreferencesManager.getConfig().isShowContactPicture();
+        senderPhotoSelected = selected;
+        if (senderInToolbar == fullscreen) bindSenderAvatar();
+        else setSenderInToolbar(fullscreen);
+        CharSequence sender = indexedName != null ? indexedName : messageHelper.getSenderDisplayName(address, false);
+        if (!android.text.TextUtils.equals(fromView.getText(), sender)) fromView.setText(sender);
+        if (senderHeading != null) senderHeading.bindSender(sender);
+    }
+
+    public void setSenderPhotoSelected(boolean selected) {
+        if (senderPhotoSelected == selected) return;
+        senderPhotoSelected = selected;
+        bindSenderAvatar();
+    }
+
     private void bindSenderAvatar() {
         contactPictureView.setVisibility(!senderInToolbar && showSenderAvatar ? View.VISIBLE : View.GONE);
         if (senderHeading != null) {
@@ -410,9 +436,14 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         NativeContactAvatarView target = senderInToolbar
             ? (senderHeading == null ? null : senderHeading.getAvatar())
             : contactPictureView;
+        if (target != contactPictureView || !showSenderAvatar) contactPictureView.setImageDrawable(null);
+        if (senderHeading != null && (target != senderHeading.getAvatar() || !showSenderAvatar)) {
+            senderHeading.getAvatar().setImageDrawable(null);
+        }
         if (!showSenderAvatar || target == null) return;
         if (boundSender != null) {
-            ContactPicture.getContactPictureLoader().setReaderContactPicture(target, boundSender);
+            if (senderPhotoSelected) ContactPicture.getContactPictureLoader().setReaderContactPicture(target, boundSender);
+            else ContactPicture.getContactPictureLoader().setReaderMonogram(target, boundSender);
         } else {
             target.setImageResource(Icons.Outlined.AccountCircle);
         }

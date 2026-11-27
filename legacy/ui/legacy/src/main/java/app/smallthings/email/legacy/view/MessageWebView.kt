@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.content.pm.PackageManager
 import android.util.AttributeSet
+import android.content.res.Configuration
+import android.view.View
+import android.view.ViewTreeObserver
 import android.webkit.WebView
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
@@ -33,6 +36,50 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     private var readerClient: LegacyMailWebViewClient? = null
     private var readerRemoteImagesAllowed = false
     private var readerSerial = 0L
+    // The selected container exclusively leases this view for one bound body. Clear before re-lease.
+    private var selectedProjection: SelectedProjection? = null
+
+    private class PlainProjection(
+        val url: String,
+        val source: String,
+        val projected: String,
+        val config: Configuration,
+        val webConfig: WebViewConfig,
+        val textZoom: Int,
+    )
+
+    private var configuredFor: WebViewConfig? = null
+    private var passivePlain: PlainProjection? = null
+    private var selectedPlain: (() -> Boolean)? = null
+    private var promotedOwner: (() -> Boolean)? = null
+    private var cancelPromotionLayout: (() -> Unit)? = null
+    private var passiveWidth = 0
+
+    internal fun reserveCommittedPlain(stagedWidth: Int, current: () -> Boolean): Boolean {
+        val plain = passivePlain ?: return false
+        if (plain.url != committedReaderDocumentUrl || stagedWidth <= 0 || !current()) return false
+        selectedPlain = current
+        passiveWidth = stagedWidth
+        return true
+    }
+
+    internal val schedulingPlainPromotion: Boolean get() = cancelPromotionLayout != null
+    internal val confirmingPlainPromotion: Boolean get() = promotedOwner != null
+
+    internal fun promotionInvalidated(): Boolean {
+        val owner = promotedOwner ?: return false
+        promotedOwner = null
+        return !owner()
+    }
+
+    private fun clearPlainPromotion() {
+        cancelPromotionLayout?.invoke()
+        cancelPromotionLayout = null
+        passivePlain = null
+        selectedPlain = null
+        promotedOwner = null
+        passiveWidth = 0
+    }
     var committedReaderDocumentUrl: String? = null
         private set
 
@@ -52,6 +99,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     }
 
     override fun configure(config: WebViewConfig) {
+        configuredFor = config
         isVerticalScrollBarEnabled = true
         scrollBarStyle = SCROLLBARS_INSIDE_OVERLAY
         isLongClickable = true
@@ -110,6 +158,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         attachmentResolver: AttachmentResolver?,
         onPageFinishedListener: OnPageFinishedListener?,
     ) {
+        selectedProjection = null
         setWebViewClient(attachmentResolver, onPageFinishedListener)
         setHtmlContent(htmlText)
     }
@@ -118,11 +167,41 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         dispatchReaderDocument(html, resolver, false, onCommit)
     }
 
+    internal fun displayPreparedReaderDocument(
+        html: String,
+        resolver: AttachmentResolver?,
+        projection: ReaderWorkerProjection.Prepared,
+        trace: ReaderOpenQaTrace.Trace?,
+        onCommit: () -> Unit,
+    ) {
+        dispatchReaderDocument(html, resolver, false, onCommit, projection = projection, projectionTrace = trace)
+    }
+
     internal fun displayPassiveReaderDocument(html: String, onCommit: () -> Unit) {
         dispatchReaderDocument(html, null, true, onCommit)
     }
 
-    private fun dispatchReaderDocument(html: String, resolver: AttachmentResolver?, passive: Boolean, onCommit: () -> Unit) {
+    internal fun displayPressedPlainDocument(html: String) {
+        dispatchReaderDocument(html, null, true, onCommit = {}, permitPlain = true)
+    }
+
+    private fun dispatchReaderDocument(
+        html: String,
+        resolver: AttachmentResolver?,
+        passive: Boolean,
+        onCommit: () -> Unit,
+        permitPlain: Boolean = false,
+        projection: ReaderWorkerProjection.Prepared? = null,
+        projectionTrace: ReaderOpenQaTrace.Trace? = null,
+    ) {
+        // Both the ordinary passive reader and the row-press probe bypass selected caching.
+        if (passive) selectedProjection = null
+        val prior = passivePlain
+        val owner = selectedPlain
+        val previousWidth = passiveWidth
+        val previousUrl = committedReaderDocumentUrl
+        val rowTrace = if (permitPlain) ReaderOpenQaTrace.contextTrace() else null
+        clearPlainPromotion()
         committedReaderDocumentUrl = null
         readerClient?.retire()
         val client = webViewClientFactory.create(resolver, null)
@@ -137,19 +216,80 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         val darkTheme = context.nativeThemeIsDark()
         // Generated messages already use the window palette. Let WebView adapt sender HTML
         // on providers that support it, including its normal handling of author dark styles.
-        val darkAuthoredDocument = darkTheme && !MessageHtmlThemeSlot.isGeneratedReaderDocument(html)
+        val previous = selectedProjection?.takeIf { it.source === html }
+        val generatedDocument = previous?.generatedDocument ?: MessageHtmlThemeSlot.isGeneratedReaderDocument(html)
+        val darkAuthoredDocument = darkTheme && !generatedDocument
         if (darkAuthoredDocument) {
             showInDarkMode()
         } else {
             showInLightMode()
         }
         val allowRemoteImages = !passive && readerRemoteImagesAllowed
-        val readerHtml = MessageHtmlThemeSlot.projectReader(
-            html, NativeMessageHtmlTheme.readerCanvas(colors, darkAuthoredDocument), allowRemoteImages,
-        ) {
-            NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, darkTheme)
+        val recipe = ReaderProjectionRecipe(
+            canvasCss = NativeMessageHtmlTheme.readerCanvas(colors, darkAuthoredDocument),
+            generatedCss = if (generatedDocument) {
+                NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, darkTheme)
+            } else {
+                null
+            },
+            darkTheme = darkTheme,
+            allowRemoteImages = allowRemoteImages,
+        )
+        val readerHtml = if (previous != null && previous.recipe == recipe) {
+            previous.html
+        } else {
+            selectedProjection = null
+            val prepared = projection?.forReader(html, recipe)
+            if (prepared != null) projectionTrace?.markWebView("rich-projection-transferred", this)
+            (prepared ?: recipe.project(html))?.also { projected ->
+                if (!passive) selectedProjection = SelectedProjection(html, generatedDocument, recipe, projected)
+            }
         }
         val recognizedDocument = readerHtml != null
+        val webConfig = configuredFor
+        if (!passive && !allowRemoteImages && owner != null && prior != null && prior.url == previousUrl &&
+            prior.source === html && prior.projected == readerHtml && prior.config == resources.configuration &&
+            prior.webConfig == webConfig && prior.textZoom == settings.textZoom && owner()) {
+            blockNetworkData(true)
+            settings.blockNetworkImage = true
+            webViewClient = client
+            // The selected renderer was just moved into its final parent. Fence its real layout,
+            // even if the old parent happened to give it the same dimensions.
+            val selectedParent = parent
+            val selectedWindow = windowToken
+            val observer = viewTreeObserver
+            val listener = object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (readerClient !== client) return true
+                    cancelPromotionLayout?.invoke()
+                    cancelPromotionLayout = null
+                    fun stillCurrent() = isAttachedToWindow && selectedWindow != null && windowToken === selectedWindow &&
+                        selectedParent is View && parent === selectedParent && selectedParent.isLaidOut &&
+                        !selectedParent.isLayoutRequested && isLaidOut && !isLayoutRequested && width == previousWidth &&
+                        width > 0 && height > 0 && owner() && prior.config == resources.configuration &&
+                        prior.webConfig == configuredFor && prior.textZoom == settings.textZoom &&
+                        context.nativeThemeIsDark() == darkTheme && context.nativeColorScheme() == colors
+                    if (!stillCurrent()) {
+                        displayReaderDocument(html, resolver, onCommit)
+                        ReaderOpenQaTrace.markContext("row-promotion-fallback-load-dispatched")
+                        return true
+                    }
+                    committedReaderDocumentUrl = prior.url
+                    promotedOwner = ::stillCurrent
+                    settings.blockNetworkImage = false
+                    ReaderOpenQaTrace.markContext("row-plain-promotion-laid-out")
+                    onCommit()
+                    return true
+                }
+            }
+            cancelPromotionLayout = {
+                val tree = if (observer.isAlive) observer else viewTreeObserver
+                if (tree.isAlive) tree.removeOnPreDrawListener(listener)
+            }
+            observer.addOnPreDrawListener(listener)
+            invalidate()
+            return
+        }
         val documentHtml = if (passive) {
             // Passive loading requires the projected copy carrying the reader's image policy.
             checkNotNull(readerHtml) { "Passive reader requires a projected document" }
@@ -160,21 +300,33 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         // Keep the old document fail-closed until this navigation owns the renderer.
         blockNetworkData(true)
         settings.blockNetworkImage = true
+        val plainAtDispatch = if (permitPlain && readerHtml != null && webConfig != null &&
+            MessageHtmlThemeSlot.isGeneratedReaderDocument(html)
+        ) {
+            PlainProjection(documentUrl, html, readerHtml, Configuration(resources.configuration), webConfig, settings.textZoom)
+        } else null
         client.onReaderCommit = { url ->
             if (readerClient === client && url == documentUrl) {
                 client.onReaderCommit = null
                 if (passive) client.retirePassiveInlineDocument()
                 committedReaderDocumentUrl = url
+                if (plainAtDispatch != null && plainAtDispatch.config == resources.configuration &&
+                    plainAtDispatch.webConfig == configuredFor && plainAtDispatch.textZoom == settings.textZoom
+                ) {
+                    passivePlain = plainAtDispatch
+                }
                 if (recognizedDocument) {
                     blockNetworkData(!allowRemoteImages)
                     // Android's image gate defers CID too. This document now has its own CSP
                     // when remote images are blocked, including for renderer cache hits.
                     settings.blockNetworkImage = false
                 }
+                rowTrace?.markWebView("row-passive-matching-commit", this)
                 onCommit()
             }
         }
         webViewClient = client
+        rowTrace?.markWebView("row-passive-load-dispatched", this)
         loadDataWithBaseURL(documentUrl, documentHtml, "text/html", "utf-8", documentUrl)
         resumeTimers()
     }
@@ -188,6 +340,8 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     }
 
     internal fun retireReaderDocument() {
+        clearPlainPromotion()
+        selectedProjection = null
         visibility = INVISIBLE
         committedReaderDocumentUrl = null
         readerClient?.retire()
@@ -217,6 +371,13 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         loadDataWithBaseURL("about:blank", themedHtml, "text/html", "utf-8", null)
         resumeTimers()
     }
+
+    private class SelectedProjection(
+        val source: String,
+        val generatedDocument: Boolean,
+        val recipe: ReaderProjectionRecipe,
+        val html: String,
+    )
 
     fun interface OnPageFinishedListener {
         fun onPageFinished()

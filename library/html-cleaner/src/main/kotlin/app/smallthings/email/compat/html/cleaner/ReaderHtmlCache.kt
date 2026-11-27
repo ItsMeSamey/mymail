@@ -29,7 +29,7 @@ class ReaderHtmlCache internal constructor(
     private val preparing = mutableMapOf<Key, Preparation>()
     private var policy: HtmlDisplayPolicy? = null
     private var bytes = 0L
-    private var generation = 0L
+    @Volatile private var generation = 0L
 
     class Message internal constructor(
         internal val cache: ReaderHtmlCache,
@@ -46,7 +46,6 @@ class ReaderHtmlCache internal constructor(
     }
 
     /** Capture before the first account or database lookup, including the selected-tap read. */
-    @Synchronized
     fun currentGeneration(): Long = generation
 
     internal fun message(account: String, folder: Long, id: Long, uid: String?): Message? =

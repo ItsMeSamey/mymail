@@ -98,6 +98,63 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun optedInSimpleNeutralPaperGetsOneGutterOnItsOwnSurface() {
+        val meta = "<meta name='color-scheme' content='light dark'>"
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val marker = "data-email-reader-prose"
+        val gutter = "var(--smallthings-email-reader-prose-gutter, 0px)"
+        for ((padding, expectedInline) in listOf(
+            "" to "",
+            ";padding:0" to ";padding: 0 $gutter 0",
+            ";padding:8px 0" to ";padding: 8px $gutter 8px",
+            ";padding:8px 0 4px" to ";padding: 8px $gutter 4px",
+            ";padding:8px 0 4px 0" to ";padding: 8px $gutter 4px",
+        )) {
+            val css = ".paper{background:#fff;color:#222$padding}"
+            val wrapped = "<head>$meta<style>$css</style></head><body>" +
+                "<div class='paper' dir='rtl'><p>Delivery update</p></div></body>"
+            val paper = org.jsoup.Jsoup.parse(processor.processForDisplay(wrapped))
+            val surface = paper.selectFirst("div.paper")!!
+            assertEquals("backdrop", surface.attr("data-email-reader-neutral"))
+            assertEquals("canvas", paper.body().attr("data-email-reader-neutral"))
+            assertEquals("rtl", surface.attr("dir"))
+            assertEquals(css, paper.selectFirst("style")!!.data())
+            assertEquals("Exactly the accepted wrapper needs a reader gutter", listOf(surface), paper.select("[$marker]"))
+            assertEquals(if (padding.isEmpty()) "" else "padding-inline: $gutter", surface.attr("style"))
+
+            val inline = "<head>$meta</head><body style='background:#fff;color:#222$padding'>" +
+                "Plain words <span style='color:#0000ff'>accent</span></body>"
+            val body = org.jsoup.Jsoup.parse(processor.processForDisplay(inline))
+            assertEquals("canvas", body.body().attr("data-email-reader-neutral"))
+            assertEquals("accent", body.selectFirst("span")!!.attr("data-email-reader-neutral"))
+            assertEquals("Exactly the accepted inline canvas needs a reader gutter", listOf(body.body()), body.select("[$marker]"))
+            assertEquals("background:#fff;color:#222$expectedInline", body.body().attr("style"))
+        }
+    }
+
+    @Test
+    fun simpleNeutralPaperKeepsAuthoredPaddingAndBackgroundImages() {
+        val meta = "<meta name='color-scheme' content='light dark'>"
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val marker = "data-email-reader-prose"
+        val pad = ".paper{background:#fff;color:#222;padding:8px 12px}"
+        val image = ".paper{background:#fff url(https://example.invalid/matte.png);color:#222}"
+        for (css in listOf(pad, image)) {
+            val source = "<head>$meta<style>$css</style></head><body><div class='paper'>Text</div></body>"
+            val paper = org.jsoup.Jsoup.parse(processor.processForDisplay(source))
+            assertEquals(css, paper.selectFirst("style")!!.data())
+            assertTrue(paper.select("[$marker]").isEmpty())
+            assertEquals(if (css == pad) "backdrop" else "", paper.selectFirst(".paper")!!.attr("data-email-reader-neutral"))
+        }
+        val style = "background:#fff;color:#222;padding-right:9px"
+        val inline = "<head>$meta</head><body style='$style'>Plain <span style='color:#0000ff'>accent</span></body>"
+        val body = org.jsoup.Jsoup.parse(processor.processForDisplay(inline)).body()
+        assertEquals("canvas", body.attr("data-email-reader-neutral"))
+        assertEquals(style, body.attr("style"))
+        assertFalse(body.hasAttr(marker))
+    }
+
+    @Test
     fun simplePaperFallbackPreservesDarkMediaCardsAndImageMattes() {
         val processor = HtmlProcessor(emptySet(), withPrefix)
         val meta = "<meta name='color-scheme' content='light dark'>"

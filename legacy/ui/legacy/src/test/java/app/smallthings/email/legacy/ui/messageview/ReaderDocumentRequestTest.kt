@@ -66,7 +66,7 @@ class ReaderDocumentRequestTest : RobolectricTest() {
     @Test
     fun restoredBulkSaveWaitsForOriginalMessageAndExcludesInlineAttachments() {
         val directory = Uri.parse("content://fixture-documents/tree/destination")
-        val request = restore(restore(ReaderDocumentRequest.saveAttachmentsToDirectory(message)).withDestination(directory))
+        val request = restore(restore(checkNotNull(ReaderDocumentRequest.saveAttachmentsToDirectory(message, listOf(original)))).withDestination(directory))
         val visible = attachment(attachmentUri)
         val inline = attachment(Uri.parse("content://fixture-attachments/inline"), inline = true)
 
@@ -93,7 +93,7 @@ class ReaderDocumentRequestTest : RobolectricTest() {
     @Test
     fun restoredBulkSaveSkipsAttachmentsWithoutContentUrisAndKeepsRemoteAttachments() {
         val request = restore(
-            ReaderDocumentRequest.saveAttachmentsToDirectory(message).withDestination(destination),
+            checkNotNull(ReaderDocumentRequest.saveAttachmentsToDirectory(message, listOf(original))).withDestination(destination),
         )
         val exportFailed = attachment(Uri.EMPTY, downloaded = false)
         val remoteAttachment = attachment(attachmentUri, downloaded = false)
@@ -108,12 +108,35 @@ class ReaderDocumentRequestTest : RobolectricTest() {
         )
     }
 
+    @Test
+    fun bulkSaveAcceptsReorderedEquivalentPartsAndRejectsChangedOrAmbiguousSelection() {
+        val second = attachment(Uri.parse("content://fixture-attachments/second"))
+        val request = restore(checkNotNull(ReaderDocumentRequest.saveAttachmentsToDirectory(message, listOf(original, second))))
+            .withDestination(destination)
+        val reloaded = attachment(attachmentUri, downloaded = false)
+        val reordered = request.resolve(message, info(second, reloaded), loadFailed = false)
+        assertEquals(ReaderDocumentRequest.Resolution.SaveAttachments(listOf(second, reloaded), destination), reordered)
+        val renamed = attachment(attachmentUri, name = "different.pdf")
+        for (current in listOf(info(second), info(second, renamed), info(original, second, reloaded))) {
+            assertEquals(ReaderDocumentRequest.Resolution.Unavailable, request.resolve(message, current, loadFailed = false))
+        }
+        org.junit.Assert.assertNull(ReaderDocumentRequest.saveAttachmentsToDirectory(message, listOf(original, reloaded)))
+    }
+
+    @Test
+    fun olderInFlightBulkPickerCannotExpandToWhateverIsCurrentlyDisplayed() {
+        val state = checkNotNull(ReaderDocumentRequest.saveAttachmentsToDirectory(message, listOf(original))).toBundle()
+        state.remove("bulkSelectionV1")
+        val older = checkNotNull(ReaderDocumentRequest.fromBundle(state)).withDestination(destination)
+        assertEquals(ReaderDocumentRequest.Resolution.Unavailable, older.resolve(message, info(original), loadFailed = false))
+    }
+
     private fun restore(request: ReaderDocumentRequest): ReaderDocumentRequest =
         checkNotNull(ReaderDocumentRequest.fromBundle(request.toBundle()))
 
-    private fun attachment(uri: Uri, inline: Boolean = false, downloaded: Boolean = true) = AttachmentViewInfo(
+    private fun attachment(uri: Uri, inline: Boolean = false, downloaded: Boolean = true, name: String = "fixture.pdf") = AttachmentViewInfo(
         mimeType = "application/pdf",
-        displayName = "fixture.pdf",
+        displayName = name,
         size = 1,
         internalUri = uri,
         inlineAttachment = inline,

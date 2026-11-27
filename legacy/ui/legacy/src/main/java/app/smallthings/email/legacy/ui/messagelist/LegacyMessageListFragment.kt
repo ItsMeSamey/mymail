@@ -1,6 +1,10 @@
 package app.smallthings.email.legacy.ui.messagelist
 
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.legacy.ui.messageview.PressedReaderDocument
+import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
+import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
+import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import kotlinx.coroutines.Deferred
 import app.smallthings.email.legacy.controller.IncomingMailboxScope
@@ -180,6 +184,8 @@ open class LegacyMessageListFragment :
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val logger: Logger by inject()
     private val readerLoaderFactory: MessageLoaderHelperFactory by inject()
+    private val pressedConfig: WebViewConfigProvider by inject()
+    private var pressedRenderer: PressedReaderDocument? = null
     private var pressedDocument: Pair<MessageReference, Deferred<Long?>>? = null
     private val authDebugActions: AuthDebugActions by inject()
     private val errorNotificationsDialogFragmentFactory: ErrorNotificationsDialogFragmentFactory by inject()
@@ -850,6 +856,8 @@ open class LegacyMessageListFragment :
     }
 
     private fun clearPressedDocument() {
+        pressedRenderer?.close()
+        pressedRenderer = null
         pressedDocument?.second?.cancel()
         pressedDocument = null
     }
@@ -864,8 +872,32 @@ open class LegacyMessageListFragment :
         val reference = item.messageReference
         if (fragmentListener.readerOwnsDocument(reference)) return null
         val generation = ReaderHtmlCache.shared.currentGeneration()
-        val pending = viewLifecycleOwner.lifecycleScope.async(Dispatchers.IO) {
-            readerLoaderFactory.prepareLocalReaderDocument(reference, generation)
+        val list = recyclerView
+        val pool = if (list != null && list.isShown && list.hasWindowFocus() && !item.isInOutbox &&
+            list.width > 0 && list.height > 0 && fragmentListener.canStageRowDocument()
+        ) ReaderWebViewPool.from(list.context)?.takeIf { it.hasReady } else null
+        val press = pool?.let { PressedReaderDocument(it, item, generation) }
+        pressedRenderer = press
+        val pending = if (press == null || list == null) {
+            viewLifecycleOwner.lifecycleScope.async(Dispatchers.IO) {
+                readerLoaderFactory.prepareLocalReaderDocument(reference, generation)
+            }
+        } else viewLifecycleOwner.lifecycleScope.async {
+            var prepared: String? = null
+            var policy: MessageLoaderHelperFactory.PreparedReaderImagePolicy? = null
+            val result = readerLoaderFactory.prepareLocalReaderDocument(
+                reference, generation, item.databaseId, includePlainText = true,
+                onPressedPlain = { html, imagePolicy -> prepared = html; policy = imagePolicy }, onImagePolicy = null,
+            )
+            val html = prepared
+            val imagePolicy = policy
+            val stage = activity?.findViewById<FrameLayout>(android.R.id.content)
+            if (pressedRenderer === press && isActive && recyclerView === list && stage != null &&
+                list.isShown && list.hasWindowFocus() && list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
+                fragmentListener.canStageRowDocument() && html != null && imagePolicy != null &&
+                readerLoaderFactory.currentPressedAccount(imagePolicy) === item.account
+            ) press.stage(stage, list.width, list.height, html, imagePolicy, pressedConfig)
+            result
         }
         pressedDocument = reference to pending
         return { if (pressedDocument?.second === pending) clearPressedDocument() }
@@ -881,6 +913,17 @@ open class LegacyMessageListFragment :
         }
         pressedDocument = null
         return pending.second
+    }
+
+    override fun retirePressedRenderer() {
+        pressedRenderer?.close()
+        pressedRenderer = null
+    }
+
+    override fun transferPressedRenderer(reference: MessageReference, target: MessageViewContainerFragment) {
+        val press = pressedRenderer ?: return
+        pressedRenderer = null
+        if (press.hasLease && press.reference == reference) target.holdPressedRenderer(press) else press.close()
     }
 
     override fun onMessageClicked(messageListItem: MessageListItem) {

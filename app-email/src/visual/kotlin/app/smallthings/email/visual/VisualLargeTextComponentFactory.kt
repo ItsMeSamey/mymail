@@ -19,7 +19,10 @@ class VisualLargeTextComponentFactory : CoreComponentFactory() {
             check(Build.VERSION.SDK_INT == 36 && component.packageName == PACKAGE && component.className == HOME)
             check(intent.flags and REQUIRED_FLAGS == REQUIRED_FLAGS)
             val compact = intent.getStringExtra(COMPACT_EXTRA)
-            check(compact in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
+            check(compact in setOf(
+                "reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x",
+                "reader-compact-multipart-image-ltr", "reader-compact-multipart-image-rtl-2x",
+            ))
             val nonce = checkNotNull(intent.getStringExtra(NONCE_EXTRA))
             check(NONCE.matches(nonce) && nonce == intent.getStringExtra("email.visual.ownedDisplayNonce"))
             val dark = when (intent.getStringExtra("visualTheme")) {

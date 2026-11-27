@@ -9,6 +9,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.android.testing.RobolectricTest
+import java.time.Duration
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -18,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 
 class MessageWebViewTest : RobolectricTest() {
     private val context = RuntimeEnvironment.getApplication()
@@ -77,6 +79,7 @@ class MessageWebViewTest : RobolectricTest() {
         val worker = Executors.newSingleThreadExecutor()
         val main = shadowOf(Looper.getMainLooper())
         val emitted = mutableListOf<String>()
+        val interceptedTimes = mutableListOf<Long>()
         val token = "about:blank?email-reader=fixture"
 
         fun request(url: String, mainFrame: Boolean = true): WebResourceRequest =
@@ -99,26 +102,31 @@ class MessageWebViewTest : RobolectricTest() {
             ReaderOpenQaTrace.observeForQa(null)
             assertNull(ReaderOpenQaTrace.contextTrace())
             worker.submit { checkBlocked(expected) }.get(3, TimeUnit.SECONDS)
-            ReaderOpenQaTrace.observeForQa { _, phase, renderer, _, _ ->
+            ReaderOpenQaTrace.observeForQa { _, phase, renderer, _, interceptedAt ->
                 assertSame(Looper.getMainLooper(), Looper.myLooper())
                 assertSame(web, renderer)
                 emitted += phase
+                interceptedTimes += interceptedAt
             }
             main.idle()
             assertTrue(emitted.isEmpty())
 
             client.tracePassiveMainFrames(token, checkNotNull(ReaderOpenQaTrace.contextTrace()))
-            worker.submit {
+            val interceptionFinished = worker.submit<Long> {
                 repeat(12) { checkBlocked(expected) }
                 checkBlocked(otherToken)
                 checkBlocked(data)
                 checkBlocked(remote)
                 checkBlocked(other)
                 checkBlocked(subframe)
+                System.nanoTime()
             }.get(3, TimeUnit.SECONDS)
 
             assertTrue(emitted.isEmpty())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16))
             main.idle()
+            assertEquals(12, interceptedTimes.size)
+            assertTrue(interceptedTimes.all { it <= interceptionFinished })
             assertEquals(
                 mapOf(
                     "qa-passive-main-frame-expected" to 8,

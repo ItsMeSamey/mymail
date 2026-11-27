@@ -1,6 +1,8 @@
 package app.smallthings.email.core.android.common.view
 
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -64,5 +66,82 @@ class ReaderProviderStartupTest {
         retryFinish(true)
         retryFinish(false)
         assertEquals(listOf(false, true), events)
+    }
+
+    @Test fun bootstrapThrowWithoutAnOutcomeLeavesAnExistingTicketWaiting() {
+        val provider = ReaderProviderStartup()
+        var starts = 0
+        val queued = mutableListOf<Runnable>()
+        val rawExecutor = Executor { queued += it }
+        provider.request({ error("unreported outcome") }) {
+            starts++
+            rawExecutor.execute { throw IllegalStateException("provider lookup failed") }
+        }
+        try {
+            queued.single().run()
+            error("lookup should have thrown")
+        } catch (error: IllegalStateException) {
+            assertEquals("provider lookup failed", error.message)
+        }
+        provider.request(null) { starts++ }
+        assertEquals(1, starts)
+        assertEquals(false, provider.ready)
+    }
+
+    @Test fun failedBootstrapDeliversOneMainOutcomeAndPermitsANewAttempt() {
+        val provider = ReaderProviderStartup()
+        val queued = mutableListOf<Runnable>()
+        val main = mutableListOf<() -> Unit>()
+        val results = mutableListOf<Boolean>()
+        val notifications = mutableListOf<Boolean>()
+        lateinit var lateReceiver: (Boolean) -> Unit
+        provider.request({ results += it }) { finish ->
+            lateReceiver = postFirstProviderOutcome({ main += it }) {
+                notifications += it
+                finish(it)
+            }
+            val executor = ReaderProviderBootstrapExecutor(Executor { queued += it }) { lateReceiver(false) }
+            executor.execute { throw IllegalStateException("provider lookup failed") }
+        }
+        val cancel = provider.request({ error("retired owner") }) { error("duplicate bootstrap") }
+        cancel()
+        queued.single().run()
+        assertEquals(emptyList<Boolean>(), results)
+        main.removeAt(0).invoke()
+        assertEquals(listOf(false), results)
+        assertEquals(false, provider.ready)
+        lateinit var retry: (Boolean) -> Unit
+        provider.request({ results += it }) { retry = it }
+        lateReceiver(true)
+        main.removeAt(0).invoke()
+        assertEquals(listOf(false), notifications)
+        assertEquals(false, provider.ready)
+        retry(true)
+        assertEquals(listOf(false, true), results)
+    }
+
+    @Test fun rejectedOptionalSubmissionDoesNotPreventFullProviderRequest() {
+        val provider = ReaderProviderStartup()
+        var rejected = 0
+        provider.requestBackgroundTasks {
+            val executor = ReaderProviderBootstrapExecutor(Executor { throw RejectedExecutionException() }) { rejected++ }
+            executor.execute { error("rejected work ran") }
+        }
+        provider.requestBackgroundTasks { error("repeated optional hint") }
+        assertEquals(1, rejected)
+        assertEquals(false, provider.ready)
+        provider.request(null) { it(true) }
+        assertEquals(true, provider.ready)
+    }
+
+    @Test fun executorPreservesFailureOfLaterProviderWorkAndFatalBootstrapErrors() {
+        val tasks = mutableListOf<Runnable>()
+        val executor = ReaderProviderBootstrapExecutor(Executor { tasks += it }) { error("unexpected failure signal") }
+        val fatal = LinkageError("fatal bootstrap")
+        executor.execute { throw fatal }
+        val later = IllegalStateException("later task")
+        executor.execute { throw later }
+        assertEquals(fatal, runCatching { tasks.first().run() }.exceptionOrNull())
+        assertEquals(later, runCatching { tasks.last().run() }.exceptionOrNull())
     }
 }

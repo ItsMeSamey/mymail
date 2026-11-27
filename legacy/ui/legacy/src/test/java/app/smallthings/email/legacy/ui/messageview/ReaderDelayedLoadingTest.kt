@@ -101,6 +101,9 @@ import app.smallthings.email.legacy.contacts.ContactLetterExtractor
 import app.smallthings.email.legacy.contacts.ContactPhotoLoader
 import app.smallthings.email.legacy.contacts.ContactPictureGlideModule
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
+import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
+import app.smallthings.email.compat.legacy.message.extractors.PreviewResult
+import app.smallthings.email.legacy.ui.messagelist.MessageListItemMapper
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DataSource
@@ -647,6 +650,184 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun publishedReplacementAfterWorkerCompletesRejectsCompactActionBeforeMainDelivery() = exercise {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        top.setCompactActions(true)
+        top.resumeReaderPresentation()
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/snapshot.png'>"))
+        val image = top.findViewById<NativeXmlButton>(R.id.reader_footer_images)
+        assertTrue(image.isEnabled)
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val runWorker = CountDownLatch(1)
+        val workerFinished = CountDownLatch(1)
+        val dispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                executor.execute {
+                    try {
+                        check(runWorker.await(5, TimeUnit.SECONDS))
+                        block.run()
+                    } finally {
+                        workerFinished.countDown()
+                    }
+                }
+            }
+        }
+        ReflectionHelpers.setField(top, "footerAccountDispatcher", dispatcher)
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
+        try {
+            image.performClick()
+            advance(0)
+            runWorker.countDown()
+            assertTrue(workerFinished.await(5, TimeUnit.SECONDS))
+            // The authoritative IO block has completed. Its main-thread continuation is still queued.
+            whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account.copy(
+                email = "replacement@example.invalid",
+            ))
+            advance(1)
+            verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
+            val pending = ReflectionHelpers.getField<Map<Any, kotlinx.coroutines.Job>>(top, "footerCommands")
+            assertTrue(pending.isEmpty())
+        } finally {
+            runWorker.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun contendedMainPublicationRechecksAuthoritativelyAndDeliversOneCompactAction() = exercise {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        top.setCompactActions(true)
+        top.resumeReaderPresentation()
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/retry.png'>"))
+        val flushAccount = queueFooterAccountLookup()
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(null, account)
+        val readCount = AtomicInteger()
+        whenever(accounts.findById(account.id)).thenAnswer { readCount.incrementAndGet(); account }
+        top.findViewById<NativeXmlButton>(R.id.reader_footer_images).performClick()
+        flushAccount()
+        assertEquals(1, readCount.get())
+        verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
+        advance(32)
+        flushAccount()
+        assertEquals(2, readCount.get())
+        verify(currentBodyRenderer()).setReaderNetworkAllowed(true)
+    }
+
+    @Test
+    fun compactTapWaitsForAuthoritativeAccountWithoutBlockingMainOrRequiringAnotherTap() = exercise {
+        assertContendedFooterLookup(retire = false)
+    }
+
+    @Test
+    fun compactTapCannotOutliveSelectionEvenIfAuthoritativeLookupEventuallySucceeds() = exercise {
+        assertContendedFooterLookup(retire = true)
+    }
+
+    private fun Session.assertContendedFooterLookup(retire: Boolean) {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        // The test Host has no fullscreen toolbar. Apply compact placement after its real header callback.
+        top.setCompactActions(true)
+        top.resumeReaderPresentation()
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/contended.png'>"))
+        val image = top.findViewById<NativeXmlButton>(R.id.reader_footer_images)
+        assertTrue(image.isEnabled)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val thread = AtomicReference<Thread>()
+        whenever(accounts.findById(account.id)).thenAnswer {
+            thread.set(Thread.currentThread())
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            account
+        }
+        try {
+            image.performClick()
+            assertTrue("Account lookup must run on a worker", entered.await(5, TimeUnit.SECONDS))
+            assertFalse(Looper.getMainLooper().thread === thread.get())
+            val jobs = ReflectionHelpers.getField<Map<Any, kotlinx.coroutines.Job>>(top, "footerCommands")
+            val command = jobs.values.single()
+            image.performClick()
+            assertEquals(1, jobs.size)
+            verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
+            if (retire) {
+                top.pauseSelectedFrame()
+                top.resumeReaderPresentation()
+                assertFalse(image.isAttachedToWindow)
+            }
+            release.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!command.isCompleted && System.nanoTime() < deadline) {
+                advance(1)
+                Thread.yield()
+            }
+            assertTrue("Validated action must terminate", command.isCompleted)
+            verify(currentBodyRenderer(), times(if (retire) 0 else 1)).setReaderNetworkAllowed(true)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    private fun Session.queueFooterAccountLookup(): () -> Unit {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
+        val dispatcher = StandardTestDispatcher()
+        ReflectionHelpers.setField(top, "footerAccountDispatcher", dispatcher)
+        return {
+            advance(0)
+            dispatcher.scheduler.runCurrent()
+            advance(0)
+        }
+    }
+
+    @Test
+    fun compactReplacementPublishesOnePhysicalStripAndRevokesOldBodyDuringRemoval() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        // The test Host has no fullscreen toolbar. Apply compact placement after its real header callback.
+        top.setCompactActions(true)
+        top.resumeReaderPresentation()
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/old.png'>"))
+        val old = top.findViewById<NativeXmlButton>(R.id.reader_footer_images)
+        assertTrue(old.isEnabled)
+        val previous = currentBodyRenderer()
+        val container = top.findViewById<ViewGroup>(R.id.message_container)
+        var removedBody = false
+        container.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) = Unit
+            override fun onChildViewRemoved(parent: View, child: View) {
+                removedBody = true
+                old.performClick()
+            }
+        })
+        val installed = mutableListOf<View>()
+        top.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewRemoved(parent: View, child: View) = Unit
+            override fun onChildViewAdded(parent: View, child: View) {
+                if (child.findViewById<View>(R.id.reader_footer_images) != null) installed.add(child)
+            }
+        })
+        try {
+            callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/current.png'>"))
+            assertTrue(removedBody)
+            assertEquals("Only the final decoded binding may install buttons", 1, installed.size)
+            assertFalse(old.isAttachedToWindow)
+            assertTrue(installed.single().findViewById<NativeXmlButton>(R.id.reader_footer_images).isEnabled)
+            verify(previous, never()).setReaderNetworkAllowed(true)
+            verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
+        } finally {
+            top.setOnHierarchyChangeListener(null)
+            container.setOnHierarchyChangeListener(null)
+        }
+    }
+
+    @Test
     fun trustedProjectedContactRetiresTheActionAfterSelection() = exercise(
         showPictures = ShowPictures.ONLY_FROM_CONTACTS,
         contactRepository = mock<ContactRepository>().apply { whenever(hasContactFor(any())).thenReturn(true) },
@@ -1104,6 +1285,162 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun fullscreenAttachmentSummaryCannotMoveTheVisiblePendingBodyOrigin() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        top.isSelectedReader = { true }
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        top.messageHeaderView = header
+        populateConsentFixtureHeader(header)
+        header.visibility = View.VISIBLE
+        top.presentPendingBody("Owned pending excerpt")
+        val cover = top.findViewById<View>(R.id.reader_pending_excerpt)
+        val slot = top.findViewById<View>(R.id.reader_body_slot)
+        fun measure() {
+            top.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY))
+            top.layout(0, 0, 320, 480)
+        }
+        measure()
+        assertTrue(cover.isShown)
+        val pendingTop = slot.top
+
+        val readerHost = mock<MessageHomeActivity>()
+        whenever(readerHost.usesFullscreenReaderToolbar()).thenReturn(true)
+        whenever(readerHost.window).thenReturn(host.window)
+        whenever(readerHost.getSystemService(Context.INPUT_METHOD_SERVICE))
+            .thenReturn(host.getSystemService(Context.INPUT_METHOD_SERVICE))
+        val page = spy(reader)
+        doReturn(top).whenever(page).view
+        doReturn(readerHost).whenever(page).activity
+        val attachment = app.smallthings.email.legacy.mailstore.AttachmentViewInfo(
+            "text/plain", "fixture.txt", 12,
+            android.net.Uri.parse("content://fixture.invalid/reader-attachment"), false, null, false,
+        )
+        val info = decodedBody(attachments = listOf(attachment))
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            page, "showMessage", ReflectionHelpers.ClassParameter.from(MessageViewInfo::class.java, info),
+            ReflectionHelpers.ClassParameter.from(app.smallthings.email.legacy.view.ReaderWorkerProjection.Prepared::class.java, null),
+        )
+        measure()
+        assertTrue("The existing cover still owns loading presentation", cover.isShown)
+        assertEquals("Decoded attachment metadata must not move the visible fullscreen excerpt", pendingTop, slot.top)
+
+        val (generation, fence) = captureVisualFence(
+            currentBodyRenderer(), "<p>Body</p>", "about:blank?email-reader=1",
+        )
+        fence.onComplete(generation + 1)
+        assertTrue("A stale draw cannot retire the cover", cover.isShown)
+        fence.onComplete(generation)
+        measure()
+        assertEquals(View.GONE, cover.visibility)
+        assertEquals("The authoritative body keeps the original origin", pendingTop, slot.top)
+    }
+
+
+    @Test
+    fun replacedFullscreenAttachmentMenuAndSheetCannotActOnTheNewOwner() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        top.isSelectedReader = { true }
+        val readerHost = mock<MessageHomeActivity>()
+        whenever(readerHost.usesFullscreenReaderToolbar()).thenReturn(true)
+        whenever(readerHost.window).thenReturn(host.window)
+        whenever(readerHost.getSystemService(Context.INPUT_METHOD_SERVICE))
+            .thenReturn(host.getSystemService(Context.INPUT_METHOD_SERVICE))
+        val page = spy(reader)
+        doReturn(top).whenever(page).view
+        doReturn(readerHost).whenever(page).activity
+        val menu = PopupMenu(host, top).menu
+        fun prepare() = ReflectionHelpers.callInstanceMethod<Unit>(
+            page, "prepareAttachmentMenu", ReflectionHelpers.ClassParameter.from(Menu::class.java, menu),
+        )
+        fun setOwner(info: MessageViewInfo) {
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                page, "bindDecodedMessageInfo", ReflectionHelpers.ClassParameter.from(MessageViewInfo::class.java, info),
+            )
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                page, "showMessage", ReflectionHelpers.ClassParameter.from(MessageViewInfo::class.java, info),
+                ReflectionHelpers.ClassParameter.from(app.smallthings.email.legacy.view.ReaderWorkerProjection.Prepared::class.java, null),
+            )
+            prepare()
+        }
+        fun attachment(name: String, inline: Boolean = false) =
+            app.smallthings.email.legacy.mailstore.AttachmentViewInfo(
+                "text/plain", name, 12, android.net.Uri.parse("content://fixture.invalid/$name"), inline, null, false,
+            )
+
+        prepare()
+        assertEquals(0, menu.size())
+        setOwner(decodedBody(attachments = listOf(attachment("inline.txt", inline = true))))
+        assertEquals("An inline-only document has no overflow action", 0, menu.size())
+        setOwner(decodedBody(attachments = listOf(attachment("first.txt"))))
+        val oldItem = menu.getItem(0)
+        assertEquals("1 attachment", oldItem.title.toString())
+        assertTrue(menu.performIdentifierAction(oldItem.itemId, 0))
+        val sheetFlow = ReflectionHelpers.getField<kotlinx.coroutines.flow.StateFlow<Any?>>(
+            page, "attachmentListBottomSheetState",
+        )
+        val originalSheet = checkNotNull(sheetFlow.value)
+        val originalDialog = android.app.Dialog(host)
+        ReflectionHelpers.setField(page, "visibleAttachmentSheet", originalSheet)
+        ReflectionHelpers.setField(page, "readerDialog", originalDialog)
+        fun sheetAdmitted(): Boolean = ReflectionHelpers.callInstanceMethod(
+            page, "admitsAttachmentSheet",
+            ReflectionHelpers.ClassParameter.from(originalSheet.javaClass, originalSheet),
+            ReflectionHelpers.ClassParameter.from(android.app.Dialog::class.java, originalDialog),
+        )
+        assertTrue(sheetAdmitted())
+
+        setOwner(decodedBody(attachments = listOf(attachment("second.txt"), attachment("third.txt"))))
+        assertNull("Decoded owner replacement retires the sheet", sheetFlow.value)
+        assertNull(ReflectionHelpers.getField<android.app.Dialog?>(page, "readerDialog"))
+        assertFalse(sheetAdmitted())
+        assertNull(menu.findItem(oldItem.itemId))
+        assertFalse("A retained popup's old ID cannot open the replacement list", menu.performIdentifierAction(oldItem.itemId, 0))
+
+        val freshItem = menu.getItem(0)
+        assertTrue(freshItem.itemId != oldItem.itemId)
+        assertEquals("2 attachments", freshItem.title.toString())
+        assertTrue(menu.performIdentifierAction(freshItem.itemId, 0))
+        assertNotNull(sheetFlow.value)
+        assertFalse(sheetAdmitted())
+
+        page.setMenuVisibility(false)
+        assertNull("Deselection retires the attachment sheet", sheetFlow.value)
+        assertFalse(menu.performIdentifierAction(freshItem.itemId, 0))
+    }
+
+    @Test
+    fun bulkPickerCannotSaveANewlyDecodedAttachmentAfterRemainderReplacement() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        fun attachment(id: String) = app.smallthings.email.legacy.mailstore.AttachmentViewInfo(
+            "application/pdf", "$id.pdf", 12, android.net.Uri.parse("content://fixture-attachments/$id"), false, null, true,
+        )
+        fun body(vararg parts: app.smallthings.email.legacy.mailstore.AttachmentViewInfo) = MessageViewInfo(
+            localMessage, false, null, "Fixture", false, "<p>Body</p>", null, parts.asList(), null, null, null, null, null,
+        )
+        val first = attachment("first")
+        val original = body(first)
+        val replacement = body(first, attachment("second"))
+        val picker = mock<androidx.activity.result.ActivityResultLauncher<android.net.Uri?>>()
+        ReflectionHelpers.setField(reader, "openDocumentTreeLauncher", picker)
+        ReflectionHelpers.setField(reader, "mMessageViewInfo", original)
+        reader.onSaveAllAttachments()
+        verify(picker).launch(null)
+        val pending = checkNotNull(ReflectionHelpers.getField<ReaderDocumentRequest?>(reader, "pendingDocumentRequest"))
+        val directory = android.net.Uri.parse("content://fixture-documents/tree/destination")
+        for (request in listOf(pending, checkNotNull(ReaderDocumentRequest.fromBundle(pending.toBundle())))) {
+            val returning = request.withDestination(directory)
+            assertEquals(ReaderDocumentRequest.Resolution.SaveAttachments(listOf(first), directory),
+                returning.resolve(reference, original, loadFailed = false))
+            assertEquals(ReaderDocumentRequest.Resolution.Unavailable,
+                returning.resolve(reference, replacement, loadFailed = false))
+        }
+    }
+
+    @Test
     fun matchingAuthoritativeFenceUncoversBodyBeforeDeferredAttachmentAndNeighborWork() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
@@ -1177,6 +1514,343 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val fence = argumentCaptor<android.webkit.WebView.VisualStateCallback>()
         verify(renderer).postVisualStateCallback(generation.capture(), fence.capture())
         return generation.firstValue to fence.firstValue
+    }
+
+    @Test
+    fun pendingFullscreenToSplitRestoresDecodedParticipantDetails() = exercise {
+        assertDecodedParticipantDetailsAfterModeChange(initialFullscreen = true)
+    }
+
+    @Test
+    fun pendingSplitToFullscreenKeepsDecodedParticipantDetailsOnToolbar() = exercise {
+        assertDecodedParticipantDetailsAfterModeChange(initialFullscreen = false)
+    }
+
+    private fun Session.assertDecodedParticipantDetailsAfterModeChange(initialFullscreen: Boolean) {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        top.messageHeaderView = header
+        top.isSelectedReader = { false }
+        val participants = header.findViewById<View>(R.id.participants_container)
+        val readerHost = mock<MessageHomeActivity>()
+        var fullscreen = initialFullscreen
+        whenever(readerHost.usesFullscreenReaderToolbar()).thenAnswer { fullscreen }
+        val page = spy(reader)
+        doReturn(top).whenever(page).view
+        doReturn(readerHost).whenever(page).activity
+        fun presentIndex(title: String) {
+            val row = mock<MessageListItem> {
+                on { messageReference }.thenReturn(reference)
+                on { account }.thenReturn(this@assertDecodedParticipantDetailsAfterModeChange.account)
+                on { subject }.thenReturn(title)
+                on { displayName }.thenReturn("Indexed author")
+                on { uniqueId }.thenReturn(19L)
+                on { databaseId }.thenReturn(319L)
+                on { threadCount }.thenReturn(1)
+            }
+            page.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
+            assertEquals(title, header.findViewById<TextView>(R.id.subject).text.toString())
+            assertFalse(participants.isEnabled)
+            assertFalse(participants.isClickable)
+            assertFalse(participants.isFocusable)
+        }
+        presentIndex("Initial index")
+        fullscreen = !initialFullscreen
+        presentIndex("Updated index")
+
+        val listener = mock<MessageHeaderClickListener>()
+        header.setMessageHeaderClickListener(listener)
+        whenever(localMessage.from).thenReturn(arrayOf(Address("settled-author@example.invalid")))
+        whenever(localMessage.getRecipients(any())).thenReturn(emptyArray())
+        whenever(localMessage.replyTo).thenReturn(emptyArray())
+        whenever(localMessage.getHeader(any())).thenReturn(emptyArray())
+        ReflectionHelpers.setField(page, "account", account)
+        ReflectionHelpers.callInstanceMethod<Unit>(page, "displayHeaderForLoadingMessage",
+            ReflectionHelpers.ClassParameter.from(LocalMessage::class.java, localMessage))
+        assertTrue(participants.isEnabled)
+        assertEquals(!fullscreen, participants.isClickable)
+        assertEquals(!fullscreen, participants.isFocusable)
+        if (!fullscreen) {
+            assertTrue(participants.performClick())
+            verify(listener).onParticipantsContainerClick()
+        }
+    }
+
+    @Test
+    fun arabicRecipientFirstMeasureUsesItsLocalizedTextAndSettlesAtFullHeight() = exercise {
+        val config = Configuration(host.resources.configuration).apply {
+            fontScale = 2f
+            setLocale(Locale.forLanguageTag("ar"))
+        }
+        val context = ContextThemeWrapper(host.createConfigurationContext(config), ThemeR.style.Theme2_Main_Dark)
+        val header = LayoutInflater.from(context).inflate(R.layout.message_view_header, null) as MessageHeader
+        val row = header.findViewById<RecipientNamesView>(R.id.recipients)
+        val name = row.findViewById<TextView>(R.id.recipient_names)
+        row.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        row.setRecipients(listOf("فريق الدعم"), 1)
+        val width = View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY)
+        val natural = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        row.measure(width, natural)
+        val first = row.measuredHeight
+        assertEquals("The recipient row must measure the actual localized glyphs on its first pass",
+            context.getString(R.string.message_view_recipients_format, "فريق الدعم"), name.text.toString())
+        row.layout(0, 0, row.measuredWidth, first)
+        assertEquals(name.measuredHeight, name.height)
+        assertTrue(first >= name.height)
+        row.forceLayout()
+        row.measure(width, natural)
+        assertEquals(first, row.measuredHeight)
+    }
+
+    @Test
+    fun compactFooterKeepsLocalizedTargetsAndViewportAcrossImagePolicy() = exercise {
+        for ((scale, language, paneWidth) in listOf(Triple(1f, "en", 360), Triple(2f, "ar", 240))) {
+            val config = Configuration(host.resources.configuration).apply {
+                fontScale = scale
+                setLocale(Locale.forLanguageTag(language))
+            }
+            val themed = ContextThemeWrapper(host.createConfigurationContext(config), ThemeR.style.Theme2_Main_Dark)
+            val frame = LayoutInflater.from(themed).inflate(R.layout.message, null) as MessageTopView
+            val header = frame.findViewById<MessageHeader>(R.id.header_container)
+            populateConsentFixtureHeader(header, language == "ar")
+            header.setSenderInToolbar(true)
+            header.visibility = View.VISIBLE
+            header.setSubject("A long fixture subject with multiple lines of text to consume the full collapsed title allowance")
+            frame.setCompactActions(true)
+            val heightDp = if (scale > 1f) 760 else 540
+            val remainder = frame.findViewById<ViewStub>(R.id.reader_download_remainder_stub).inflate()
+            frame.layoutDirection = config.layoutDirection
+            host.setContentView(frame)
+            fun dp(value: Int) = (value * themed.resources.displayMetrics.density).roundToInt()
+            fun rect(view: View): android.graphics.Rect {
+                val bounds = android.graphics.Rect(0, 0, view.width, view.height)
+                frame.offsetDescendantRectToMyCoords(view, bounds)
+                return bounds
+            }
+            for (download in listOf(false, true)) {
+                remainder.visibility = if (download) View.VISIBLE else View.GONE
+                var expected: List<android.graphics.Rect>? = null
+                for (blocked in listOf(false, true, false)) {
+                    frame.presentPendingImageConsent(blocked, ShowPictures.NEVER)
+                    frame.measure(View.MeasureSpec.makeMeasureSpec(dp(paneWidth), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(dp(heightDp), View.MeasureSpec.EXACTLY))
+                    frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
+                    val reply = frame.findViewById<NativeXmlButton>(R.id.reader_footer_reply)
+                    val forward = frame.findViewById<NativeXmlButton>(R.id.reader_footer_forward)
+                    val images = frame.findViewById<NativeXmlButton>(R.id.reader_footer_images)
+                    val group = frame.getChildAt(frame.indexOfChild(frame.findViewById<View>(R.id.message_scrollview)) + 1)
+                    val secondary = if (blocked) images else forward
+                    val hidden = if (blocked) forward else images
+                    val controls = listOf(reply, secondary)
+                    for (button in controls) {
+                        assertTrue(button.isShown)
+                        assertFalse(button.isEnabled)
+                        assertTrue(button.width >= dp(48) && button.height >= dp(48))
+                        assertTrue("Full intrinsic button height required", button.height >= button.intrinsicHeight(button.width))
+                        val paragraph = checkNotNull(button.label.currentParagraph)
+                        assertFalse("Complete localized label required", paragraph.didExceedMaxLines)
+                        assertTrue(rect(group).contains(rect(button)))
+                    }
+                    assertFalse(hidden.isShown)
+                    assertFalse(hidden.isClickable)
+                    assertFalse(android.graphics.Rect.intersects(rect(reply), rect(secondary)))
+                    val viewport = rect(frame.findViewById(R.id.message_scrollview))
+                    val bodyStart = rect(frame.findViewById(R.id.reader_body_slot)).top
+                    val minBody = maxOf(dp(48), 3 * frame.findViewById<TextView>(R.id.reader_pending_excerpt).lineHeight)
+                    assertTrue("Initial body area must remain usable", viewport.bottom - bodyStart >= minBody)
+                    assertTrue(viewport.bottom <= rect(group).top)
+                    if (download) {
+                        assertTrue(remainder.isShown)
+                        assertTrue(rect(group).bottom <= rect(remainder).top)
+                        assertTrue(rect(remainder).bottom <= frame.height)
+                    }
+                    val current = listOf(rect(header), rect(frame.findViewById(R.id.reader_body_slot)), viewport,
+                        rect(group), rect(reply), rect(secondary))
+                    val components = listOf(R.id.subject, R.id.participants_container, R.id.recipients,
+                        R.id.recipient_names, R.id.date, R.id.reader_header_footer).joinToString { id ->
+                        val child = frame.findViewById<View>(id)
+                        "${themed.resources.getResourceEntryName(id)}=${rect(child)}/${child.measuredHeight}"
+                    }
+                    println("Reader header scale=$scale locale=$language blocked=$blocked remainder=$download $components")
+                    expected?.let { assertEquals(it, current) }
+                    expected = current
+                    if (blocked) {
+                        frame.setCompactActions(false)
+                        frame.measure(View.MeasureSpec.makeMeasureSpec(dp(paneWidth), View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(dp(heightDp), View.MeasureSpec.EXACTLY))
+                        frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
+                        val without = rect(frame.findViewById(R.id.message_scrollview)).height()
+                        println("Reader viewport widthDp=$paneWidth scale=$scale locale=$language remainder=$download " +
+                            "withStripPx=${viewport.height()} withoutStripPx=$without costPx=${without - viewport.height()}")
+                        assertTrue(without > viewport.height())
+                        frame.setCompactActions(true)
+                    }
+                }
+            }
+            if (scale == 2f) {
+                frame.presentPendingImageConsent(true, ShowPictures.NEVER)
+                frame.measure(View.MeasureSpec.makeMeasureSpec(dp(480), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(dp(112), View.MeasureSpec.EXACTLY))
+                frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
+                assertNull(frame.findViewById<View>(R.id.reader_footer_images))
+                assertTrue(frame.findViewById<View>(R.id.message_scrollview).height > 0)
+                assertTrue(remainder.isShown && rect(remainder).bottom <= frame.height)
+                assertNull(frame.imageConsentMenuOwner())
+            }
+        }
+    }
+
+    @Test
+    fun compactFooterRetiresRemoteImageNodesAndKeepsShortPaneMenuOwnedByItsBody() = exercise {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        val flushAccount = queueFooterAccountLookup()
+        var selected = true
+        top.isSelectedReader = { selected }
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        // The test Host has no fullscreen toolbar. Apply compact placement after its real header callback.
+        top.setCompactActions(true)
+        top.resumeReaderPresentation()
+        fun measure(height: Int): Int {
+            top.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            top.layout(0, 0, 360, height)
+            return top.findViewById<View>(R.id.message_scrollview).height
+        }
+        fun blocked(index: Int): NativeXmlButton {
+            val html = "<img src='https://fixture.invalid/$index.png'>"
+            top.presentPendingImageConsent(true, ShowPictures.NEVER)
+            measure(640)
+            val pending = top.findViewById<NativeXmlButton>(R.id.reader_footer_images)
+            assertFalse(pending.isEnabled)
+            val before = top.findViewById<View>(R.id.message_scrollview).height
+            callbacks.onMessageViewInfoLoadFinished(decodedBody(html = html))
+            assertEquals(before, measure(640))
+            return top.findViewById<NativeXmlButton>(R.id.reader_footer_images).also {
+                assertTrue("The exact selected decoded body admits consent before its visual fence", it.isShown && it.isEnabled)
+                assertFalse(pending.isAttachedToWindow)
+            }
+        }
+        val first = blocked(1)
+        val firstRenderer = currentBodyRenderer()
+        val second = blocked(2)
+        val secondRenderer = currentBodyRenderer()
+        first.performClick()
+        verify(firstRenderer, never()).setReaderNetworkAllowed(true)
+        flushAccount()
+        verify(secondRenderer, never()).setReaderNetworkAllowed(true)
+        selected = false
+        second.performClick()
+        selected = true
+        whenever(accounts.findById(account.id)).thenReturn(null)
+        second.performClick()
+        flushAccount()
+        verify(secondRenderer, never()).setReaderNetworkAllowed(true)
+        whenever(accounts.findById(account.id)).thenReturn(account)
+        assertNull(top.imageConsentMenuOwner())
+        assertTrue(measure(64) > 0)
+        assertNull(top.findViewById<View>(R.id.reader_footer_images))
+        val page = spy(reader)
+        val home = mock<MessageHomeActivity>()
+        whenever(home.usesFullscreenReaderToolbar()).thenReturn(true)
+        doReturn(home).whenever(page).activity
+        val menu = PopupMenu(host, top).apply { inflate(R.menu.message_view_option_menu) }.menu
+        fun prepare() = ReflectionHelpers.callInstanceMethod<Unit>(page, "prepareCompactImageMenu",
+            ReflectionHelpers.ClassParameter.from(Menu::class.java, menu))
+        fun consentItem() = (0 until menu.size()).map(menu::getItem).single {
+            it.isVisible && it.title == host.getString(R.string.message_view_show_remote_images_action)
+        }
+        prepare()
+        val staleMenuItem = consentItem()
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/third.png'>"))
+        measure(64)
+        prepare()
+        val currentItem = consentItem()
+        assertFalse(staleMenuItem === currentItem)
+        assertFalse(menu.performIdentifierAction(staleMenuItem.itemId, 0))
+        second.performClick()
+        flushAccount()
+        verify(secondRenderer, never()).setReaderNetworkAllowed(true)
+        val third = currentBodyRenderer()
+        verify(third, never()).setReaderNetworkAllowed(true)
+        assertTrue(menu.performIdentifierAction(currentItem.itemId, 0))
+        flushAccount()
+        verify(third).setReaderNetworkAllowed(true)
+        // Consent is per message; reset it with a separate Session for the tall route.
+        assertNull(top.imageConsentMenuOwner())
+    }
+
+    @Test
+    fun tallCompactFooterAdmitsConsentOnlyOnceBeforeFirstVisualFence() = exercise {
+        val flushAccount = queueFooterAccountLookup()
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        // The test Host has no fullscreen toolbar. Apply compact placement after its real header callback.
+        top.setCompactActions(true)
+        top.resumeReaderPresentation()
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/current.png'>"))
+        top.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
+        top.layout(0, 0, 360, 720)
+        assertNull(top.imageConsentMenuOwner())
+        val active = top.findViewById<NativeXmlButton>(R.id.reader_footer_images)
+        active.performClick()
+        active.performClick()
+        flushAccount()
+        verify(currentBodyRenderer()).setReaderNetworkAllowed(true)
+        assertFalse(active.isAttachedToWindow)
+        assertTrue(top.findViewById<NativeXmlButton>(R.id.reader_footer_forward).isEnabled)
+    }
+
+    @Test
+    fun compactFooterDispatchesExistingReplyAndForwardOnlyForSelectedDecodedMessage() = exercise {
+        val flushAccount = queueFooterAccountLookup()
+        startReader()
+        whenever(localMessage.from).thenReturn(arrayOf(Address("author@example.invalid")))
+        whenever(localMessage.getRecipients(any())).thenReturn(emptyArray())
+        whenever(localMessage.replyTo).thenReturn(emptyArray())
+        whenever(localMessage.getHeader(any())).thenReturn(emptyArray())
+        whenever(localMessage.makeMessageReference()).thenReturn(reference)
+        callbacks.onMessageDataLoadFinished(localMessage)
+        val html = "<p>Authoritative body</p>"
+        val info = decodedBody(html = html)
+        callbacks.onMessageViewInfoLoadFinished(info)
+        val page = spy(reader)
+        val home = mock<MessageHomeActivity>()
+        whenever(home.usesFullscreenReaderToolbar()).thenReturn(true)
+        doReturn(home).whenever(page).activity
+        doReturn(top).whenever(page).view
+        val listener = mock<MessageViewFragment.MessageViewFragmentListener>()
+        ReflectionHelpers.setField(page, "fragmentListener", listener)
+        ReflectionHelpers.callInstanceMethod<Unit>(page, "initializeMessageTopView",
+            ReflectionHelpers.ClassParameter.from(MessageTopView::class.java, top))
+        var selected = true
+        top.isSelectedReader = { selected }
+        whenever(top.messageHeaderView.readerReplyActions()).thenReturn(
+            listOf(app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction.REPLY))
+        top.resumeReaderPresentation()
+        top.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
+        top.layout(0, 0, 360, 640)
+        val reply = top.findViewById<NativeXmlButton>(R.id.reader_footer_reply)
+        val forward = top.findViewById<NativeXmlButton>(R.id.reader_footer_forward)
+        assertTrue(reply.isEnabled && forward.isEnabled)
+        selected = false
+        reply.performClick()
+        forward.performClick()
+        verifyNoInteractions(listener)
+        selected = true
+        reply.performClick()
+        forward.performClick()
+        flushAccount()
+        verify(listener).onReply(eq(reference), anyOrNull())
+        verify(listener).onForward(eq(reference), anyOrNull())
+        ReflectionHelpers.setField(page, "mMessageViewInfo", decodedBody())
+        forward.performClick()
+        flushAccount()
+        verify(listener, times(1)).onForward(eq(reference), anyOrNull())
+        top.setCompactActions(false)
+        assertFalse(reply.isAttachedToWindow)
+        assertFalse(forward.isAttachedToWindow)
     }
 
     @Test
@@ -1268,6 +1942,33 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun compactDecodedBlockedMessageExposesVisibleShowImagesWithoutOpeningOverflow() = exercise {
+        val page = spy(reader)
+        val owner = mock<MessageHomeActivity>()
+        whenever(owner.usesFullscreenReaderToolbar()).thenReturn(true)
+        doReturn(owner).whenever(page).activity
+        doReturn(top).whenever(page).view
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/blocked.png'>"))
+        top.messageHeaderView = top.findViewById(R.id.header_container)
+        top.messageHeaderView.visibility = View.VISIBLE
+        ReflectionHelpers.callInstanceMethod<Unit>(page, "bindSenderHeading")
+        top.resumeReaderPresentation()
+        top.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(540, View.MeasureSpec.EXACTLY))
+        top.layout(0, 0, 360, 540)
+        val label = host.getString(R.string.message_view_show_remote_images_action)
+        fun hasAction(view: View): Boolean {
+            if (view is NativeXmlButton && view.isShown && view.isEnabled && view.isClickable &&
+                view.text.toString() == label) return true
+            return view is ViewGroup && (0 until view.childCount).any { hasAction(view.getChildAt(it)) }
+        }
+        assertTrue("Blocked compact reader must expose its labeled image action without opening a menu", hasAction(top))
+        verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
+    }
+
+    @Test
     fun fullscreenMetadataKeepsOutgoingSelfAndAliasRecipientFormatting() = exercise {
         val header = top.findViewById<MessageHeader>(R.id.header_container)
         (header.parent as ViewGroup).removeView(header)
@@ -1328,6 +2029,126 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @Test
     fun newSplitIndexBindingClearsEarlierRecipientsWhileRetainingInlineHeader() = exercise {
         assertIndexReplacesPreviousEnvelope(fullscreen = false)
+    }
+
+    @Test
+    fun indexedSentRowClearsInlinePhotoAndStagesAuthorUntilSelection() = exercise {
+        assertIndexedOutgoingSender("sent", fullscreen = false)
+    }
+
+    @Test
+    fun indexedDraftRowClearsFullscreenPhotoAndStagesAuthorUntilSelection() = exercise {
+        assertIndexedOutgoingSender("draft", fullscreen = true)
+    }
+
+    @Test
+    fun indexedOutboxRowClearsInlinePhotoAndStagesAuthorUntilSelection() = exercise {
+        assertIndexedOutgoingSender("outbox", fullscreen = false)
+    }
+
+    private fun Session.assertIndexedOutgoingSender(folder: String, fullscreen: Boolean) {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        top.messageHeaderView = header
+        var selected = false
+        top.isSelectedReader = { selected }
+        val previousFullscreen = fullscreen || folder == "outbox"
+        header.setSenderInToolbar(previousFullscreen)
+        val preferences = org.koin.core.context.GlobalContext.get().get<MessageListPreferencesManager>()
+        val saved = preferences.getConfig()
+        val glyphConfig = mock<ContactLetterBitmapConfig> {
+            on { hasDefaultBackgroundColor }.thenReturn(true)
+            on { defaultBackgroundColor }.thenReturn(Color.rgb(50, 69, 160))
+        }
+        val pictures = spy(ContactPictureLoader(host, ContactLetterBitmapCreator(ContactLetterExtractor(), glyphConfig)))
+        val photos = mock<ContactPhotoLoader>()
+        loadKoinModules(module {
+            single<ContactPictureLoader> { pictures }
+            single<ContactImageBitmapDecoderFactory> { ContactImageBitmapDecoderFactory(photos) }
+        })
+        val glide = Glide.get(host.applicationContext)
+        ContactPictureGlideModule().registerComponents(host.applicationContext, glide, glide.registry)
+        try {
+            preferences.save(saved.copy(isShowContactPicture = true, isShowContactName = false, isShowCorrespondentNames = false))
+            val previous = "From: earlier@example.invalid\r\nSubject: Previous\r\n\r\nFixture"
+            top.setHeaders(MimeMessage.parseMimeMessage(previous.byteInputStream(), false), account, false)
+            val inline = header.findViewById<NativeContactAvatarView>(R.id.contact_picture)
+            val heading = header.senderHeading() as ReaderSenderHeading
+            val avatar = if (fullscreen) heading.avatar else inline
+            val hidden = if (fullscreen) inline else heading.avatar
+            val oldAvatar = if (previousFullscreen) heading.avatar else inline
+            val target = com.bumptech.glide.request.target.DrawableImageViewTarget(avatar.imageView)
+            val previousTarget = Glide.with(avatar.context).load(android.graphics.drawable.ColorDrawable(Color.MAGENTA))
+                .into(oldAvatar.imageView)
+            val previousRequest = checkNotNull(previousTarget.request)
+            val sender = Address("actual-author@example.invalid")
+            val recipient = Address("actual-recipient@example.invalid")
+            val sentAccount = when (folder) {
+                "sent" -> account.copy(sentFolderId = reference.folderId)
+                "draft" -> account.copy(draftsFolderId = reference.folderId)
+                else -> account
+            }
+            val resources = mock<app.smallthings.email.legacy.CoreResourceProvider> {
+                on { contactDisplayNamePrefix() }.thenReturn(host.getString(R.string.message_to_label))
+            }
+            val helper = app.smallthings.email.legacy.helper.MessageHelper(resources, mock<ContactRepository>(), preferences)
+            val mapper = MessageListItemMapper(helper, sentAccount, preferences, null)
+            val details = mock<MessageDetailsAccessor> {
+                on { isInOutbox }.thenReturn(folder == "outbox")
+                on { id }.thenReturn(319L)
+                on { folderId }.thenReturn(reference.folderId)
+                on { messageServerId }.thenReturn(reference.uid)
+                on { fromAddresses }.thenReturn(listOf(sender))
+                on { toAddresses }.thenReturn(listOf(recipient))
+                on { subject }.thenReturn("Indexed sent subject")
+                on { preview }.thenReturn(PreviewResult.none())
+                on { threadCount }.thenReturn(1)
+            }
+            val row = mapper.map(details)
+            assertEquals(recipient, row.displayAddress)
+            assertTrue(row.displayName.toString().contains(recipient.address))
+            val page = spy(reader)
+            doReturn(top).whenever(page).view
+            val readerHost = mock<MessageHomeActivity>()
+            whenever(readerHost.usesFullscreenReaderToolbar()).thenReturn(fullscreen)
+            doReturn(readerHost).whenever(page).activity
+            val toolbar = NativeMailToolbar(header.context)
+            if (fullscreen) {
+                host.addContentView(toolbar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 120))
+                whenever(readerHost.findViewById<NativeMailToolbar>(R.id.toolbar)).thenReturn(toolbar)
+            }
+            ReflectionHelpers.setField(page, "pendingEnvelopePartId", 41L)
+            page.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
+            assertEquals(sender.address, header.findViewById<TextView>(R.id.from).text.toString())
+            assertTrue("Prior sender Glide request must be cleared", previousRequest.isCleared)
+            assertNull("Offscreen reader must have no photo request", target.request)
+            assertTrue(avatar.imageView.drawable is app.smallthings.email.legacy.contacts.NativeContactAvatarDrawable)
+            assertNull(hidden.imageView.drawable)
+            assertEquals(if (fullscreen) View.GONE else View.VISIBLE, header.findViewById<TextView>(R.id.from).visibility)
+            verify(pictures, never()).setReaderContactPicture(avatar, sender)
+            val participants = header.findViewById<View>(R.id.participants_container)
+            assertFalse(participants.isClickable)
+            assertFalse(participants.isFocusable)
+            selected = true
+            top.resumeReaderPresentation()
+            if (fullscreen) {
+                ReflectionHelpers.callInstanceMethod<Unit>(page, "bindSenderHeading")
+                assertTrue(heading.isAttachedToWindow)
+                assertTrue(avatar.isAttachedToWindow)
+                assertFalse(heading.isClickable)
+                assertEquals(sender.address, heading.contentDescription.toString())
+            }
+            assertNotNull("Selection must start photo resolution on the visible presentation target", target.request)
+            verify(pictures).setReaderContactPicture(avatar, sender)
+            val active = checkNotNull(target.request)
+            selected = false
+            top.pauseSelectedFrame()
+            assertTrue(active.isCleared)
+            assertNull(target.request)
+            assertTrue(avatar.imageView.drawable is app.smallthings.email.legacy.contacts.NativeContactAvatarDrawable)
+            assertEquals(sender.address, header.senderHeading().contentDescription.toString())
+        } finally {
+            preferences.save(saved)
+        }
     }
 
     private fun Session.assertIndexReplacesPreviousEnvelope(fullscreen: Boolean) {
@@ -2490,6 +3311,34 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun visibleCompactImageActionHasOneAccessibleOwnerAndRetiresAfterActivation() = exercise(focusWindow = true) {
+        val flushAccount = queueFooterAccountLookup()
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        // The test Host has no fullscreen toolbar. Apply compact placement after its real header callback.
+        top.setCompactActions(true)
+        top.resumeReaderPresentation()
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/access.png'>"))
+        advance(32)
+        val active = top.findViewById<NativeXmlButton>(R.id.reader_footer_images)
+        assertTrue(active.isShown && active.isEnabled)
+        assertTrue(active.requestFocusFromTouch())
+        val node = checkNotNull(active.createAccessibilityNodeInfo())
+        assertEquals("android.widget.Button", node.className.toString())
+        assertEquals(host.getString(R.string.message_view_show_remote_images_action), node.contentDescription.toString())
+        assertTrue(node.isVisibleToUser && node.isScreenReaderFocusable)
+        assertTrue(node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+        assertFalse(top.findViewById<NativeXmlButton>(R.id.reader_footer_forward).mergedRowAccessibility.isNodePresent())
+        assertNull(top.imageConsentMenuOwner())
+        assertTrue(active.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        flushAccount()
+        verify(currentBodyRenderer()).setReaderNetworkAllowed(true)
+        assertFalse(active.isAttachedToWindow || active.mergedRowAccessibility.isNodePresent())
+        assertFalse(active.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        verify(currentBodyRenderer(), times(1)).setReaderNetworkAllowed(true)
+    }
+
+    @Test
     fun blockedImagePublishesActionOnDemandAndRetainsConsentAcrossBodyRebind() = exercise(focusWindow = true) {
         startReader()
         top.renderPlainFormat = false
@@ -2788,6 +3637,32 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         verifySingleReaderStart()
     }
 
+    @Test
+    fun selectedLoadFailureReleasesOnlyTheMatchingPressedLease() = exercise {
+        startReader()
+        val parent = MessageViewContainerFragment.newInstance(reference, isShowAccountIndicator = false)
+        ReflectionHelpers.setField(parent, "messageReference", reference)
+        val previous = reader.parentFragment
+        ReflectionHelpers.setField(reader, "mParentFragment", parent)
+        try {
+            val other = mock<PressedReaderDocument>()
+            whenever(other.reference).thenReturn(MessageReference(reference.accountId, reference.folderId, "different"))
+            parent.holdPressedRenderer(other)
+            callbacks.onMessageDataLoadFailed()
+            verify(other, never()).close()
+            assertSame(other, parent.pressedRenderer)
+            val matching = mock<PressedReaderDocument>()
+            whenever(matching.reference).thenReturn(reference)
+            parent.holdPressedRenderer(matching)
+            callbacks.onMessageDataLoadFailed()
+            verify(matching).close()
+            assertNull(parent.pressedRenderer)
+        } finally {
+            parent.releasePressedRenderer()
+            ReflectionHelpers.setField(reader, "mParentFragment", previous)
+        }
+    }
+
     private fun exercise(
         focusWindow: Boolean = false,
         contactRepository: ContactRepository? = null,
@@ -2948,8 +3823,13 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         fun currentBodyRenderer() = boundRenderer
 
-        fun decodedBody(incomplete: Boolean = false, plain: String? = null, html: String = "<p>Body</p>") = MessageViewInfo(
-            localMessage, incomplete, null, "Synthetic reader subject", false, html, plain, emptyList(),
+        fun decodedBody(
+            incomplete: Boolean = false,
+            plain: String? = null,
+            html: String = "<p>Body</p>",
+            attachments: List<app.smallthings.email.legacy.mailstore.AttachmentViewInfo> = emptyList(),
+        ) = MessageViewInfo(
+            localMessage, incomplete, null, "Synthetic reader subject", false, html, plain, attachments,
             null, null, null, emptyList(), null,
         )
 

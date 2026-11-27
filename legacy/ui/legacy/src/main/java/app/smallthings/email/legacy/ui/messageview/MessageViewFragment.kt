@@ -34,6 +34,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.FrameLayout
+import app.smallthings.email.legacy.view.ReaderWorkerProjection
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
@@ -52,6 +53,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.core.android.common.activity.CreateDocumentResultContract
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import app.smallthings.email.compat.core.ui.legacy.designsystem.R as DesignSystemR
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.ui.nativeui.inflateWithNativeTextColors
@@ -80,6 +82,7 @@ import app.smallthings.email.legacy.provider.RawMessageProvider
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.helper.DisplayAddressHelper
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderResultContract
@@ -92,7 +95,7 @@ import app.smallthings.email.legacy.ui.share.ShareIntentBuilder
 import java.util.Locale
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
-import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -205,7 +208,13 @@ class MessageViewFragment :
 
     private var isActive: Boolean = false
 
-    private val attachmentListBottomSheetState = MutableStateFlow(persistentListOf<AttachmentListItemModel>())
+    private class AttachmentSheet(
+        val owner: MessageViewInfo,
+        val items: ImmutableList<AttachmentListItemModel>,
+    )
+
+    private val attachmentListBottomSheetState = MutableStateFlow<AttachmentSheet?>(null)
+    private var visibleAttachmentSheet: AttachmentSheet? = null
 
     private val interactionSettings: InteractionSettings
         get() = generalSettingsManager.getConfig().interaction
@@ -276,9 +285,47 @@ class MessageViewFragment :
     }
 
     private val imageConsentMenuOwners = WeakHashMap<MenuItem, MessageContainerView>()
+    private class AttachmentMenuAction(val menu: Menu, val item: MenuItem, val owner: MessageViewInfo)
+
+    private var attachmentMenuAction: AttachmentMenuAction? = null
+    private class CompactImageMenu(val menu: Menu, val item: MenuItem, val body: MessageContainerView)
+    private var compactImageMenu: CompactImageMenu? = null
+
+    private fun retireCompactImageMenu() {
+        val old = compactImageMenu ?: return
+        compactImageMenu = null
+        if (old.menu.findItem(old.item.itemId) === old.item) old.menu.removeItem(old.item.itemId)
+    }
+
+    private fun prepareCompactImageMenu(menu: Menu) {
+        val template = menu.findItem(R.id.show_remote_images_from_menu) ?: return
+        if (!usesFullscreenReaderToolbar()) {
+            retireCompactImageMenu()
+            prepareImageConsentMenu(template)
+            return
+        }
+        template.isVisible = false
+        val body = messageTopView.imageConsentMenuOwner()
+        val old = compactImageMenu
+        if (body != null && old?.body === body && old.menu === menu && menu.findItem(old.item.itemId) === old.item) return
+        retireCompactImageMenu()
+        if (body == null) return
+        val item = menu.add(template.groupId, View.generateViewId(), template.order, template.title)
+        item.setIcon(template.icon)
+        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        val binding = CompactImageMenu(menu, item, body)
+        compactImageMenu = binding
+        item.setOnMenuItemClickListener {
+            messageTopView.consentToImagesFromMenu(body, item) {
+                compactImageMenu === binding && menu.findItem(item.itemId) === item && usesFullscreenReaderToolbar()
+            }
+        }
+    }
 
     private fun initializeMessageTopView(messageTopView: MessageTopView) {
         messageTopView.onImageConsentMenuChanged = ::invalidateMenu
+        messageTopView.onFooterNavigation = ::onFooterNavigation
+        messageTopView.setCompactActions(usesFullscreenReaderToolbar())
         messageTopView.setShowAccountIndicator(showAccountIndicator)
         messageTopView.onNativeLoadingFeedback = { passiveBody?.hideUntilSelected() }
         messageTopView.isSelectedReader = {
@@ -355,11 +402,13 @@ class MessageViewFragment :
             if (view.id != R.id.subject) view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
-        fun restore() {
+        fun restore(fullscreen: Boolean) {
+            // Participant details move between the metadata row and the toolbar as the pane changes.
+            val participantDetails = view.id == R.id.participants_container
             view.isEnabled = enabled
-            view.isClickable = clickable
+            view.isClickable = if (participantDetails) !fullscreen else clickable
             view.isLongClickable = longClickable
-            view.isFocusable = focusable
+            view.isFocusable = if (participantDetails) !fullscreen else focusable
             view.importantForAccessibility = accessibility
         }
     }
@@ -402,7 +451,10 @@ class MessageViewFragment :
         retirePendingImagePolicy()
         val subject = header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject)
         val fullscreen = usesFullscreenReaderToolbar()
-        cells.setSenderInToolbar(fullscreen)
+        // Sent, draft and outbox list labels describe recipients. The reader always identifies the author.
+        val recipientLabel = DisplayAddressHelper.shouldShowRecipients(row.account, row.folderId, row.isInOutbox)
+        cells.bindIndexedSender(row.fromAddress, header.correspondent.takeUnless { recipientLabel },
+            messageTopView.isSelectedReader(), fullscreen)
         // An indexed row carries a correspondent, while real recipients come from its bounded envelope.
         cells.clearRecipientNames()
         cells.bindAccountIndicator(row.account, showAccountIndicator)
@@ -425,8 +477,7 @@ class MessageViewFragment :
             if (!subject.contentEquals(text)) text = subject
         }
         cells.findViewById<TextView>(R.id.from).apply {
-            if (!header.correspondent.contentEquals(text)) text = header.correspondent
-            visibility = if (fullscreen || header.correspondent.isBlank()) View.GONE else View.VISIBLE
+            visibility = if (fullscreen || text.isBlank()) View.GONE else View.VISIBLE
         }
         cells.findViewById<View>(R.id.flagged).apply {
             isSelected = row.isStarred
@@ -714,26 +765,34 @@ class MessageViewFragment :
                             }.distinctUntilChanged(),
                         ) { attachments, readerActions -> attachments to readerActions }
                             .distinctUntilChanged()
-                            .collect { (attachments, readerActions) ->
+                            .collect { (sheet, readerActions) ->
                                 dismissReaderDialog()
                                 var currentDialog: Dialog? = null
                                 currentDialog = when {
-                                    attachments.isNotEmpty() -> AttachmentListModalBottomSheet(
+                                    sheet != null && isCurrentAttachmentSheet(sheet) -> AttachmentListModalBottomSheet(
                                         anchor = anchor,
-                                        attachments = attachments,
+                                        attachments = sheet.items,
                                         sizeFormatter = sizeFormatter,
                                         onDismissRequest = {
-                                            if (readerDialog === currentDialog) {
-                                                attachmentListBottomSheetState.update { persistentListOf() }
-                                            }
+                                            if (admitsAttachmentSheet(sheet, currentDialog)) retireAttachmentSheet()
                                         },
                                         onAttachmentClick = { attachment ->
-                                            attachmentListBottomSheetState.update { persistentListOf() }
-                                            onViewAttachment(attachment)
+                                            if (admitsAttachmentSheet(sheet, currentDialog) &&
+                                                sheet.items.any { it.attachment === attachment }) {
+                                                retireAttachmentSheet()
+                                                onViewAttachment(attachment)
+                                            }
                                         },
-                                        onSaveClick = ::onSaveAttachment,
-                                        onSaveAllClick = ::onSaveAllAttachments,
-                                    )
+                                        onSaveClick = { attachment ->
+                                            if (admitsAttachmentSheet(sheet, currentDialog) &&
+                                                sheet.items.any { it.attachment === attachment }) {
+                                                onSaveAttachment(attachment)
+                                            }
+                                        },
+                                        onSaveAllClick = {
+                                            if (admitsAttachmentSheet(sheet, currentDialog)) onSaveAllAttachments()
+                                        },
+                                    ).also { visibleAttachmentSheet = sheet }
                                     readerActions.first -> messageReaderBottomSheet.show(
                                         anchor = anchor,
                                         actions = readerActions.second,
@@ -761,7 +820,31 @@ class MessageViewFragment :
     private fun dismissReaderDialog() {
         val dialog = readerDialog
         readerDialog = null
+        visibleAttachmentSheet = null
         dialog?.dismiss()
+    }
+
+    private fun isCurrentAttachmentSheet(sheet: AttachmentSheet): Boolean =
+        attachmentListBottomSheetState.value === sheet && mMessageViewInfo === sheet.owner &&
+            messageTopView.isSelectedReader() && messageTopView.hasDisplayedMessageBody()
+
+    private fun admitsAttachmentSheet(sheet: AttachmentSheet, dialog: Dialog?): Boolean =
+        dialog != null && readerDialog === dialog && visibleAttachmentSheet === sheet && isCurrentAttachmentSheet(sheet)
+
+    private fun retireAttachmentSheet() {
+        attachmentListBottomSheetState.value = null
+        if (visibleAttachmentSheet != null) dismissReaderDialog()
+    }
+
+    private fun retireAttachmentPresentation() {
+        retireAttachmentMenu()
+        retireAttachmentSheet()
+    }
+
+    private fun bindDecodedMessageInfo(info: MessageViewInfo?) {
+        if (mMessageViewInfo === info) return
+        mMessageViewInfo = info
+        retireAttachmentPresentation()
     }
 
     override fun onStart() {
@@ -782,12 +865,19 @@ class MessageViewFragment :
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (::messageTopView.isInitialized) messageTopView.setCompactActions(usesFullscreenReaderToolbar())
         retirePendingImagePolicy()
     }
 
     override fun onDestroyView() {
-        if (::messageTopView.isInitialized) messageTopView.onImageConsentMenuChanged = null
+        if (::messageTopView.isInitialized) {
+            messageTopView.onImageConsentMenuChanged = null
+            messageTopView.onFooterNavigation = null
+            messageTopView.setCompactActions(false)
+        }
+        retireCompactImageMenu()
         imageConsentMenuOwners.clear()
+        retireAttachmentPresentation()
         (parentFragment as? MessageViewContainerFragment)?.retireSwipeDocumentFallback(messageReference, this)
         retireSwipeDocument()
         retirePendingEnvelope()
@@ -811,8 +901,9 @@ class MessageViewFragment :
         messageTopView.clearHeaderContactNames()
         messageTopView.releaseMessageContent()
         pendingPlainTextBody = null
-        mMessageViewInfo = null
+        bindDecodedMessageInfo(null)
         attachmentMetadataLoadFailed = false
+        if (::messageLoaderHelper.isInitialized) messageLoaderHelper.setReaderProjection(null)
         super.onDestroyView()
     }
 
@@ -845,6 +936,7 @@ class MessageViewFragment :
         readerQaTrace = trace
         messageTopView.readerQaTrace = readerQaTrace
         messageTopView.beginLoadingFeedback()
+        messageLoaderHelper.setReaderProjection(messageTopView.captureReaderProjection(account))
         messageLoaderHelper.startSelectedReader(
             messageReference, account, parent?.takeInitialRead(messageReference), readerQaTrace,
         )
@@ -872,6 +964,7 @@ class MessageViewFragment :
             // When the menu is hidden, the message associated with this fragment is no longer active. If the user
             // returns to it, we want to mark the message as opened again.
             wasMessageMarkedAsOpened = false
+            retireAttachmentPresentation()
             clearSenderHeading()
             if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
         }
@@ -884,6 +977,7 @@ class MessageViewFragment :
     }
 
     override fun onPause() {
+        retireAttachmentPresentation()
         clearSenderHeading()
         if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
         super.onPause()
@@ -906,6 +1000,9 @@ class MessageViewFragment :
         if (view == null) return
         val fullscreen = usesFullscreenReaderToolbar()
         messageTopView.messageHeaderView.setSenderInToolbar(fullscreen)
+        messageTopView.setCompactActions(fullscreen)
+        messageTopView.setAttachmentSummaryInHeader(!fullscreen)
+        if (!fullscreen) retireAttachmentMenu()
         val provisional = message == null
         if (!fullscreen || !messageTopView.isSelectedReader() ||
             provisional && view?.findViewById<View>(R.id.header_container)?.visibility != View.VISIBLE) {
@@ -997,7 +1094,8 @@ class MessageViewFragment :
             menu.findItem(R.id.refile).isVisible = false
         }
 
-        menu.findItem(R.id.show_remote_images_from_menu)?.let(::prepareImageConsentMenu)
+        prepareCompactImageMenu(menu)
+        prepareAttachmentMenu(menu)
         menu.findItem(R.id.set_format_plain).isVisible = !isRenderPlainFormat()
         menu.findItem(R.id.set_format_html).isVisible = isRenderPlainFormat()
 
@@ -1032,6 +1130,53 @@ class MessageViewFragment :
             for (id in listOf(R.id.forward, R.id.forward_as_attachment, R.id.edit_as_new_message, R.id.share)) {
                 menu.findItem(id)?.isVisible = message != null
             }
+        }
+    }
+
+    private fun retireAttachmentMenu() {
+        val action = attachmentMenuAction ?: return
+        attachmentMenuAction = null
+        if (action.menu.findItem(action.item.itemId) === action.item) {
+            action.menu.removeItem(action.item.itemId)
+        }
+    }
+
+    private fun prepareAttachmentMenu(menu: Menu) {
+        val owner = mMessageViewInfo
+        if (owner == null || !usesFullscreenReaderToolbar() || !messageTopView.isSelectedReader() ||
+            !messageTopView.hasDisplayedMessageBody()) {
+            retireAttachmentMenu()
+            return
+        }
+        val count = owner.attachments.orEmpty().count { !it.inlineAttachment } +
+            owner.extraAttachments.orEmpty().count { !it.inlineAttachment }
+        val old = attachmentMenuAction
+        if (count > 0 && old?.owner === owner && old.menu === menu &&
+            menu.findItem(old.item.itemId) === old.item) return
+
+        retireAttachmentMenu()
+        if (count == 0) return
+        // A retained popup may still dispatch a captured ID after this menu publishes a new owner.
+        val id = View.generateViewId()
+        val title = resources.getQuantityString(R.plurals.message_view_attachments_menu_count, count, count)
+        val item = menu.add(Menu.NONE, id, Menu.NONE, title).apply {
+            setIcon(DesignSystemR.drawable.ic_attachment)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        }
+        val action = AttachmentMenuAction(menu, item, owner)
+        attachmentMenuAction = action
+        item.setOnMenuItemClickListener {
+            attachmentMenuAction === action && menu.findItem(id) === item &&
+                usesFullscreenReaderToolbar() && mMessageViewInfo === owner && showAttachmentListBottomSheet()
+        }
+    }
+
+    private fun onFooterNavigation(owner: MessageViewInfo, action: Int) {
+        if (!usesFullscreenReaderToolbar() || !messageTopView.isSelectedReader() ||
+            mMessageViewInfo !== owner || message !== owner.message) return
+        when (action) {
+            R.id.reader_footer_reply -> if (ReplyAction.REPLY in messageTopView.messageHeaderView.readerReplyActions()) onReply()
+            R.id.reader_footer_forward -> onForward()
         }
     }
 
@@ -1102,7 +1247,10 @@ class MessageViewFragment :
         startActivity(launchIntent)
     }
 
-    private fun showMessage(messageViewInfo: MessageViewInfo) {
+    private fun showMessage(
+        messageViewInfo: MessageViewInfo,
+        projection: ReaderWorkerProjection.Prepared? = null,
+    ) {
         readerQaTrace?.mark("reader-hide-ime-start")
         hideKeyboard()
         readerQaTrace?.mark("reader-hide-ime-complete")
@@ -1113,12 +1261,35 @@ class MessageViewFragment :
             messageViewInfo,
         )
 
-        if (handledByCryptoPresenter) retireSwipeDocument()
+        val selectedContainer = (parentFragment as? MessageViewContainerFragment)
+            ?.takeIf { messageTopView.isSelectedReader() && it.pressedRenderer?.reference == messageReference }
+        if (handledByCryptoPresenter) {
+            retireSwipeDocument()
+            selectedContainer?.releasePressedRenderer()
+        }
         if (!handledByCryptoPresenter) {
-            if (passiveBody == null) {
-                messageTopView.showMessage(account, messageViewInfo)
+            messageTopView.setAttachmentSummaryInHeader(!usesFullscreenReaderToolbar())
+            val press = selectedContainer?.pressedRenderer
+            if (press != null) {
+                try {
+                    messageTopView.showMessage(account, messageViewInfo, projection) { pool, context ->
+                        press.takeSelected(
+                            pool,
+                            context,
+                            messageViewInfo,
+                            currentAccount = neighborFactory::currentPressedAccount,
+                            selected = { view != null && message === messageViewInfo.message &&
+                                messageReference == press.reference && messageTopView.isSelectedReader() },
+                            usesReaderHtml = { !messageTopView.renderPlainFormat },
+                        ).also { if (it == null) selectedContainer.releasePressedRenderer(press) }
+                    }
+                } finally {
+                    selectedContainer.releasePressedRenderer(press)
+                }
+            } else if (passiveBody == null) {
+                messageTopView.showMessage(account, messageViewInfo, projection, selectedRenderer = null)
             } else {
-                messageTopView.showMessage(account, messageViewInfo) { pool, context ->
+                messageTopView.showMessage(account, messageViewInfo, projection) { pool, context ->
                     takeSelectedRenderer(messageViewInfo, pool, context).also {
                         if (it == null) retireSwipeDocument()
                     }
@@ -1138,6 +1309,7 @@ class MessageViewFragment :
             displaySubject(messageViewInfo.subject)
         }
         pendingImagePolicy = null
+        invalidateMenu()
     }
 
     private fun hideKeyboard() {
@@ -1155,10 +1327,11 @@ class MessageViewFragment :
             retirePendingImagePolicy()
         }
         retirePendingEnvelope()
-        pendingControls.forEach { it.restore() }
+        val fullscreen = usesFullscreenReaderToolbar()
+        pendingControls.forEach { it.restore(fullscreen) }
         pendingControls = emptyList()
         val showStar = !isOutbox
-        messageTopView.messageHeaderView.setSenderInToolbar(usesFullscreenReaderToolbar())
+        messageTopView.messageHeaderView.setSenderInToolbar(fullscreen)
         messageTopView.setHeaders(message, account, showStar)
         bindSenderHeading()
 
@@ -1201,8 +1374,9 @@ class MessageViewFragment :
         }
     }
 
-    private fun showAttachmentListBottomSheet() {
-        val messageViewInfo = mMessageViewInfo ?: return
+    private fun showAttachmentListBottomSheet(): Boolean {
+        val messageViewInfo = mMessageViewInfo ?: return false
+        if (!messageTopView.isSelectedReader() || !messageTopView.hasDisplayedMessageBody()) return false
 
         val nonInlineAttachments = messageViewInfo.attachments
             ?.filter { !it.inlineAttachment }
@@ -1215,9 +1389,10 @@ class MessageViewFragment :
             .orEmpty()
 
         val allAttachments = nonInlineAttachments + extraNonInlineAttachments
-        if (allAttachments.isEmpty()) return
+        if (allAttachments.isEmpty()) return false
 
-        attachmentListBottomSheetState.update { allAttachments.toPersistentList() }
+        attachmentListBottomSheetState.value = AttachmentSheet(messageViewInfo, allAttachments.toPersistentList())
+        return true
     }
 
     private fun onDownloadButtonClicked() {
@@ -1818,6 +1993,8 @@ class MessageViewFragment :
     }
 
     private fun showReaderLoadFailure(reason: Int) {
+        val container = parentFragment as? MessageViewContainerFragment
+        if (container != null && container.pressedRenderer?.reference == messageReference) container.releasePressedRenderer()
         retireSwipeDocument()
         retirePendingEnvelope()
         retirePendingImagePolicy()
@@ -1830,7 +2007,7 @@ class MessageViewFragment :
         message = null
         clearSenderHeading()
         pendingPlainTextBody = null
-        mMessageViewInfo = null
+        bindDecodedMessageInfo(null)
         preferredUnsubscribeUri = null
         attachmentMetadataLoadFailed = true
         completePendingDocument()
@@ -1848,7 +2025,7 @@ class MessageViewFragment :
         if (readerLoadStarted && messageReaderViewModel.state.value.showReaderActionsBottomSheet) {
             messageReaderViewModel.event(Event.CloseMessageReaderBottomSheet())
         }
-        attachmentListBottomSheetState.update { persistentListOf() }
+        retireAttachmentSheet()
         invalidateMenu()
     }
 
@@ -1872,7 +2049,7 @@ class MessageViewFragment :
             }
             remainderFailureReason = null
             pendingPlainTextBody = null
-            mMessageViewInfo = null
+            bindDecodedMessageInfo(null)
             preferredUnsubscribeUri = null
             readerQaTrace?.mark("header-bind-start")
             this@MessageViewFragment.message = message
@@ -1893,6 +2070,7 @@ class MessageViewFragment :
         }
 
         override fun onMessageViewInfoLoadFinished(messageViewInfo: MessageViewInfo) {
+            val projection = messageLoaderHelper.takeReaderProjection(messageViewInfo)
             if (remainderDownloadPending) {
                 val replacement = replacementHeader
                 if (replacement != null && messageViewInfo.message === replacement) {
@@ -1910,9 +2088,9 @@ class MessageViewFragment :
             }
             readerQaTrace?.mark("extract-delivered")
             pendingPlainTextBody = null
-            mMessageViewInfo = messageViewInfo
+            bindDecodedMessageInfo(messageViewInfo)
             attachmentMetadataLoadFailed = false
-            showMessage(messageViewInfo)
+            showMessage(messageViewInfo, projection)
             preferredUnsubscribeUri = messageViewInfo.preferredUnsubscribeUri
             completePendingDocument()
         }
@@ -1943,7 +2121,7 @@ class MessageViewFragment :
                 showReaderLoadFailure(R.string.status_loading_error)
                 return
             }
-            mMessageViewInfo = null
+            bindDecodedMessageInfo(null)
             attachmentMetadataLoadFailed = true
             showMessage(messageViewInfo)
             preferredUnsubscribeUri = null
@@ -1984,8 +2162,12 @@ class MessageViewFragment :
 
     fun onSaveAllAttachments() {
         if (pendingDocumentRequest != null) return
-        if (mMessageViewInfo?.attachments.orEmpty().none { it.canSaveToReaderDirectory }) return
-        pendingDocumentRequest = ReaderDocumentRequest.saveAttachmentsToDirectory(messageReference)
+        val attachments = mMessageViewInfo?.attachments.orEmpty().filter { it.canSaveToReaderDirectory }
+        if (attachments.isEmpty()) return
+        pendingDocumentRequest = ReaderDocumentRequest.saveAttachmentsToDirectory(messageReference, attachments) ?: run {
+            showDocumentSaveFailure()
+            return
+        }
         try {
             openDocumentTreeLauncher.launch(null)
         } catch (_: ActivityNotFoundException) {

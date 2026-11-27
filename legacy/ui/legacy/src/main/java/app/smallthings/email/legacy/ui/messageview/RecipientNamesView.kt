@@ -43,6 +43,7 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
 
     private var recipientNames: List<CharSequence> = emptyList()
     private var numberOfRecipients: Int = 0
+    private var measuredRecipientGap = 0
 
     private val textMeasure = object : TextMeasure {
         override fun measureRecipientNames(text: CharSequence): Int {
@@ -54,10 +55,10 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         }
 
         private fun measureWidth(textView: TextView, text: CharSequence): Int {
-            textView.text = text
+            if (textView.text != text) textView.text = text
 
             val widthMeasureSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            val heightMeasureSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST)
+            val heightMeasureSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             textView.measure(widthMeasureSpec, heightMeasureSpec)
 
             return textView.measuredWidth
@@ -111,82 +112,49 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
             "Width of RecipientNamesView needs to be constrained"
         }
 
-        recipientNameTextView.measure(widthMeasureSpec, heightMeasureSpec)
-        recipientCountTextView.measure(widthMeasureSpec, heightMeasureSpec)
-
-        val width = MeasureSpec.getSize(widthMeasureSpec)
-        val height = maxOf(recipientNameTextView.measuredHeight, recipientCountTextView.measuredHeight)
-        setMeasuredDimension(width, resolveSize(maxOf(height, suggestedMinimumHeight), heightMeasureSpec))
+        val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val childHeightSpec = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+            MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.AT_MOST)
+        } else heightMeasureSpec
+        var nameWidth = availableWidth
+        measuredRecipientGap = 0
+        if (numberOfRecipients > 0) {
+            val data = recipientLayoutCreator.createRecipientLayout(recipientNames, numberOfRecipients, availableWidth)
+            if (recipientNameTextView.text != data.recipientList) recipientNameTextView.text = data.recipientList
+            val count = data.additionalRecipients
+            recipientCountTextView.isGone = count == null
+            if (count != null) {
+                if (recipientCountTextView.text != count) recipientCountTextView.text = count
+                recipientCountTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), childHeightSpec)
+                val countWidth = recipientCountTextView.measuredWidth
+                val remaining = (availableWidth - countWidth).coerceAtLeast(0)
+                if (countWidth > 0) {
+                    measuredRecipientGap = minOf(additionRecipientSpacing, (remaining - 1).coerceAtLeast(0))
+                }
+                nameWidth = remaining - measuredRecipientGap
+            }
+        }
+        // Fallback glyphs can be taller than the empty label. Measure the final localized
+        // text before publishing the row height to the header.
+        recipientNameTextView.measure(MeasureSpec.makeMeasureSpec(nameWidth, MeasureSpec.AT_MOST), childHeightSpec)
+        if (recipientNameTextView.measuredWidth == 0) measuredRecipientGap = 0
+        val countHeight = if (numberOfRecipients > 0 && !recipientCountTextView.isGone) recipientCountTextView.measuredHeight else 0
+        val height = maxOf(suggestedMinimumHeight, recipientNameTextView.measuredHeight, countHeight)
+        setMeasuredDimension(availableWidth, resolveSize(height, heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        if (numberOfRecipients == 0) {
-            // There's nothing to display
-            return
-        }
-
+        if (numberOfRecipients == 0) return
         val availableWidth = width
+        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        val nameWidth = recipientNameTextView.measuredWidth
+        val nameLeft = if (rtl) availableWidth - nameWidth else 0
+        recipientNameTextView.layout(nameLeft, 0, nameLeft + nameWidth, recipientNameTextView.measuredHeight)
+        if (recipientCountTextView.isGone) return
 
-        val recipientLayoutData = recipientLayoutCreator.createRecipientLayout(
-            recipientNames,
-            numberOfRecipients,
-            availableWidth,
-        )
-
-        recipientNameTextView.text = recipientLayoutData.recipientList
-        val additionalRecipientsVisible = recipientLayoutData.additionalRecipients != null
-        val remainingWidth: Int
-        if (additionalRecipientsVisible) {
-            recipientCountTextView.isGone = false
-            recipientCountTextView.text = recipientLayoutData.additionalRecipients
-
-            recipientCountTextView.measure(
-                MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST),
-                MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.AT_MOST),
-            )
-
-            remainingWidth = availableWidth - additionRecipientSpacing - recipientCountTextView.measuredWidth
-        } else {
-            recipientCountTextView.isGone = true
-            remainingWidth = availableWidth
-        }
-
-        recipientNameTextView.measure(
-            MeasureSpec.makeMeasureSpec(remainingWidth, MeasureSpec.AT_MOST),
-            MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.AT_MOST),
-        )
-
-        if (layoutDirection == LAYOUT_DIRECTION_LTR) {
-            val recipientNameRight = recipientNameTextView.measuredWidth
-            recipientNameTextView.layout(
-                0,
-                0,
-                recipientNameRight,
-                recipientNameTextView.measuredHeight,
-            )
-            val recipientCountLeft = recipientNameRight + additionRecipientSpacing
-            recipientCountTextView.layout(
-                recipientCountLeft,
-                0,
-                recipientCountLeft + recipientCountTextView.measuredWidth,
-                recipientCountTextView.measuredHeight,
-            )
-        } else {
-            val recipientNameLeft = width - recipientNameTextView.measuredWidth
-            recipientNameTextView.layout(
-                recipientNameLeft,
-                0,
-                availableWidth,
-                recipientNameTextView.measuredHeight,
-            )
-            val recipientCountRight = recipientNameLeft - additionRecipientSpacing
-            recipientCountTextView.layout(
-                recipientCountRight - recipientCountTextView.measuredWidth,
-                0,
-                recipientCountRight,
-                0 + recipientCountTextView.measuredHeight,
-            )
-        }
+        val countWidth = recipientCountTextView.measuredWidth
+        val countLeft = if (rtl) nameLeft - measuredRecipientGap - countWidth else nameLeft + nameWidth + measuredRecipientGap
+        recipientCountTextView.layout(countLeft, 0, countLeft + countWidth, recipientCountTextView.measuredHeight)
     }
 
     override fun checkLayoutParams(p: LayoutParams?): Boolean {

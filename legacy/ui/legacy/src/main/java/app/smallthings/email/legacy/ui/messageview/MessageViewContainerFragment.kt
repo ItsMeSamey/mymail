@@ -100,6 +100,19 @@ class MessageViewContainerFragment : Fragment() {
     private var selectedPreparation: Pair<MessageReference, SelectedReaderPreparation>? = null
     private var selectedPreparationJob: Job? = null
     private var pressedDocumentJob: Job? = null
+    internal var pressedRenderer: PressedReaderDocument? = null
+        private set
+
+    internal fun holdPressedRenderer(press: PressedReaderDocument) {
+        pressedRenderer?.close()
+        pressedRenderer = press
+    }
+
+    internal fun releasePressedRenderer(expected: PressedReaderDocument? = pressedRenderer) {
+        if (pressedRenderer !== expected) return
+        pressedRenderer = null
+        expected?.close()
+    }
 
     /** Start the selected disk read in parallel with mounting the pager. Flag changes stay in the active page. */
     fun startSelectedMessageLoad(reference: MessageReference, pressedDocument: Deferred<Long?>? = null) {
@@ -150,6 +163,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private fun retireSelectedPreparation() {
+        releasePressedRenderer()
         pressedDocumentJob?.cancel()
         pressedDocumentJob = null
         selectedPreparation?.second?.close()

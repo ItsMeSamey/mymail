@@ -17,6 +17,7 @@ import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCa
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
 import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
@@ -85,6 +86,16 @@ class MessageLoaderHelperFactory(
     internal fun isCurrentReaderImagePolicy(policy: PreparedReaderImagePolicy): Boolean {
         if (ReaderHtmlCache.shared.currentGeneration() != policy.generation) return false
         val account = accountManager.findById(policy.reference.accountId) ?: return false
+        return matchesImagePolicy(policy, account)
+    }
+
+    internal fun currentPressedAccount(policy: PreparedReaderImagePolicy): LegacyAccount? {
+        if (ReaderHtmlCache.shared.currentGeneration() != policy.generation) return null
+        val account = accountManager.tryGetLoadedAccount(policy.reference.accountId) ?: return null
+        return account.takeIf { matchesImagePolicy(policy, it) }
+    }
+
+    private fun matchesImagePolicy(policy: PreparedReaderImagePolicy, account: LegacyAccount): Boolean {
         return account.isFinishedSetup && !account.isOpenPgpProviderConfigured() && account.showPictures == policy.showPictures &&
             messageReaderHtmlSettingsProvider.create() == policy.htmlSettings
     }
@@ -140,6 +151,7 @@ class MessageLoaderHelperFactory(
         sourceGeneration: Long,
         expectedDatabaseId: Long? = null,
         includePlainText: Boolean = false,
+        onPressedPlain: ((String, PreparedReaderImagePolicy) -> Unit)? = null,
         onImagePolicy: ((PreparedReaderImagePolicy) -> Unit)?,
     ): Long? {
         return withContext(readerPreparation) {
@@ -162,7 +174,8 @@ class MessageLoaderHelperFactory(
                 ) ?: return@withContext null
                 if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext null
                 val html = extractor.prepareReaderDocumentHtml(message, owner) { job.isActive } ?: return@withContext null
-                if (onImagePolicy != null) {
+                val offerPlain = onPressedPlain != null && message.isMimeType("text/plain") && html.length <= 16384
+                if (onImagePolicy != null || offerPlain) {
                     job.ensureActive()
                     val showPictures = accountManager.findById(reference.accountId)?.showPictures
                     if (showPictures != null) {
@@ -170,7 +183,10 @@ class MessageLoaderHelperFactory(
                             reference, message.databaseId, message.messagePartId, sourceGeneration, policy, showPictures,
                             Utility.hasExternalImages(html),
                         )
-                        if (isCurrentReaderImagePolicy(imagePolicy)) onImagePolicy(imagePolicy)
+                        if (isCurrentReaderImagePolicy(imagePolicy)) {
+                            onImagePolicy?.invoke(imagePolicy)
+                            if (offerPlain && !imagePolicy.hasExternalImages) onPressedPlain?.invoke(html, imagePolicy)
+                        }
                     }
                 }
                 sourceGeneration

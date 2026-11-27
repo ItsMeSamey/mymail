@@ -45,6 +45,22 @@ class RecipientNamesViewTest : RobolectricTest() {
     }
 
     @Test
+    fun aCountThatConsumesTheRowStaysInsideBothLayoutDirections() {
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            val fixture = OffsetRow(direction)
+            fixture.row.setRecipients(listOf("Avery", "Casey"), 3)
+            fixture.row.measure(View.MeasureSpec.makeMeasureSpec(1, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(80, View.MeasureSpec.EXACTLY))
+            fixture.row.layout(0, 0, 1, fixture.row.measuredHeight)
+            assertEquals(0, fixture.names.width)
+            assertEquals(View.VISIBLE, fixture.count.visibility)
+            assertEquals(0, fixture.count.left)
+            assertEquals(1, fixture.count.right)
+            assertTrue(fixture.count.height < fixture.row.height)
+        }
+    }
+
+    @Test
     fun clearingAnOffsetRtlRowRemovesThePreviousNamesAndCount() {
         val fixture = OffsetRow(View.LAYOUT_DIRECTION_RTL)
         fixture.bindRecipients()

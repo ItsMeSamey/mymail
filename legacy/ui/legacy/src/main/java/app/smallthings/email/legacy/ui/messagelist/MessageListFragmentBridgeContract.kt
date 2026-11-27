@@ -4,6 +4,7 @@ import kotlinx.coroutines.Deferred
 import androidx.appcompat.view.ActionMode
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 
@@ -46,6 +47,8 @@ interface MessageListFragmentBridgeContract {
     fun setActiveMessage(messageReference: MessageReference?)
     fun ownsPressedDocument(reference: MessageReference): Boolean = false
     fun takePressedDocument(reference: MessageReference): Deferred<Long?>? = null
+    fun transferPressedRenderer(reference: MessageReference, target: MessageViewContainerFragment) = Unit
+    fun retirePressedRenderer() = Unit
     fun onFullyActive()
     // endregion [ methods used on MessageHomeActivity ]
 
@@ -54,6 +57,7 @@ interface MessageListFragmentBridgeContract {
         fun setMessageListProgress(level: Int)
         fun showThread(accountId: AccountId, threadRootId: Long)
         fun openMessage(messageReference: MessageReference)
+        fun canStageRowDocument(): Boolean = false
         fun readerOwnsDocument(reference: MessageReference): Boolean = false
         fun setMessageListTitle(title: String, subtitle: String? = null)
         fun onCompose(accountId: AccountId?)
