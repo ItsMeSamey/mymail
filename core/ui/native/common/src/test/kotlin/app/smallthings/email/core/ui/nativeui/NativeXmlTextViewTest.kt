@@ -8,6 +8,8 @@ import smallthingz.ui.controls.ControlStyle
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Resources
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import android.graphics.Color
 import android.graphics.Bitmap
@@ -441,6 +443,55 @@ class NativeXmlTextViewTest {
         colors.resource(ThemeColorsR.color.email_dark_hint_foreground)
         colors.resource(ThemeColorsR.color.email_native_text_link)
         assertEquals(listOf(false, true), calls)
+    }
+
+    @Suppress("DEPRECATION") // This Resources delegates counted XML opens to the real themed resources.
+    @Test
+    fun groupedBindOpensEachOwnedSelectorOnceAndReprojectsAfterThemeChange() {
+        val themed = ContextThemeWrapper(context(), ThemeColorsR.style.Theme2_Main_Light)
+        val underlying = themed.resources
+        val opens = mutableMapOf<Int, Int>()
+        val counted = object : Resources(underlying.assets, underlying.displayMetrics, underlying.configuration) {
+            override fun getXml(id: Int): XmlResourceParser {
+                opens[id] = (opens[id] ?: 0) + 1
+                return underlying.getXml(id)
+            }
+        }
+        val windowContext = object : ContextWrapper(themed) {
+            override fun getResources(): Resources = counted
+        }
+        val owner = FrameLayout(windowContext)
+        val labels = List(2) {
+            val attrs = Robolectric.buildAttributeSet()
+                .addAttribute(android.R.attr.textColorHint, "?android:attr/textColorHint")
+                .addAttribute(android.R.attr.textColorLink, "?android:attr/textColorLink")
+                .build()
+            NativeXmlTextView(windowContext, attrs).apply {
+                id = View.generateViewId()
+                owner.addView(this)
+            }
+        }
+        val roles = labels.associate { it.id to NativeTextRole.CONTENT }
+        val links = mutableListOf<Int>()
+        for (dark in listOf(false, true)) {
+            themed.setTheme(if (dark) ThemeColorsR.style.Theme2_Main_Dark else ThemeColorsR.style.Theme2_Main_Light)
+            val window = windowContext.reverbUiEnvironment()
+            val hints = if (dark) ThemeColorsR.color.email_dark_hint_foreground else ThemeColorsR.color.email_hint_foreground
+            opens.clear()
+            NativeXmlTextView.bindNativeTextRoles(owner, window, roles)
+            assertEquals("One hint selector open per grouped bind", 1, opens[hints])
+            assertEquals("One link selector open per grouped bind", 1, opens[ThemeColorsR.color.email_native_text_link])
+            val ink = window.colors.onSurface
+            fun alpha(fraction: Float) = (ink and 0x00ffffff) or ((Color.alpha(ink) * fraction).roundToInt() shl 24)
+            for (label in labels) {
+                assertEquals(alpha(if (dark) .6f else .38f), label.hintTextColors.getColorForState(intArrayOf(-android.R.attr.state_enabled), 0))
+                assertEquals(alpha(if (dark) .87f else .6f), label.hintTextColors.getColorForState(
+                    intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed), 0))
+                assertEquals(window.colors.primary, label.linkTextColors.defaultColor)
+            }
+            links += labels.first().linkTextColors.defaultColor
+        }
+        assertNotEquals(links.first(), links.last())
     }
 
     @Test

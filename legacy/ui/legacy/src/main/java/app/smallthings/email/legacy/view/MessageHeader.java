@@ -104,7 +104,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     protected void onFinishInflate() {
         super.onFinishInflate();
 
-        accountNameView = findViewById(R.id.account_name);
         subjectView = findViewById(R.id.subject);
         starView = findViewById(R.id.flagged);
         contactPictureView = findViewById(R.id.contact_picture);
@@ -113,7 +112,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         recipientNamesView = findViewById(R.id.recipients);
         dateView = findViewById(R.id.date);
 
-        fontSizes.setViewTextSize(accountNameView, fontSizes.getMessageViewAccountName());
         fontSizes.setViewTextSize(subjectView, fontSizes.getMessageViewSubject());
         fontSizes.setViewTextSize(dateView, fontSizes.getMessageViewDate());
         fontSizes.setViewTextSize(fromView, fontSizes.getMessageViewSender());
@@ -248,10 +246,16 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     public Supplier<ReaderHeaderNames> populate(final Message message, final LegacyAccount account, boolean showStar,
         boolean showAccountIndicator) {
         if (showAccountIndicator) {
+            if (accountNameView == null) {
+                ViewStub stub = findViewById(R.id.reader_account_badge_stub);
+                accountNameView = (NativeReaderAccountBadge) stub.inflate();
+                fontSizes.setViewTextSize(accountNameView, fontSizes.getMessageViewAccountName());
+                reverbChrome.bindAccountBadge(accountNameView);
+            }
             accountNameView.setVisibility(View.VISIBLE);
             accountNameView.setText(account.getProfile().getName());
             accountNameView.setAccountColor(account.getProfile().getColor());
-        } else {
+        } else if (accountNameView != null) {
             accountNameView.setVisibility(View.GONE);
         }
 
