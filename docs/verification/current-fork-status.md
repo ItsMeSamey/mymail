@@ -1,8 +1,12 @@
 # Current fork status
 
+## C179 crypto recovery and C178 rendered diagnosis
+
+The crypto recovery candidate passes 90 focused host tests after five observed baseline failures. The actual C178 held-swipe capture exposes a blocked inline HTML document and a WebView error page; the expected message body is absent. That rendering defect remains open. Personal CM is C177, with data/signing/grants preserved; isolated QA is C178. [Crypto evidence](c179-crypto/README.md) · [Rendered failure](c178-reader/README.md)
+
 ## C177 held swipe and first-frame scheduling
 
-The reader candidate keeps a held source alive across row replacement, preserves the selected image menu, and waits for a qualified frame before attachment and neighbor work. Its latest UI pin is `f1825208`. Focused reader, MIME and frame checks pass, with original failures and host-fixture limitations retained. Both packages built. The signed production APK was installed on CM with its existing certificate, data-directory identities and permissions preserved. Personal Email and isolated QA are both C177, with independent installed readback. Multipart swipe and plain touch-open remain UNQUALIFIED due to a renderer URL mismatch and a changed caller boundary, respectively. The dark content capture remains UNKNOWN because caller focus was unavailable at cleanup. [Evidence and remaining work](c177-reader/README.md)
+The reader candidate keeps a held source alive across row replacement, preserves the selected image menu, and waits for a qualified frame before attachment and neighbor work. Its latest UI pin is `f1825208`. Focused reader, MIME and frame checks pass, with original failures and host-fixture limitations retained. Both packages built. The signed production APK was installed on CM with its existing certificate, data-directory identities and permissions preserved. Personal Email was installed as C177, with independent installed readback; isolated QA subsequently advanced to C178. Multipart swipe and plain touch-open remain UNQUALIFIED due to a renderer URL mismatch and a changed caller boundary, respectively. The dark content capture remains UNKNOWN because caller focus was unavailable at cleanup. [Evidence and remaining work](c177-reader/README.md)
 
 ## C176 shared UI and reader construction
 

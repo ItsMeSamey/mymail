@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
+import android.content.IntentSender
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -91,6 +92,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Assert.assertThrows
+import org.openintents.openpgp.util.OpenPgpIntentStarter
 import org.koin.core.context.loadKoinModules
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
@@ -134,6 +137,39 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         override fun onCreate(savedInstanceState: Bundle?) {
             setTheme(ThemeR.style.Theme2_Main_DayNight)
             super.onCreate(savedInstanceState)
+        }
+    }
+
+    @Test
+    fun selectedReaderReturnsUnavailableCryptoPromptToLoader() = exercise {
+        ReflectionHelpers.setField(reader, "isActive", true)
+        val sender = mock<IntentSender>()
+        val request = 17
+        val masked = request or MessageViewFragment.REQUEST_MASK_LOADER_HELPER
+        val failure = IntentSender.SendIntentException("Synthetic unavailable prompt")
+        org.mockito.Mockito.mockStatic(OpenPgpIntentStarter::class.java).use { starter ->
+            starter.`when`<Unit> { OpenPgpIntentStarter.startIntentSenderForResult(reader, sender, masked) }
+                .thenThrow(failure)
+            assertSame(failure, assertThrows(IntentSender.SendIntentException::class.java) {
+                callbacks.startIntentSenderForMessageLoaderHelper(sender, request)
+            })
+            starter.verify { OpenPgpIntentStarter.startIntentSenderForResult(reader, sender, masked) }
+        }
+    }
+
+    @Test
+    fun inactiveReaderDefersCryptoPromptUntilSelected() = exercise {
+        ReflectionHelpers.setField(reader, "isActive", false)
+        val sender = mock<IntentSender>()
+        val request = 17
+        org.mockito.Mockito.mockStatic(OpenPgpIntentStarter::class.java).use { starter ->
+            assertFalse(callbacks.startIntentSenderForMessageLoaderHelper(sender, request))
+            starter.verifyNoInteractions()
+            ReflectionHelpers.setField(reader, "isActive", true)
+            assertTrue(callbacks.startIntentSenderForMessageLoaderHelper(sender, request))
+            starter.verify {
+                OpenPgpIntentStarter.startIntentSenderForResult(reader, sender, request or MessageViewFragment.REQUEST_MASK_LOADER_HELPER)
+            }
         }
     }
 

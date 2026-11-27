@@ -13,6 +13,7 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentSender.SendIntentException;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -114,8 +115,8 @@ public class MessageCryptoHelper {
         OpenPgpServiceConnection create(Context context, String provider, OnBound listener);
     }
 
-    public boolean isConfiguredForOpenPgpProvider(String openPgpProvider) {
-        return this.openPgpProvider.equals(openPgpProvider);
+    public boolean canProcessWithOpenPgpProvider(String openPgpProvider) {
+        return !isCancelled && this.openPgpProvider.equals(openPgpProvider);
     }
 
     public void asyncStartOrResumeProcessingMessage(Message message, MessageCryptoCallback callback,
@@ -139,8 +140,10 @@ public class MessageCryptoHelper {
     }
 
     public void resumeCryptoOperationIfNecessary() {
-        if (queuedPendingIntent != null) {
-            deliverResult();
+        synchronized (callbackLock) {
+            if (queuedPendingIntent != null) {
+                deliverResult();
+            }
         }
     }
 
@@ -887,10 +890,16 @@ public class MessageCryptoHelper {
         if (queuedResult != null) {
             callback.onCryptoOperationsFinished(queuedResult);
         } else if (queuedPendingIntent != null) {
-            boolean pendingIntentHandled = callback.startPendingIntentForCryptoHelper(
-                    queuedPendingIntent.getIntentSender(), REQUEST_CODE_USER_INTERACTION);
-            if (pendingIntentHandled) {
-                queuedPendingIntent = null;
+            MessageCryptoCallback owner = callback;
+            try {
+                if (owner.startPendingIntentForCryptoHelper(queuedPendingIntent.getIntentSender(),
+                        REQUEST_CODE_USER_INTERACTION)) {
+                    queuedPendingIntent = null;
+                }
+            } catch (SendIntentException e) {
+                Log.w(TAG, "Unable to launch OpenPGP interaction");
+                cancelIfRunning();
+                owner.onCryptoInteractionLaunchFailed();
             }
         } else {
             throw new IllegalStateException("deliverResult() called with no result!");

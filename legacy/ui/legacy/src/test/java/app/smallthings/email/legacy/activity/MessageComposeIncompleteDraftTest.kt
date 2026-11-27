@@ -3,6 +3,8 @@ package app.smallthings.email.legacy.activity
 import android.content.Intent
 import android.animation.ValueAnimator
 import android.app.Application
+import android.app.PendingIntent
+import android.content.IntentSender
 import android.provider.Settings
 import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer
 import app.smallthings.email.core.common.mail.html.HtmlSettings
@@ -58,6 +60,7 @@ import app.smallthings.email.legacy.mailstore.LocalBodyPart
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.helper.RetainFragment
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.TextBody
@@ -72,6 +75,8 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.html.HtmlProcessorFactory
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.crypto.MessageCryptoCallback
+import app.smallthings.email.legacy.ui.crypto.MessageCryptoHelper
 import app.smallthings.email.legacy.ui.test.R as TestR
 import java.io.IOException
 import java.util.concurrent.Executor
@@ -85,6 +90,7 @@ import org.koin.dsl.module
 import org.mockito.kotlin.*
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
@@ -506,6 +512,156 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         }
     }
 
+    class UnavailableCryptoPromptCompose : MessageCompose() {
+        var launchAttempts = 0
+            private set
+
+        override fun startIntentSenderForResult(
+            intent: IntentSender, requestCode: Int, fillInIntent: Intent?, flagsMask: Int,
+            flagsValues: Int, extraFlags: Int, options: Bundle?,
+        ) {
+            launchAttempts++
+            throw IntentSender.SendIntentException("synthetic provider launch failure")
+        }
+    }
+
+    @Test
+    fun initialCompleteEncryptedDraftWithoutProviderCannotInitializeOrWrite() {
+        val result = initialWorkerDraft("-----BEGIN PGP MESSAGE-----\nfixture", providerConfigured = false)
+        assertEquals(CryptoResultAnnotation.CryptoError.OPENPGP_ENCRYPTED_NO_PROVIDER, result.cryptoResultAnnotation.errorType)
+        assertNull(result.attachments)
+        assertInitialUnreadableDraftRejected(result)
+    }
+
+    @Test
+    fun initialCompleteEncryptedDraftWithProviderAndNoDecryptionCannotInitializeOrWrite() {
+        val result = initialWorkerDraft("-----BEGIN PGP MESSAGE-----\nfixture", providerConfigured = true)
+        assertNull(result.cryptoResultAnnotation)
+        assertNotNull(result.attachments)
+        assertInitialUnreadableDraftRejected(result)
+    }
+
+    @Test
+    fun initialCompletePlainDraftFromWorkerOpensWithItsBody() {
+        val expected = "Readable saved draft"
+        val result = initialWorkerDraft(expected, providerConfigured = false)
+        assertFalse(result.isMessageIncomplete)
+        assertTrue(result.hasDecodedDraftAttachmentList)
+        val host = start()
+        try {
+            val session = sessions.single()
+            session.local(complete())
+            session.decoded(result)
+            assertFalse(host.get().isFinishing)
+            assertEquals(expected, body(host.get()).text.toString())
+            assertTrue(ReflectionHelpers.getField(host.get(), "relatedMessageProcessed"))
+        } finally {
+            host.pause().stop().destroy()
+        }
+        drainTasks()
+        assertNoWrites()
+    }
+
+    private fun initialWorkerDraft(text: String, providerConfigured: Boolean): MessageViewInfo {
+        val saved = viewInfo(text).message.apply { setFlag(Flag.X_DOWNLOADED_FULL, true) }
+        return draftExtractor().extractMessageForView(saved, null, providerConfigured)
+    }
+
+    private fun assertInitialUnreadableDraftRejected(result: MessageViewInfo) {
+        assertFalse(result.isMessageIncomplete)
+        assertFalse(result.hasDecodedDraftAttachmentList)
+        val host = start()
+        val activity = host.get()
+        try {
+            val session = sessions.single()
+            session.local(complete())
+            session.decoded(result)
+            assertTrue(activity.isFinishing)
+            assertEquals("", body(activity).text.toString())
+            assertFalse(ReflectionHelpers.getField(activity, "relatedMessageProcessed"))
+        } finally {
+            host.pause().stop().destroy()
+        }
+        drainTasks()
+        assertNoWrites()
+    }
+
+    @Test
+    fun unavailableCryptoPromptDoesNotInitializeAnIncompleteEditor() {
+        val host = start(UnavailableCryptoPromptCompose::class.java)
+        val activity = host.get()
+        val session = sessions.single()
+        try {
+            session.local(complete())
+            deliverUnavailableCryptoPrompt(session)
+            assertEquals(1, activity.launchAttempts)
+            assertTrue(activity.isFinishing)
+            assertEquals("", body(activity).text.toString())
+            drainTasks()
+            assertNoWrites()
+        } finally {
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun unavailableCryptoPromptCancelsThePendingSaveAndLeavesEditedDraftAvailableToRetry() {
+        val host = start(UnavailableCryptoPromptCompose::class.java)
+        val activity = host.get()
+        val session = sessions.single()
+        try {
+            session.local(complete())
+            val info = viewInfo("existing draft")
+            val missing = AttachmentViewInfo("application/octet-stream", "part.bin", 1L,
+                android.net.Uri.parse("content://fixture/missing"), false, null, false)
+            session.decoded(MessageViewInfo(info.message, false, info.message, "Draft", false, "existing draft",
+                null, listOf(missing), null, null, null, emptyList(), null))
+            body(activity).append(" edited")
+            val subject = activity.findViewById<EditText>(R.id.subject)
+            assertTrue(subject.requestFocus())
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            verify(mail).loadMessageRemote(accountId, reference.folderId, reference.uid, session.helper.downloadMessageListener)
+            ShadowToast.reset()
+            deliverUnavailableCryptoPrompt(session)
+            assertEquals(1, activity.launchAttempts)
+            assertTrue(ShadowToast.showedToast(activity.getString(R.string.status_loading_error)))
+            assertFalse(ShadowToast.showedToast(activity.getString(R.string.status_invalid_id_error)))
+            assertFalse(activity.isFinishing)
+            assertTrue(subject.hasFocus())
+            assertEquals("existing draft edited", body(activity).text.toString())
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            verify(mail, times(2)).loadMessageRemote(accountId, reference.folderId, reference.uid,
+                session.helper.downloadMessageListener)
+            drainTasks()
+            assertNoWrites()
+        } finally {
+            host.pause().stop().destroy()
+        }
+    }
+
+    private fun deliverUnavailableCryptoPrompt(session: LoadSession) {
+        val activity = session.owner
+        val crypto = MessageCryptoHelper(activity, mock(), mock(), "fixture.provider")
+        val callback = ReflectionHelpers.getField<MessageCryptoCallback>(session.helper, "messageCryptoCallback")
+        ReflectionHelpers.setField(crypto, "callback", callback)
+        ReflectionHelpers.setField(session.helper, "messageCryptoHelper", crypto)
+        val fragmentManager = activity.supportFragmentManager
+        val retain = RetainFragment.findOrCreate<MessageCryptoHelper>(fragmentManager, "crypto_helper_${reference.hashCode()}")
+        retain.data = crypto
+        fragmentManager.executePendingTransactions()
+        val pending = PendingIntent.getActivity(activity, 1, Intent(activity, UnavailableCryptoPromptCompose::class.java),
+            PendingIntent.FLAG_IMMUTABLE)
+        try {
+            ReflectionHelpers.callInstanceMethod<Unit>(crypto, "callbackPendingIntent",
+                ReflectionHelpers.ClassParameter.from(PendingIntent::class.java, pending))
+            crypto.resumeCryptoOperationIfNecessary()
+            assertNull(ReflectionHelpers.getField<MessageCryptoHelper?>(session.helper, "messageCryptoHelper"))
+            assertFalse(retain.hasData())
+        } finally {
+            pending.cancel()
+        }
+    }
+
     private fun assertAttachmentRefreshCanRetry(
         synchronousRetryFailure: Boolean = false,
         fail: (LoadSession, MessageViewInfo) -> Unit,
@@ -652,12 +808,14 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
         controller.stop().destroy()
     }
 
-    private fun start(): ActivityController<MessageCompose> {
+    private fun start(): ActivityController<MessageCompose> = start(MessageCompose::class.java)
+
+    private fun <T : MessageCompose> start(type: Class<T>): ActivityController<T> {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
-        val intent = Intent(context, MessageCompose::class.java)
+        val intent = Intent(context, type)
             .setAction(MessageCompose.ACTION_EDIT_DRAFT)
             .putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, reference.toIdentityString())
-        return Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+        return Robolectric.buildActivity(type, intent).setup().visible()
     }
 
     @Test

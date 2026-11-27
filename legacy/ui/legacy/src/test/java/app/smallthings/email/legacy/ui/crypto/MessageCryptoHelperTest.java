@@ -8,6 +8,8 @@ import java.io.OutputStream;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentSender;
+import android.content.IntentSender.SendIntentException;
 import app.smallthings.email.legacy.autocrypt.AutocryptOperations;
 import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.mail.Body;
@@ -44,14 +46,18 @@ import static app.smallthings.email.legacy.mail.testing.message.TestMessageConst
 import static app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.messageFromBody;
 import static app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.multipart;
 import static junit.framework.Assert.assertEquals;
+import static junit.framework.Assert.assertFalse;
 import static junit.framework.Assert.assertSame;
 import static junit.framework.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -392,6 +398,38 @@ public class MessageCryptoHelperTest extends RobolectricTest {
         assertMalformedProviderResult(new Intent().putExtra(
                 OpenPgpApi.RESULT_CODE, OpenPgpApi.RESULT_CODE_USER_INTERACTION_REQUIRED));
     }
+
+    @Test
+    public void deferredPromptLaunchFailureRetiresOperationWithoutPublishingCryptoData() throws Exception {
+        TestProviderConnection provider = useTestProviderConnection();
+        Message message = encryptedMessage(new TextBody("synthetic encrypted data"));
+        messageCryptoHelper.asyncStartOrResumeProcessingMessage(message, messageCryptoCallback, null, false);
+        provider.listener.onBound(mock(IOpenPgpService2.class));
+        ArgumentCaptor<IOpenPgpSinkResultCallback> callback = ArgumentCaptor.forClass(IOpenPgpSinkResultCallback.class);
+        verify(openPgpApi).executeApiAsync(any(Intent.class), any(OpenPgpDataSource.class),
+                any(OpenPgpDataSink.class), callback.capture());
+        PendingIntent pending = mock(PendingIntent.class);
+        IntentSender sender = mock(IntentSender.class);
+        when(pending.getIntentSender()).thenReturn(sender);
+        when(messageCryptoCallback.startPendingIntentForCryptoHelper(same(sender), anyInt()))
+                .thenReturn(false).thenThrow(new SendIntentException());
+        Intent result = new Intent().putExtra(OpenPgpApi.RESULT_CODE, OpenPgpApi.RESULT_CODE_USER_INTERACTION_REQUIRED)
+                .putExtra(OpenPgpApi.RESULT_INTENT, pending);
+
+        callback.getValue().onReturn(result, null);
+        verify(messageCryptoCallback, never()).onCryptoInteractionLaunchFailed();
+        verify(provider.connection, never()).unbindFromService();
+        messageCryptoHelper.resumeCryptoOperationIfNecessary();
+        messageCryptoHelper.resumeCryptoOperationIfNecessary();
+        callback.getValue().onReturn(result, null);
+
+        verify(messageCryptoCallback, times(2)).startPendingIntentForCryptoHelper(same(sender), anyInt());
+        verify(messageCryptoCallback).onCryptoInteractionLaunchFailed();
+        verify(messageCryptoCallback, never()).onCryptoOperationsFinished(any());
+        verify(provider.connection).unbindFromService();
+        assertFalse(messageCryptoHelper.canProcessWithOpenPgpProvider("org.example.dummy"));
+    }
+
 
     private void assertMalformedProviderResult(Intent result) throws Exception {
         TestProviderConnection provider = useTestProviderConnection();

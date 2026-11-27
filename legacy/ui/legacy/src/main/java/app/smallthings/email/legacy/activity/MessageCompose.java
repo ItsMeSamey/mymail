@@ -2441,7 +2441,8 @@ public class MessageCompose extends BaseActivity implements
     }
 
     public void loadLocalMessageForDisplay(MessageViewInfo messageViewInfo, Action action) {
-        if (isDraftInitializationPending() && messageViewInfo.isMessageIncomplete) {
+        if (isDraftInitializationPending() &&
+                (messageViewInfo.isMessageIncomplete || !messageViewInfo.hasDecodedDraftAttachmentList)) {
             failInitialDraftLoad();
             return;
         }
@@ -2535,7 +2536,7 @@ public class MessageCompose extends BaseActivity implements
             }
             if (requiresMessageSource() && !relatedMessageProcessed) sourceFailed = true;
             internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_OFF);
-            Toast.makeText(MessageCompose.this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
+            Toast.makeText(MessageCompose.this, R.string.status_loading_error, Toast.LENGTH_LONG).show();
             attachmentPresenter.onCompleteMessageDownloadFailed();
         }
 
@@ -2545,14 +2546,10 @@ public class MessageCompose extends BaseActivity implements
         }
 
         @Override
-        public boolean startIntentSenderForMessageLoaderHelper(IntentSender intentSender, int requestCode) {
-            try {
-                requestCode |= REQUEST_MASK_LOADER_HELPER;
-                OpenPgpIntentStarter.startIntentSenderForResult(MessageCompose.this, intentSender, requestCode);
-            } catch (SendIntentException e) {
-                Log.e(TAG, e, "Irrecoverable error calling PendingIntent!");
-            }
-
+        public boolean startIntentSenderForMessageLoaderHelper(IntentSender intentSender, int requestCode)
+                throws SendIntentException {
+            requestCode |= REQUEST_MASK_LOADER_HELPER;
+            OpenPgpIntentStarter.startIntentSenderForResult(MessageCompose.this, intentSender, requestCode);
             return true;
         }
 

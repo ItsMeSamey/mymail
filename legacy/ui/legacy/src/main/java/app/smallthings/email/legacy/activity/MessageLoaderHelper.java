@@ -4,6 +4,7 @@ package app.smallthings.email.legacy.activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
+import android.content.IntentSender.SendIntentException;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
 import android.os.Handler;
@@ -309,7 +310,9 @@ public class MessageLoaderHelper {
 
     @UiThread
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
-        messageCryptoHelper.onActivityResult(requestCode, resultCode, data);
+        if (messageCryptoHelper != null) {
+            messageCryptoHelper.onActivityResult(requestCode, resultCode, data);
+        }
     }
 
 
@@ -444,7 +447,7 @@ public class MessageLoaderHelper {
         if (retainCryptoHelperFragment.hasData()) {
             messageCryptoHelper = retainCryptoHelperFragment.getData();
         }
-        if (messageCryptoHelper == null || !messageCryptoHelper.isConfiguredForOpenPgpProvider(openPgpProvider)) {
+        if (messageCryptoHelper == null || !messageCryptoHelper.canProcessWithOpenPgpProvider(openPgpProvider)) {
             messageCryptoHelper = new MessageCryptoHelper(
                 context, new OpenPgpApiFactory(), AutocryptOperations.getInstance(), openPgpProvider);
             retainCryptoHelperFragment.setData(messageCryptoHelper);
@@ -496,13 +499,24 @@ public class MessageLoaderHelper {
         }
 
         @Override
-        public boolean startPendingIntentForCryptoHelper(IntentSender intentSender, int requestCode) {
+        public boolean startPendingIntentForCryptoHelper(IntentSender intentSender, int requestCode)
+                throws SendIntentException {
             if (retiredComposeSource) return false;
             if (callback == null) {
                 throw new IllegalStateException("unexpected call when callback is already detached");
             }
 
             return callback.startIntentSenderForMessageLoaderHelper(intentSender, requestCode);
+        }
+
+        @Override
+        public void onCryptoInteractionLaunchFailed() {
+            if (retiredComposeSource || callback == null) return;
+            cancelAndClearCryptoOperation();
+            messageCryptoHelper = null;
+            cancelAndClearDecodeLoader();
+            messageCryptoAnnotations = null;
+            callback.onMessageViewInfoLoadFailed(createErrorStateMessageViewInfo());
         }
     };
 
@@ -691,7 +705,8 @@ public class MessageLoaderHelper {
 
         void setLoadingProgress(int current, int max);
 
-        boolean startIntentSenderForMessageLoaderHelper(IntentSender intentSender, int requestCode);
+        boolean startIntentSenderForMessageLoaderHelper(IntentSender intentSender, int requestCode)
+                throws SendIntentException;
 
         void onDownloadErrorMessageNotFound();
 
