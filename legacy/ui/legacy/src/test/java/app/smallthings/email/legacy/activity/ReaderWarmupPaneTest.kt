@@ -6,6 +6,7 @@ import android.os.MessageQueue
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -138,6 +139,58 @@ class ReaderWarmupPaneTest : LegacyMailRobolectricTest() {
         }
     }
 
+    @Test fun idleWithPendingReaderLayoutWaitsForTheNextDraw() = fixture { home, pool ->
+        home.setMode(DisplayMode.MESSAGE_VIEW)
+        val selected = pool.acquire(home)
+        val reader = home.mockSwipeReader()
+        val root = checkNotNull(reader.view)
+        try {
+            home.requestReaderSwipeSpare(reader)
+            assertTrue(home.queueIfIdle())
+            root.requestLayout()
+            assertTrue(root.isLayoutRequested)
+            home.drainQueuedWarmup()
+            assertNull(home.spare(pool))
+            assertFalse(home.queueIfIdle())
+
+            val spec = View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY)
+            root.measure(spec, spec)
+            root.layout(0, 0, 320, 320)
+            assertFalse(root.isLayoutRequested)
+            assertTrue(home.preDrawQueuesWarmup())
+            home.drainQueuedWarmup()
+            assertNotNull(home.spare(pool))
+        } finally {
+            pool.release(selected)
+        }
+    }
+
+    @Test fun onlySelectedReaderScrollRetiresTheSwipeSpareOpportunity() = fixture { home, pool ->
+        home.setMode(DisplayMode.MESSAGE_VIEW)
+        val selected = pool.acquire(home)
+        val reader = home.mockSwipeReader()
+        val scroll = View(checkNotNull(reader.view).context)
+        whenever(reader.readerSwipeScroll).thenReturn(scroll)
+        try {
+            home.requestReaderSwipeSpare(reader)
+            assertTrue(home.queueIfIdle())
+            home.notifyTreeScroll()
+            assertTrue(home.queueIfIdle())
+            assertNull(home.spare(pool))
+
+            scroll.scrollTo(0, 1)
+            home.notifyTreeScroll()
+            home.drainQueuedWarmup()
+            scroll.scrollTo(0, 0)
+            home.requestReaderSwipeSpare(reader)
+            assertFalse(home.queueIfIdle())
+            assertNull(home.spare(pool))
+        } finally {
+            pool.release(selected)
+        }
+    }
+
+
     @Test fun inputAndLossOfNeighborEligibilityRevokeAnAlreadyQueuedReaderSpare() = fixture { home, pool ->
         home.setMode(DisplayMode.MESSAGE_VIEW)
         val selected = pool.acquire(home)
@@ -218,6 +271,15 @@ class ReaderWarmupPaneTest : LegacyMailRobolectricTest() {
     private fun Home.queueIfIdle(): Boolean {
         ReflectionHelpers.callInstanceMethod<Unit>(this, "queueReaderWarmupIfIdle")
         return ReflectionHelpers.getField(this, "warmupIdleQueued")
+    }
+
+    private fun Home.preDrawQueuesWarmup(): Boolean {
+        ReflectionHelpers.getField<ViewTreeObserver.OnPreDrawListener>(this, "warmupPreDraw").onPreDraw()
+        return ReflectionHelpers.getField(this, "warmupIdleQueued")
+    }
+
+    private fun Home.notifyTreeScroll() {
+        ReflectionHelpers.getField<ViewTreeObserver.OnScrollChangedListener>(this, "swipeScrollChanged").onScrollChanged()
     }
 
     private fun Home.drainQueuedWarmup() {

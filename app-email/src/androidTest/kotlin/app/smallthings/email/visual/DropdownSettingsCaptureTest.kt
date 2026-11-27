@@ -8,6 +8,7 @@ import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.interaction.PostRemoveNavigation
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity
 import org.junit.Assume.assumeTrue
@@ -79,12 +80,19 @@ class DropdownSettingsCaptureTest {
         val session = HomeOverviewVisualFixtures.seed(context)
         val settings = GlobalContext.get().get<GeneralSettingsManager>()
         val prior = settings.getConfig().interaction.messageViewPostRemoveNavigation
+        val externalOwnerFixture = id == "dropdown-general-owner-change"
+        fun choosePostRemove(value: String) = settings.update { current ->
+            current.copy(interaction = current.interaction.copy(messageViewPostRemoveNavigation = value))
+        }
+
         try {
             IsolatedVisualDisplay.runIfRequested {
                 val account = session.accountId
                 fun launch(target: FeatureLauncherTarget) = FeatureLauncherActivity.getIntent(context, target)
                 val (intent, titleKey) = when (id) {
-                    "dropdown-general" -> GeneralSettingsActivity.getIntent(context, "interaction_preferences") to "general_settings_post_remove_action_title"
+                    "dropdown-general", "dropdown-general-owner-change" ->
+                        GeneralSettingsActivity.getIntent(context, "interaction_preferences") to
+                            "general_settings_post_remove_action_title"
                     "dropdown-account" -> Intent(context, AccountSettingsActivity::class.java)
                         .putExtra("accountUuid", account.toString()) to "account_settings_remote_search_num_label"
                     "dropdown-reading" -> launch(FeatureLauncherTarget.AccountReadingMailSettings(account)) to "account_settings_show_pictures_label"
@@ -92,9 +100,28 @@ class DropdownSettingsCaptureTest {
                     "dropdown-server" -> launch(FeatureLauncherTarget.AccountEditIncomingSettings(account)) to "account_server_settings_security_label"
                     else -> error("Unsupported dropdown fixture")
                 }
+                val original = PostRemoveNavigation.ReturnToMessageList.name
+                if (externalOwnerFixture) choosePostRemove(original)
                 val host = IsolatedVisualDisplay.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                val title = host.getString(host.resources.getIdentifier(titleKey, "string", host.packageName).also { check(it != 0) })
+                fun label(key: String) = host.getString(host.resources.getIdentifier(key, "string", host.packageName)
+                    .also { check(it != 0) })
                 val capture = WindowCapture(instrumentation, { listOf(account.toString()) }, session::assertOwnedAccountsOnly)
+                val fixture = AnchoredChoiceFixture(host, capture)
+                if (externalOwnerFixture) {
+                    val external = PostRemoveNavigation.ShowNextMessage.name
+                    fixture.exerciseExternalOwnerChange(
+                        label = label(titleKey),
+                        originalLabel = label("general_settings_post_remove_action_return_to_list"),
+                        stagedLabel = label("general_settings_post_remove_action_show_previous_message"),
+                        externalLabel = label("general_settings_post_remove_action_show_next_message"),
+                        readValue = { settings.getConfig().interaction.messageViewPostRemoveNavigation },
+                        originalValue = original,
+                        stagedValue = PostRemoveNavigation.ShowPreviousMessage.name,
+                        externalValue = external,
+                        changeOwner = ::choosePostRemove,
+                    )
+                    return@runIfRequested
+                }
                 val manager = GlobalContext.get().get<LegacyAccountManager>()
                 fun persistedAccount() = checkNotNull(manager.findById(account))
                 val read: (() -> String)? = when (id) {
@@ -103,16 +130,15 @@ class DropdownSettingsCaptureTest {
                     "dropdown-reading" -> ({ persistedAccount().showPictures.name })
                     else -> null
                 }
-                AnchoredChoiceFixture(host, capture).exercise(title, id, read)
+                fixture.exercise(label(titleKey), id, read)
             }
         } finally {
             try {
-                if (id == "dropdown-general") {
-                    val current = settings.getConfig()
-                    if (current.interaction.messageViewPostRemoveNavigation != prior) {
-                        session.assertOwnedAccountsOnly()
-                        settings.save(current.copy(interaction = current.interaction.copy(messageViewPostRemoveNavigation = prior)))
-                    }
+                if ((id == "dropdown-general" || externalOwnerFixture) &&
+                    settings.getConfig().interaction.messageViewPostRemoveNavigation != prior
+                ) {
+                    session.assertOwnedAccountsOnly()
+                    choosePostRemove(prior)
                 }
             } finally {
                 session.close()

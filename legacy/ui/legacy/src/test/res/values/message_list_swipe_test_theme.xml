@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MessageListSwipeTest" parent="Theme.Legacy.Test">
+        <item name="messageListSwipeDeleteColor">@color/material_red_600</item>
+    </style>
+</resources>

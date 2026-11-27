@@ -133,6 +133,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         if (attempt.armed?.first === fence) return
         disarm(attempt)
         if (fence == null || attempt.submitted === fence) return
+        mark("matching-exposed-pre-draw")
 
         lateinit var callback: Runnable
         callback = Runnable {
@@ -144,6 +145,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
                 if (matchingFence(attempt) === fence) {
                     attempt.submitted = fence
                     mark("body-frame-submitted", committedAt)
+                    mark("frame-commit-main-validated")
                 } else if (attempt.decor.isAttachedToWindow) {
                     attempt.decor.postInvalidateOnAnimation()
                 }
@@ -152,6 +154,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         }
         attempt.armed = fence to callback
         attempt.observer.registerFrameCommitCallback(callback)
+        mark("window-frame-commit-armed")
     }
 
     private fun isActive(attempt: Attempt): Boolean = synchronized(phaseLock) { !closed && active === attempt }

@@ -4,12 +4,12 @@ import androidx.preference.PreferenceDataStore
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.core.common.action.SwipeAction
-import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
+import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
 
 @Suppress("LargeClass")
@@ -98,7 +98,6 @@ class GeneralSettingsDataStore(
         if (key == "theme") return appThemeToString(displayCoreSettings.getConfig().appTheme)
         val config = generalSettingsManager.getConfig()
         val coreSettings = config.display.coreSettings
-        val interactionSettings = config.interaction
         val visualSettings = config.display.visualSettings
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
@@ -116,11 +115,7 @@ class GeneralSettingsDataStore(
             "message_view_subject_font" -> LegacyMail.fontSizes.messageViewSubject.toString()
             "message_view_date_font" -> LegacyMail.fontSizes.messageViewDate.toString()
             "message_compose_input_font" -> LegacyMail.fontSizes.messageComposeInput.toString()
-            "swipe_action_right" -> swipeActionToString(interactionSettings.swipeActions.rightAction)
-            "swipe_action_left" -> swipeActionToString(interactionSettings.swipeActions.leftAction)
-            "post_remove_navigation" -> interactionSettings.messageViewPostRemoveNavigation
-            "post_mark_as_unread_navigation" -> interactionSettings.messageViewPostMarkAsUnreadNavigation.name
-            else -> defValue
+            else -> config.interaction.choiceValue(key) ?: defValue
         }
     }
 
@@ -151,10 +146,8 @@ class GeneralSettingsDataStore(
             "message_view_subject_font" -> LegacyMail.fontSizes.messageViewSubject = value.toInt()
             "message_view_date_font" -> LegacyMail.fontSizes.messageViewDate = value.toInt()
             "message_compose_input_font" -> LegacyMail.fontSizes.messageComposeInput = value.toInt()
-            "swipe_action_right" -> updateSwipeAction(value) { swipeAction -> copy(rightAction = swipeAction) }
-            "swipe_action_left" -> updateSwipeAction(value) { swipeAction -> copy(leftAction = swipeAction) }
-            "post_remove_navigation" -> setMessageViewPostRemoveNavigation(value)
-            "post_mark_as_unread_navigation" -> setMessageViewPostMarkAsUnreadNavigation(value)
+            "swipe_action_right", "swipe_action_left", "post_remove_navigation", "post_mark_as_unread_navigation" ->
+                return updateInteractionChoice(key, value)
             else -> return
         }
 
@@ -453,26 +446,41 @@ class GeneralSettingsDataStore(
         }
     }
 
-    private fun setMessageViewPostRemoveNavigation(value: String) {
-        skipSaveSettings = true
+    /**
+     * Compare against the displayed choice while the owner admits the write. A stale wheel cannot replace an
+     * independently updated choice, and the caller always rebinds the current owner value.
+     */
+    internal fun commitInteractionChoice(key: String, expected: String, value: String) {
+        updateInteractionChoice(key, value, expected)
+    }
+
+    private fun updateInteractionChoice(key: String, value: String, expected: String? = null) {
         generalSettingsManager.update { settings ->
-            settings.copy(
-                interaction = settings.interaction.copy(
-                    messageViewPostRemoveNavigation = value,
-                ),
-            )
+            val interaction = settings.interaction
+            if (expected != null && interaction.choiceValue(key) != expected) {
+                settings
+            } else {
+                val next = when (key) {
+                    "swipe_action_right" ->
+                        interaction.copy(swipeActions = interaction.swipeActions.copy(rightAction = stringToSwipeAction(value)))
+                    "swipe_action_left" ->
+                        interaction.copy(swipeActions = interaction.swipeActions.copy(leftAction = stringToSwipeAction(value)))
+                    "post_remove_navigation" -> interaction.copy(messageViewPostRemoveNavigation = value)
+                    "post_mark_as_unread_navigation" ->
+                        interaction.copy(messageViewPostMarkAsUnreadNavigation = PostMarkAsUnreadNavigation.valueOf(value))
+                    else -> error("Unknown interaction choice: $key")
+                }
+                settings.copy(interaction = next)
+            }
         }
     }
 
-    private fun setMessageViewPostMarkAsUnreadNavigation(value: String) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                interaction = settings.interaction.copy(
-                    messageViewPostMarkAsUnreadNavigation = PostMarkAsUnreadNavigation.valueOf(value),
-                ),
-            )
-        }
+    private fun InteractionSettings.choiceValue(key: String): String? = when (key) {
+        "swipe_action_right" -> swipeActionToString(swipeActions.rightAction)
+        "swipe_action_left" -> swipeActionToString(swipeActions.leftAction)
+        "post_remove_navigation" -> messageViewPostRemoveNavigation
+        "post_mark_as_unread_navigation" -> messageViewPostMarkAsUnreadNavigation.name
+        else -> null
     }
 
     private fun appThemeToString(theme: AppTheme) = when (theme) {
@@ -509,18 +517,6 @@ class GeneralSettingsDataStore(
         "spam" -> SwipeAction.Spam
         "move" -> SwipeAction.Move
         else -> throw AssertionError()
-    }
-
-    private fun updateSwipeAction(value: String, update: SwipeActions.(SwipeAction) -> SwipeActions) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            val interaction = settings.interaction
-            settings.copy(
-                interaction = interaction.copy(
-                    swipeActions = interaction.swipeActions.update(stringToSwipeAction(value)),
-                ),
-            )
-        }
     }
 
     private fun updateMessageListDateTimeFormat(value: String) {

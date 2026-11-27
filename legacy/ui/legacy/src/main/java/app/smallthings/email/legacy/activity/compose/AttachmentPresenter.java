@@ -159,6 +159,8 @@ public class AttachmentPresenter {
         if (completeMessageDownload == CompleteMessageDownload.FAILED) {
             completeMessageDownload = CompleteMessageDownload.IN_PROGRESS;
             attachmentMvpView.downloadCompleteMessage();
+            // A loader can report failure before downloadCompleteMessage() returns.
+            if (completeMessageDownload == CompleteMessageDownload.FAILED) return true;
         }
 
         if (completeMessageDownload == CompleteMessageDownload.IN_PROGRESS || hasLoadingAttachments()) {

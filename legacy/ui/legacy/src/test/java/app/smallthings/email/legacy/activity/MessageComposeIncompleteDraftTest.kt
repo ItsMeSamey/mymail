@@ -38,6 +38,7 @@ import androidx.loader.app.LoaderManager
 import androidx.loader.app.LoaderManager.LoaderCallbacks
 import androidx.loader.content.Loader
 import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.compat.html.cleaner.HtmlProcessor
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -52,6 +53,7 @@ import app.smallthings.email.legacy.activity.compose.RecipientMvpView.CryptoStat
 import app.smallthings.email.legacy.activity.compose.RecipientPresenter
 import app.smallthings.email.legacy.activity.misc.Attachment as ComposerAttachment
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
+import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation
 import app.smallthings.email.legacy.mailstore.LocalBodyPart
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
@@ -60,7 +62,15 @@ import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.bodypart
+import app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.multipart
+import app.smallthings.email.legacy.mailstore.MessageCryptoAnnotations
+import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor
+import org.openintents.openpgp.OpenPgpDecryptionResult
+import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor
+import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
+import app.smallthings.email.legacy.message.html.HtmlProcessorFactory
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.test.R as TestR
 import java.io.IOException
@@ -369,22 +379,171 @@ class MessageComposeIncompleteDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun laterAttachmentRefreshDoesNotReplaceUserBodyEdits() {
+    fun laterAttachmentRefreshPreservesEditsAndFocusedSubject() {
         val controller = start()
         val session = sessions.single()
         session.local(complete())
         session.decoded(viewInfo(fullText))
         body(controller.get()).append("\nunsaved local edit")
 
+        val subject = controller.get().findViewById<EditText>(R.id.subject)
+        assertTrue(subject.requestFocus())
         session.activityCallbacks.onMessageViewInfoLoadFinished(viewInfo(fullText))
 
         assertEquals(fullText + "\nunsaved local edit", body(controller.get()).text.toString())
+        assertTrue(subject.hasFocus())
         assertNoWrites()
         controller.pause()
         drainTasks()
         controller.stop().destroy()
     }
 
+
+    @Test
+    fun attachmentReloadFailureAllowsAnotherExplicitSaveAttempt() {
+        assertAttachmentRefreshCanRetry { session, _ -> session.activityCallbacks.onMessageDataLoadFailed() }
+    }
+
+    @Test
+    fun attachmentDecodeFailureAllowsAnotherExplicitSaveAttempt() {
+        assertAttachmentRefreshCanRetry { session, info -> session.activityCallbacks.onMessageViewInfoLoadFailed(info) }
+    }
+
+    @Test
+    fun encryptedRefreshWithoutProviderPreservesEditsAndAllowsAnotherSaveAttempt() {
+        val encrypted = viewInfo("-----BEGIN PGP MESSAGE-----\nfixture").message
+        val unreadable = draftExtractor().extractMessageForView(encrypted, null, false)
+        assertNull(unreadable.attachments)
+        assertEquals(CryptoResultAnnotation.CryptoError.OPENPGP_ENCRYPTED_NO_PROVIDER,
+            unreadable.cryptoResultAnnotation.errorType)
+
+        assertAttachmentRefreshCanRetry { session, _ -> session.activityCallbacks.onMessageViewInfoLoadFinished(unreadable) }
+    }
+
+    @Test
+    fun undecodedEncryptedEnvelopeCannotSatisfyPendingDraftAttachments() {
+        val envelope = viewInfo("-----BEGIN PGP MESSAGE-----\nfixture").message
+        val raw = draftExtractor().extractMessageForView(envelope, null, true)
+        assertFalse(raw.hasDecodedDraftAttachmentList)
+        assertAttachmentRefreshCanRetry { session, _ -> session.activityCallbacks.onMessageViewInfoLoadFinished(raw) }
+    }
+
+    private fun draftExtractor(parts: AttachmentInfoExtractor = mock()): MessageViewInfoExtractor {
+        val html = HtmlProcessor(emptySet(), mock { on { headHtml } doReturn "" })
+        val processor = mock<HtmlProcessorFactory> { on { create(any()) } doReturn html }
+        return MessageViewInfoExtractorFactory(parts, processor, mock())
+            .create(HtmlSettings(useDarkMode = false, useFixedWidthFont = false))
+    }
+
+    @Test
+    fun decryptedAttachmentRefreshResumesOneSaveWithEditedBodyAndExactBytes() {
+        scheduleRecoveryOnTestWorker()
+        val host = start()
+        val activity = host.get()
+        val session = sessions.single()
+        val bytes = byteArrayOf(4, 2, 1, 3)
+        val file = java.io.File.createTempFile("decrypted-part", null, activity.cacheDir)
+        try {
+            file.writeBytes(bytes)
+            val loaders = mock<LoaderManager>()
+            lateinit var copyCallback: LoaderCallbacks<ComposerAttachment>
+            doAnswer { copyCallback = it.getArgument(2); null }.whenever(loaders)
+                .initLoader(any(), any(), any<LoaderCallbacks<ComposerAttachment>>())
+            val presenter = AttachmentPresenter(activity, activity.attachmentMvpView, loaders, activity)
+            ReflectionHelpers.setField(activity, "attachmentPresenter", presenter)
+
+            val encrypted = viewInfo("-----BEGIN PGP MESSAGE-----\nfixture").message.apply {
+                setFlag(Flag.X_DOWNLOADED_FULL, true)
+            }
+            val part = bodypart("application/octet-stream", "part")
+            val decrypted = multipart("mixed", bodypart("text/plain", "draft"), part)
+            val result = CryptoResultAnnotation.createOpenPgpResultAnnotation(
+                OpenPgpDecryptionResult(OpenPgpDecryptionResult.RESULT_ENCRYPTED), null, null, null, decrypted, false,
+            )
+            val annotations = MessageCryptoAnnotations().apply { put(encrypted, result) }
+            val metadata = AttachmentViewInfo("application/octet-stream", "part.bin", bytes.size.toLong(),
+                android.net.Uri.parse("content://fixture/decrypted"), false, part, false)
+            val parts = mock<AttachmentInfoExtractor>()
+            whenever(parts.extractAttachmentInfoForView(eq(listOf(part)))).thenReturn(listOf(metadata))
+            val extractor = draftExtractor(parts)
+            val initial = extractor.extractMessageForView(encrypted, annotations, true)
+            assertTrue(initial.hasDecodedDraftAttachmentList)
+            assertSame(metadata, initial.attachments.single())
+            session.local(complete())
+            session.decoded(initial)
+            body(activity).setText("edited while downloading")
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            assertNoWrites()
+
+            metadata.setContentAvailable()
+            val refreshed = extractor.extractMessageForView(encrypted, annotations, true)
+            session.activityCallbacks.onMessageViewInfoLoadFinished(refreshed)
+            assertEquals("edited while downloading", body(activity).text.toString())
+            assertNoWrites()
+            val loaded = (presenter.attachments.single() as ComposerAttachment).deriveWithLoadComplete(file.absolutePath)
+            shadowOf(Looper.getMainLooper()).runPaused {
+                copyCallback.onLoadFinished(mock(), loaded)
+                drainTasks()
+            }
+            val saved = argumentCaptor<Message>()
+            verify(mail, times(1)).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), anyOrNull(), any())
+            val savedBody = saved.firstValue.body as app.smallthings.email.legacy.mail.Multipart
+            val text = app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(savedBody.getBodyPart(0))
+            assertEquals("edited while downloading", text.trimEnd())
+            assertArrayEquals(bytes, savedBody.getBodyPart(1).body.inputStream.use { it.readBytes() })
+            verify(mail, never()).deleteDraft(any(), any())
+            verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
+        } finally {
+            host.pause().stop().destroy()
+            file.delete()
+        }
+    }
+
+    @Test
+    fun synchronousAttachmentRetryFailureBlocksSaveAndSend() {
+        assertAttachmentRefreshCanRetry(synchronousRetryFailure = true) { session, _ ->
+            session.activityCallbacks.onMessageDataLoadFailed()
+        }
+    }
+
+    private fun assertAttachmentRefreshCanRetry(
+        synchronousRetryFailure: Boolean = false,
+        fail: (LoadSession, MessageViewInfo) -> Unit,
+    ) {
+        val controller = start()
+        val activity = controller.get()
+        val session = sessions.single()
+        session.local(complete())
+        val info = viewInfo(fullText)
+        val missing = AttachmentViewInfo("application/octet-stream", "part.bin", 1L,
+            android.net.Uri.parse("content://fixture/missing"), false, null, false)
+        session.decoded(MessageViewInfo(info.message, false, info.message, "Draft", false, fullText,
+            null, listOf(missing), null, null, null, emptyList(), null))
+        verify(mail).loadMessageRemote(accountId, reference.folderId, reference.uid, session.helper.downloadMessageListener)
+        body(activity).append(" edited")
+        activity.onOptionsItemSelected(menuItem(R.id.save))
+        fail(session, info)
+        if (synchronousRetryFailure) {
+            doAnswer { session.activityCallbacks.onMessageDataLoadFailed(); null }.whenever(mail)
+                .loadMessageRemote(accountId, reference.folderId, reference.uid, session.helper.downloadMessageListener)
+        }
+        activity.onOptionsItemSelected(menuItem(R.id.save))
+        verify(mail, times(2)).loadMessageRemote(accountId, reference.folderId, reference.uid,
+            session.helper.downloadMessageListener)
+        if (synchronousRetryFailure) {
+            drainTasks()
+            assertNoWrites()
+            activity.onOptionsItemSelected(menuItem(R.id.send))
+            verify(mail, times(3)).loadMessageRemote(accountId, reference.folderId, reference.uid,
+                session.helper.downloadMessageListener)
+        }
+        assertEquals(fullText + " edited", body(activity).text.toString())
+        controller.pause()
+        drainTasks()
+        assertNoWrites()
+        verify(mail, never()).prepareComposerSend(any(), any(), any(), anyOrNull(), anyOrNull())
+        controller.stop().destroy()
+    }
 
     @Test
     fun completedRetainedBuilderSavesUsingRestoredDraftIdExactlyOnce() {

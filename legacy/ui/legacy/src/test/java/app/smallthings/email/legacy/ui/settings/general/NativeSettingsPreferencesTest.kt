@@ -450,7 +450,15 @@ class NativeSettingsPreferencesTest {
             val ui = row.context.reverbUiEnvironment()
             val inset = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).roundToInt()
             fun options(): List<NativeDropdown<*>> {
-                check(trigger().performClick())
+                val field = trigger()
+                val safeFrame = Rect().also(field::getWindowVisibleDisplayFrame)
+                val windowTop = IntArray(2).also(window::getLocationOnScreen)[1]
+                val fieldTop = IntArray(2).also(field::getLocationOnScreen)[1]
+                val above = fieldTop - maxOf(safeFrame.top, windowTop)
+                val below = minOf(safeFrame.bottom, windowTop + window.height) - fieldTop - field.height
+                assertTrue("Theme fixture needs two rows above and one below the ${field.height}px anchor: $above/$below px",
+                    above >= 2 * field.height && below >= field.height)
+                check(field.performClick())
                 fun visible() = descendants(window).filterIsInstance<NativeDropdown<*>>().filter {
                     it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                         it.createAccessibilityNodeInfo().contentDescription?.toString() in setOf("Auto", "Light", "Dark")
@@ -461,6 +469,13 @@ class NativeSettingsPreferencesTest {
             fun light(rows: List<NativeDropdown<*>>) = rows.single { it.createAccessibilityNodeInfo().contentDescription == "Light" }
 
             resize(224)
+            val anchor = trigger()
+            val visibleTop = Rect().also(anchor::getWindowVisibleDisplayFrame).top
+            val windowTop = IntArray(2).also(window::getLocationOnScreen)[1]
+            // Dark is the last option. An anchor at the top cannot expose the two rows above it.
+            val topMargin = (visibleTop - windowTop).coerceAtLeast(0) + 2 * anchor.height
+            row.layoutParams = (row.layoutParams as FrameLayout.LayoutParams).apply { this.topMargin = topMargin }
+            await("theme row moved away from the safe top edge") { row.top >= topMargin && !row.isLayoutRequested }
             val compactBounds = bounds(trigger())
             assertEquals(inset, compactBounds.left)
             assertEquals(row.width - inset, compactBounds.right)
@@ -524,41 +539,27 @@ class NativeSettingsPreferencesTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wideningAnOpenAvatarPreferenceRestoresTheWideSelectorWithoutEditing() {
-        val wasPaused = ShadowChoreographer.isPaused()
-        val oldDelay = ShadowChoreographer.getFrameDelay()
-        try {
-            // Advance host frames at the same interval used by awaitDropdown().
-            ShadowChoreographer.setPaused(true)
-            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-            val menu = openNarrowAvatarMenu { assertTrue(it.requestFocusFromTouch()) }
-            val row = menu.holder.itemView
-            // Let the attached window traverse both the resized preference and its live sibling overlay.
-            resizePreferenceRow(row, 360)
-            val choices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
-            awaitDropdown { choices.isShown && choices.width > 0 && !checkNotNull(dropdownOwner).isExpanded }
-            assertTrue(choices.hasFocus())
-            assertFalse(menu.iconOption.isAttachedToWindow)
-            menu.iconOption.performClick()
-            assertTrue(menu.edits.isEmpty())
-            assertEquals(AvatarEditorTarget.MONOGRAM.name, choices.selectedId)
-            val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
-            val icon = descendants(choices).filterIsInstance<android.widget.TextView>().single { it.text == iconLabel }
-            assertTrue(icon.performClick())
-            assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
-        } finally {
-            try {
-                controller.get().setContentView(FrameLayout(context()))
-            } finally {
-                ShadowChoreographer.setFrameDelay(oldDelay)
-                ShadowChoreographer.setPaused(wasPaused)
-            }
-        }
+    fun wideningAnOpenAvatarPreferenceRestoresTheWideSelectorWithoutEditing() = withAvatarDropdownFrames {
+        val menu = openNarrowAvatarMenu { assertTrue(it.requestFocusFromTouch()) }
+        val row = menu.holder.itemView
+        // Let the attached window traverse both the resized preference and its live sibling overlay.
+        resizePreferenceRow(row, 360)
+        val choices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
+        awaitDropdown { choices.isShown && choices.width > 0 && !checkNotNull(dropdownOwner).isExpanded }
+        assertTrue(choices.hasFocus())
+        assertFalse(menu.iconOption.isAttachedToWindow)
+        menu.iconOption.performClick()
+        assertTrue(menu.edits.isEmpty())
+        assertEquals(AvatarEditorTarget.MONOGRAM.name, choices.selectedId)
+        val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
+        val icon = descendants(choices).filterIsInstance<android.widget.TextView>().single { it.text == iconLabel }
+        assertTrue(icon.performClick())
+        assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wideningAvatarPreferencePreservesOtherKeyboardFocus() {
+    fun wideningAvatarPreferencePreservesOtherKeyboardFocus() = withAvatarDropdownFrames {
         val other = View(context()).apply { isFocusableInTouchMode = true }
         val menu = openNarrowAvatarMenu {
             val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
@@ -573,7 +574,7 @@ class NativeSettingsPreferencesTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun unchangedAvatarPreferenceRebindKeepsAnOpenOptionActionable() {
+    fun unchangedAvatarPreferenceRebindKeepsAnOpenOptionActionable() = withAvatarDropdownFrames {
         val menu = openNarrowAvatarMenu()
         menu.preference.onBindViewHolder(menu.holder)
         assertTrue(checkNotNull(dropdownOwner).isExpanded)
@@ -582,6 +583,24 @@ class NativeSettingsPreferencesTest {
         assertTrue(menu.iconOption.performClick())
         awaitDropdown { !checkNotNull(dropdownOwner).isExpanded }
         assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
+    }
+
+    private fun withAvatarDropdownFrames(block: () -> Unit) {
+        val wasPaused = ShadowChoreographer.isPaused()
+        val oldDelay = ShadowChoreographer.getFrameDelay()
+        try {
+            // Step real animation callbacks without letting a pending callback advance the shadow clock itself.
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            block()
+        } finally {
+            try {
+                controller.get().setContentView(FrameLayout(context()))
+            } finally {
+                ShadowChoreographer.setFrameDelay(oldDelay)
+                ShadowChoreographer.setPaused(wasPaused)
+            }
+        }
     }
 
     private data class OpenAvatarMenu(

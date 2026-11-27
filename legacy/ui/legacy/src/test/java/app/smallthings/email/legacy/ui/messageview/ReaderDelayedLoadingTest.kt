@@ -1469,6 +1469,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         advance(500)
         callbacks.setLoadingProgress(2, 4)
         assertEquals(2, animator.displayedChild)
+        assertNull(top.findViewById<View>(R.id.message_progress_text))
     }
 
     @Test
@@ -1623,17 +1624,28 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     @Test
     fun cryptoNumericProgressCanTakeOverAtFiveHundredMilliseconds() = exercise {
+        assertNull(top.findViewById<View>(R.id.message_progress_text))
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
         callbacks.setLoadingProgress(1, 4)
         advance(499)
         callbacks.setLoadingProgress(2, 4)
         assertEquals(0, animator.displayedChild)
+        assertNull(top.findViewById<View>(R.id.message_progress_text))
         advance(1)
 
         callbacks.setLoadingProgress(3, 4)
 
         assertEquals(1, animator.displayedChild)
+        val progressLabel = checkNotNull(top.findViewById<TextView>(R.id.message_progress_text))
+        assertTrue(progressLabel.isShown)
+        assertEquals(progressLabel.text.toString(), progressLabel.createAccessibilityNodeInfo().text?.toString())
+        assertEquals(host.getString(R.string.message_progress_text), progressLabel.text.toString())
+        callbacks.setLoadingProgress(4, 4)
+        assertSame(progressLabel, top.findViewById(R.id.message_progress_text))
+        assertSame(animator.getChildAt(1), progressLabel.parent)
+        val labelLayout = progressLabel.layoutParams as android.widget.RelativeLayout.LayoutParams
+        assertEquals(R.id.message_progress, labelLayout.getRule(android.widget.RelativeLayout.BELOW))
         assertFalse(loadingIndicator()?.isShown == true)
     }
 

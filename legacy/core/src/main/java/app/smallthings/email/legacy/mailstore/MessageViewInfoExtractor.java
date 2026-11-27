@@ -163,12 +163,13 @@ public class MessageViewInfoExtractor {
             }
             MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, message,
                     cryptoAnnotations == null || cryptoAnnotations.isEmpty() ? owner : null);
-            return messageViewInfo.withSubject(message.getSubject(), false);
+            return messageViewInfo.withSubject(message.getSubject(), false, messageViewInfo.hasDecodedDraftAttachmentList);
         }
 
-        boolean isOpenPgpEncrypted = (MessageCryptoStructureDetector.isPartMultipartEncrypted(cryptoContentPart) &&
-                        MessageCryptoStructureDetector.isMultipartEncryptedOpenPgpProtocol(cryptoContentPart)) ||
-                        MessageCryptoStructureDetector.isPartPgpInlineEncrypted(cryptoContentPart);
+        boolean multipartEncrypted = MessageCryptoStructureDetector.isPartMultipartEncrypted(cryptoContentPart);
+        boolean inlineEncrypted = MessageCryptoStructureDetector.isPartPgpInlineEncrypted(cryptoContentPart);
+        boolean isOpenPgpEncrypted = inlineEncrypted || (multipartEncrypted &&
+                MessageCryptoStructureDetector.isMultipartEncryptedOpenPgpProtocol(cryptoContentPart));
         if (!openPgpProviderConfigured && isOpenPgpEncrypted) {
             CryptoResultAnnotation noProviderAnnotation = CryptoResultAnnotation.createErrorAnnotation(
                     CryptoError.OPENPGP_ENCRYPTED_NO_PROVIDER, null);
@@ -177,20 +178,22 @@ public class MessageViewInfoExtractor {
         }
 
         MessageViewInfo messageViewInfo = getMessageContent(message, cryptoAnnotations, extraParts, cryptoContentPart);
-        messageViewInfo = extractSubject(messageViewInfo);
-
-        return messageViewInfo;
+        CryptoResultAnnotation result = messageViewInfo.cryptoResultAnnotation;
+        boolean decrypted = result != null && result.isEncrypted() && result.hasReplacementData();
+        boolean encrypted = multipartEncrypted || inlineEncrypted;
+        boolean usableAttachments = messageViewInfo.attachments != null && (!encrypted || decrypted);
+        return extractSubject(messageViewInfo, usableAttachments);
     }
 
-    private MessageViewInfo extractSubject(MessageViewInfo messageViewInfo) {
+    private MessageViewInfo extractSubject(MessageViewInfo messageViewInfo, boolean usableAttachments) {
         if (messageViewInfo.cryptoResultAnnotation != null && messageViewInfo.cryptoResultAnnotation.isEncrypted()) {
             String protectedSubject = extractProtectedSubject(messageViewInfo);
             if (protectedSubject != null) {
-                return messageViewInfo.withSubject(protectedSubject, true);
+                return messageViewInfo.withSubject(protectedSubject, true, usableAttachments);
             }
         }
 
-        return messageViewInfo.withSubject(messageViewInfo.message.getSubject(), false);
+        return messageViewInfo.withSubject(messageViewInfo.message.getSubject(), false, usableAttachments);
     }
 
     @Nullable

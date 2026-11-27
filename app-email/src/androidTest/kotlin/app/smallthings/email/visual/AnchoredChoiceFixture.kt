@@ -216,6 +216,59 @@ internal class AnchoredChoiceFixture(private val host: Activity, private val cap
         })
     }
 
+    fun exerciseExternalOwnerChange(
+        label: String,
+        originalLabel: String,
+        stagedLabel: String,
+        externalLabel: String,
+        readValue: () -> String,
+        originalValue: String,
+        stagedValue: String,
+        externalValue: String,
+        changeOwner: (String) -> Unit,
+    ) {
+        val (menu, slot) = open(label)
+        check(capture.onMain { name(checkNotNull(selected(menu))) == originalLabel && readValue() == originalValue })
+        check(browse(menu, slot, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == stagedLabel)
+        capture.onMain {
+            guard()
+            check(readValue() == originalValue)
+            changeOwner(externalValue)
+        }
+        await("external owner change retired the staged wheel") {
+            check(readValue() == externalValue)
+            true.takeIf { !menu.isAttachedToWindow && pane(label) == null }
+        }
+        val activity = host as ComponentActivity
+        val (reopened, reopenedSlot) = open(label)
+        check(capture.onMain { name(checkNotNull(selected(reopened))) == externalLabel && readValue() == externalValue })
+        check(browse(reopened, reopenedSlot, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == stagedLabel)
+        capture.onMain {
+            guard()
+            check(readValue() == externalValue)
+            changeOwner(originalValue)
+            // No main-loop turn has elapsed for the collector/RecyclerView to retire this wheel.
+            check(pane(label) === reopened && name(checkNotNull(rowAt(reopened, reopenedSlot))) == stagedLabel)
+            activity.onBackPressedDispatcher.onBackPressed()
+            check(readValue() == originalValue)
+        }
+        await("stale Back dismissal left the current owner value intact") {
+            check(readValue() == originalValue && !activity.isFinishing)
+            true.takeIf { !reopened.isAttachedToWindow }
+        }
+
+        val (fresh, freshSlot) = open(label)
+        check(capture.onMain { name(checkNotNull(selected(fresh))) == originalLabel })
+        check(browse(fresh, freshSlot, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == stagedLabel)
+        capture.onMain {
+            guard()
+            activity.onBackPressedDispatcher.onBackPressed()
+        }
+        await("fresh Back dismissal committed the staged choice") {
+            true.takeIf { !fresh.isAttachedToWindow && readValue() == stagedValue }
+        }
+    }
+
     /** A finger on the painted overflow affordance should expose the clipped option for inspection. */
     fun exerciseBottomOverflowCue(label: String, original: String, next: String, readValue: () -> Int) {
         check(capture.onMain(readValue) == 25)

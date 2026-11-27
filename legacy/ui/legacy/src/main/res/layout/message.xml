@@ -68,13 +68,13 @@
                             android:importantForAccessibility="no"
                             />
 
-                        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+                        <ViewStub
+                            android:id="@+id/reader_numeric_progress_label_stub"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_below="@id/message_progress"
                             android:layout_centerInParent="true"
-                            android:id="@+id/message_progress_text"
-                            android:text="@string/message_progress_text"
+                            android:layout="@layout/reader_numeric_progress_label"
                             />
 
                     </RelativeLayout>

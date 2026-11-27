@@ -84,6 +84,7 @@ constructor(
         return when {
             loadFailed -> context.getString(R.string.special_folders_unavailable)
             !isEnabled || entries.isEmpty() -> context.getString(R.string.special_folders_loading)
+            value == PENDING_IMPORTED_FOLDER_VALUE -> context.getString(R.string.imported_auto_select_folder_pending)
             value == NO_FOLDER_SELECTED_VALUE -> noFolderSelectedName
             value?.startsWith(AUTOMATIC_PREFIX) == true -> automaticFolderOption ?: super.getSummary()
             else -> super.getSummary()
@@ -103,6 +104,7 @@ constructor(
         const val AUTOMATIC_PREFIX = "AUTOMATIC|"
         const val MANUAL_PREFIX = "MANUAL|"
         const val NO_FOLDER_VALUE = ""
+        internal const val PENDING_IMPORTED_FOLDER_VALUE = "PENDING_IMPORT"
         private const val NO_FOLDER_SELECTED_VALUE = MANUAL_PREFIX + NO_FOLDER_VALUE
     }
 }

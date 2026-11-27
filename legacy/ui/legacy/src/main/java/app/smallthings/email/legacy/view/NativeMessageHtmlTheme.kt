@@ -35,7 +35,7 @@ internal object NativeMessageHtmlTheme {
     fun readerCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean = false): String = """
         :where(html) { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
         :where(body:not([marginwidth]):not([leftmargin]):not([rightmargin])) { margin: 0; }
-        :where(body[data-email-reader-prose]) { --smallthings-email-reader-prose-gutter: $READER_GUTTER; margin-inline: 0; box-sizing: border-box; padding-inline: $READER_GUTTER; overflow-wrap: anywhere; }
+        :where([data-email-reader-prose]) { --smallthings-email-reader-prose-gutter: $READER_GUTTER; margin-inline: 0; box-sizing: border-box; padding-inline: $READER_GUTTER; overflow-wrap: anywhere; }
         html[data-email-reader] body[data-email-reader-prose-canvas] { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
         :where([data-email-reader-ink="black"]) { color: black; }
         :where([data-email-reader-ink="white"]) { color: white; }

@@ -81,6 +81,42 @@ class AutoExpandFolderBackendFoldersRefreshListenerTest {
         }
     }
 
+    @Test
+    fun `refresh should keep the auto-expand folder chosen during an imported folder lookup`() = runTest {
+        accountManager.replace(account.copy(importedAutoExpandFolder = IMPORTED_FOLDER_SERVER_ID))
+        folderQueryRepository.onQuery = {
+            accountManager.updateSync(account.id) {
+                it.copy(autoExpandFolderId = USER_FOLDER_ID, importedAutoExpandFolder = null)
+            }
+        }
+
+        refreshFolderList()
+
+        assertThat(accountManager.findById(account.id)).isNotNull().all {
+            prop(LegacyAccount::autoExpandFolderId).isEqualTo(USER_FOLDER_ID)
+            prop(LegacyAccount::importedAutoExpandFolder).isNull()
+        }
+    }
+
+    @Test
+    fun `first refresh should keep None chosen after the refresh starts`() = runTest {
+        accountManager.replace(account.copy(inboxFolderId = null, importedAutoExpandFolder = IMPORTED_FOLDER_SERVER_ID))
+        testSubject.onBeforeFolderListRefresh()
+        accountManager.updateSync(account.id) {
+            it.copy(autoExpandFolderId = null, importedAutoExpandFolder = null)
+        }
+        // Special folders are applied before the auto-select listener runs.
+        accountManager.updateSync(account.id) { it.copy(inboxFolderId = INBOX_FOLDER_ID) }
+
+        testSubject.onAfterFolderListRefresh()
+
+        assertThat(accountManager.findById(account.id)).isNotNull().all {
+            prop(LegacyAccount::inboxFolderId).isEqualTo(INBOX_FOLDER_ID)
+            prop(LegacyAccount::autoExpandFolderId).isNull()
+            prop(LegacyAccount::importedAutoExpandFolder).isNull()
+        }
+    }
+
     private suspend fun refreshFolderList() {
         testSubject.onBeforeFolderListRefresh()
         testSubject.onAfterFolderListRefresh()

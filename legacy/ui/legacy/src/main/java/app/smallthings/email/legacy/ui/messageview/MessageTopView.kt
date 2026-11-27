@@ -73,7 +73,7 @@ class MessageTopView(
 
     private lateinit var viewAnimator: ToolableViewAnimator
     private lateinit var progressSlot: FrameLayout
-    private lateinit var progressText: NativeXmlTextView
+    private var progressText: NativeXmlTextView? = null
     private lateinit var progressEnvironment: ReverbUiEnvironment
     private var pageBackdrop: NativeBackdropBinding? = null
     private var pendingBackdrop: NativeBackdropBinding? = null
@@ -174,7 +174,6 @@ class MessageTopView(
 
         viewAnimator = findViewById(R.id.message_layout_animator)
         progressSlot = findViewById(R.id.message_progress)
-        progressText = findViewById(R.id.message_progress_text)
 
         containerView = findViewById(R.id.message_container)
 
@@ -212,7 +211,7 @@ class MessageTopView(
         progressEnvironment = ui
         numericProgress?.let { NativeForeground.bindProgress(it, ui.colors.pageControls) }
         bindNumericProgress()
-        progressText.bindNativeTextRole(NativeTextRole.CONTENT)
+        progressText?.bindNativeTextRole(NativeTextRole.CONTENT)
     }
 
     fun setShowAccountIndicator(showAccountIndicator: Boolean) {
@@ -306,14 +305,17 @@ class MessageTopView(
 
         val hideUnsignedTextDivider = account.isOpenPgpHideSignOnly
         fun ownsBody() = viewAnimator.currentView === containerView && containerView.getChildAt(0) === view
+        val trace = readerQaTrace
         view.onDocumentReadyForDraw = {
             if (ownsBody()) {
+                val coverWasVisible = trace != null && pendingCover?.visibility == VISIBLE
                 onDocumentReadyForDraw?.invoke()
                 retirePendingBody()
+                trace?.mark(if (coverWasVisible) "selected-cover-retired" else "selected-cover-already-hidden")
             }
         }
         view.onBodyDrawn = { if (ownsBody()) onBodyDrawn?.invoke() }
-        view.readerQaTrace = readerQaTrace
+        view.readerQaTrace = trace
         view.displayMessageViewContainer(
             messageViewInfo,
             renderPlainFormat,
@@ -764,6 +766,10 @@ class MessageTopView(
         if (numericProgress != null) return
         if (!::progressEnvironment.isInitialized) progressEnvironment = context.reverbUiEnvironment()
         val ui = progressEnvironment
+        if (progressText == null) {
+            val stub = findViewById<ViewStub>(R.id.reader_numeric_progress_label_stub)
+            progressText = (stub.inflate() as NativeXmlTextView).apply { bindNativeTextRole(NativeTextRole.CONTENT) }
+        }
         val indicator = NativeDeterminateLinearProgress(
             context, ui.colors.primary, ui.colors.outline, ui.textDensity.density,
         )

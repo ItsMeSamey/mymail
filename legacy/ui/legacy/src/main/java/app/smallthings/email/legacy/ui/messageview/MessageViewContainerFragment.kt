@@ -36,6 +36,7 @@ import app.smallthings.email.core.android.common.view.prepareWebViewProvider
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
+import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messagelist.MessageListViewModel
 
 /**
@@ -81,6 +82,17 @@ class MessageViewContainerFragment : Fragment() {
 
     internal fun traceFor(reference: MessageReference): ReaderOpenQaTrace.Trace? =
         tracedSelection?.takeIf { it.first == reference }?.second
+
+    internal fun traceForAdjacentInflation(reference: MessageReference): ReaderOpenQaTrace.Trace? {
+        val selected = tracedSelection ?: return null
+        if (!isActive || !::adapter.isInitialized || !::viewPager.isInitialized) return null
+        val index = viewPager.currentItem
+        if (adapter.getMessageReference(index) != selected.first) return null
+        return selected.second.takeIf {
+            adapter.getMessageReference(index - 1) == reference || adapter.getMessageReference(index + 1) == reference
+        }
+    }
+
     private val loaderFactory by lazy { GlobalContext.get().get<MessageLoaderHelperFactory>() }
     private var selectedPreparation: Pair<MessageReference, SelectedReaderPreparation>? = null
     private var selectedPreparationJob: Job? = null
@@ -185,11 +197,14 @@ class MessageViewContainerFragment : Fragment() {
         (childFragmentManager.findFragmentByTag("f$itemId") as? MessageViewFragment)?.bindPendingImagePolicy(policy)
     }
 
+    internal val readerSwipeScroll: View?
+        get() = messageViewFragment?.view?.findViewById(R.id.message_scrollview)
+
     internal fun needsSwipeRenderer(): Boolean {
         val selected = messageViewFragment ?: return false
         if (!isActive || !viewStateRestored || replacingPages || !selected.bodyPresented ||
             view?.isShown != true || viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE) return false
-        val scroll = selected.view?.findViewById<View>(R.id.message_scrollview) ?: return false
+        val scroll = readerSwipeScroll ?: return false
         if (!scroll.isLaidOut || !scroll.isShown || scroll.scrollX != 0 || scroll.scrollY != 0) return false
         val info = currentMessageList ?: return false
         val children = childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
@@ -202,8 +217,7 @@ class MessageViewContainerFragment : Fragment() {
             if (ref.accountId != messageReference.accountId || ref.folderId != messageReference.folderId ||
                 children.any { it.ownsSwipeReference(ref) && it.readerLoadStarted }) return@any false
             val row = info.messageListItems.getOrNull(info.readerMailbox.positionOf(ref)) ?: return@any false
-            row.messageReference == ref && row.threadCount == 1 && !row.hasAttachments && !row.isMessageEncrypted &&
-                !row.isInOutbox && row.folderId != row.account.draftsFolderId && !row.account.isOpenPgpProviderConfigured()
+            row.messageReference == ref && row.isEligibleForReaderSwipeSpare()
         }
     }
 
@@ -604,6 +618,11 @@ class MessageViewContainerFragment : Fragment() {
         }
     }
 }
+
+internal fun MessageListItem.isEligibleForReaderSwipeSpare(): Boolean =
+    // Flat rows represent one message but report zero instead of a grouped count.
+    threadCount in 0..1 && !hasAttachments && !isMessageEncrypted && !isInOutbox &&
+        folderId != account.draftsFolderId && !account.isOpenPgpProviderConfigured()
 
 /** Both lookahead and swipe settling may request the same optional sanitized HTML. */
 internal class ReaderPagePreparation(private val start: (Source) -> Job) {

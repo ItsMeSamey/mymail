@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -32,6 +33,7 @@ import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.work.WorkInfo
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
+import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -47,6 +49,7 @@ import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -54,6 +57,7 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 class GeneralSettingsFragment : PreferenceFragmentCompat() {
     private val viewModel: GeneralSettingsViewModel by viewModel()
     private val dataStore: GeneralSettingsDataStore by inject()
+    private val interactionSettings: InteractionSettingsPreferenceManager by inject()
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val jobManager: LegacyMailJobManager by inject()
 
@@ -318,7 +322,48 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 }
             }
         }
+        if (rootKey == GeneralSettingsSection.Interactions.key) observeInteractionChoices()
         if (BuildConfig.DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) setupDebugMenu()
+    }
+
+    private fun observeInteractionChoices() {
+        val choices = listOf(
+            "post_remove_navigation",
+            "post_mark_as_unread_navigation",
+            "swipe_action_left",
+            "swipe_action_right",
+        ).mapNotNull { findPreference<ListPreference>(it) }
+
+        choices.forEach { choice ->
+            choice.setOnPreferenceChangeListener { _, requested ->
+                choice.value?.let { displayed ->
+                    dataStore.commitInteractionChoice(choice.key, displayed, requested.toString())
+                }
+                // The settings owner has handled the request. Suppress AndroidX's unconditional write.
+                refreshInteractionChoice(choice)
+                false
+            }
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                interactionSettings.getConfigFlow().collect {
+                    choices.forEach { refreshInteractionChoice(it) }
+                }
+            }
+        }
+    }
+
+    private fun refreshInteractionChoice(choice: ListPreference) {
+        val current = dataStore.getString(choice.key, choice.value)
+        if (choice.value == current) return
+        // AndroidX's setter normally persists. This value already belongs to the settings owner.
+        val persistent = choice.isPersistent
+        choice.isPersistent = false
+        try {
+            choice.value = current
+        } finally {
+            choice.isPersistent = persistent
+        }
     }
 
     private fun setupDebugMenu() {

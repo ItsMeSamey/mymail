@@ -184,7 +184,8 @@ class AccountSettingsDataStore(
             "quote_style" -> account.quoteStyle.name
             "account_quote_prefix" -> account.quotePrefix
             "auto_select_folder" -> {
-                loadSpecialFolder(account.autoExpandFolderId, SpecialFolderSelection.MANUAL)
+                if (account.importedAutoExpandFolder != null) FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE
+                else loadSpecialFolder(account.autoExpandFolderId, SpecialFolderSelection.MANUAL)
             }
 
             "archive_folder" -> loadSpecialFolder(account.archiveFolderId, account.archiveFolderSelection)
@@ -224,7 +225,10 @@ class AccountSettingsDataStore(
             "message_format" -> updateValue { it.copy(messageFormat = MessageFormat.valueOf(value)) }
             "quote_style" -> updateValue { it.copy(quoteStyle = QuoteStyle.valueOf(value)) }
             "account_quote_prefix" -> updateValue { it.copy(quotePrefix = value) }
-            "auto_select_folder" -> updateValue { it.copy(autoExpandFolderId = extractFolderId(value)) }
+            "auto_select_folder" -> {
+                if (value == FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE) return
+                updateValue { it.copy(autoExpandFolderId = extractFolderId(value), importedAutoExpandFolder = null) }
+            }
             "archive_folder" -> saveSpecialFolderSelection(value) { folderId, selection ->
                 updateValue { it.copy(archiveFolderId = folderId, archiveFolderSelection = selection) }
             }

@@ -62,6 +62,7 @@ import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.test.R as TestR
 import smallthingz.ui.components.NativeText
 import app.smallthings.email.legacy.contacts.ContactImage
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
@@ -83,6 +84,10 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import app.smallthings.email.core.preference.display.DisplaySettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -227,6 +232,67 @@ class MessageListAdapterTest : RobolectricTest() {
         adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = true)
         swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
         verify(listener).onSwipeAction(item, SwipeAction.Delete)
+    }
+
+    @Test
+    fun rowAppearanceTracksImportedDisplayAndInPlaceFontsWithoutChangingCommittedGrouping() {
+        val fonts = FontSizes()
+        val settings = MessageListRowSettings(fonts, showAccountIndicator = true)
+        val initial = DisplaySettings()
+        assertTrue(settings.update(initial))
+        val flat = settings.forGrouping(false)
+        val threaded = settings.forGrouping(true)
+        repeat(100) {
+            assertSame(flat, settings.forGrouping(false))
+            assertSame(threaded, settings.forGrouping(true))
+        }
+        assertFalse(settings.update(initial))
+
+        val visual = initial.visualSettings
+        val imported = initial.copy(
+            visualSettings = visual.copy(
+                messageListSettings = visual.messageListSettings.copy(
+                    previewLines = 0, dateTimeFormat = MessageListDateTimeFormat.ISO,
+                ),
+            ),
+        )
+        assertTrue(settings.update(imported))
+        assertThat(settings.dateTimeFormat).isEqualTo(MessageListDateTimeFormat.ISO)
+        for (grouped in listOf(false, true)) {
+            val current = settings.forGrouping(grouped)
+            assertThat(current.previewLines).isEqualTo(0)
+            assertThat(current.dateTimeFormat).isEqualTo(settings.dateTimeFormat)
+            assertTrue(current.showAccountIndicator)
+            assertThat(current.showingThreadedList).isEqualTo(grouped)
+        }
+        fonts.messageListSender = LARGE
+        assertTrue(settings.update(imported))
+        assertThat(settings.forGrouping(false).fontSizes.messageListSender).isEqualTo(LARGE)
+        assertFalse(settings.update(imported))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun retiredSwipeRendererUnsubscribesBeforeReplacementCollects() = runTest {
+        val swipeContext = ContextThemeWrapper(context, TestR.style.Theme_MessageListSwipeTest)
+        val item = createMessageListItem(uniqueId = 8)
+        val actions = MutableStateFlow(mapOf(item.account.id to SwipeActions(SwipeAction.None, SwipeAction.Delete)))
+        val adapter = createAdapter()
+        repeat(3) {
+            val viewScope = CoroutineScope(Job() + StandardTestDispatcher(testScheduler))
+            try {
+                MessageListSwipeCallback(
+                    swipeContext, viewScope, SwipeResourceProvider(swipeContext), { _, _ -> true },
+                    actions, adapter, mock(), listOf(item.account),
+                )
+                testScheduler.runCurrent()
+                assertThat(actions.subscriptionCount.value).isEqualTo(1)
+            } finally {
+                viewScope.cancel()
+                testScheduler.runCurrent()
+            }
+            assertThat(actions.subscriptionCount.value).isEqualTo(0)
+        }
     }
 
     @Test

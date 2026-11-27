@@ -289,7 +289,18 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 if (account != null) bindOverview(dataStore.bindOverview(account))
             }
         }
-        if (preferenceScreen.key == PREFERENCE_FOLDERS) observeFolders()
+        if (preferenceScreen.key == PREFERENCE_FOLDERS) {
+            viewModel.getAccount(accountId).observe(viewLifecycleOwner) { account ->
+                if (account != null) {
+                    dataStore.bindOverview(account)
+                    findPreference<FolderListPreference>(PREFERENCE_AUTO_SELECT_FOLDER)?.let { preference ->
+                        val value = dataStore.getString(PREFERENCE_AUTO_SELECT_FOLDER, null)
+                        if (preference.value != value) preference.displayValue { this.value = value }
+                    }
+                }
+            }
+            observeFolders()
+        }
     }
 
     private fun addAccountMenu() {

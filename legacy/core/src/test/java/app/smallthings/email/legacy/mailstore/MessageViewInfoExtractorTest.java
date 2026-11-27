@@ -771,6 +771,28 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     }
 
     @Test
+    public void encryptedEnvelopeWithProviderButWithoutDecryptionCannotRefreshDraftAttachments() throws Exception {
+        Message message = messageFromBody(bodypart("text/plain", "-----BEGIN PGP MESSAGE-----\nfixture"));
+        MessageViewInfo info = messageViewInfoExtractor.extractMessageForView(message, null, true);
+        assertFalse(info.hasDecodedDraftAttachmentList);
+    }
+
+    @Test
+    public void signedVerificationErrorWithClearReplacementRetainsUsableDraftAttachments() throws Exception {
+        BodyPart part = bodypart("application/octet-stream", "part");
+        AttachmentViewInfo attachment = mock(AttachmentViewInfo.class);
+        setupAttachmentInfoForPart(part, attachment);
+        MimeBodyPart clear = multipart("mixed", bodypart("text/plain", "signed content"), part);
+        Message signed = messageFromBody(multipart("signed", "protocol=\"application/pgp-signature\"",
+                clear, bodypart("application/pgp-signature")));
+        CryptoResultAnnotation result = CryptoResultAnnotation.createOpenPgpSignatureErrorAnnotation(null, clear);
+        MessageViewInfo info = messageViewInfoExtractor.extractMessageForView(signed, createAnnotations(signed, result), true);
+        assertTrue(info.hasDecodedDraftAttachmentList);
+        assertSame(clear, info.rootPart);
+        assertSame(attachment, info.attachments.get(0));
+    }
+
+    @Test
     public void extractMessage_openPgpEncrypted_withoutAnnotations() throws Exception {
         Message message = messageFromBody(
                 multipart("encrypted", "protocol=\"application/pgp-encrypted\"",
@@ -786,6 +808,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         assertNull(messageViewInfo.text);
         assertNull(messageViewInfo.attachments);
         assertNull(messageViewInfo.extraAttachments);
+        assertFalse(messageViewInfo.hasDecodedDraftAttachmentList);
     }
 
     @Test
@@ -834,6 +857,7 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         assertSame(openPgpResultAnnotation, messageViewInfo.cryptoResultAnnotation);
         assertEquals("<pre class=\"k9mail\"><div dir=\"auto\">encrypted text</div></pre>", messageViewInfo.text);
         assertEquals(PROTECTED_SUBJECT, messageViewInfo.subject);
+        assertTrue(messageViewInfo.hasDecodedDraftAttachmentList);
         assertTrue(messageViewInfo.attachments.isEmpty());
         assertTrue(messageViewInfo.extraAttachments.isEmpty());
     }

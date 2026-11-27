@@ -167,6 +167,7 @@ open class MessageHomeActivity :
     private var viewSwitcher: ViewAnimator? = null
     private val routeMotion = NativeRouteMotion()
     private enum class ReaderWarmup { PROVIDER, WAITING, FAILED, SPARE, DONE, TRIMMED }
+    private enum class SwipeSpareReadiness { RETIRE, WAIT_FOR_DRAW, READY }
     private var readerWarmup = ReaderWarmup.PROVIDER
     private var cancelProviderListener: (() -> Unit)? = null
     private var warmupResumed = false
@@ -175,7 +176,10 @@ open class MessageHomeActivity :
     private var warmupObserver: ViewTreeObserver? = null
     private var swipeSpareOwner: MessageViewContainerFragment? = null
     private var spentSwipeOpportunity: WeakReference<MessageViewContainerFragment>? = null
-    private val swipeScrollChanged = ViewTreeObserver.OnScrollChangedListener { retireSwipeOpportunity() }
+    private val swipeScrollChanged = ViewTreeObserver.OnScrollChangedListener {
+        val scroll = swipeSpareOwner?.readerSwipeScroll
+        if (scroll != null && (scroll.scrollX != 0 || scroll.scrollY != 0)) retireSwipeOpportunity()
+    }
     private var drawnWarmupList: RecyclerView? = null
     private var warmupAnimator: RecyclerView.ItemAnimator? = null
     private var animationWakeupOwner: WeakReference<MessageHomeActivity>? = null
@@ -201,11 +205,13 @@ open class MessageHomeActivity :
         warmupIdleQueued = false
         val owner = swipeSpareOwner
         if (owner != null) {
-            if (!canWarmForSwipe(owner)) {
-                stopObservingReaderWarmup()
-            } else if (!routeMotion.isRunning) {
-                retireSwipeOpportunity()
-                ownedReaderPool?.warmForSwipe()
+            when (swipeSpareReadiness(owner)) {
+                SwipeSpareReadiness.RETIRE -> stopObservingReaderWarmup()
+                SwipeSpareReadiness.WAIT_FOR_DRAW -> Unit
+                SwipeSpareReadiness.READY -> {
+                    retireSwipeOpportunity()
+                    ownedReaderPool?.warmForSwipe()
+                }
             }
         } else if (canWarmReader()) runReaderWarmup()
         false
@@ -730,11 +736,14 @@ open class MessageHomeActivity :
             readerWarmup != ReaderWarmup.TRIMMED && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             ownedReaderPool?.canWarmForSwipe == true
 
-    private fun canWarmForSwipe(owner: MessageViewContainerFragment): Boolean {
-        if (!ownsSwipeOpportunity(owner)) return false
-        val root = owner.view ?: return false
-        return root.isAttachedToWindow && root.isShown && root.hasWindowFocus() && root.isLaidOut &&
-            !root.isLayoutRequested && owner.needsSwipeRenderer()
+    private fun swipeSpareReadiness(owner: MessageViewContainerFragment): SwipeSpareReadiness {
+        if (!ownsSwipeOpportunity(owner)) return SwipeSpareReadiness.RETIRE
+        val root = owner.view ?: return SwipeSpareReadiness.RETIRE
+        if (!root.isAttachedToWindow || !root.isShown || !root.hasWindowFocus()) return SwipeSpareReadiness.RETIRE
+        // Mounting neighboring pages and updating the selected header can request another layout
+        // after the idle candidate was queued. Observe that draw before rechecking eligibility.
+        if (!root.isLaidOut || root.isLayoutRequested || routeMotion.isRunning) return SwipeSpareReadiness.WAIT_FOR_DRAW
+        return if (owner.needsSwipeRenderer()) SwipeSpareReadiness.READY else SwipeSpareReadiness.RETIRE
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -812,11 +821,14 @@ open class MessageHomeActivity :
     private fun queueReaderWarmupIfIdle() {
         val owner = swipeSpareOwner
         if (owner != null) {
-            if (!canWarmForSwipe(owner)) {
-                stopObservingReaderWarmup()
-                return
+            when (swipeSpareReadiness(owner)) {
+                SwipeSpareReadiness.RETIRE -> {
+                    stopObservingReaderWarmup()
+                    return
+                }
+                SwipeSpareReadiness.WAIT_FOR_DRAW -> return
+                SwipeSpareReadiness.READY -> Unit
             }
-            if (routeMotion.isRunning) return
         } else if ((readerWarmup != ReaderWarmup.PROVIDER && readerWarmup != ReaderWarmup.SPARE) || !canWarmReader()) return
         if (warmupIdleQueued) return
         warmupIdleQueued = true

@@ -65,6 +65,7 @@ class ReaderContentCaptureTest {
         val recovery = id == ReaderContentVisualFixtures.attachmentRecoveryId
         val authoredCard = id == ReaderContentVisualFixtures.newsletterCardId
         val newsletter = id == ReaderContentVisualFixtures.newsletterId || authoredCard
+        val blockedImage = id == ReaderContentVisualFixtures.blockedImageId
         val prose = id in ReaderContentVisualFixtures.proseIds
         val largeText = args.getString("visualReaderLargeText") == "true"
         val badgeAccent = args.getString("visualReaderBadgeAccent")
@@ -85,7 +86,7 @@ class ReaderContentCaptureTest {
         }
         val appScale = instrumentation.targetContext.applicationContext.resources.configuration.fontScale
         val theme = when {
-            recovery || newsletter || prose -> {
+            recovery || newsletter || prose || blockedImage -> {
                 check(IsolatedVisualDisplay.isActive())
                 checkNotNull(args.getString("visualTheme"))
             }
@@ -108,7 +109,7 @@ class ReaderContentCaptureTest {
             }
         }
         val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
-            val host = if (recovery || largeText || newsletter) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
+            val host = if (recovery || largeText || newsletter || blockedImage) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
             component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.$host")
             if (theme != null) {
                 putExtra("visualCapture", true)
@@ -142,6 +143,7 @@ class ReaderContentCaptureTest {
             for (phase in phases) {
                 val info = when {
                     newsletter -> ReaderContentVisualFixtures.extractNewsletter(theme == "dark", bothEdges = largeText, authoredCard = authoredCard)
+                    blockedImage -> ReaderContentVisualFixtures.extractBlockedImage(theme == "dark", rtl = largeText)
                     prose -> ReaderContentVisualFixtures.extractProse(
                         dark = theme == "dark",
                         authoredInset = id == ReaderContentVisualFixtures.proseInsetControlId,
@@ -171,7 +173,7 @@ class ReaderContentCaptureTest {
                     badgeColor != null -> "$id-badge-$badgeAccent-$theme"
                     largeText && theme == "dark" -> "$id-font-scale-2-dark"
                     largeText -> "$id-font-scale-2"
-                    newsletter -> "$id-$theme"
+                    newsletter || blockedImage -> "$id-$theme"
                     phase == null -> id
                     else -> "reader-attachment-${phase.suffix}-$theme"
                 }
@@ -208,6 +210,19 @@ class ReaderContentCaptureTest {
                         assertAttachmentWitness(activity, checkNotNull(fixture), info, phase, checkNotNull(theme), initialScrollY)
                     }
                 }
+                val consentInline = if (blockedImage) capture.onMain {
+                    val ready = checkNotNull(fixture)
+                    val id = activity.resources.getIdentifier("show_pictures", "id", activity.packageName)
+                    check(id != 0)
+                    val action = checkNotNull(ready.view.findViewById<View>(id))
+                    check(action.isEnabled && action.isClickable && action.hasOnClickListeners())
+                    // This fixture hosts the reader header, without the selected page's toolbar/overflow.
+                    if (!largeText || action.isShown) {
+                        check(action.isShown)
+                        fullyVisibleBounds(action) { "Inline image consent before capturing the body" }
+                    }
+                    action.isShown
+                } else false
                 var largeTextWitness: JSONObject? = null
                 val bodyBounds: Rect? = if (largeText) {
                     val ready = checkNotNull(fixture)
@@ -223,12 +238,39 @@ class ReaderContentCaptureTest {
                 } else {
                     null
                 }
-                val newsletterBounds = if (newsletter) {
+                val messageBounds = if (newsletter || blockedImage) {
                     bodyBounds ?: capture.onMain { readerBodyBounds(activity, checkNotNull(fixture)) }
                 } else {
                     null
                 }
                 val png = capture.captureActivity(activity, captureId)
+                if (blockedImage) {
+                    val bounds = checkNotNull(messageBounds)
+                    val palette = capture.onMain {
+                        val ready = checkNotNull(fixture)
+                        val web = ready.view.findViewById<MessageWebView>(R.id.message_content)
+                        check(bounds == readerBodyBounds(activity, ready) && web.settings.blockNetworkLoads)
+                        check(web.context.nativeThemeIsDark() == (theme == "dark"))
+                        val colors = web.context.nativeColorScheme()
+                        InkPalette(colors.background, colors.onSurface)
+                    }
+                    val density = activity.resources.displayMetrics.density
+                    val width = bounds.width()
+                    val pixels = bodySample(png, bounds)
+                    // Only the marker text spans 64dp. An empty or broken image icon cannot provide this witness.
+                    val gutter = (0 until bounds.height()).asSequence().mapNotNull { row ->
+                        inkGutters(pixels, width, palette, row * width, (row + 1) * width)
+                    }.filter { width - it.first - it.second >= 64 * density }
+                        .minOf { if (largeText) it.second else it.first }
+                    check(gutter in (12 * density).roundToInt()..(22 * density).roundToInt()) {
+                        "Blocked image paragraph inline-start gutter is ${gutter}px in $bounds"
+                    }
+                    instrumentation.sendStatus(0, Bundle().apply {
+                        putString("readerBlockedImageGutter", JSONObject().put("startInkGutterPx", gutter)
+                            .put("direction", if (largeText) "rtl" else "ltr").put("consentInlineBeforeCapture", consentInline)
+                            .put("bodyBounds", bounds.toShortString()).put("theme", theme).put("capture", png.name).toString())
+                    })
+                }
                 if (newsletter) {
                     val dark = theme == "dark"
                     val bounds = capture.onMain {
@@ -237,7 +279,7 @@ class ReaderContentCaptureTest {
                         check(body.context.nativeThemeIsDark() == dark)
                         readerBodyBounds(activity, ready)
                     }
-                    check(bounds == newsletterBounds) { "Newsletter body bounds changed during capture" }
+                    check(bounds == messageBounds) { "Newsletter body bounds changed during capture" }
                     val ready = checkNotNull(fixture)
                     val palette = capture.onMain {
                         val downloadId = activity.resources.getIdentifier("download_remainder", "id", activity.packageName)
@@ -512,13 +554,16 @@ class ReaderContentCaptureTest {
         }
     }
 
-    private fun inkGutters(pixels: IntArray, width: Int, palette: InkPalette): Pair<Int, Int>? {
+    private fun inkGutters(
+        pixels: IntArray, width: Int, palette: InkPalette, start: Int = 0, end: Int = pixels.size,
+    ): Pair<Int, Int>? {
         // Native grain shifts each channel by at most 17. Require ink to exceed that range
         // and be closer to the reader's actual foreground than to its backdrop fill.
         var left = width
         var right = -1
         var count = 0
-        for ((index, color) in pixels.withIndex()) {
+        for (index in start until end) {
+            val color = pixels[index]
             val fromBackground = colorDistance(color, palette.background)
             if (fromBackground <= 17 || colorDistance(color, palette.foreground) >= fromBackground) continue
             val x = index % width

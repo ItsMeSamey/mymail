@@ -257,10 +257,14 @@ class MessageViewFragment :
         val themedContext = ContextThemeWrapper(inflater.context, messageViewThemeResourceId)
         val layoutInflater = LayoutInflater.from(themedContext)
 
-        val trace = (parentFragment as? MessageViewContainerFragment)?.traceFor(messageReference)
+        val pager = parentFragment as? MessageViewContainerFragment
+        val trace = pager?.traceFor(messageReference)
+        val adjacentTrace = if (trace == null) pager?.traceForAdjacentInflation(messageReference) else null
         trace?.mark("selected-view-inflate-start")
+        adjacentTrace?.mark("adjacent-view-inflate-start")
         val view = layoutInflater.inflate(R.layout.message, container, false)
         trace?.mark("selected-view-inflate-complete")
+        adjacentTrace?.mark("adjacent-view-inflate-complete")
         readToggleIcons = ReaderToggleIcons(requireContext())
         messageTopView = view.findViewById(R.id.message_view)
 

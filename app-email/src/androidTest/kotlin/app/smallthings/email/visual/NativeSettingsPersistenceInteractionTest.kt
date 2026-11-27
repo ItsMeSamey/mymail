@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -56,6 +57,36 @@ class NativeSettingsPersistenceInteractionTest {
         }
         check(requireNotNull(manager.findById(second)).autoExpandFolderId == neighbor)
     }
+
+    @Test fun pendingImportedFolderSurvivesBackAndExplicitNoneClearsIt() =
+        MailBehaviorFixture.run("settings-pending-imported-folder") {
+            val key = "auto_select_folder"
+            val importedFolder = "Pending imported folder"
+            manager.updateSync(first.accountId) {
+                it.copy(autoExpandFolderId = null, importedAutoExpandFolder = importedFolder)
+            }
+
+            withActivity(accountSettings("folders")) { host ->
+                val fragment = preference(host, key)
+                val pending = string("imported_auto_select_folder_pending")
+                val none = string("account_settings_no_folder_selected")
+                until("pending import shown separately from None") { capture.onMain {
+                    fragment.findPreference<ListPreference>(key)?.let { preference ->
+                        preference.isEnabled && preference.summary.toString() == pending &&
+                            preference.entries.count { it.toString() == none } == 1
+                    } == true
+                } }
+
+                chooseFolder(host, fragment, key, option = null)
+                check(manager.findById(first.accountId)?.importedAutoExpandFolder == importedFolder)
+                chooseFolder(host, fragment, key, none)
+                until("explicit None cleared the imported folder") {
+                    manager.findById(first.accountId)?.let {
+                        it.autoExpandFolderId == null && it.importedAutoExpandFolder == null
+                    } == true
+                }
+            }
+        }
 
     @Test fun folderPropertySurvivesReopen() = MailBehaviorFixture.run("settings-folder-property-persistence") {
         val store = GlobalContext.get().get<LocalStoreProvider>().getInstance(first.accountId)
@@ -160,11 +191,16 @@ class NativeSettingsPersistenceInteractionTest {
         tap(host, host.window.decorView) { fragment.listView.findViewHolderForAdapterPosition(position)?.itemView }
     }
 
-    private fun MailBehaviorFixture.chooseFolder(host: Activity, fragment: PreferenceFragmentCompat, key: String, option: String) {
+    private fun MailBehaviorFixture.chooseFolder(
+        host: Activity,
+        fragment: PreferenceFragmentCompat,
+        key: String,
+        option: String?,
+    ) {
         val root = host.window.decorView as ViewGroup
         val (title, count) = capture.onMain {
             val pref = requireNotNull(fragment.findPreference<ListPreference>(key))
-            check(pref.entries.count { it.toString() == option } == 1)
+            if (option != null) check(pref.entries.count { it.toString() == option } == 1)
             pref.title.toString() to pref.entries.size
         }
         val position = capture.onMain {
@@ -196,6 +232,16 @@ class NativeSettingsPersistenceInteractionTest {
         fun name(row: View) = row.createAccessibilityNodeInfo().contentDescription?.toString()
         fun centered() = rows().singleOrNull { kotlin.math.abs(center(it) - anchorY) <= 1 }?.let(::name)
         until("fully presented current folder") { capture.onMain { centered() != null } }
+        if (option == null) {
+            capture.onMain {
+                IsolatedVisualDisplay.beforeLocalInput(host, root)
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    check(root.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
+                }
+            }
+            until("folder picker closed") { capture.onMain { !picker.isAttachedToWindow } }
+            return
+        }
 
         // The wheel may wrap its option order to fit the space above and below this anchor.
         // Walk to its first edge and then forward. Each advertised step must expose a new centered row.
