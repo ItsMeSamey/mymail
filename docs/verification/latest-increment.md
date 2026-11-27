@@ -2,7 +2,7 @@
 
 ## C177 held swipe and first-frame scheduling
 
-The reader candidate keeps a held source alive across row replacement, preserves the selected image menu, and waits for a qualified frame before attachment and neighbor work. Its latest UI pin is `f1825208`. Focused reader, MIME and frame checks pass, with original failures and host-fixture limitations retained. Both packages built. The production APK was staged on CM, where the personal app remains C166. Isolated QA was replaced with C177 and read back successfully. Multipart swipe and plain touch-open remain UNQUALIFIED due to a renderer URL mismatch and a changed caller boundary, respectively. The dark content capture remains UNKNOWN because caller focus was unavailable at cleanup. [Evidence and remaining work](c177-reader/README.md)
+The reader candidate keeps a held source alive across row replacement, preserves the selected image menu, and waits for a qualified frame before attachment and neighbor work. Its latest UI pin is `f1825208`. Focused reader, MIME and frame checks pass, with original failures and host-fixture limitations retained. Both packages built. The signed production APK was installed on CM with its existing certificate, data-directory identities and permissions preserved. Personal Email and isolated QA are both C177, with independent installed readback. Multipart swipe and plain touch-open remain UNQUALIFIED due to a renderer URL mismatch and a changed caller boundary, respectively. The dark content capture remains UNKNOWN because caller focus was unavailable at cleanup. [Evidence and remaining work](c177-reader/README.md)
 
 ## C176 shared UI and reader construction
 
