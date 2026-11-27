@@ -15,23 +15,26 @@ class AutoExpandFolderBackendFoldersRefreshListener(
     private val accountId: AccountId,
     private val folderQueryRepository: FolderQueryRepository,
 ) : BackendFoldersRefreshListener {
-    private var isFirstSync = false
+    private lateinit var refreshStart: RefreshStart
 
     override fun onBeforeFolderListRefresh() {
-        isFirstSync = getAccountById(accountId).inboxFolderId == null
+        val account = getAccountById(accountId)
+        refreshStart = RefreshStart(
+            isFirstSync = account.inboxFolderId == null,
+            folderId = account.autoExpandFolderId,
+            importedFolder = account.importedAutoExpandFolder,
+        )
     }
 
     override suspend fun onAfterFolderListRefresh() {
-        var account = getAccountById(accountId)
-
-        account = checkAutoExpandFolder(account)
-
-        account = removeImportedAutoExpandFolder(account)
-
-        saveAutoExpandFolder(account)
+        val start = refreshStart
+        val account = getAccountById(accountId)
+        if (!start.matchesSelection(account)) return
+        val updatedAccount = checkAutoExpandFolder(account, start.isFirstSync).copy(importedAutoExpandFolder = null)
+        saveAutoExpandFolder(start, updatedAccount)
     }
 
-    private suspend fun checkAutoExpandFolder(account: LegacyAccount): LegacyAccount {
+    private suspend fun checkAutoExpandFolder(account: LegacyAccount, isFirstSync: Boolean): LegacyAccount {
         var updated = account
 
         updated.importedAutoExpandFolder?.let { folderName ->
@@ -66,26 +69,25 @@ class AutoExpandFolderBackendFoldersRefreshListener(
         return updated
     }
 
-    private fun removeImportedAutoExpandFolder(account: LegacyAccount): LegacyAccount {
-        return account.copy(importedAutoExpandFolder = null)
-    }
-
     private fun getAccountById(id: AccountId): LegacyAccount {
         return accountManager.findById(id)
             ?: error("Account not found with ID: $id")
     }
 
-    /**
-     * Saves the auto-expand folder settings of [account] onto the latest version of the account.
-     *
-     * [account] was read before querying folders, so saving it as a whole could undo changes made in the meantime.
-     */
-    private fun saveAutoExpandFolder(account: LegacyAccount) {
+    private fun saveAutoExpandFolder(start: RefreshStart, updatedAccount: LegacyAccount) {
         accountManager.updateSync(accountId) { latestAccount ->
+            // Folder lookups can suspend while the user changes the selection.
+            if (!start.matchesSelection(latestAccount)) return@updateSync latestAccount
+
             latestAccount.copy(
-                autoExpandFolderId = account.autoExpandFolderId,
-                importedAutoExpandFolder = account.importedAutoExpandFolder,
+                autoExpandFolderId = updatedAccount.autoExpandFolderId,
+                importedAutoExpandFolder = updatedAccount.importedAutoExpandFolder,
             )
         }
+    }
+
+    private data class RefreshStart(val isFirstSync: Boolean, val folderId: Long?, val importedFolder: String?) {
+        fun matchesSelection(account: LegacyAccount): Boolean =
+            folderId == account.autoExpandFolderId && importedFolder == account.importedAutoExpandFolder
     }
 }

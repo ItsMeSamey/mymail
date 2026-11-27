@@ -75,6 +75,19 @@ class AccountSettingsDataStoreTest {
     }
 
     @Test
+    fun `explicit no folder clears the pending imported auto-expand choice`() {
+        accountManager.updateSync(account.id) { it.copy(importedAutoExpandFolder = "Imported") }
+        val noFolder = FolderListPreference.MANUAL_PREFIX + FolderListPreference.NO_FOLDER_VALUE
+
+        testSubject.putString("auto_select_folder", noFolder)
+
+        assertThat(accountManager.findById(account.id)).isNotNull().all {
+            prop(LegacyAccount::autoExpandFolderId).isNull()
+            prop(LegacyAccount::importedAutoExpandFolder).isNull()
+        }
+    }
+
+    @Test
     fun `renaming account updates name and profile name before saving`() {
         // Act
         testSubject.putString("account_description", "New name")

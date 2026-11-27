@@ -78,6 +78,12 @@ class HomeOverviewCaptureTest {
     )
 
     @Test
+    fun verifyMailboxRowBindingLifetime() = captureOwnedAccountFixture(
+        allowedFixtures = setOf("home-row-binding-lifetime"),
+        requiredScope = "isolated-demo-row-binding",
+    )
+
+    @Test
     fun verifyRestoredListAlias() = captureOwnedAccountFixture(
         allowedFixtures = setOf("home-restored-list-alias"),
         requiredScope = "isolated-demo-restoration",
@@ -236,6 +242,9 @@ class HomeOverviewCaptureTest {
             } else if (fixture == "home-reader-timing") {
                 check(home is MessageHomeActivity && IsolatedVisualDisplay.isActive())
                 ReaderOpenTimingFixture.measure(home, session, capture)
+            } else if (fixture == "home-row-binding-lifetime") {
+                check(home is MessageHomeActivity)
+                MailboxRowBindingFixture.verify(home, session, capture)
             } else if (fixture == "home-restored-list-alias") {
                 check(home is MessageHomeActivity)
                 RestoredListAliasFixture.verify(home, session, capture)

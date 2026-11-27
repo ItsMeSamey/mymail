@@ -110,6 +110,10 @@ internal class BodyCleaner {
                 canUseProseGutter && (stylesheets.isEmpty() || hasBodyResetStylesheet),
                 lookForPaper = identifyReaderProse && dirtyDocument.head().parent()?.hasAttr("style") != true,
             )
+            if (canUseProseGutter && (stylesheets.isEmpty() || hasBodyResetStylesheet) && !hasPaper &&
+                !body.hasAttr("data-email-reader-prose") &&
+                dirtyDocument.head().parent()?.hasAttr("style") != true
+            ) markImageFlowParagraphs(body)
             ReaderWhitePaper.mark(dirtyDocument, body)
             if (hasPaper) ReaderNeutralPaper.mark(
                 body, allowBackdrop = stylesheets.isEmpty() || hasBodyResetStylesheet,
@@ -305,7 +309,7 @@ internal class BodyCleaner {
     private fun markBoundedPaintedProse(body: Element, pairedCanvas: Boolean) {
         var exposeCanvas = pairedCanvas
         var foundText = false
-        var remaining = MAX_PAINTED_PROSE_NODES
+        var remaining = MAX_PROSE_NODES
         val result = NodeTraversor.filter(object : NodeFilter {
             override fun head(node: Node, depth: Int): FilterResult {
                 if (--remaining < 0 || node is Element && !isProseElement(node)) return FilterResult.STOP
@@ -327,17 +331,49 @@ internal class BodyCleaner {
         }
     }
 
+    /** Inset text blocks in simple mixed flow without moving or narrowing their image siblings. */
+    private fun markImageFlowParagraphs(body: Element) {
+        var hasImage = false
+        var remaining = MAX_PROSE_NODES
+        val result = NodeTraversor.filter(object : NodeFilter {
+            override fun head(node: Node, depth: Int): FilterResult {
+                if (--remaining < 0) return FilterResult.STOP
+                if (node is TextNode) {
+                    if (depth == 1 && (node.wholeText.length > 128 || !node.isBlank)) return FilterResult.STOP
+                    return FilterResult.CONTINUE
+                }
+                if (node !is Element) return FilterResult.STOP
+                if (depth == 1 && node.normalName() == "img") {
+                    if (node.attributes().any { it.key !in FLOW_IMAGE_ATTRIBUTES }) return FilterResult.STOP
+                    hasImage = true
+                    return FilterResult.CONTINUE
+                }
+                val allowed = when (depth) {
+                    0 -> true
+                    1 -> node.normalName() in FLOW_TEXT_BLOCKS
+                    else -> node.normalName() in FLOW_INLINE_TAGS
+                }
+                return if (allowed && isProseElement(node)) FilterResult.CONTINUE else FilterResult.STOP
+            }
+        }, body)
+        if (hasImage && result == FilterResult.CONTINUE) {
+            for (child in body.children()) {
+                if (child.normalName() in FLOW_TEXT_BLOCKS) markReaderProse(child)
+            }
+        }
+    }
+
     private fun isProseElement(node: Element): Boolean =
         node.tagName() in PROSE_TAGS && !node.hasAttr("background") &&
             !node.hasAttr("bgcolor") && (!node.hasAttr("style") || isTextStyle(node.attr("style")))
 
-    private fun markReaderProse(body: Element) {
-        body.attr("data-email-reader-prose", "")
-        val style = body.attr("style")
+    private fun markReaderProse(element: Element) {
+        element.attr("data-email-reader-prose", "")
+        val style = element.attr("style")
         if (style.contains("padding", ignoreCase = true)) {
             // Inline resets win the cascade. Keep zero as the fallback for non-reader
             // consumers and opt only their horizontal sides into the reader gutter.
-            body.attr("style", style.split(';').joinToString(";") { declaration ->
+            element.attr("style", style.split(';').joinToString(";") { declaration ->
                 val property = zeroPaddingProperty(declaration.trim())
                 when (property) {
                     "padding" -> "padding: 0 $READER_GUTTER"
@@ -391,11 +427,12 @@ internal class BodyCleaner {
         val BODY_MARGIN_ATTRIBUTES = setOf("marginwidth", "leftmargin", "rightmargin")
         val CANVAS_TEXT_TAGS = setOf("body", "p", "br", "span", "strong", "b", "em", "i")
         val CANVAS_ALIGNMENT = Regex("""\s*text-align\s*:\s*(?:left|right|start|end|center)\s*;?\s*""", RegexOption.IGNORE_CASE)
-        val PROSE_TAGS = setOf(
-            "body", "div", "p", "span", "br", "b", "strong", "i", "em", "u", "s", "del", "ins",
-            "a", "font", "pre", "code", "blockquote", "ul", "ol", "li", "sup", "sub", "small",
-            "h1", "h2", "h3", "h4", "h5", "h6",
+        val FLOW_TEXT_BLOCKS = setOf("p", "div", "h1", "h2", "h3", "h4", "h5", "h6")
+        val FLOW_INLINE_TAGS = setOf(
+            "span", "br", "b", "strong", "i", "em", "u", "s", "del", "ins", "a", "font", "code", "sup", "sub", "small",
         )
+        val FLOW_IMAGE_ATTRIBUTES = setOf("src", "alt", "title", "width", "height")
+        val PROSE_TAGS = FLOW_INLINE_TAGS + FLOW_TEXT_BLOCKS + setOf("body", "pre", "blockquote", "ul", "ol", "li")
         val TEXT_STYLE = Regex(
             """(?:color|font-size|font-style|font-weight|text-align|text-decoration)\s*:\s*[#a-zA-Z0-9.% -]+""",
             RegexOption.IGNORE_CASE,
@@ -432,7 +469,7 @@ internal class BodyCleaner {
             """(color|background(?:-color)?)\s*:\s*(#(?:[0-9a-f]{3}|[0-9a-f]{6})|white|black)""",
             RegexOption.IGNORE_CASE,
         )
-        const val MAX_PAINTED_PROSE_NODES = 512
+        const val MAX_PROSE_NODES = 512
         const val MAX_LAYOUT_STYLESHEETS = 16
         const val MAX_LAYOUT_CSS_CHARS = 8_192
         const val LAYOUT_LENGTH = """(?:auto|[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)?)"""

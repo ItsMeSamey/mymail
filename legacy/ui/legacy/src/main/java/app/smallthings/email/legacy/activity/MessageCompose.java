@@ -2487,6 +2487,7 @@ public class MessageCompose extends BaseActivity implements
             if (requiresMessageSource() && !relatedMessageProcessed) sourceFailed = true;
             internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_OFF);
             Toast.makeText(MessageCompose.this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
+            attachmentPresenter.onCompleteMessageDownloadFailed();
         }
 
         @Override
@@ -2499,7 +2500,12 @@ public class MessageCompose extends BaseActivity implements
             // When a draft was incomplete, the attachment presenter asked for the complete message and we end up
             // here a second time. The draft is already in the editor, and loadLocalMessageForDisplay() would add it
             // once more as quoted text. So only the attachments that just arrived are picked up.
+            boolean initializingEditor = !relatedMessageProcessed;
             if (relatedMessageProcessed && action == Action.EDIT_DRAFT) {
+                if (!messageViewInfo.hasDecodedDraftAttachmentList) {
+                    attachmentPresenter.onCompleteMessageDownloadFailed();
+                    return;
+                }
                 attachmentPresenter.processDraftMessage(messageViewInfo);
             } else {
                 loadLocalMessageForDisplay(messageViewInfo, action);
@@ -2511,7 +2517,9 @@ public class MessageCompose extends BaseActivity implements
             composeContent.setVisibility(View.VISIBLE);
             invalidateOptionsMenu();
 
-            if(!recipientPresenter.isToAddressAdded()) {
+            if (!initializingEditor) return;
+
+            if (!recipientPresenter.isToAddressAdded()) {
                 recipientMvpView.requestFocusOnToField();
             } else if (subjectView.getText().length() == 0) {
                 subjectView.requestFocus();
@@ -2528,6 +2536,7 @@ public class MessageCompose extends BaseActivity implements
             if (requiresMessageSource() && !relatedMessageProcessed) sourceFailed = true;
             internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_OFF);
             Toast.makeText(MessageCompose.this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
+            attachmentPresenter.onCompleteMessageDownloadFailed();
         }
 
         @Override

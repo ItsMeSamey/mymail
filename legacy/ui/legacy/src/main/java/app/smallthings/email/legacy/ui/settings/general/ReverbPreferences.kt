@@ -335,7 +335,10 @@ private class ReverbPreferenceContent(
         if (!isAttachedToWindow || !isShown || !selected.isEnabled || !selected.isSelectable ||
             id == selected.value || selected.entryValues.none { it.toString() == id }
         ) return
-        if (selected.callChangeListener(id)) selected.value = id
+        // An owner update can reach the preference before RecyclerView rebinds its open field.
+        if (dropdownContent?.selected?.id == selected.value && selected.callChangeListener(id)) {
+            selected.value = id
+        }
         if (isAttachedToWindow && preference === selected) bind(selected, actionOnly, dropdownOwner)
     }
 

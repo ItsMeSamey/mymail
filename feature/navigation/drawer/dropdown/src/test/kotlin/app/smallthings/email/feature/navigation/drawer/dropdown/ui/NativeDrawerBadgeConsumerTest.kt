@@ -103,11 +103,11 @@ class NativeDrawerBadgeConsumerTest {
         assertNull(warning.parent)
     }
 
-    @Test fun `changing starred count visibility updates a retained account badge`() = withDrawer { rig ->
+    @Test fun `legacy visibility config cannot hide starred counts`() = withDrawer { rig ->
         val next = first.copy(starredMessageCount = 13)
-        rig.render(next)
+        rig.render(next, showStarredCount = false)
         val host = rig.badge()
-        assertFalse(texts(host).contains("13"))
+        assertTrue(texts(host).contains("13"))
 
         rig.render(next, showStarredCount = true)
         assertSame(host, rig.badge())
@@ -119,9 +119,9 @@ class NativeDrawerBadgeConsumerTest {
         assertEquals(selectedInk, host.descendants.filterIsInstance<ImageView>().single().imageTintList!!.defaultColor)
         assertTrue(rig.row().createAccessibilityNodeInfo().isSelected)
 
-        rig.render(next)
+        rig.render(next, showStarredCount = false)
         assertSame(host, rig.badge())
-        assertFalse(texts(host).contains("13"))
+        assertTrue(texts(host).contains("13"))
     }
 
     @Test fun `starred badge tracks active account counts and removes zero counts`() = withDrawer { rig ->
@@ -137,7 +137,7 @@ class NativeDrawerBadgeConsumerTest {
         val second = account("Second", 0).copy(starredMessageCount = 3)
         rig.render(second, showStarredCount = true)
         assertEquals(listOf("3"), texts(rig.badge()))
-        rig.render(second, showStarredCount = false)
+        rig.render(second.copy(starredMessageCount = 0))
         assertTrue(texts(rig.badge()).isEmpty())
         assertFalse(rig.badge().descendants.any { it is ImageView })
     }

@@ -106,6 +106,21 @@
     app.smallthings.email.compat.legacy.message.controller.MessageReference getActiveMessage();
     java.util.List getViewItems();
 }
+# Compact timeout diagnostics read the existing list snapshot from the separate fixture APK.
+-keep,allowoptimization,includedescriptorclasses interface app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract {
+    app.smallthings.email.legacy.ui.messagelist.MessageListViewModel getLegacyViewModel();
+}
+-keep,allowoptimization,includedescriptorclasses class app.smallthings.email.legacy.ui.messagelist.MessageListViewModel {
+    androidx.lifecycle.LiveData getMessageListLiveData();
+}
+-keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.MessageListInfo {
+    java.util.List getMessageListItems();
+    boolean getShowingThreadedList();
+}
+-keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.MessageListItem {
+    java.lang.String getMessageUid();
+    int getThreadCount();
+}
 -keep,allowoptimization,includedescriptorclasses class app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract$Factory {
     app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract newInstance$default(app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract$Factory,app.smallthings.email.feature.search.legacy.LocalMessageSearch,boolean,boolean,boolean,int,java.lang.Object);
 }

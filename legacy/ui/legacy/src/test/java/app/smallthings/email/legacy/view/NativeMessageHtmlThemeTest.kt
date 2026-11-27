@@ -61,7 +61,7 @@ class NativeMessageHtmlThemeTest {
         assertTrue(plain.endsWith("<body>$pre</body></html>"))
         val authored = reader("", pre)
         assertFalse(authored.contains("pre { font-family: inherit;"))
-        assertTrue(canvas.contains(":where(body[data-email-reader-prose])"))
+        assertTrue(canvas.contains(":where([data-email-reader-prose])"))
         assertTrue(authored.endsWith("<body>$pre</body></html>"))
         assertFalse(NativeMessageHtmlTheme.css(colors, "--quote").contains(gutter))
     }

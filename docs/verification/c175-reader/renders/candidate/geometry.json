@@ -1,0 +1,138 @@
+{
+  "exact-light": {
+    "textStart": 16,
+    "image": [
+      0,
+      0
+    ],
+    "table": null,
+    "card": null,
+    "scroll": 360,
+    "firstInkPhysicalPx": 33,
+    "pngSha256": "bac33a69eef9bba8342389376c0afeca3658c9af453228e25a4d4dc557c8204e"
+  },
+  "image-box-light": {
+    "textStart": 16,
+    "image": [
+      0,
+      240
+    ],
+    "table": null,
+    "card": null,
+    "scroll": 360
+  },
+  "explicit-light": {
+    "textStart": 27,
+    "image": [
+      27,
+      0
+    ],
+    "table": null,
+    "card": null,
+    "scroll": 360
+  },
+  "table-light": {
+    "textStart": 6,
+    "image": [
+      0,
+      0
+    ],
+    "table": [
+      0,
+      360
+    ],
+    "card": null,
+    "scroll": 360
+  },
+  "card-light": {
+    "textStart": 0,
+    "image": [
+      0,
+      0
+    ],
+    "table": null,
+    "card": [
+      0,
+      360
+    ],
+    "scroll": 360
+  },
+  "reset-light": {
+    "textStart": 16,
+    "image": [
+      0,
+      0
+    ],
+    "table": null,
+    "card": null,
+    "scroll": 360
+  },
+  "exact-dark": {
+    "textStart": 16,
+    "image": [
+      0,
+      0
+    ],
+    "table": null,
+    "card": null,
+    "scroll": 360,
+    "firstInkPhysicalPx": 33,
+    "pngSha256": "6c52de05aff6ae6e5205ce22241275f6de1f5c44c107f18bfa336bad26999725"
+  },
+  "image-box-dark": {
+    "textStart": 16,
+    "image": [
+      0,
+      240
+    ],
+    "table": null,
+    "card": null,
+    "scroll": 360
+  },
+  "explicit-dark": {
+    "textStart": 27,
+    "image": [
+      27,
+      0
+    ],
+    "table": null,
+    "card": null,
+    "scroll": 360
+  },
+  "table-dark": {
+    "textStart": 6,
+    "image": [
+      0,
+      0
+    ],
+    "table": [
+      0,
+      360
+    ],
+    "card": null,
+    "scroll": 360
+  },
+  "card-dark": {
+    "textStart": 0,
+    "image": [
+      0,
+      0
+    ],
+    "table": null,
+    "card": [
+      0,
+      360
+    ],
+    "scroll": 360
+  },
+  "reset-dark": {
+    "textStart": 16,
+    "image": [
+      0,
+      0
+    ],
+    "table": null,
+    "card": null,
+    "scroll": 360
+  }
+}

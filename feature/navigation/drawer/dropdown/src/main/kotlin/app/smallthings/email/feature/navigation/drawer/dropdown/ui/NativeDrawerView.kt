@@ -252,7 +252,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
         } else {
             previous.rootFolder != next.rootFolder || previous.selectedFolderId != next.selectedFolderId || folderScopeChanged
         }
-        if (!hasRendered || selectorChanged || rowsChanged || previous.config.showStarredCount != next.config.showStarredCount) {
+        if (!hasRendered || selectorChanged || rowsChanged) {
             renderRows(animateFolders = animateFolderRefresh)
         }
         if (previous.showAccountSelection && !next.showAccountSelection) savedPickerScroll = null
@@ -489,7 +489,6 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
     private fun renderRows(animateFolders: Boolean = false) {
         val next = mutableListOf<DrawerRow>()
-        val showStarredCount = state.config.showStarredCount
         if (state.showAccountSelection) {
             state.accounts.forEach { account ->
                 next += DrawerRow(
@@ -497,7 +496,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                     secondary = (account as? MailDisplayAccount)?.let { if (it.email != it.name) it.email else null },
                     account = account, selected = account.id == state.selectedAccountId,
                     unread = account.unreadMessageCount,
-                    starred = if (showStarredCount) account.starredMessageCount else 0,
+                    starred = account.starredMessageCount,
                     error = account.hasError,
                     action = { dispatch(DrawerContract.Event.OnAccountClick(account)) },
                 )
@@ -517,11 +516,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
                     key = folder.folderId, label = name, depth = depth, icon = folderIcon(folder),
                     selected = folder.folderId == state.selectedFolderId,
                     unread = if (expanded) folder.unreadMessageCount else node.totalUnreadCount,
-                    starred = when {
-                        !showStarredCount -> 0
-                        expanded -> folder.starredMessageCount
-                        else -> node.totalStarredCount
-                    },
+                    starred = if (expanded) folder.starredMessageCount else node.totalStarredCount,
                     expanded = if (node.children.isNotEmpty()) expanded else null,
                     expand = toggle,
                     action = {

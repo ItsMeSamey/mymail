@@ -259,6 +259,43 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun `plain standalone images leave reader gutters on adjacent text blocks only`() {
+        val image = "<img src='https://reader-action.invalid/sentinel.png' width='320' alt=''>"
+        val text = "<p>Blocked external image body marker</p>"
+        val marker = "data-email-reader-prose"
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        fun document(source: String) = org.jsoup.Jsoup.parse(processor.processForDisplay(source))
+        val unsized = document("<html><body>$text<img src='https://reader-action.invalid/sentinel.png' alt=''></body></html>")
+        val originalImage = unsized.select("img").single()
+        assertEquals(listOf("p"), unsized.select("[$marker]").map { it.normalName() })
+        assertEquals("https://reader-action.invalid/sentinel.png", originalImage.attr("src"))
+        assertTrue(originalImage.hasAttr("alt") && originalImage.attr("alt").isEmpty())
+        assertFalse(originalImage.hasAttr("width") || originalImage.hasAttr("height") || originalImage.hasAttr(marker))
+        val doc = document("<body>$text$image<h2 dir='rtl'><strong>More</strong></h2></body>")
+        assertEquals(listOf("p", "h2"), doc.select("[$marker]").map { it.normalName() })
+        assertEquals("320", doc.selectFirst("img")!!.attr("width"))
+        assertEquals("https://reader-action.invalid/sentinel.png", doc.selectFirst("img")!!.attr("src"))
+        assertTrue(document("<p style='padding:0'>Text</p>$image").selectFirst("p")!!.attr("style")
+            .contains("var(--smallthings-email-reader-prose-gutter, 0px)"))
+        val reset = document("<head><style>body { margin:0; padding:0 }</style></head>$text$image")
+        assertEquals(listOf("p"), reset.select("[$marker]").map { it.normalName() })
+        assertTrue(document(image).select("[$marker]").isEmpty())
+        for (source in listOf(
+            "<style>p{margin:0}</style>$text$image", "<body leftmargin='5'>$text$image</body>",
+            "<body style='background:#abc'>$text$image</body>", "<p style='padding:2px'>Text</p>$image",
+            "$text<table><tr><td>$image</td></tr></table>", "$text<div style='background:#34b'>Card</div>$image",
+            "$text<img src='cid:logo' align='left'>", "$text<p>Text $image</p>", "$text$image bare text",
+            "$text$image" + "<p>Text</p>".repeat(260),
+        )) {
+            assertTrue(source.take(80), document(source).select("[$marker]").isEmpty())
+        }
+        val ordinary = HtmlProcessor(emptySet(), base).processForDisplay("$text$image")
+        val generated = processor.processGeneratedContentForDisplay("$text$image")
+        assertFalse(ordinary.contains(marker))
+        assertFalse(generated.contains(marker))
+    }
+
+    @Test
     fun `common typography and zero margins still leave room for reader gutters`() {
         val processor = HtmlProcessor(setOf("app-root"), withPrefix)
         fun marked(body: String): Boolean =

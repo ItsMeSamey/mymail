@@ -27,6 +27,7 @@ import androidx.test.runner.lifecycle.Stage
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.mail.MessageDownloadState
@@ -129,11 +130,14 @@ class CompactReaderBehaviorTest {
                 check(IsolatedVisualDisplay.isActive())
                 var swipeSparesDispatched = 0
                 var spareResetsCommitted = 0
+                val poolPhases = linkedSetOf<String>()
                 if (multipartMode != null) ins.runOnMainSync {
                     ReaderOpenQaTrace.observeForQa { _, phase, _, _, _ ->
                         when (phase) {
                             "reader-idle-spare-dispatched" -> swipeSparesDispatched++
                             "spare-reset-committed" -> spareResetsCommitted++
+                            "spare-warm-start", "spare-warm-dispatched", "renderer-new-start", "renderer-new-ready",
+                            "renderer-acquired-spare", "reader-idle-spare-start" -> poolPhases.add(phase)
                             else -> Unit
                         }
                     }
@@ -230,7 +234,12 @@ class CompactReaderBehaviorTest {
                             check(header.findViewById<View>(R.id.show_pictures) === first.findViewById<View>(R.id.show_pictures))
                         }
                     }
-                    val firstDocument = verifyBody(c, home, first, PerfMail.BLOCKEDIMAGE.text)
+                    val firstDocument = if (multipartMode == null) {
+                        verifyBody(c, home, first, PerfMail.BLOCKEDIMAGE.text)
+                    } else {
+                        // WebView find-in-page can request scroll before the natural idle spare is observed.
+                        c.onMain { checkNotNull(first.findViewById<MessageWebView>(R.id.message_content).committedReaderDocumentUrl) }
+                    }
                     if (overflowConsent && !externalImageNeighbor) {
                         val item = c.onMain { checkNotNull(menuConsent()) }
                         verifyOverflowConsent(c, home, decor, toolbar, overflowLabel, consentLabel) {
@@ -355,9 +364,27 @@ class CompactReaderBehaviorTest {
                             web.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     }
                     if (multipartMode != null) {
-                        await(c, onTimeout = { "Production idle swipe spare did not dispatch before the gesture" }) {
-                            true.takeIf { swipeSparesDispatched > 0 && pages.scrollState == RecyclerView.SCROLL_STATE_IDLE }
+                        var lastDispatches = -1
+                        var lastScrollState = -1
+                        await(c, onTimeout = {
+                            c.onMain {
+                                val scroll = first.findViewById<View>(R.id.message_scrollview)
+                                val list = home.supportFragmentManager.fragments.filterIsInstance<MessageListFragmentBridgeContract>()
+                                    .singleOrNull()?.legacyViewModel?.getMessageListLiveData()?.value
+                                fun threadCount(uid: String) = list?.messageListItems?.singleOrNull { it.messageUid == uid }?.threadCount
+                                "Production idle swipe spare did not dispatch before the gesture: " +
+                                    "lastDispatches=$lastDispatches lastRecyclerScrollState=$lastScrollState pool=$poolPhases " +
+                                    "timeoutThreaded=${list?.showingThreadedList} selectedThreadCount=${threadCount(PerfMail.BLOCKEDIMAGE.uid)} " +
+                                    "neighborThreadCount=${threadCount(nextUid)} pages=${pages.adapter?.itemCount} " +
+                                    "focus=${pager.hasWindowFocus()} pagerLayout=${pager.isLayoutRequested} " +
+                                    "readerLayout=${first.isLayoutRequested} scroll=${scroll?.scrollX},${scroll?.scrollY}"
+                            }
+                        }) {
+                            lastDispatches = swipeSparesDispatched
+                            lastScrollState = pages.scrollState
+                            true.takeIf { lastDispatches > 0 && lastScrollState == RecyclerView.SCROLL_STATE_IDLE }
                         }
+                        check(verifyBody(c, home, first, PerfMail.BLOCKEDIMAGE.text) == firstDocument)
                     }
                     val heldAt = .144f
                     val cancelAt = .56f

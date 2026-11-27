@@ -225,7 +225,7 @@ class MessageListAdapter internal constructor(
         return rowAt(position).viewType
     }
 
-    fun refreshFormattedDates() {
+    fun refreshRowAppearance() {
         notifyItemRangeChanged(0, itemCount)
     }
 

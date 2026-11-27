@@ -92,7 +92,6 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -112,7 +111,6 @@ import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
-import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -282,8 +280,7 @@ open class LegacyMessageListFragment :
     private var messageListSwipeCallback: MessageListSwipeCallback? = null
     private val interactionSettings: InteractionSettings
         get() = generalSettingsManager.getConfig().interaction
-    private val messageListSettings: DisplayMessageListSettings
-        get() = generalSettingsManager.getConfig().display.visualSettings.messageListSettings
+    private lateinit var rowSettings: MessageListRowSettings
 
     /**
      * Set this to `true` when the fragment should be considered active. When active, the fragment adds its actions to
@@ -330,25 +327,17 @@ open class LegacyMessageListFragment :
             return
         }
 
+        rowSettings = MessageListRowSettings(LegacyMail.fontSizes, isShowAccountIndicator)
+        rowSettings.update(generalSettingsManager.getConfig().display)
         adapter = createMessageListAdapter()
 
-        var observedDateTimeFormat = messageListSettings.dateTimeFormat
         generalSettingsManager.getSettingsFlow()
-            /**
-             * Skips the first emitted item from the settings flow,
-             * since initial display settings are taken from fragment state and current preferences.
-             */
-            .drop(1)
-            .onEach { generalSettings ->
-                val isThreadedViewEnabled = generalSettings.display.inboxSettings.isThreadedViewEnabled
-                if (applyThreadingPreference(isThreadedViewEnabled)) {
+            .onEach {
+                // A replayed aggregate can lag the synchronous snapshot, including after an import.
+                val display = generalSettingsManager.getConfig().display
+                if (rowSettings.update(display)) adapter.refreshRowAppearance()
+                if (applyThreadingPreference(display.inboxSettings.isThreadedViewEnabled)) {
                     loadMessageList(forceUpdate = true)
-                }
-
-                val dateTimeFormat = generalSettings.display.visualSettings.messageListSettings.dateTimeFormat
-                if (observedDateTimeFormat != dateTimeFormat) {
-                    observedDateTimeFormat = dateTimeFormat
-                    adapter.refreshFormattedDates()
                 }
             }
             .launchIn(lifecycleScope)
@@ -445,11 +434,11 @@ open class LegacyMessageListFragment :
             layoutInflater = layoutInflater,
             contactsPictureLoader = ContactPicture.getContactPictureLoader(),
             listItemListener = this,
-            appearance = ::messageListAppearance,
+            appearance = { rowSettings.forGrouping(showingThreadedList) },
             themeProvider = featureThemeProvider,
             featureFlagProvider = featureFlagProvider,
             formatDate = { timestamp ->
-                relativeDateTimeFormatter.formatDate(timestamp, messageListSettings.dateTimeFormat)
+                relativeDateTimeFormatter.formatDate(timestamp, rowSettings.dateTimeFormat)
             },
         ).apply {
             activeMessage = this@LegacyMessageListFragment.activeMessage
@@ -653,7 +642,7 @@ open class LegacyMessageListFragment :
         val itemTouchHelper = ItemTouchHelper(
             MessageListSwipeCallback(
                 context = requireContext(),
-                scope = lifecycleScope,
+                scope = viewLifecycleOwner.lifecycleScope,
                 resourceProvider = SwipeResourceProvider(requireContext()),
                 swipeActionSupportProvider = swipeActionSupportProvider,
                 swipeActions = buildSwipeActions(),
@@ -959,24 +948,6 @@ open class LegacyMessageListFragment :
         }
     }
 
-    private val messageListAppearance: MessageListAppearance
-        get() {
-            val display = generalSettingsManager.getConfig().display
-            val settings = display.visualSettings.messageListSettings
-            return MessageListAppearance(
-                fontSizes = LegacyMail.fontSizes,
-                previewLines = settings.previewLines,
-                stars = display.inboxSettings.isShowMessageListStars,
-                senderAboveSubject = display.inboxSettings.isMessageListSenderAboveSubject,
-                showContactPicture = settings.isShowContactPicture,
-                showingThreadedList = showingThreadedList,
-                backGroundAsReadIndicator = settings.isUseBackgroundAsUnreadIndicator,
-                showAccountIndicator = isShowAccountIndicator,
-                density = settings.uiDensity,
-                dateTimeFormat = settings.dateTimeFormat,
-            )
-        }
-
     private fun getFolderInfoHolder(account: LegacyAccount, folderId: Long): FolderInfoHolder {
         val localStore = localStoreProvider.getInstance(account.id)
         val localFolder = localStore.getFolder(folderId)
@@ -986,6 +957,10 @@ open class LegacyMessageListFragment :
 
     override fun onResume() {
         super.onResume()
+        // Legacy font settings can change independently of the general settings flow.
+        if (::rowSettings.isInitialized && rowSettings.update(generalSettingsManager.getConfig().display)) {
+            adapter.refreshRowAppearance()
+        }
         view?.let(::bindNativeHomePalette)
 
         if (hasConnectivity == null) {

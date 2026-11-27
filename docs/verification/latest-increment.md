@@ -1,10 +1,14 @@
 # Current verification increment
 
+## C175 reader and settings corrections
+
+The candidate preserves idle swipe preparation across layout, admits unthreaded stored messages, adds verified text gutters beside simple images, and avoids constructing the numeric progress label during fast opens. It also fixes starred-count consumers, settings ownership and incomplete-draft recovery. Focused host passes and the original failures are recorded separately; the Android fixture source compiled. Both themes passed the bounded rendered gutter comparisons. C175 has not yet been packaged or physically qualified. [Evidence and remaining work](c175-reader/README.md)
+
 ## C174 reader readiness, image actions and backgrounds
 
 Inbox touch-down can prepare bounded plain-text mail through the selected reader’s converter and cache. A held swipe retries a late-mounted neighbor when its view becomes ready. Selected content is uncovered at its matching visual fence, while attachment work stays deferred. Image consent fits beside the account or moves to overflow; resize, RTL prefix and badge-paint corrections keep that label readable. Eligible simple prose uses the native textured backdrop. Native UI is pinned to `b43570350677333e57361ee8a26aa0cfb467686f`.
 
-The combined host run passed 164 tests. A subsequent five-test badge-paint run passed, and the corrected rendered header shows the account text on its textured surface. Original failures and bounded qualifications remain recorded. C174 packaging and physical timing are pending. The verified personal CM installation remains C166; C173 is signed, and its isolated QA pair is installed. [Evidence and remaining work](c174-reader/README.md)
+The combined host run passed 164 tests. A subsequent five-test badge-paint run passed, and the corrected rendered header shows the account text on its textured surface. Original failures and bounded qualifications remain recorded. C174 was built, natively transferred and signed. Its isolated QA pair is installed, but actual reader timing remains slow and the multipart case failed before swipe. Newsletter captures remain UNKNOWN at the focus boundary. The verified personal CM installation remains C166. [Delivery and physical evidence](c174-reader/delivery.md) [Evidence and remaining work](c174-reader/README.md)
 
 ## C173 offline multipart swipe display
 

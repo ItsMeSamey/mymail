@@ -24,6 +24,8 @@ public class MessageViewInfo {
     public final String text;
     public final String textPlainFormatted;
     public final boolean hasExternalImages;
+    /** Attachment metadata came from readable content. Individual parts can still require a download. */
+    public final boolean hasDecodedDraftAttachmentList;
     public final CryptoResultAnnotation cryptoResultAnnotation;
     public final List<AttachmentViewInfo> attachments;
     public final String extraText;
@@ -41,7 +43,7 @@ public class MessageViewInfo {
             UnsubscribeUri preferredUnsubscribeUri) {
         this(message, isMessageIncomplete, rootPart, subject, isSubjectEncrypted, text, textPlainFormatted,
                 attachments, cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri,
-                text != null && Utility.hasExternalImages(text));
+                text != null && Utility.hasExternalImages(text), attachments != null);
     }
 
     private MessageViewInfo(
@@ -51,7 +53,7 @@ public class MessageViewInfo {
             CryptoResultAnnotation cryptoResultAnnotation,
             AttachmentResolver attachmentResolver,
             String extraText, List<AttachmentViewInfo> extraAttachments,
-            UnsubscribeUri preferredUnsubscribeUri, boolean hasExternalImages) {
+            UnsubscribeUri preferredUnsubscribeUri, boolean hasExternalImages, boolean hasDecodedDraftAttachmentList) {
         this.message = message;
         this.isMessageIncomplete = isMessageIncomplete;
         this.rootPart = rootPart;
@@ -59,6 +61,7 @@ public class MessageViewInfo {
         this.isSubjectEncrypted = isSubjectEncrypted;
         this.text = text;
         this.hasExternalImages = hasExternalImages;
+        this.hasDecodedDraftAttachmentList = hasDecodedDraftAttachmentList;
         this.textPlainFormatted = textPlainFormatted;
         this.cryptoResultAnnotation = cryptoResultAnnotation;
         this.attachmentResolver = attachmentResolver;
@@ -101,14 +104,14 @@ public class MessageViewInfo {
                 rootPartAnnotation,
                 attachmentResolver,
                 extraViewableText, extraAttachmentInfos,
-                preferredUnsubscribeUri, hasExternalImages
+                preferredUnsubscribeUri, hasExternalImages, hasDecodedDraftAttachmentList
         );
     }
 
-    MessageViewInfo withSubject(String subject, boolean isSubjectEncrypted) {
+    MessageViewInfo withSubject(String subject, boolean isSubjectEncrypted, boolean hasDecodedDraftAttachmentList) {
         return new MessageViewInfo(
                 message, isMessageIncomplete, rootPart, subject, isSubjectEncrypted, text, textPlainFormatted, attachments,
-                cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri, hasExternalImages
+                cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri, hasExternalImages, hasDecodedDraftAttachmentList
         );
     }
 }

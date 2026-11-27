@@ -18,7 +18,7 @@ internal class DrawerStateTest {
             State(
                 config = DrawerConfig(
                     showUnifiedFolders = false,
-                    showStarredCount = false,
+                    showStarredCount = true,
                     expandAllFolder = false,
                 ),
                 showAccountSelector = true,

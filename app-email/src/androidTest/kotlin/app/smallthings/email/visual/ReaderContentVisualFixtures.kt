@@ -80,11 +80,12 @@ import org.koin.core.qualifier.named
 object ReaderContentVisualFixtures {
     const val attachmentRecoveryId = "reader-content-attachment-recovery"
     const val newsletterId = "reader-content-newsletter-root"
+    const val blockedImageId = "reader-content-blocked-image"
     const val newsletterCardId = "reader-content-newsletter-card"
     const val proseResetId = "reader-content-prose-reset"
     const val proseInsetControlId = "reader-content-prose-inset-control"
     val ids: Set<String> = setOf(
-        "reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId, newsletterCardId,
+        "reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId, newsletterCardId, blockedImageId,
         proseResetId, proseInsetControlId,
     )
     val proseIds = setOf(proseResetId, proseInsetControlId)
@@ -97,7 +98,7 @@ object ReaderContentVisualFixtures {
         badgeColor: Int? = null,
     ): Session {
         requireMainThread()
-        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id == newsletterCardId || id in proseIds) == (extractedInfo != null))
+        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id == newsletterCardId || id == blockedImageId || id in proseIds) == (extractedInfo != null))
         val session = Session(host, id, extractedInfo, stressPlainWrapping, badgeColor)
         try {
             session.start()
@@ -454,6 +455,24 @@ object ReaderContentVisualFixtures {
             .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
         return extractor.extractMessageForView(message, null, false).also {
             check(!it.isMessageIncomplete && it.attachments.orEmpty().isEmpty())
+        }
+    }
+
+    internal fun extractBlockedImage(dark: Boolean, rtl: Boolean): MessageViewInfo {
+        val message = readerMessage(html = true).apply {
+            setFlag(Flag.X_DOWNLOADED_FULL, true)
+            // Normal scale matches the compact pager exactly. At 2x, exercise the opposite inline edge.
+            val paragraph = if (rtl) {
+                """<p dir="rtl" style="text-align:right">עדכון על תמונה חיצונית חסומה</p>"""
+            } else {
+                "<p>${PerfMail.BLOCKEDIMAGE.text}</p>"
+            }
+            body = TextBody("""<html><body>$paragraph<img src="https://reader-action.invalid/sentinel.png" alt=""></body></html>""")
+        }
+        val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()
+            .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
+        return extractor.extractMessageForView(message, null, false).also {
+            check(!it.isMessageIncomplete && it.attachments.orEmpty().isEmpty() && it.hasExternalImages)
         }
     }
 

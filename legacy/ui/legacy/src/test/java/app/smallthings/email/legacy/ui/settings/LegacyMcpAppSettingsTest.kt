@@ -3,6 +3,9 @@ package app.smallthings.email.legacy.ui.settings
 import android.content.res.Resources
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.preference.AppTheme
+import app.smallthings.email.core.preference.GeneralSettings
+import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.interaction.PostRemoveNavigation
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingKey
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
@@ -17,6 +20,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -56,6 +61,29 @@ class LegacyMcpAppSettingsTest {
 
         assertTrue(display.flush(storageAvailable = true))
         assertEquals(AppTheme.DARK, display.disk.appTheme)
+    }
+
+    @Test
+    fun `interaction choice compares the expected value against the snapshot admitted by the owner`() {
+        val original = PostRemoveNavigation.ReturnToMessageList.name
+        val external = PostRemoveNavigation.ShowNextMessage.name
+        val requested = PostRemoveNavigation.ShowPreviousMessage.name
+        val displayed = GeneralSettings(platformConfigProvider = mock())
+        var admitted = displayed.copy(interaction = displayed.interaction.copy(messageViewPostRemoveNavigation = external))
+        val owner = mock<GeneralSettingsManager> {
+            on { getConfig() }.thenReturn(displayed)
+            on { update(any()) } doAnswer {
+                val update = it.getArgument<(GeneralSettings) -> GeneralSettings>(0)
+                admitted = update(admitted)
+            }
+        }
+        val store = GeneralSettingsDataStore(mock(), owner, display)
+
+        store.commitInteractionChoice("post_remove_navigation", expected = original, value = requested)
+        assertEquals(external, admitted.interaction.messageViewPostRemoveNavigation)
+
+        store.commitInteractionChoice("post_remove_navigation", expected = external, value = requested)
+        assertEquals(requested, admitted.interaction.messageViewPostRemoveNavigation)
     }
 
     private class DelayedDisplaySettings : DisplayCoreSettingsPreferenceManager {

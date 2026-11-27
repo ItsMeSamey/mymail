@@ -5,6 +5,7 @@
     <string name="identity_edit_stale">This identity changed. Reopen it to edit.</string>
     <string name="folder_list_empty">No folders</string>
     <string name="folder_list_no_matches">No matching folders</string>
+    <string name="imported_auto_select_folder_pending">Imported folder pending</string>
     <string name="special_folders_loading">Loading folders</string>
     <string name="special_folders_unavailable">Couldn\'t load folders</string>
     <string name="special_folders_retry">Retry loading folders</string>

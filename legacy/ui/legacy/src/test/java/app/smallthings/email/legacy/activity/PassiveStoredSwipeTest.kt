@@ -9,12 +9,15 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
+import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
 import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.TestCoreResourceProvider
+import app.smallthings.email.legacy.helper.MessageHelper
 import app.smallthings.email.legacy.mail.FetchProfile
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.MessageDownloadState
@@ -24,6 +27,8 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
 import app.smallthings.email.legacy.mailstore.SaveMessageDataCreator
 import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor
 import app.smallthings.email.legacy.message.html.HtmlProcessorFactory
+import app.smallthings.email.legacy.ui.messagelist.MessageListItemMapper
+import app.smallthings.email.legacy.ui.messageview.isEligibleForReaderSwipeSpare
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -62,6 +67,61 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
                 "Quoted fixture", false, checkTouchPreparation = true)
         } finally {
             cache.clear()
+        }
+    }
+
+    @Test fun flatRowsAndSingletonThreadsQualifyForIdleSpareWhileGroupedConversationsDoNot() {
+        loadKoinModules(module { single<LocalMessageUidPrefixProvider> { mock() } })
+        val id = AccountIdFactory.create()
+        val accounts: LegacyAccountManager by inject()
+        val account = FakeLegacyAccount.create(id).copy(isFinishedSetup = true, openPgpProvider = null)
+        whenever(accounts.findById(id)).thenReturn(account)
+        val opened: LocalStoreProvider by inject()
+        val storage: MessageStoreManager by inject()
+        val messages: SaveMessageDataCreator by inject()
+        val store = opened.getInstance(id)
+        try {
+            val folderId = store.createLocalFolder("Fixture inbox", FolderType.REGULAR)
+            val messageStore = storage.getMessageStore(id)
+            fun insert(uid: String, date: String, parent: String? = null) {
+                val raw = buildList {
+                    add("From: test@example.invalid")
+                    add("Subject: $uid")
+                    add("Date: $date")
+                    add("Message-ID: <$uid@example.invalid>")
+                    if (parent != null) add("In-Reply-To: <$parent@example.invalid>")
+                    add("Content-Type: text/plain; charset=utf-8")
+                    add("")
+                    add("Stored reader fixture")
+                }.joinToString("\r\n")
+                val mime = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }
+                messageStore.saveRemoteMessage(folderId, uid, messages.createSaveMessageData(mime, MessageDownloadState.FULL))
+            }
+            insert("single", "Tue, 1 Jan 2030 10:00:00 +0000")
+            insert("parent", "Tue, 1 Jan 2030 11:00:00 +0000")
+            insert("reply", "Tue, 1 Jan 2030 12:00:00 +0000", parent = "parent")
+            val preferences = mock<MessageListPreferencesManager> {
+                on { getConfig() }.thenReturn(DisplayMessageListSettings())
+            }
+            val mapper = MessageListItemMapper(MessageHelper(TestCoreResourceProvider(), mock(), preferences),
+                account, preferences, null)
+            val selection = "folder_id = ?"
+            val args = arrayOf(folderId.toString())
+            val grouped = messageStore.getThreadedMessages(selection, args, "date DESC", mapper)
+            assertEquals(listOf("reply" to 2, "single" to 1), grouped.map { it.messageUid to it.threadCount })
+            assertFalse(grouped.first().isEligibleForReaderSwipeSpare())
+            assertTrue(grouped.last().isEligibleForReaderSwipeSpare())
+
+            val flat = messageStore.getMessages(selection, args, "date DESC", mapper)
+            assertEquals(listOf("reply" to 0, "parent" to 0, "single" to 0), flat.map { it.messageUid to it.threadCount })
+            val folder = store.getFolder(folderId)
+            flat.forEach { row ->
+                assertTrue("Stored flat row ${row.messageUid} represents an individual message", row.isEligibleForReaderSwipeSpare())
+                assertFalse(checkNotNull(folder.getMessage(row.messageUid)).isSet(Flag.SEEN))
+            }
+        } finally {
+            store.delete()
+            opened.removeInstance(id)
         }
     }
 

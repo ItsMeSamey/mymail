@@ -591,10 +591,12 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                         if (!ownsDocument()) return@firstFrame
                         postOnAnimation {
                             if (ownsDocument()) {
+                                trace?.mark("selected-body-followup-start")
                                 val render = pendingAttachmentRender
                                 pendingAttachmentRender = null
                                 render?.invoke()
                                 onBodyDrawn?.invoke()
+                                trace?.mark("selected-body-followup-complete")
                             }
                         }
                     }

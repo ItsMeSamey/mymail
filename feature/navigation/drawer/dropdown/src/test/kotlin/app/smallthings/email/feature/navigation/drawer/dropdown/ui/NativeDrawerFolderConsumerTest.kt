@@ -610,7 +610,7 @@ class NativeDrawerFolderConsumerTest {
         // Trailing folders let the layout manager place the tested child at the visible top.
         val trailing = (1..20).map { tree("Other $it") }
         withDrawer(listOf(node) + trailing, scale = 0f, fontScale = 2f) { f ->
-            f.drawer.render(f.state.copy(config = f.state.config.copy(expandAllFolder = true, showStarredCount = true)))
+            f.drawer.render(f.state.copy(config = f.state.config.copy(expandAllFolder = true, showStarredCount = false)))
             layout(f.drawer, 210)
             val manager = f.list.layoutManager as LinearLayoutManager
             manager.scrollToPositionWithOffset(14, 0)
