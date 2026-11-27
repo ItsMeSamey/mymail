@@ -12,6 +12,7 @@ import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.legacy.core.BuildConfig
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import kotlin.math.roundToInt
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.android.common.view.showInDarkMode
 import app.smallthings.email.core.android.common.view.showInLightMode
 import app.smallthings.email.core.android.webkit.EmailWebViewSettings
@@ -130,6 +131,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         // An opaque about: URL keeps relative references off the network. Both virtual history URL
         // and base identify this navigation on providers that report either in the commit callback.
         val documentUrl = "about:blank?email-reader=" + (++readerSerial)
+        if (passive) ReaderOpenQaTrace.contextTrace()?.let { client.tracePassiveMainFrames(documentUrl, it) }
         setBackgroundColor(Color.TRANSPARENT)
         val colors = context.nativeColorScheme()
         val darkTheme = context.nativeThemeIsDark()

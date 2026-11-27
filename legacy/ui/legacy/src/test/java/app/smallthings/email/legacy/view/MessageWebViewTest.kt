@@ -1,11 +1,23 @@
 package app.smallthings.email.legacy.view
 
+import android.net.Uri
+import android.os.Looper
 import android.view.View
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.android.testing.RobolectricTest
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 class MessageWebViewTest : RobolectricTest() {
     private val context = RuntimeEnvironment.getApplication()
@@ -31,6 +43,102 @@ class MessageWebViewTest : RobolectricTest() {
             org.mockito.kotlin.verifyNoInteractions(clipboard)
         } finally {
             view.destroy()
+        }
+    }
+
+    @Test
+    fun passiveClientWouldReturnAnEmptyResponseForAnInterceptedInlineMainFrame() {
+        val clipboard = org.mockito.kotlin.mock<app.smallthings.email.legacy.helper.ClipboardManager>()
+        val client = LegacyMailWebViewClient(clipboard, null, null).apply { passive = true }
+        val view = android.webkit.WebView(context)
+        try {
+            for (url in listOf("about:blank?email-reader=1", "data:text/html,fixture")) {
+                val request = org.mockito.kotlin.mock<android.webkit.WebResourceRequest>()
+                org.mockito.kotlin.whenever(request.url).thenReturn(android.net.Uri.parse(url))
+                org.mockito.kotlin.whenever(request.isForMainFrame).thenReturn(true)
+
+                val denied = checkNotNull(client.shouldInterceptRequest(view, request))
+                org.junit.Assert.assertNull(denied.data)
+
+                client.passive = false
+                org.junit.Assert.assertNull(client.shouldInterceptRequest(view, request))
+                client.passive = true
+            }
+        } finally {
+            view.destroy()
+        }
+    }
+
+    @Test
+    fun passiveMainFrameObservationIsBoundedOwnedAndDeliveredOnMain() {
+        val clipboard = org.mockito.kotlin.mock<app.smallthings.email.legacy.helper.ClipboardManager>()
+        val client = LegacyMailWebViewClient(clipboard, null, null).apply { passive = true }
+        val web = WebView(context)
+        val worker = Executors.newSingleThreadExecutor()
+        val main = shadowOf(Looper.getMainLooper())
+        val emitted = mutableListOf<String>()
+        val token = "about:blank?email-reader=fixture"
+
+        fun request(url: String, mainFrame: Boolean = true): WebResourceRequest =
+            org.mockito.kotlin.mock<WebResourceRequest> {
+                on { this.url }.thenReturn(Uri.parse(url))
+                on { isForMainFrame }.thenReturn(mainFrame)
+            }
+
+        fun checkBlocked(request: WebResourceRequest) {
+            assertNull(checkNotNull(client.shouldInterceptRequest(web, request)).data)
+        }
+
+        val expected = request(token)
+        val otherToken = request("about:blank?email-reader=other")
+        val data = request("data:text/html,fixture")
+        val remote = request("https://example.invalid")
+        val other = request("example:fixture")
+        val subframe = request("https://example.invalid/subframe", mainFrame = false)
+        try {
+            ReaderOpenQaTrace.observeForQa(null)
+            assertNull(ReaderOpenQaTrace.contextTrace())
+            worker.submit { checkBlocked(expected) }.get(3, TimeUnit.SECONDS)
+            ReaderOpenQaTrace.observeForQa { _, phase, renderer, _, _ ->
+                assertSame(Looper.getMainLooper(), Looper.myLooper())
+                assertSame(web, renderer)
+                emitted += phase
+            }
+            main.idle()
+            assertTrue(emitted.isEmpty())
+
+            client.tracePassiveMainFrames(token, checkNotNull(ReaderOpenQaTrace.contextTrace()))
+            worker.submit {
+                repeat(12) { checkBlocked(expected) }
+                checkBlocked(otherToken)
+                checkBlocked(data)
+                checkBlocked(remote)
+                checkBlocked(other)
+                checkBlocked(subframe)
+            }.get(3, TimeUnit.SECONDS)
+
+            assertTrue(emitted.isEmpty())
+            main.idle()
+            assertEquals(
+                mapOf(
+                    "qa-passive-main-frame-expected" to 8,
+                    "qa-passive-main-frame-other-local" to 2,
+                    "qa-passive-main-frame-remote" to 1,
+                    "qa-passive-main-frame-other" to 1,
+                ),
+                emitted.groupingBy { it }.eachCount(),
+            )
+
+            worker.submit { checkBlocked(remote) }.get(3, TimeUnit.SECONDS)
+            client.retire()
+            worker.submit { checkBlocked(other) }.get(3, TimeUnit.SECONDS)
+            main.idle()
+            assertEquals(12, emitted.size)
+        } finally {
+            client.retire()
+            ReaderOpenQaTrace.observeForQa(null)
+            worker.shutdownNow()
+            web.destroy()
         }
     }
 
