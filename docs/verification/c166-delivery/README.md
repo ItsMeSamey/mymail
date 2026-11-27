@@ -65,3 +65,7 @@ inactive generated outputs and unused standalone toolchain caches were reclaimed
 [Native-test space recovery](/workspace/verification/c166/native-recovery-space.json)
 · [Delivery output archive](/workspace/verification/c166/delivery-output-rotation/manifest.json)
 · [QA output archive](/workspace/verification/c166/qa-output-rotation/manifest.json)
+
+## Subsequent CM delivery
+
+The later explicit DC cross-transfer fallback recovered transport. C166 was signed and installed in place on CM with independent readback preserving its certificate, identity, data-container metadata and permissions. The diagnostic failures above remain historical evidence. Actual reader timing and the unqualified newsletter attempt are recorded in [C167’s delivery follow-up](../c167-reader/README.md).
