@@ -6,6 +6,8 @@ import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
+import org.jsoup.select.NodeFilter
+import org.jsoup.select.NodeFilter.FilterResult
 import org.jsoup.select.NodeTraversor
 import org.jsoup.select.NodeVisitor
 import org.jsoup.safety.Cleaner
@@ -87,44 +89,123 @@ internal class BodyCleaner {
         if (stylesheets.isNotEmpty()) {
             moveStyleTagsOutOfAnchors(cleanedDocument)
         }
-        // Sender CSS can change both paint and inherited ink. Only add implicit ink when we
-        // can establish that every stylesheet contains layout declarations alone.
-        if (areLayoutOnlyStylesheets(stylesheets)) {
-            val hasBodyResetStylesheet = identifyReaderProse && stylesheets.isNotEmpty() && stylesheets.all {
-                it.parent() === dirtyDocument.head() && isZeroBodyResetStylesheet(it)
-            }
-            val body = cleanedDocument.body()
-            val checkProse = identifyReaderProse && (stylesheets.isEmpty() || hasBodyResetStylesheet) &&
-                BODY_MARGIN_ATTRIBUTES.all { name -> !body.hasAttr(name) || isZeroHtmlMargin(body.attr(name)) }
-            markSolidBackgrounds(body, checkProse)
-            if (hasBodyResetStylesheet && body.hasAttr("data-email-reader-prose")) {
-                // A body stylesheet outranks the reader's default rule. Apply the app-owned
-                // logical inset inline, with the original zero as its non-reader fallback.
-                val existing = body.attr("style").trimEnd().trimEnd(';')
-                body.attr("style", if (existing.isEmpty()) "padding-inline: $READER_GUTTER"
-                    else "$existing; padding-inline: $READER_GUTTER")
-            }
-            ReaderWhitePaper.mark(dirtyDocument, cleanedDocument.body())
+        val sources = boundedStylesheets(stylesheets) ?: return cleanedDocument
+        // The implicit contrast treatment needs a stronger guarantee than prose layout.
+        val layoutOnly = sources.all(::isLayoutOnlyStylesheet)
+        val hasBodyResetStylesheet = identifyReaderProse && layoutOnly && stylesheets.isNotEmpty() && stylesheets.all {
+            it.parent() === dirtyDocument.head() && isZeroBodyResetStylesheet(it)
+        }
+        val body = cleanedDocument.body()
+        val canUseProseGutter = identifyReaderProse &&
+            BODY_MARGIN_ATTRIBUTES.all { name -> !body.hasAttr(name) || isZeroHtmlMargin(body.attr(name)) }
+        val paintStyle = if (canUseProseGutter && !layoutOnly) {
+            bodyPaintStyle(stylesheets, sources, dirtyDocument, cleanedDocument)
+        } else {
+            null
+        }
+        if (layoutOnly) {
+            markSolidBackgrounds(body, canUseProseGutter && (stylesheets.isEmpty() || hasBodyResetStylesheet))
+            ReaderWhitePaper.mark(dirtyDocument, body)
+        } else if (paintStyle != null && isBoundedPlainProse(body)) {
+            markReaderProse(body)
+        }
+        if ((hasBodyResetStylesheet || paintStyle?.resetsPadding == true) && body.hasAttr("data-email-reader-prose")) {
+            // The proven body selector outranks the reader's zero-specificity default.
+            val existing = body.attr("style").trimEnd().trimEnd(';')
+            body.attr("style", if (existing.isEmpty()) "padding-inline: $READER_GUTTER"
+                else "$existing; padding-inline: $READER_GUTTER")
         }
         return cleanedDocument
     }
 
-    private fun areLayoutOnlyStylesheets(stylesheets: List<Element>): Boolean {
-        if (stylesheets.isEmpty()) return true
-        if (stylesheets.size > MAX_LAYOUT_STYLESHEETS) return false
+    private fun boundedStylesheets(stylesheets: List<Element>): List<String>? {
+        if (stylesheets.isEmpty()) return emptyList()
+        if (stylesheets.size > MAX_LAYOUT_STYLESHEETS) return null
         // Establish the cumulative budget before splitting any stylesheet into rules.
         val sources = ArrayList<String>(stylesheets.size)
         var remaining = MAX_LAYOUT_CSS_CHARS
         for (stylesheet in stylesheets) {
             if (stylesheet.childNodeSize() == 0) continue
             // A parsed style has one raw data node. Read it without copying large CSS strings.
-            if (stylesheet.childNodeSize() != 1) return false
-            val css = (stylesheet.childNode(0) as? DataNode)?.wholeData ?: return false
-            if (css.length > remaining) return false
+            if (stylesheet.childNodeSize() != 1) return null
+            val css = (stylesheet.childNode(0) as? DataNode)?.wholeData ?: return null
+            if (css.length > remaining) return null
             remaining -= css.length
             sources.add(css)
         }
-        return sources.all(::isLayoutOnlyStylesheet)
+        return sources
+    }
+
+    private data class BodyPaintStyle(val paints: Boolean, val resetsPadding: Boolean)
+
+    private fun bodyPaintStyle(
+        stylesheets: List<Element>,
+        sources: List<String>,
+        dirtyDocument: Document,
+        cleanedDocument: Document,
+    ): BodyPaintStyle? {
+        if (sources.size != stylesheets.size) return null
+        val head = dirtyDocument.head()
+        if (stylesheets.any { it.parent() !== head || it.attributes().size() != 0 }) return null
+        if (head.parent()?.hasAttr("style") == true) return null
+        val rootClasses = cleanedDocument.head().parent()?.classNames().orEmpty()
+        var paints = false
+        var resetsPadding = false
+        for (source in sources) {
+            val style = parseBodyPaintStyle(source, rootClasses) ?: return null
+            paints = paints || style.paints
+            resetsPadding = resetsPadding || style.resetsPadding
+        }
+        return if (paints) BodyPaintStyle(paints, resetsPadding) else null
+    }
+
+    /** Recognize solid body paint and zero resets without admitting layout rules. */
+    private fun parseBodyPaintStyle(css: String, rootClasses: Set<String>): BodyPaintStyle? {
+        var start = 0
+        var inColorScheme = false
+        var foundRule = false
+        var paints = false
+        var resetsPadding = false
+        while (start < css.length) {
+            if (css[start].isWhitespace()) {
+                start++
+                continue
+            }
+            if (css[start] == '}' && inColorScheme) {
+                inColorScheme = false
+                start++
+                continue
+            }
+
+            val open = css.indexOf('{', start)
+            if (open < 0) return null
+            val selector = css.substring(start, open).trim()
+            if (!inColorScheme && COLOR_SCHEME_MEDIA.matches(selector)) {
+                inColorScheme = true
+                start = open + 1
+                continue
+            }
+
+            val bodySelector = BODY_PAINT_SELECTOR.matchEntire(selector) ?: return null
+            val rootClass = bodySelector.groupValues[1]
+            if (rootClass.isNotEmpty() && rootClass !in rootClasses) return null
+            val close = css.indexOf('}', open + 1)
+            if (close < 0) return null
+            val declarations = css.substring(open + 1, close).trim().removeSuffix(";").split(';')
+            for (source in declarations) {
+                val declaration = source.trim()
+                when {
+                    SOLID_PAINT_DECLARATION.matches(declaration) -> paints = true
+                    ZERO_RESET_DECLARATION.matches(declaration) -> {
+                        resetsPadding = resetsPadding || declaration.startsWith("padding", ignoreCase = true)
+                    }
+                    else -> return null
+                }
+            }
+            foundRule = true
+            start = close + 1
+        }
+        return if (foundRule && !inColorScheme) BodyPaintStyle(paints, resetsPadding) else null
     }
 
     private fun isZeroBodyResetStylesheet(stylesheet: Element): Boolean {
@@ -155,10 +236,7 @@ internal class BodyCleaner {
                 if (node !is Element) return
                 // Check layout during the existing sanitizer traversal, including descendants
                 // of links. Stop checking as soon as we encounter sender layout.
-                if (simpleProse) {
-                    simpleProse = node.tagName() in PROSE_TAGS && !node.hasAttr("background") &&
-                        !node.hasAttr("bgcolor") && (!node.hasAttr("style") || isTextStyle(node.attr("style")))
-                }
+                if (simpleProse) simpleProse = isProseElement(node)
                 if (depth >= protectedDepth) return
                 val style = node.attr("style")
                 // Complex CSS, explicit text color, and native link ink belong to the sender.
@@ -184,22 +262,40 @@ internal class BodyCleaner {
                 if (depth == protectedDepth) protectedDepth = Int.MAX_VALUE
             }
         }, body)
-        if (simpleProse) {
-            body.attr("data-email-reader-prose", "")
-            val style = body.attr("style")
-            if (style.contains("padding", ignoreCase = true)) {
-                // Inline resets win the cascade. Keep zero as the fallback for non-reader
-                // consumers and opt only their horizontal sides into the reader gutter.
-                body.attr("style", style.split(';').joinToString(";") { declaration ->
-                    val property = zeroPaddingProperty(declaration.trim())
-                    when (property) {
-                        "padding" -> "padding: 0 $READER_GUTTER"
-                        "padding-left", "padding-right", "padding-inline", "padding-inline-start", "padding-inline-end" ->
-                            "$property: $READER_GUTTER"
-                        else -> declaration
-                    }
-                })
-            }
+        if (simpleProse) markReaderProse(body)
+    }
+
+    private fun isBoundedPlainProse(body: Element): Boolean {
+        var remaining = MAX_PAINTED_PROSE_NODES
+        return NodeTraversor.filter(object : NodeFilter {
+            override fun head(node: Node, depth: Int): FilterResult =
+                if (--remaining < 0 || (node is Element && !isProseElement(node))) {
+                    FilterResult.STOP
+                } else {
+                    FilterResult.CONTINUE
+                }
+        }, body) == NodeFilter.FilterResult.CONTINUE
+    }
+
+    private fun isProseElement(node: Element): Boolean =
+        node.tagName() in PROSE_TAGS && !node.hasAttr("background") &&
+            !node.hasAttr("bgcolor") && (!node.hasAttr("style") || isTextStyle(node.attr("style")))
+
+    private fun markReaderProse(body: Element) {
+        body.attr("data-email-reader-prose", "")
+        val style = body.attr("style")
+        if (style.contains("padding", ignoreCase = true)) {
+            // Inline resets win the cascade. Keep zero as the fallback for non-reader
+            // consumers and opt only their horizontal sides into the reader gutter.
+            body.attr("style", style.split(';').joinToString(";") { declaration ->
+                val property = zeroPaddingProperty(declaration.trim())
+                when (property) {
+                    "padding" -> "padding: 0 $READER_GUTTER"
+                    "padding-left", "padding-right", "padding-inline", "padding-inline-start", "padding-inline-end" ->
+                        "$property: $READER_GUTTER"
+                    else -> declaration
+                }
+            })
         }
     }
 
@@ -275,6 +371,16 @@ internal class BodyCleaner {
             """(?:margin|padding)\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH){0,3}""",
             RegexOption.IGNORE_CASE,
         )
+        val BODY_PAINT_SELECTOR = Regex("""(?:\.([a-z_][a-z0-9_-]*)\s+)?body""", RegexOption.IGNORE_CASE)
+        val COLOR_SCHEME_MEDIA = Regex(
+            """@media\s*\(\s*prefers-color-scheme\s*:\s*(?:light|dark)\s*\)""",
+            RegexOption.IGNORE_CASE,
+        )
+        val SOLID_PAINT_DECLARATION = Regex(
+            """(?:color|background(?:-color)?)\s*:\s*#(?:[0-9a-f]{3}|[0-9a-f]{6})""",
+            RegexOption.IGNORE_CASE,
+        )
+        const val MAX_PAINTED_PROSE_NODES = 512
         const val MAX_LAYOUT_STYLESHEETS = 16
         const val MAX_LAYOUT_CSS_CHARS = 8_192
         const val LAYOUT_LENGTH = """(?:auto|[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)?)"""
