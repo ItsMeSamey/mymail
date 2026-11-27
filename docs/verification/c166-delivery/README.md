@@ -14,6 +14,27 @@ A 48-byte native attachment upload and a native text write to separate fresh pat
 
 A read-only review of Control checkout `40c5b05` found that the native text helper maps operating-system permission errors to the same receipt without reporting the failing operation. An ordinary Termux child under the matching UID successfully opened and immediately acquired and released a nonblocking exclusive lock on the destination directory. The filtered system log showed no matching directory denial. The checkout has not been tied to the installed helper, and its native text helper does not implement attachment upload. The exact denied operation and repair are still unverified. [Read-only lock and audit receipt](/workspace/verification/c166/native-file-parent-lock-diagnostic.json)
 
+Read-only installed-package inspection found that the packaged and extracted
+native file helper have identical SHA-256
+`45e798a793bbacca49742834c6be5874229b2735adaf2fcff7d6540214fc6d6e`
+and size 1,316,656 bytes. The checkout's generated helper and its existing debug
+and release APK entries instead have SHA-256
+`5ac4f00b32b99e2c388792afa58697ad41d1e2fddc2a4b4fb3e738421d50f335`
+and size 904,416 bytes. The installed package and checkout both declare version code 36. The available checkout
+therefore cannot attest to the installed helper's implementation. This difference
+alone does not establish stale source or explain the denial; build configuration
+could also change the binary. No helper replacement or Control modification was
+performed. [Installed helper identity](/workspace/verification/c166/cm-native-helper-identity.json)
+
+A bounded follow-up checked the Control checkout's documentation, native build
+scripts and existing release metadata. No record matched the installed helper or
+the installed APK (`d1bef29b09139d5e11417c85a373d5b31455607a06a533686569b468979470e6`,
+35,821,907 bytes). The checked version interfaces do not expose a source revision.
+All five read-only processes finished with empty closed drains. The remaining
+source-level diagnosis needs a build manifest binding the installed hash to its
+source/toolchain, or a diagnostic identifying the failed operation and OS error
+from that installed helper. [Bounded provenance lookup](/workspace/verification/c166/cm-native-helper-provenance.json)
+
 ## Artifacts and device evidence
 
 The exact C166 optimized delivery build passed in 8m 55s. The staged unsigned APK is **8,032,414 bytes**, SHA-256 `e82522564b33a686eefddf1adbf164c1ebbee97cae69102214cfced41603c7f0`. Independent readback verified all static input hashes and all eight R8 archive hashes and lengths. The audit passed app identity and version, manifest and XML policy, flags, demo compatibility, persisted workers and MCP constructor, Glide registration, icon resources, and notices. The notice run covered 161 runtime artifacts, 84 embedded texts, and 22 manual notices, with no unmatched text. [Artifact](/workspace/verification/final-local-email/c166-optimized-delivery.dqIIScCs/artifact.json) · [Static verdict](/workspace/verification/final-local-email/c166-delivery-static/verified.oidDi4b2/result.json)
