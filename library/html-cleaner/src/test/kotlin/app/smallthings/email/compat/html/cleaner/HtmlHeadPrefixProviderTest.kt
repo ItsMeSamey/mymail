@@ -159,6 +159,80 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun `solid newsletter paint keeps its authored colors and receives reader prose gutters`() {
+        val processor = HtmlProcessor(setOf("app-root"), withPrefix)
+        val css = """
+            body { color: #202124 } .newsletter body {background: #fafafa}
+            @media(prefers-color-scheme:dark) { .newsletter body {background: #213344; color: #f1f6fa} }
+        """.trimIndent()
+        fun parse(stylesheet: String = css, body: String = "<body><p>Delivery update</p></body>") =
+            org.jsoup.Jsoup.parse(processor.processForDisplay(
+                "<!doctype html><html class='newsletter'><head><meta name='color-scheme' content='light dark'>" +
+                    "<style>$stylesheet</style></head>$body</html>",
+            ))
+
+        val result = parse()
+        assertTrue(result.body().hasAttr("data-email-reader-prose"))
+        assertFalse(result.body().hasAttr("style"))
+        assertEquals("Delivery update", result.body().text())
+        assertTrue(result.selectFirst("html")?.hasClass("newsletter") == true)
+        assertEquals(css, result.selectFirst("style")?.data())
+        assertFalse(result.select("[data-email-reader-ink], [data-email-reader-white-paper]").isNotEmpty())
+        for (stylesheet in listOf(
+            css + "body { padding: 3px }",
+            css.replace(".newsletter", ".newsletter-other"),
+            css.replace(".newsletter body", ".newsletter > body"),
+            css.replace("prefers-color-scheme:dark", "min-width:480px"),
+            css.replace("prefers-color-scheme:dark", "prefers-color-scheme:dark) and (min-width:480px"),
+            css.replace("color: #202124", "color: rgb(32,33,36)"),
+            css.replace("color: #202124", "color: #202124 !important"),
+            css.replace("body { color: #202124 }", "@media(prefers-color-scheme:light) { $css }"),
+            css + " ".repeat(8_192),
+        )) {
+            val preserved = parse(stylesheet)
+            assertFalse(stylesheet.take(100), preserved.body().hasAttr("data-email-reader-prose"))
+            assertEquals(stylesheet, preserved.selectFirst("style")?.data())
+        }
+        assertFalse(parse(body = "<body style='padding:3px'><p>Delivery update</p></body>")
+            .body().hasAttr("data-email-reader-prose"))
+        assertFalse(parse(body = "<body><table><tr><td>Delivery update</td></tr></table></body>")
+            .body().hasAttr("data-email-reader-prose"))
+        assertFalse(parse(body = "<body><img src='cid:logo'><p>Delivery update</p></body>")
+            .body().hasAttr("data-email-reader-prose"))
+        fun repeatedProse(count: Int) = "<body>${"<p>Mail</p>".repeat(count)}</body>"
+        assertTrue(parse(body = repeatedProse(255)).body().hasAttr("data-email-reader-prose"))
+        assertFalse(parse(body = repeatedProse(256)).body().hasAttr("data-email-reader-prose"))
+    }
+
+    @Test
+    fun `mixed body paint and zero padding resets keep the reader inset`() {
+        val processor = HtmlProcessor(setOf("app-root"), withPrefix)
+        val marker = "data-email-reader-prose"
+        val gutter = "padding-inline: var(--smallthings-email-reader-prose-gutter, 0px)"
+        fun parse(vararg stylesheets: String): org.jsoup.nodes.Document {
+            val head = stylesheets.joinToString("") { "<style>$it</style>" }
+            return org.jsoup.Jsoup.parse(processor.processForDisplay(
+                "<html class='newsletter'><head>$head</head><body><p>Delivery update</p></body></html>",
+            ))
+        }
+        val reset = "body { margin: 0; padding: 0 0px }"
+        val mixed = "@media (prefers-color-scheme: dark) { .newsletter body { color: #fff; padding: 0 } }"
+        val paint = "body { color: #abc }"
+        for (stylesheets in listOf(listOf(reset, paint), listOf(mixed), listOf("$paint$reset"))) {
+            val rendered = parse(*stylesheets.toTypedArray())
+            assertTrue(rendered.body().hasAttr(marker))
+            assertEquals(gutter, rendered.body().attr("style"))
+            assertEquals(stylesheets, rendered.select("style").take(stylesheets.size).map { it.data() })
+        }
+        val onlyMargin = parse("body { margin: 0; color: #abc }")
+        assertTrue(onlyMargin.body().hasAttr(marker))
+        assertFalse(onlyMargin.body().hasAttr("style"))
+        assertFalse(parse("@media (prefers-color-scheme: dark) { $reset }").body().hasAttr(marker))
+        assertFalse(parse("$reset body { margin: 0 }").body().hasAttr(marker))
+        assertFalse(parse("body { padding: 4px; color: #abc }").body().hasAttr(marker))
+    }
+
+    @Test
     fun `ordinary sender HTML path never opts in through a prefix-capable provider`() {
         val source = "<html><head><style>body {background: white}</style></head>" +
             "<body><div style=\"background: white\">No authored foreground</div></body></html>"

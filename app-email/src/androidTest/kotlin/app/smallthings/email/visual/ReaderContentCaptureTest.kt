@@ -74,7 +74,6 @@ class ReaderContentCaptureTest {
             else -> error("Expected a synthetic white or navy badge accent")
         }
         check(badgeColor == null || (largeText && id == "reader-content-plain"))
-        check(!newsletter || !largeText)
         check(!prose || largeText)
         val systemScale = Resources.getSystem().configuration.fontScale
         if (largeText) {
@@ -141,7 +140,7 @@ class ReaderContentCaptureTest {
             }
             for (phase in phases) {
                 val info = when {
-                    newsletter -> ReaderContentVisualFixtures.extractNewsletter(theme == "dark")
+                    newsletter -> ReaderContentVisualFixtures.extractNewsletter(theme == "dark", bothEdges = largeText)
                     prose -> ReaderContentVisualFixtures.extractProse(
                         dark = theme == "dark",
                         authoredInset = id == ReaderContentVisualFixtures.proseInsetControlId,
@@ -223,9 +222,11 @@ class ReaderContentCaptureTest {
                 } else {
                     null
                 }
-                val newsletterBounds = if (newsletter) capture.onMain {
-                    readerBodyBounds(activity, checkNotNull(fixture))
-                } else null
+                val newsletterBounds = if (newsletter) {
+                    bodyBounds ?: capture.onMain { readerBodyBounds(activity, checkNotNull(fixture)) }
+                } else {
+                    null
+                }
                 val png = capture.captureActivity(activity, captureId)
                 if (newsletter) {
                     val dark = theme == "dark"
@@ -263,14 +264,14 @@ class ReaderContentCaptureTest {
                         val after = capture.onMain { readerBodyBounds(activity, checkNotNull(fixture)) }
                         check(bodyBounds == after) { "Prose body bounds changed during capture" }
                     }
-                    val palette = capture.onMain {
+                    val palette = if (newsletter) newsletterPalette(theme == "dark") else capture.onMain {
                         val reader = checkNotNull(fixture).view
                         val body = reader.findViewById<MessageWebView>(R.id.message_content)
                         InkPalette(reader.context.nativeColorScheme().background, body.context.nativeColorScheme().onSurface)
                     }
                     val gutters = measureInkGutters(png, bodyBounds, palette)
                     val density = capture.onMain { activity.resources.displayMetrics.density }
-                    if (id == "reader-content-plain" || prose) {
+                    if (id == "reader-content-plain" || prose || newsletter) {
                         val minimum = (8 * density).roundToInt()
                         val expected = if (id == ReaderContentVisualFixtures.proseInsetControlId) {
                             gutters.first < minimum && gutters.second < minimum
@@ -279,6 +280,13 @@ class ReaderContentCaptureTest {
                         }
                         check(expected) {
                             "Unexpected ink gutters for $id: ${gutters.first}px / ${gutters.second}px at threshold ${minimum}px"
+                        }
+                        if (newsletter) {
+                            // Both edge-aligned paragraphs must be visible in the WebView crop.
+                            val maximum = (24 * density).roundToInt()
+                            check(gutters.first <= maximum && gutters.second <= maximum) {
+                                "Newsletter edge text missing: ${gutters.first}px / ${gutters.second}px beyond ${maximum}px"
+                            }
                         }
                     }
                     instrumentation.sendStatus(0, Bundle().apply {
@@ -335,6 +343,12 @@ class ReaderContentCaptureTest {
         }
     }
 
+    private fun newsletterPalette(dark: Boolean) = if (dark) {
+        InkPalette(Color.rgb(33, 51, 68), Color.rgb(241, 246, 250))
+    } else {
+        InkPalette(Color.rgb(250, 250, 250), Color.rgb(32, 33, 36))
+    }
+
     private fun newsletterPixels(file: File, bounds: Rect, dark: Boolean): JSONObject {
         val frame = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))
         try {
@@ -344,10 +358,9 @@ class ReaderContentCaptureTest {
             check(width >= 64 && height >= 16)
             val pixels = IntArray(width * height)
             frame.getPixels(pixels, 0, width, bounds.left, bounds.top, width, height)
-            val paper = if (dark) Color.rgb(33, 51, 68) else Color.rgb(250, 250, 250)
-            val ink = if (dark) Color.rgb(241, 246, 250) else Color.rgb(32, 33, 36)
-            val paperCount = pixels.count { it == paper }
-            val inkCount = pixels.count { it == ink }
+            val palette = newsletterPalette(dark)
+            val paperCount = pixels.count { it == palette.background }
+            val inkCount = pixels.count { it == palette.foreground }
             check(paperCount >= pixels.size / 2 && inkCount >= 8) {
                 "Authored newsletter palette missing: paper=$paperCount ink=$inkCount samples=${pixels.size}"
             }

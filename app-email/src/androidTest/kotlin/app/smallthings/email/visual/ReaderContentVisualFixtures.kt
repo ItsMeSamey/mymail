@@ -435,13 +435,14 @@ object ReaderContentVisualFixtures {
         }
     }
 
-    internal fun extractNewsletter(dark: Boolean): MessageViewInfo {
+    internal fun extractNewsletter(dark: Boolean, bothEdges: Boolean = false): MessageViewInfo {
+        val trailingParagraph = if (bothEdges) """<p style="text-align:right">Dispatch confirmation MMMM</p>""" else ""
         val message = readerMessage(html = true).apply {
             body = TextBody(
                 """<!doctype html><html class="newsletter"><head><meta name="color-scheme" content="light dark"><style>
                     |body { color: #202124 } .newsletter body {background: #fafafa}
                     |@media(prefers-color-scheme:dark) { .newsletter body {background: #213344; color: #f1f6fa} }
-                    |</style></head><body><p>Delivery update</p></body></html>""".trimMargin(),
+                    |</style></head><body><p>Delivery update</p>$trailingParagraph</body></html>""".trimMargin(),
             )
         }
         val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()

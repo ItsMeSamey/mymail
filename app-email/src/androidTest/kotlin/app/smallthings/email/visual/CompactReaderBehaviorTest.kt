@@ -23,6 +23,7 @@ import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.ui.messageview.TouchInterceptView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -100,15 +101,29 @@ class CompactReaderBehaviorTest {
                     fun heading(sender: String): View? = home.findViewById<ViewGroup>(R.id.toolbar)?.descendants?.singleOrNull {
                         visible(it) && it.isClickable && it.contentDescription?.toString() == sender
                     }
-                    val first = await(c) {
-                        pageWith(R.id.subject, PerfMail.BLOCKEDIMAGE.subject)?.takeIf {
-                            val web = it.findViewById<WebView>(R.id.message_content)
-                            val consent = it.findViewById<NativeXmlButton>(R.id.show_pictures)
-                            web != null && visible(web) && web.progress == 100 && web.settings.blockNetworkImage && web.settings.blockNetworkLoads &&
-                                consent != null && visible(consent) && consent.isClickable && consent.isEnabled &&
-                                consent.text.toString() == home.getString(R.string.message_view_show_remote_images_action) &&
-                                heading("fixture@example.invalid") != null
+                    var missing = emptyList<String>()
+                    val first = await(c, onTimeout = { "Initial reader missing: ${missing.joinToString()}" }) {
+                        val page = pageWith(R.id.subject, PerfMail.BLOCKEDIMAGE.subject)
+                        val web = page?.findViewById<MessageWebView>(R.id.message_content)
+                        val consent = page?.findViewById<NativeXmlButton>(R.id.show_pictures)
+                        val document = web?.committedReaderDocumentUrl
+                        missing = buildList {
+                            if (page == null) add("matchingSubjectPage")
+                            if (!visible(web)) add("visibleWebView")
+                            if (web?.progress != 100) add("completeWebView")
+                            if (document == null || web?.url != document) add("matchingReaderCommit")
+                            if (web?.settings?.blockNetworkLoads != true) add("remoteLoadsBlocked")
+                            // After commit the document CSP restricts images while the WebView permits local CID images.
+                            if (web?.settings?.blockNetworkImage != false) add("localImagesEnabled")
+                            if (!visible(consent)) add("visibleConsent")
+                            if (consent?.isClickable != true) add("clickableConsent")
+                            if (consent?.isEnabled != true) add("enabledConsent")
+                            if (consent?.text?.toString() != home.getString(R.string.message_view_show_remote_images_action)) {
+                                add("matchingConsentLabel")
+                            }
+                            if (heading("fixture@example.invalid") == null) add("matchingSenderHeading")
                         }
+                        page.takeIf { missing.isEmpty() }
                     }
                     c.onMain {
                         val toolbar = home.findViewById<ViewGroup>(R.id.toolbar)
@@ -244,12 +259,16 @@ class CompactReaderBehaviorTest {
 
     private fun visible(view: View?) = view != null && view.isShown && view.isAttachedToWindow && view.getGlobalVisibleRect(Rect())
 
-    private fun <T : Any> await(c: WindowCapture, read: () -> T?): T {
+    private fun <T : Any> await(
+        c: WindowCapture,
+        onTimeout: () -> String = { "Compact reader fixture condition did not settle" },
+        read: () -> T?,
+    ): T {
         val end = SystemClock.uptimeMillis() + 10_000
         do {
             c.onMain(read)?.let { return it }
             SystemClock.sleep(20)
         } while (SystemClock.uptimeMillis() < end)
-        error("Compact reader fixture condition did not settle")
+        error(onTimeout())
     }
 }
