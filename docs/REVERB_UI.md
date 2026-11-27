@@ -21,8 +21,11 @@ Read these library files before adding a local control replica:
 - `SOURCE-appearance-controls.md`: Reverb source provenance at
   `88446459ac2ce5e43ad224eb27af18fa80208e98`.
 - `src/main/kotlin/smallthingz/ui/components/NativeUiAppearance.kt`: actual appearance APIs.
-- `src/main/kotlin/smallthingz/ui/email`: Email dropdown groups, composer fields,
+- `src/main/adapters/kotlin/smallthingz/ui/email`: Email dropdown groups, composer fields,
   recipient rows and popup appearance. The app supplies content and actions.
+- `src/main/adapters/kotlin/smallthingz/ui/mail`: the shared Mail section's Kotlin
+  aliases and delegates for those controls; selection and persistence remain owned
+  by the app.
 
 Local reference sources inspected read-only:
 
