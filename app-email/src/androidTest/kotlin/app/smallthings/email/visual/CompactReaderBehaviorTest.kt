@@ -411,6 +411,13 @@ class CompactReaderBehaviorTest {
                     fun blockedMainFrames(web: WebView) = blockedMainFrameKinds.sumOf { mainFrameCount(web, it) }
                     fun hasExactInlineReceipt(web: WebView) =
                         mainFrameCount(web, "served-inline") in 1..PASSIVE_TRACE_CAP && blockedMainFrames(web) == 0
+                    fun ownsHeldDocumentUrl(web: WebView, document: String): Boolean {
+                        val served = hasExactInlineReceipt(web)
+                        if (multipartMode == "passive-handoff" && !served) return false
+                        val publicUrl = web.url
+                        return publicUrl == document || (observesPassiveRenderer && served &&
+                            publicUrl == PASSIVE_INLINE_SENTINEL && web.originalUrl == document)
+                    }
                     fun mainFrameObservation(web: WebView): String {
                         val evidence = (listOf("served-inline") + blockedMainFrameKinds).joinToString(" ") { kind ->
                             "$kind=${mainFrameCount(web, kind)}"
@@ -469,13 +476,7 @@ class CompactReaderBehaviorTest {
                         if (web != null) {
                             val document = web.committedReaderDocumentUrl?.takeIf { it.startsWith(READER_DOCUMENT_TOKEN) } ?: return null
                             if (!web.settings.blockNetworkLoads) return null
-                            if (requireOwnedDocument) {
-                                val publicUrl = web.url
-                                val sameInlineSource = web.originalUrl == document && hasExactInlineReceipt(web)
-                                if (multipartMode == "passive-handoff" && !sameInlineSource) return null
-                                if (publicUrl != document && (!observesPassiveRenderer || publicUrl != PASSIVE_INLINE_SENTINEL ||
-                                        !sameInlineSource)) return null
-                            }
+                            if (requireOwnedDocument && !ownsHeldDocumentUrl(web, document)) return null
                             if (observesPassiveRenderer && (web.parent !== page.findViewById<View>(R.id.reader_body_slot) ||
                                     visible(page.findViewById(R.id.reader_pending_excerpt)))) return null
                             return PendingReader(page, readerGeometry(page, web), web, consent, document)
@@ -540,8 +541,8 @@ class CompactReaderBehaviorTest {
                                 IsolatedVisualDisplay.checkActivity(home)
                                 val observed = readRequiredPending(requireOwnedDocument = false) ?: return@onMain null
                                 val renderer = observed.web ?: return@onMain null
-                                val token = renderer.committedReaderDocumentUrl ?: return@onMain null
-                                Triple(observed, renderer, token).takeIf { renderer.url != token || !hasExactInlineReceipt(renderer) }
+                                val token = observed.document ?: return@onMain null
+                                Triple(observed, renderer, token)
                             } ?: return " providerUrlMismatchProbe=not-eligible"
 
                             fun ownsDocument(): Boolean {
@@ -552,11 +553,13 @@ class CompactReaderBehaviorTest {
 
                             val before = c.onMain {
                                 check(ownsDocument())
-                                readerUrlObservation(web)
+                                "urlEligible=${ownsHeldDocumentUrl(web, document)} ${readerUrlObservation(web)}"
                             }
-                            // Capture the untouched held viewport before find-in-page adds highlights or scrolls.
+                            // A timeout may still have an owned renderer even if a stricter fixture check failed.
+                            // Capture before find-in-page changes the viewport.
                             val captured = runCatching {
                                 c.captureActivity(home, "$id-url-mismatch-$phase")
+                                c.onMain { check(ownsDocument()) }
                             }.isSuccess
                             fun matchCount(marker: String): String = runCatching {
                                 probeBodyText(c, web, marker, ::ownsDocument).toString()
@@ -958,7 +961,8 @@ class CompactReaderBehaviorTest {
         fun kind(url: String?): String = when {
             url == null -> "none"
             url == "about:blank" -> "blank"
-            url.startsWith("about:blank?email-reader=") -> "reader-token"
+            url.startsWith(READER_DOCUMENT_TOKEN) -> "reader-token"
+            url == PASSIVE_INLINE_SENTINEL -> "inline-sentinel"
             url.equals("data:text/html,%3C!--reader-warm--%3E", ignoreCase = true) -> "pool-warm"
             url.startsWith("data:text/html,%3C!--email-reset-", ignoreCase = true) -> "pool-reset"
             url.startsWith("data:", ignoreCase = true) -> "other-data"
@@ -966,7 +970,8 @@ class CompactReaderBehaviorTest {
         }
         val committed = web.committedReaderDocumentUrl
         return "urlKind=${kind(web.url)} originalKind=${kind(web.originalUrl)} commitKind=${kind(committed)} " +
-            "urlMatchesCommit=${committed != null && web.url == committed}"
+            "urlMatchesCommit=${committed != null && web.url == committed} " +
+            "originalMatchesCommit=${committed != null && web.originalUrl == committed}"
     }
 
     private fun probeBodyText(
