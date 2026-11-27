@@ -1,5 +1,23 @@
 # Current fork status
 
+## C166 published Mail library and qualified cloud candidate
+
+Email producer `1a3e81e` and shared UI `a4d89634` are published and independently
+read back. The user-authorized Git credential import resolved publication. The
+library now exposes the shared Mail section; Email verifies all 1,257 pinned inputs.
+The optimized unsigned APK is 8,032,414 bytes, and its matching isolated QA pair
+passed static qualification. All 53 selected host cases passed across the initial
+run and two native-runtime storage recoveries. Eight header frames and four geometry
+records match C165; the original failures remain preserved.
+
+CM native upload and both forms of native text write still returned
+`permission_denied`. Native read, ordinary Termux ownership/access, and a nonblocking
+parent-directory lock succeeded. These results do not identify the installed helper's
+failing operation or prove the upload and text-write failures share an internal cause.
+No CM permissions, app installation or account data were changed. The last verified
+personal installation remains `5337d0e`; physical rendering and latency remain open.
+[Exact artifacts, publication, recoveries and CM diagnosis](c166-delivery/README.md)
+
 ## C165 newsletter theme and launcher candidate
 
 Email producer `6f09862` pins shared UI `31d5ecc1`, preserves bounded authored

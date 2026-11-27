@@ -1,5 +1,19 @@
 # Current verification increment
 
+## C166 published shared UI and delivery candidate
+
+Git publication is restored. Email producer `1a3e81e` pins published shared UI
+`a4d89634`, including the new Mail section. The optimized unsigned 8,032,414-byte
+APK and exact isolated QA pair built and passed independent static review.
+The 53 selected host cases passed across the initial run and two isolated native
+runtime recoveries; all failed receipts and unchanged header render comparisons
+remain recorded. [C166 qualification and artifacts](c166-delivery/README.md)
+
+CM's native upload and text-write diagnostics still fail. Read and ordinary
+same-UID directory locking succeed; the installed helper's failed operation remains
+unidentified. No new installation occurred. The last verified CM producer remains
+`5337d0e`; actual reader rendering and open/swipe latency remain unqualified.
+
 ## C165 cloud reader and launcher candidate
 
 Email producer `6f09862` with shared UI `31d5ecc1` fixes the demonstrated authored
