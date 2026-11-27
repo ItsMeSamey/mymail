@@ -150,12 +150,20 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             NativeMessageHtmlTheme.css(colors, cssVariableNameProvider.blockquoteDefaultBorderLeftColor, darkTheme)
         }
         val recognizedDocument = readerHtml != null
+        val documentHtml = if (passive) {
+            // Passive loading requires the projected copy carrying the reader's image policy.
+            checkNotNull(readerHtml) { "Passive reader requires a projected document" }
+        } else {
+            readerHtml ?: html
+        }
+        if (passive) client.expectPassiveInlineDocument(this, documentHtml)
         // Keep the old document fail-closed until this navigation owns the renderer.
         blockNetworkData(true)
         settings.blockNetworkImage = true
         client.onReaderCommit = { url ->
             if (readerClient === client && url == documentUrl) {
                 client.onReaderCommit = null
+                if (passive) client.retirePassiveInlineDocument()
                 committedReaderDocumentUrl = url
                 if (recognizedDocument) {
                     blockNetworkData(!allowRemoteImages)
@@ -167,7 +175,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             }
         }
         webViewClient = client
-        loadDataWithBaseURL(documentUrl, readerHtml ?: html, "text/html", "utf-8", documentUrl)
+        loadDataWithBaseURL(documentUrl, documentHtml, "text/html", "utf-8", documentUrl)
         resumeTimers()
     }
 

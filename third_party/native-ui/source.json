@@ -1,5 +1,5 @@
 {
-  "base_commit": "f18252082af9b90a4c05eb402b6aecd60b537b8d",
+  "base_commit": "5fd1733a2bd89a6ec9d734d521c7effb2dbc628c",
   "files": {
     "build.gradle": "780fd1706142e8a867023e91f37fc0d3c439dc20f0ac49429c3250b3cc9cee45",
     "gradle.properties": "b6675914bd7206b986e5d1a2418ac8500d3a806757afe64e9c57ce3f1dee4b7b",
@@ -190,7 +190,7 @@
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryFilenameText.kt": "48046b65909b810878e11aee6a9650f20aa01a93443da12e8a45bdb4bb607f1b",
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryFolderStrip.kt": "7e4a86ae6c051a438df178580d445bc486b302ff30dc46c9b0cba89ab50df789",
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryHealControlsLayout.kt": "dfc735d249092d5b05d4bfc0664665675289aad77d4e5c8096e9ffedba2448a1",
-    "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryHealControlsStyle.kt": "23a282ddaf7386e19a63683e7535f423a0fe71173147c7c0ca4a8a3f69ebbc8c",
+    "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryHealControlsStyle.kt": "fca6f84bee204256c6fb9692542b64a4ed3d16195b271f86f9f2678ae4557977",
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryHealStatusRow.kt": "77e2d18b5ae2441e0e42676e06078f128f8414803f1a26bf557c89771e0f496b",
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryLibraryChromeLayout.kt": "bf39643fa9100f46f2ffb16aed34c911777ef190004b05091c55a5311b61969d",
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryLibraryTabs.kt": "3ef3d0c06d02a00e246cdbc5f1b45f3dae33d182a993ffc66ce7d031bc329fcf",
