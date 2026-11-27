@@ -1,10 +1,16 @@
 # Current verification increment
 
+## C173 offline multipart swipe display
+
+Eligible, fully stored multipart mail can now supply sanitized HTML to an already-ready swipe renderer. Passive cache reads preserve the order of selected entries, and the selected reader continues to own opening the message and enabling remote images. The C172 baseline reproduced the missing multipart preview. The scoped C173 host run passed all 63 tests in 150.9 seconds. The recorded inputs matched before and after. The separate physical fixture awaits integration and compilation.
+
+The latest sealed production APK is C172, and the latest isolated QA pair is C171. DC verified the C172 transfer. C173 packaging and physical qualification are pending. CM source preflight remains blocked by process capacity. C166 is the last verified personal CM installation. [Evidence and limitations](c173-reader/README.md)
+
 ## C172 multipart reader preparation and swipe fallback
 
 Eligible, fully local plain-text and HTML alternatives can now prepare sanitized HTML before selection. A swipe whose passive renderer declines the current target can continue with bounded local preparation. The multipart candidate passed 26 host tests. The combined pager and reader host run passed another 57 tests, with zero failures, errors or skips. Earlier failures and review findings remain recorded.
 
-C171 remains the latest sealed APK producer, with all three artifacts verified on DC. C172 packaging and physical verification are pending. CM refused read-only source preflight at process capacity. C166 remains the last verified personal CM installation. [Evidence and limitations](c172-reader/README.md)
+Producer `12411f9` built an 8,048,882-byte optimized unsigned APK. Exact static checks passed, and independent DC readback matched the native whole-file transfer. The isolated QA pair remains C171. C172 signing, installation and physical verification remain pending. [Evidence and limitations](c172-reader/README.md)
 
 ## C171 stable pending image-consent row
 

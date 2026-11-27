@@ -1,6 +1,6 @@
 # C172 multipart reader preparation and swipe fallback
 
-C172 builds on `6b9fc2b4307a77ae657309e1ba55d2377485522f` and retains Native UI `dafb466e06e0789833b977edc080c68cc38a623e`. C172 packaging is pending.
+Packaging producer `12411f92abab62a9ccacdea4c1a132787d306778`, tree `7ea9092f943e1339a12fd3a2e20efca2d068e5c3`, builds on `6b9fc2b4307a77ae657309e1ba55d2377485522f` and retains Native UI `dafb466e06e0789833b977edc080c68cc38a623e`.
 
 The reader can prepare HTML from a fully downloaded, attachment-free `multipart/alternative` message with exactly two directly stored parts, plain text followed by HTML. The store checks row and MIME identities before copying bytes. Combined encoded and decoded bodies each have a 128 KiB limit, and combined headers have a 32 KiB limit. The prepared HTML follows the existing sanitizer and cache path. Passive renderer admission remains limited to the existing supported single-part messages. Ordinary selected loading still owns plain-text fallback, contact lookup, image network policy, encryption and attachments.
 
@@ -17,6 +17,8 @@ These results cover the recorded host cases and source review. Physical renderin
 
 ## Packaging and device status
 
-The latest sealed APKs are from C171 producer `6b9fc2b`. The optimized unsigned APK and its isolated QA pair reached DC through native whole-file uploads. Independent SHA-256 checks matched all three cloud artifacts. The DC transfer verifies the files on that host. [C171 artifacts and receipt](../c171-reader/README.md)
+The optimized C172 build passed in 8m30s. The exact unsigned `app.smallthings.email.debug` APK is version `0.1.0` (code `4`), 8,048,882 bytes, with SHA-256 `d27be65d084f2e592f56427df69eac41be42afbc617d741399f9067ec0e836fc`. Exact static checks passed. `/workspace/verification/final-local-email/c172-optimized-delivery.kd2pMkQC/artifact.json` and `/workspace/verification/final-local-email/c172-delivery-static.RrPrEwCH/verified.UYtSaz9w/result.json`
 
-The C172 read-only CM source preflight never started. Two admission attempts were rejected for request-scope validation, and the attempt after those corrections was refused because the phone was at process capacity. The earlier native CM uploader denial remains open. C166 remains the last verified personal CM installation, and the older C168 submission remains unresolved. C172 signing, installation and physical QA are pending. `/workspace/verification/c172/cm-source-admission.json`
+The native whole-file upload reached DC at `/tmp/email-c172-exact-d27be65d.apk`. Independent DC readback matched the expected hash and exited zero in receipt `chunk-127022`. The most recent isolated QA APKs remain the C171 pair. `/workspace/verification/c172/native-production-transfer.json` and [C171 QA artifacts](../c171-reader/README.md)
+
+The C172 read-only CM source preflight never started. Two admission attempts were rejected for request-scope validation, and the attempt after those corrections was refused because the phone was at process capacity. The earlier private-Termux upload denial is retained. A subsequent native Android upload to `/storage/emulated/0/Download/Email-c172-d27be65d.apk` completed with the exact C172 size and SHA-256; `/workspace/verification/c172/cm-shared-upload.json`. This transfers the unsigned artifact; it does not sign or install it. C166 remains the last verified personal CM installation, and the older C168 submission remains unresolved. C172 signing, installation and physical QA are pending. `/workspace/verification/c172/cm-source-admission.json`

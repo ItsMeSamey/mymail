@@ -105,6 +105,21 @@ public class MessageViewInfoExtractor {
     public String prepareReaderDocumentHtml(Part message, ReaderHtmlCache.Message owner,
             Function0<Boolean> isStillEligible) throws MessagingException {
         if (!isStillEligible.invoke()) return null;
+        String source = boundedReaderHtmlSource(message);
+        return source == null ? null : htmlProcessor.prepareReaderHtmlForDisplay(source, owner, isStillEligible);
+    }
+
+    @Nullable
+    @WorkerThread
+    public String passiveReaderDocumentHtml(Part message, ReaderHtmlCache.Message owner,
+            Function0<Boolean> isStillEligible) throws MessagingException {
+        if (!isStillEligible.invoke()) return null;
+        String source = boundedReaderHtmlSource(message);
+        return source == null ? null : htmlProcessor.passiveReaderHtmlForDisplay(source, owner, isStillEligible);
+    }
+
+    @Nullable
+    private String boundedReaderHtmlSource(Part message) throws MessagingException {
         List<Part> extra = new ArrayList<>();
         if (MessageCryptoStructureDetector.findPrimaryEncryptedOrSignedPart(message, extra) != null) return null;
         List<Viewable> viewables = new ArrayList<>();
@@ -121,8 +136,7 @@ public class MessageViewInfoExtractor {
         if (selected instanceof Html) {
             Html html = (Html) selected;
             String source = getTextFromPart(html.getPart());
-            return source == null ? null :
-                    htmlProcessor.prepareReaderHtmlForDisplay(asHtml(html, source), owner, isStillEligible);
+            return source == null ? null : asHtml(html, source);
         }
         return null;
     }

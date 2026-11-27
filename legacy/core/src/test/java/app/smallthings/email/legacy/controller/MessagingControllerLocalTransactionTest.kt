@@ -336,7 +336,12 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             val owner = kotlin.requireNotNull(cache.messageAtGeneration(cache.currentGeneration(), accountId.toString(), folderId, selected.databaseId, uid))
             val phases = mutableListOf<String>()
             val cold = extractor.extractMessageForView(selected, null, false)
+            val swipe = kotlin.requireNotNull(folder.getSmallCachedSwipeBody(uid))
+            assertEquals(selected.messagePartId, swipe.messagePartId)
+            assertEquals(cold.text, extractor.passiveReaderDocumentHtml(swipe, owner) { true })
+            assertFalse(kotlin.requireNotNull(folder.getMessage(uid)).isSet(Flag.SEEN))
             val prepared = extractor.prepareReaderDocumentHtml(advisory, owner) { true }
+            assertSame(prepared, extractor.passiveReaderDocumentHtml(swipe, owner) { true })
             val warm = extractor.extractMessageForView(selected, null, false, owner.withQaObserver { phases.add(it) })
             assertTrue(kotlin.requireNotNull(cold.text).contains("Café branch"))
             assertFalse(kotlin.requireNotNull(cold.text).contains("<script"))
@@ -354,6 +359,8 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             val updated = controller.loadMessage(accountId, folderId, uid)
             val refreshed = extractor.extractMessageForView(updated, null, false, owner.withQaObserver { phases.add(it) })
             assertTrue(kotlin.requireNotNull(refreshed.text).contains("Updated HTML branch"))
+            val freshSwipe = kotlin.requireNotNull(folder.getSmallCachedSwipeBody(uid))
+            assertEquals(refreshed.text, extractor.passiveReaderDocumentHtml(freshSwipe, owner) { true })
             assertFalse("cache-hit" in phases)
         } finally {
             cache.clear()
@@ -363,6 +370,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
                 arrayOf<Any>(advisory.messagePartId))
         }
         assertNull(folder.getSmallCachedHtmlForReader(uid))
+        assertNull(folder.getSmallCachedSwipeBody(uid))
         assertNoTransport()
     }
 

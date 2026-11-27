@@ -46,6 +46,14 @@ class HtmlProcessor(
         return owner.cache.prepareDocument(owner, html, policy, isStillEligible) { sanitizeForDisplay(html, false, policy) }
     }
 
+    fun passiveReaderHtmlForDisplay(html: String, owner: ReaderHtmlCache.Message, isStillEligible: () -> Boolean): String? {
+        if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return null
+        val policy = displayPolicy()
+        val cached = owner.cache.peekAuthored(owner, html, policy)
+        if (!isStillEligible()) return null
+        return cached ?: sanitizeForDisplay(html, false, policy)
+    }
+
     private fun displayPolicy(): HtmlDisplayPolicy = HtmlDisplayPolicy(
         htmlHeadProvider.headHtml,
         (htmlHeadProvider as? HtmlHeadPrefixProvider)?.headPrefixHtml,

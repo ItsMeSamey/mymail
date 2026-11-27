@@ -374,13 +374,22 @@ public class LocalFolder {
     @Nullable
     public CachedReaderHtml getSmallCachedHtmlForReader(String uid) throws MessagingException {
         CachedReaderHtml single = getSmallCachedReaderBody(uid, "text/html");
-        if (single != null || databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return single;
+        if (single != null) return single;
         return getSmallCachedAlternative(uid);
     }
 
-    /** Advisory HTML only. Keep passive renderer admission restricted to single-part sources. */
+    /** Preserve the direct lookup order for ordinary HTML and plain swipe targets. */
+    @Nullable
+    public CachedReaderHtml getSmallCachedSwipeBody(String uid) throws MessagingException {
+        CachedReaderHtml html = getSmallCachedReaderBody(uid, "text/html");
+        if (html != null) return html;
+        CachedReaderHtml plain = getSmallCachedReaderBody(uid, "text/plain");
+        return plain != null ? plain : getSmallCachedAlternative(uid);
+    }
+
     @Nullable
     private CachedReaderHtml getSmallCachedAlternative(String uid) throws MessagingException {
+        if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
         String query = "SELECT m.id, r.id, m.sender_list, r.header, r.boundary, " +
                 "t.header, t.encoding, t.data, h.header, h.encoding, h.data FROM messages m " +
                 "JOIN folders f ON f.id = m.folder_id JOIN message_parts r ON r.id = m.message_part_id " +
