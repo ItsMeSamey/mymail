@@ -35,6 +35,23 @@ class ReaderHtmlCacheTest {
         assertEquals("render-8", read("A", "first"))
     }
 
+    @Test fun passiveLookupDoesNotAdmitMissesOrReorderSelectedEntries() {
+        val cache = ReaderHtmlCache(maxEntries = 2)
+        val owner = checkNotNull(cache.message("A", 1, 2, "target"))
+        val other = checkNotNull(cache.message("B", 1, 2, "target"))
+        val first = cache.render(owner, "first", policy, false) { "first HTML" }
+        val second = cache.render(owner, "second", policy, false) { "second HTML" }
+        assertSame(first, cache.peekAuthored(owner, "first", policy))
+        assertNull(cache.peekAuthored(other, "first", policy))
+        assertNull(cache.peekAuthored(owner, "first", policy.copy(classes = listOf("changed"))))
+        assertNull(cache.peekAuthored(owner, "fresh", policy))
+        cache.render(owner, "fresh", policy, false) { "fresh HTML" }
+        assertNull(cache.peekAuthored(owner, "first", policy))
+        assertSame(second, cache.peekAuthored(owner, "second", policy))
+        cache.clear()
+        assertNull(cache.peekAuthored(owner, "second", policy))
+    }
+
     @Test fun entryAndByteLimitsEvictAndOversizedInputsBypass() {
         val cache = ReaderHtmlCache(maxEntries = 2, maxBytes = 1400)
         val owner = checkNotNull(cache.message("A", 1, 1, "U"))

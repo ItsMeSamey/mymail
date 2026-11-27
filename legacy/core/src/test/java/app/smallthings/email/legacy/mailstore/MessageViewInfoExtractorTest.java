@@ -141,6 +141,18 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     }
 
     @Test
+    public void passiveAlternativeRejectsSignedAndEncryptedPlainSiblings() throws Exception {
+        ReaderHtmlCache cache = ReaderHtmlCache.shared;
+        ReaderHtmlCache.Message owner = cache.messageAtGeneration(cache.currentGeneration(), "swipe", 1, 2, "crypto");
+        for (String marker : List.of("-----BEGIN PGP SIGNED MESSAGE-----", "-----BEGIN PGP MESSAGE-----")) {
+            Message message = messageFromBody(multipart("alternative",
+                    bodypart("text/plain", marker + "\r\nSynthetic protected body"),
+                    bodypart("text/html", "<p>Alternative</p>")));
+            assertNull(messageViewInfoExtractor.passiveReaderDocumentHtml(message, owner, () -> true));
+        }
+    }
+
+    @Test
     public void readerLookaheadCannotEvictSelectedDocumentWithDifferentDisplayPolicy() throws Exception {
         String selectedHtml = "<p>Selected message</p>";
         String neighborHtml = "<p>Adjacent message</p>";

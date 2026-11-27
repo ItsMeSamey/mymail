@@ -59,6 +59,19 @@ class ReaderHtmlCache internal constructor(
         return Message(this, generation, account, folder, id, uid)
     }
 
+    /** Passive hits leave selected retention order intact and do not join an in-flight render. */
+    internal fun peekAuthored(owner: Message, input: String, display: HtmlDisplayPolicy): String? {
+        if (input.length > MAX_INPUT_CHARS) return null
+        synchronized(this) {
+            if (owner.generation != generation || policy != display || entries.isEmpty()) return null
+        }
+        val key = contentKey(owner, input, generated = false)
+        return synchronized(this) {
+            if (owner.generation != generation || policy != display) null
+            else entries.entries.firstOrNull { it.key == key }?.value?.html
+        }
+    }
+
     internal fun render(owner: Message, input: String, display: HtmlDisplayPolicy, generated: Boolean, render: () -> String): String {
         val observe = owner.qaObserver
         if (input.length > MAX_INPUT_CHARS || display.characters > maxBytes / 4) {

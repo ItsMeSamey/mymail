@@ -534,7 +534,7 @@ class MessageViewFragment :
             val document = loadCurrentSwipeDocument(::current) {
                 neighborFactory.neighborDocument(reference, row.databaseId, generation)
             }
-            if (document == null) {
+            if (document == null || document.imagePolicy?.let(neighborFactory::isCurrentReaderImagePolicy) == false) {
                 decline()
                 return@launch
             }
@@ -547,7 +547,9 @@ class MessageViewFragment :
             passiveBody = body
             passiveOwner = PassiveOwner(row, generation, document.messagePartId)
             try {
-                body.bind(document.html, readerConfig, (root.height - slot.top).coerceAtLeast(1), ::current)
+                body.bind(document.html, readerConfig, (root.height - slot.top).coerceAtLeast(1)) {
+                    current() && document.imagePolicy?.let(neighborFactory::isCurrentReaderImagePolicy) != false
+                }
             } catch (failure: RuntimeException) {
                 decline()
             }
