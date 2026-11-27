@@ -84,10 +84,14 @@ object ReaderContentVisualFixtures {
     const val newsletterCardId = "reader-content-newsletter-card"
     const val proseResetId = "reader-content-prose-reset"
     const val proseInsetControlId = "reader-content-prose-inset-control"
+    const val classPaperId = "reader-content-class-paper"
+    const val inlinePaperId = "reader-content-inline-paper"
+    const val darkMediaPaperId = "reader-content-dark-media-paper"
+    val paperIds = setOf(classPaperId, inlinePaperId, darkMediaPaperId)
     val ids: Set<String> = setOf(
         "reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId, newsletterCardId, blockedImageId,
         proseResetId, proseInsetControlId,
-    )
+    ) + paperIds
     val proseIds = setOf(proseResetId, proseInsetControlId)
 
     fun create(
@@ -98,7 +102,7 @@ object ReaderContentVisualFixtures {
         badgeColor: Int? = null,
     ): Session {
         requireMainThread()
-        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id == newsletterCardId || id == blockedImageId || id in proseIds) == (extractedInfo != null))
+        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id == newsletterCardId || id == blockedImageId || id in proseIds || id in paperIds) == (extractedInfo != null))
         val session = Session(host, id, extractedInfo, stressPlainWrapping, badgeColor)
         try {
             session.start()
@@ -455,6 +459,30 @@ object ReaderContentVisualFixtures {
             .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
         return extractor.extractMessageForView(message, null, false).also {
             check(!it.isMessageIncomplete && it.attachments.orEmpty().isEmpty())
+        }
+    }
+
+    internal fun extractWhiteSurface(id: String, dark: Boolean): MessageViewInfo {
+        val sheet = ".paper{background:#fff;color:#000;padding:16px}"
+        val blue = "<span style='color:#0000ff'>MMMM BLUE MMMM</span>"
+        val (styles, htmlBody) = when (id) {
+            classPaperId -> sheet to "<body><div class='paper'>Class paper MMMM<br><a href='#local'>$blue</a></div></body>"
+            inlinePaperId -> "" to "<body style='background:#fff;color:#000;padding:16px'>Inline paper MMMM<br>$blue</body>"
+            darkMediaPaperId -> (sheet + ".paper span{color:#0000ff}" +
+                "@media(prefers-color-scheme:dark){.paper{background:#22354a;color:#ffe9bb}.paper span{color:#ffa24d}}") to
+                "<body><div class='paper'>Media paper MMMM<br><span>MMMM MEDIA MMMM</span></div></body>"
+            else -> error("Unexpected white surface fixture")
+        }
+        val css = if (styles.isEmpty()) "" else "<style>$styles</style>"
+        val message = readerMessage(html = true).apply {
+            setFlag(Flag.X_DOWNLOADED_FULL, true)
+            this.body = TextBody("<!doctype html><html><head><meta name='color-scheme' content='light dark'>" +
+                "$css</head>$htmlBody</html>")
+        }
+        val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()
+            .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
+        return extractor.extractMessageForView(message, null, false).also {
+            check(!it.isMessageIncomplete && it.attachments.orEmpty().isEmpty() && !it.hasExternalImages)
         }
     }
 
