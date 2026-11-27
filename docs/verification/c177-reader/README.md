@@ -35,7 +35,7 @@ The API 29 runtime was downloaded from Maven Central and verified against publis
 
 ## Delivery and remaining work
 
-Producer `c25d263ed152e82ecccec5f6f73f7e9c58617ca8` built both the isolated QA pair and the optimized production APK. Native file transfer staged the 8,066,258-byte production APK on CM (SHA-256 `25c4bb7fea6fa020c5ce89b961bbdb3b4fbaf666b96d45c81dce64be89c13824`). The personal app remains C166. Only isolated QA was replaced with C177, and independent readback passed. The target and runner use the same QA signer, omit INTERNET and passed 16 KiB alignment checks.
+Producer `c25d263ed152e82ecccec5f6f73f7e9c58617ca8` built both the isolated QA pair and the optimized production APK. Native file transfer staged the 8,066,258-byte production APK on CM (SHA-256 `25c4bb7fea6fa020c5ce89b961bbdb3b4fbaf666b96d45c81dce64be89c13824`). The personal app and isolated QA are now C177. Both updates passed independent installed readback. The personal signed APK is 8,073,178 bytes, SHA-256 `c7339b8d23b0fe04eb3fb062eecccf86b04ae6e7b8f16e5b6613b5a6f55bda33`; certificate, version, first-install time, data-directory identities and permissions are preserved. The foreground app was unchanged during the personal update. The target and runner use the same QA signer, omit INTERNET and passed 16 KiB alignment checks.
 
 | QA artifact | Bytes | SHA-256 |
 | --- | ---: | --- |
