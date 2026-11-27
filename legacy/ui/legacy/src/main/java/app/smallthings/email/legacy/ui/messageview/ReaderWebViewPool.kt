@@ -32,6 +32,14 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
     private var acceptReturns = true
     private var generation = 0L
     private var timeout: Runnable? = null
+    private var onResetReady: (() -> Unit)? = null
+
+    /** One held gesture can retry after the already-issued neutral navigation. Never allocates a renderer. */
+    internal fun afterPendingReset(callback: () -> Unit): (() -> Unit)? {
+        if (closed || !acceptReturns || timeout == null || spare == null || ready) return null
+        onResetReady = callback
+        return { if (onResetReady === callback) onResetReady = null }
+    }
 
     // Reader-idle provisioning can add only a second renderer beside the sole selected lease.
     internal val canWarmForSwipe: Boolean
@@ -141,6 +149,9 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
             view.webViewClient = WebViewClient()
             ready = true
             trace?.mark("spare-reset-committed")
+            val notify = onResetReady
+            onResetReady = null
+            notify?.invoke()
         }
         view.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
@@ -159,6 +170,7 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
     }
 
     fun trim() {
+        onResetReady = null
         acceptReturns = false
         prediction = null
         val view = spare ?: return

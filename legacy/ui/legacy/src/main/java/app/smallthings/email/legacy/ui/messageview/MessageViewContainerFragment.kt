@@ -57,7 +57,10 @@ class MessageViewContainerFragment : Fragment() {
                 preparedImagePolicy = null
                 if (isAdded) {
                     childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
-                        .forEach(MessageViewFragment::retirePendingImagePolicy)
+                        .forEach { child ->
+                            child.retirePendingImagePolicy()
+                            child.pauseSelectedFrame()
+                        }
                 }
                 retireSelectedPreparation()
             }

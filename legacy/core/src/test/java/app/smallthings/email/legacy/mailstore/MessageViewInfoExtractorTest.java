@@ -50,6 +50,7 @@ import net.thunderbird.components.core.logging.testing.TestLogger;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody;
 import org.junit.rules.TemporaryFolder;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
@@ -655,10 +656,57 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
 
 
         assertEquals("<pre class=\"k9mail\"><div dir=\"auto\">text</div></pre>", messageViewInfo.text);
+        assertFalse(messageViewInfo.hasNoViewableBodyParts);
         assertSame(attachmentViewInfo, messageViewInfo.attachments.get(0));
         assertNull(messageViewInfo.cryptoResultAnnotation);
         assertTrue(messageViewInfo.extraAttachments.isEmpty());
         assertEquals(SUBJECT, messageViewInfo.subject);
+    }
+
+    @Test
+    public void attachmentOnlyProvenanceRequiresNoSelectedMimeViewables() throws Exception {
+        BodyPart file = bodypart("application/octet-stream", "fixture");
+        AttachmentViewInfo attachment = mock(AttachmentViewInfo.class);
+        setupAttachmentInfoForPart(file, attachment);
+        Message only = messageFromBody(multipart("mixed", file));
+        MessageViewInfo extracted = messageViewInfoExtractor.extractMessageForView(only, null, false);
+        assertTrue(extracted.hasNoViewableBodyParts);
+        assertSame(attachment, extracted.attachments.get(0));
+        assertTrue(extracted.withSubject(SUBJECT, false, true).hasNoViewableBodyParts);
+        assertTrue(extracted.withCryptoData(null, "", java.util.Collections.emptyList()).hasNoViewableBodyParts);
+        Message authored = messageFromBody(bodypart("text/html", "<html><body></body></html>"));
+        assertFalse(messageViewInfoExtractor.extractMessageForView(authored, null, false).hasNoViewableBodyParts);
+        assertFalse(MessageViewInfo.createForMetadataOnly(only, false).hasNoViewableBodyParts);
+        assertFalse(MessageViewInfo.createWithErrorState(only, false).hasNoViewableBodyParts);
+    }
+
+    @Test
+    public void singleDecodedTextPartWithPdfCarriesOnlyConservativeWindowEvidence() throws Exception {
+        assertEquals(ReaderEmptyBody.EMPTY_PLAIN, extractFileAndBody("text/plain", "   ").emptyBodyEvidence);
+        assertEquals(ReaderEmptyBody.EMPTY_HTML, extractFileAndBody("text/html", "<html><body> </body></html>").emptyBodyEvidence);
+        assertEquals(ReaderEmptyBody.UNKNOWN, extractFileAndBody("text/plain", "prose").emptyBodyEvidence);
+        BodyPart file = bodypart("application/pdf", "fixture");
+        setupAttachmentInfoForPart(file, mock(AttachmentViewInfo.class));
+        Message missing = messageFromBody(multipart("mixed", bodypart("text/plain"), file));
+        assertEquals(ReaderEmptyBody.UNKNOWN, messageViewInfoExtractor.extractMessageForView(missing, null, false).emptyBodyEvidence);
+        String image = "<div><img src='https://fixture.invalid/one' alt=''></div>";
+        MessageViewInfo remote = extractFileAndBody("text/html", image);
+        assertEquals(ReaderEmptyBody.REMOTE_IMAGES_ONLY, remote.emptyBodyEvidence);
+        assertEquals(ReaderEmptyBody.REMOTE_IMAGES_ONLY, remote.withSubject(SUBJECT, false, true).emptyBodyEvidence);
+        for (String other : new String[] {
+                "<p>visible</p>" + image, "<img src='cid:one'>", "<img src='https://fixture.invalid' alt='text'>",
+                "<img src='https://fixture.invalid' width='10'>", "<style>body:before{content:'visible'}</style>" + image,
+                "<div class='authored'></div>", "<hr>", "<a href='https://fixture.invalid'>link</a>"
+        }) {
+            assertEquals(other, ReaderEmptyBody.UNKNOWN, extractFileAndBody("text/html", other).emptyBodyEvidence);
+        }
+    }
+
+    private MessageViewInfo extractFileAndBody(String mime, String body) throws Exception {
+        BodyPart file = bodypart("application/pdf", "fixture");
+        setupAttachmentInfoForPart(file, mock(AttachmentViewInfo.class));
+        return messageViewInfoExtractor.extractMessageForView(
+                messageFromBody(multipart("mixed", bodypart(mime, body), file)), null, false);
     }
 
     @Test

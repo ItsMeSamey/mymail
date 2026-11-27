@@ -1,8 +1,12 @@
 # Current verification increment
 
+## C177 held swipe and first-frame scheduling
+
+The reader candidate keeps a held source alive across row replacement, preserves the selected image menu, and waits for a qualified frame before attachment and neighbor work. Its latest UI pin is `f1825208`. Focused reader, MIME and frame checks pass, with original failures and host-fixture limitations retained. Packaging and physical qualification are pending; personal CM remains C166 and isolated QA C176. [Evidence and remaining work](c177-reader/README.md)
+
 ## C176 shared UI and reader construction
 
-The candidate updates shared UI to published revision `f908a4982b0b9af44c9f3a46569fe68cde837bd0`, including the latest observed upstream changes. XML-owned reader labels avoid a redundant initial color transition and share palette resolution only within the same themed inflation. All 106 focused host tests and shared Android fixture compilation passed, with original failures retained. The export backdrop now has an ordered-pixel check for shared grain through light/dark/light changes. Physical latency, packaging and preserving CM delivery remain pending; the personal installation is still C166. [Evidence and remaining work](c176-reader/README.md)
+The candidate updates shared UI to published revision `f908a4982b0b9af44c9f3a46569fe68cde837bd0`, including the latest observed upstream changes. XML-owned reader labels avoid a redundant initial color transition and share palette resolution only within the same themed inflation. All 106 focused host tests and shared Android fixture compilation passed, with original failures retained. The export backdrop now has an ordered-pixel check for shared grain through light/dark/light changes. The 8,049,874-byte production APK and isolated QA pair built and passed static checks. Native file tools transferred the QA pair to CM, where preserving replacements and readback passed. The multipart swipe and touch-open runs remain UNQUALIFIED; the first timed out during the held-drag predicate, and the second changed the caller boundary. A separately bound dark-header image confirms the naked subject, right-side star, body gutter and shared texture. Personal installation remains C166. [Host evidence](c176-reader/README.md) · [Artifact and physical evidence](c176-reader/delivery.md)
 
 ## C175 reader and settings corrections
 

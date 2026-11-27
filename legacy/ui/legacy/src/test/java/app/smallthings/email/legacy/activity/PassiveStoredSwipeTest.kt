@@ -12,10 +12,10 @@ import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
 import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
+import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.TestCoreResourceProvider
 import app.smallthings.email.legacy.helper.MessageHelper
 import app.smallthings.email.legacy.mail.FetchProfile
@@ -33,8 +33,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.koin.core.component.inject
-import org.koin.core.context.loadKoinModules
-import org.koin.dsl.module
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.annotation.Config
@@ -42,7 +40,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 
-@Config(sdk = [28])
+@Config(application = ReaderTestApp::class, sdk = [28])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -71,7 +69,6 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
     }
 
     @Test fun flatRowsAndSingletonThreadsQualifyForIdleSpareWhileGroupedConversationsDoNot() {
-        loadKoinModules(module { single<LocalMessageUidPrefixProvider> { mock() } })
         val id = AccountIdFactory.create()
         val accounts: LegacyAccountManager by inject()
         val account = FakeLegacyAccount.create(id).copy(isFinishedSetup = true, openPgpProvider = null)
@@ -128,7 +125,6 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
     private fun assertStoredSwipe(
         contentType: String, body: String, marker: String, externalImage: Boolean, checkTouchPreparation: Boolean = false,
     ) {
-        loadKoinModules(module { single<LocalMessageUidPrefixProvider> { mock() } })
         val id = AccountIdFactory.create()
         val accounts: LegacyAccountManager by inject()
         val account = FakeLegacyAccount.create(id).copy(isFinishedSetup = true, showPictures = ShowPictures.NEVER)
