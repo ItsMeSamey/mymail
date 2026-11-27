@@ -26,6 +26,7 @@ import app.smallthings.email.legacy.mail.Multipart;
 import app.smallthings.email.legacy.mail.Part;
 import app.smallthings.email.legacy.mail.filter.CountingOutputStream;
 import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody;
+import app.smallthings.email.legacy.mail.internet.MimeBodyPart;
 import app.smallthings.email.legacy.mail.internet.MimeHeader;
 import app.smallthings.email.legacy.mail.internet.MimeMessage;
 import app.smallthings.email.legacy.mail.internet.MimeMultipart;
@@ -372,7 +373,67 @@ public class LocalFolder {
     /** Filter and bind a single root in the account store before copying anything into the cursor window. */
     @Nullable
     public CachedReaderHtml getSmallCachedHtmlForReader(String uid) throws MessagingException {
-        return getSmallCachedReaderBody(uid, "text/html");
+        CachedReaderHtml single = getSmallCachedReaderBody(uid, "text/html");
+        if (single != null || databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return single;
+        return getSmallCachedAlternative(uid);
+    }
+
+    /** Advisory HTML only. Keep passive renderer admission restricted to single-part sources. */
+    @Nullable
+    private CachedReaderHtml getSmallCachedAlternative(String uid) throws MessagingException {
+        String query = "SELECT m.id, r.id, m.sender_list, r.header, r.boundary, " +
+                "t.header, t.encoding, t.data, h.header, h.encoding, h.data FROM messages m " +
+                "JOIN folders f ON f.id = m.folder_id JOIN message_parts r ON r.id = m.message_part_id " +
+                "CROSS JOIN message_parts t ON t.root = r.id AND t.parent = r.id AND t.mime_type = 'text/plain' COLLATE NOCASE " +
+                "CROSS JOIN message_parts h ON h.root = r.id AND h.parent = r.id AND h.mime_type = 'text/html' COLLATE NOCASE " +
+                "WHERE m.folder_id = ? AND m.uid = ? AND (m.account_id IS NULL OR m.account_id = ?) " +
+                "AND (f.account_id IS NULL OR f.account_id = ?) AND coalesce(m.attachment_count, 0) = 0 " +
+                "AND coalesce(m.deleted, 0) = 0 AND coalesce(m.empty, 0) = 0 " +
+                "AND m.mime_type = 'multipart/alternative' COLLATE NOCASE AND r.mime_type = m.mime_type COLLATE NOCASE " +
+                "AND length(CAST(m.flags AS BLOB)) <= 1024 AND instr(',' || m.flags || ',', ',X_DOWNLOADED_FULL,') > 0 " +
+                "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_PARTIAL,') = 0 " +
+                "AND (m.sender_list IS NULL OR length(CAST(m.sender_list AS BLOB)) <= 4096) " +
+                "AND r.root = r.id AND r.parent = -1 AND r.data_location = ? AND r.seq < t.seq AND t.seq < h.seq " +
+                "AND t.data_location = ? AND h.data_location = ? AND length(CAST(r.boundary AS BLOB)) BETWEEN 1 AND 70 " +
+                "AND typeof(t.data) = 'blob' AND typeof(h.data) = 'blob' " +
+                "AND length(t.data) > 0 AND length(h.data) > 0 AND length(t.data) + length(h.data) <= 131072 " +
+                "AND t.decoded_body_size > 0 AND h.decoded_body_size > 0 " +
+                "AND t.decoded_body_size + h.decoded_body_size <= 131072 " +
+                "AND length(CAST(t.encoding AS BLOB)) BETWEEN 1 AND 64 AND length(CAST(h.encoding AS BLOB)) BETWEEN 1 AND 64 " +
+                "AND length(r.header) > 0 AND length(t.header) > 0 AND length(h.header) > 0 " +
+                "AND length(CAST(r.header AS BLOB)) + length(CAST(t.header AS BLOB)) + length(CAST(h.header AS BLOB)) <= 32768 " +
+                "AND NOT EXISTS (SELECT 1 FROM messages other WHERE other.folder_id = m.folder_id " +
+                "AND other.uid = m.uid AND other.id != m.id) " +
+                "AND NOT EXISTS (SELECT 1 FROM message_parts x WHERE x.root = r.id LIMIT 1 OFFSET 3) " +
+                "LIMIT 1";
+        String account = getAccountId().toString();
+        String inDatabase = Integer.toString(DataLocation.IN_DATABASE);
+        String[] args = { Long.toString(databaseId), uid, account, account,
+                Integer.toString(DataLocation.CHILD_PART_CONTAINS_DATA), inDatabase, inDatabase };
+        return localStore.getDatabase().execute(false, db -> {
+            try (Cursor cursor = db.rawQuery(query, args)) {
+                if (!cursor.moveToFirst()) return null;
+                CachedReaderHtml message = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(1), cursor.getString(2));
+                parseHeaderBytes(message, cursor.getBlob(3));
+                if (!isReaderBodyPart(message, "multipart/alternative")) return null;
+                MimeMultipart body = new MimeMultipart("multipart/alternative", cursor.getString(4));
+                message.setBody(body);
+                for (int offset : new int[] { 5, 8 }) {
+                    MimeBodyPart leaf = new MimeBodyPart();
+                    parseHeaderBytes(leaf, cursor.getBlob(offset));
+                    if (!isReaderBodyPart(leaf, offset == 5 ? "text/plain" : "text/html")) return null;
+                    leaf.setBody(new BinaryMemoryBody(cursor.getBlob(offset + 2), cursor.getString(offset + 1)));
+                    body.addBodyPart(leaf);
+                }
+                return message;
+            }
+        });
+    }
+
+    private boolean isReaderBodyPart(Part part, String mimeType) {
+        String disposition = part.getDisposition();
+        return part.isMimeType(mimeType) && (disposition == null || "inline".equalsIgnoreCase(disposition.trim())) &&
+                MimeUtility.getHeaderParameter(part.getContentType(), "name") == null;
     }
 
     @Nullable

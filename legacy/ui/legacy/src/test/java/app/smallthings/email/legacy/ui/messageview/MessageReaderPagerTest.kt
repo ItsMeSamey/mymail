@@ -8,6 +8,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import java.util.ArrayDeque
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -15,9 +16,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -28,23 +31,163 @@ class MessageReaderPagerTest {
 
     @Test
     fun selectedWhileNeighborLookupIsSuspendedDoesNotAcquireOrBindPassiveDocument() = runTest {
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val request = SwipeDocumentRequest(mock<MessageListItem>(), generation = 1)
         var loadingSelected = false
         var passiveBinds = 0
+        var advisoryStarts = 0
         val expected = app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.NeighborDocument("target html", 9L)
         val lookup = launch {
             val document = loadCurrentSwipeDocument({ !loadingSelected }) {
                 gate.await()
                 expected
             }
-            if (document != null) passiveBinds++
+            if (document != null) {
+                passiveBinds++
+            } else {
+                request.onFailureIfCurrent(!loadingSelected) { advisoryStarts++ }
+            }
         }
         runCurrent()
         loadingSelected = true
         gate.complete(Unit)
         lookup.join()
         assertEquals(0, passiveBinds)
+        assertEquals(0, advisoryStarts)
+        assertFalse(request.declined)
         assertEquals(expected, loadCurrentSwipeDocument({ true }) { expected })
+    }
+
+    @Test
+    fun rejectedPassiveDocumentFallsBackToOneAdvisoryReadPerSwipeOwner() = runTest {
+        val reference = page(1).reference
+        val row = mock<MessageListItem>()
+        val request = SwipeDocumentRequest(row, generation = 1)
+        val source = ReaderPagePreparation.Source(reference, databaseId = 7, generation = 1)
+        val advisoryStarts = mutableListOf<MessageReference>()
+        val preparation = ReaderPagePreparation { selected ->
+            advisoryStarts += selected.reference
+            Job()
+        }
+        var passiveReads = 0
+        suspend fun prepare(attempt: SwipeDocumentRequest) {
+            if (attempt.declined) {
+                preparation.prepare(source, swipeOwned = true)
+                return
+            }
+            val document = loadCurrentSwipeDocument({ true }) {
+                passiveReads++
+                null
+            }
+            if (document == null) attempt.onFailureIfCurrent(true) { preparation.prepare(source, swipeOwned = true) }
+        }
+
+        prepare(request)
+        assertTrue(request.declined)
+        assertTrue(request.matches(row, generation = 1))
+        assertFalse(request.matches(row, generation = 2))
+        assertFalse(request.matches(mock<MessageListItem>(), generation = 1))
+        prepare(request) // Further scroll and settle events see the same declined request.
+        assertEquals(1, passiveReads)
+        assertEquals(listOf(reference), advisoryStarts)
+
+        preparation.retireSwipe(reference)
+        assertFalse(preparation.owns(source))
+        val laterSwipe = SwipeDocumentRequest(row, generation = 1)
+        prepare(laterSwipe) // A fresh target ownership interval can be tried again.
+        assertEquals(2, passiveReads)
+        assertEquals(listOf(reference, reference), advisoryStarts)
+        preparation.clear()
+    }
+
+    @Test
+    fun passivePriorityPreservesSameSourceLookaheadThroughRejectionAndFastSettle() = runTest {
+        val source = ReaderPagePreparation.Source(page(1).reference, databaseId = 7, generation = 1)
+        for (rejectionBeforeSettle in listOf(true, false)) {
+            val gate = CompletableDeferred<Unit>()
+            val started = mutableListOf<ReaderPagePreparation.Source>()
+            val prepared = mutableListOf<ReaderPagePreparation.Source>()
+            val preparation = ReaderPagePreparation { requested ->
+                started += requested
+                launch {
+                    gate.await()
+                    prepared += requested
+                }
+            }
+
+            preparation.prepare(source)
+            runCurrent()
+            preparation.prioritizeSwipeRenderer(source)
+            assertTrue(preparation.owns(source))
+
+            if (!rejectionBeforeSettle) preparation.keepOnly(source.reference)
+            val passiveRequest = SwipeDocumentRequest(mock<MessageListItem>(), source.generation)
+            passiveRequest.onFailureIfCurrent(rejectionBeforeSettle) { preparation.prepare(source, swipeOwned = true) }
+            if (rejectionBeforeSettle) preparation.keepOnly(source.reference)
+            assertEquals(listOf(source), started)
+
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(source), prepared)
+
+            preparation.prioritizeSwipeRenderer(source)
+            preparation.prepare(source, swipeOwned = true)
+            assertEquals(listOf(source), started)
+        }
+    }
+
+    @Test
+    fun cancelledSwipeCannotPublishAndTheSameTargetCanBeAdmittedAgain() = runTest {
+        val source = ReaderPagePreparation.Source(page(1).reference, databaseId = 7, generation = 1)
+        val firstGate = CompletableDeferred<Unit>()
+        val secondGate = CompletableDeferred<Unit>()
+        val gates = ArrayDeque(listOf(firstGate, secondGate))
+        val published = mutableListOf<ReaderPagePreparation.Source>()
+        val preparation = ReaderPagePreparation { request ->
+            launch {
+                gates.removeFirst().await()
+                published += request
+            }
+        }
+
+        preparation.prepare(source, swipeOwned = true)
+        runCurrent()
+        preparation.prioritizeSwipeRenderer(source)
+        assertTrue(preparation.owns(source))
+        preparation.retireSwipe(source.reference)
+        firstGate.complete(Unit)
+        runCurrent()
+        assertFalse(preparation.owns(source))
+        assertTrue(published.isEmpty())
+
+        preparation.prepare(source, swipeOwned = true)
+        runCurrent()
+        secondGate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(source), published)
+    }
+
+    @Test
+    fun aNewGenerationOrDatabaseRowReplacesSameReferenceAdvisoryWork() {
+        val source = ReaderPagePreparation.Source(page(1).reference, databaseId = 7, generation = 1)
+        val newerGeneration = source.copy(generation = 2)
+        val newerRow = newerGeneration.copy(databaseId = 8)
+        val jobs = mutableMapOf<ReaderPagePreparation.Source, Job>()
+        val preparation = ReaderPagePreparation { requested -> Job().also { jobs[requested] = it } }
+
+        preparation.prepare(source, swipeOwned = true)
+        preparation.prepare(newerGeneration, swipeOwned = true)
+        assertTrue(checkNotNull(jobs[source]).isCancelled)
+        assertTrue(preparation.owns(newerGeneration))
+
+        preparation.prioritizeSwipeRenderer(newerRow)
+        assertTrue(checkNotNull(jobs[newerGeneration]).isCancelled)
+        assertFalse(preparation.owns(newerGeneration))
+        preparation.prepare(newerRow, swipeOwned = true)
+        assertTrue(preparation.owns(newerRow))
+        preparation.keepCurrentSource { null }
+        assertTrue(checkNotNull(jobs[newerRow]).isCancelled)
+        assertFalse(preparation.owns(newerRow))
     }
 
     @Test
@@ -88,27 +231,31 @@ class MessageReaderPagerTest {
     @Test
     fun settlingPageSharesLookaheadAndAReversedSwipeOnlyRetiresOptionalWork() {
         val jobs = mutableListOf<Job>()
-        val started = mutableListOf<MessageReference>()
-        val preparation = ReaderPagePreparation { reference ->
-            started += reference
+        val started = mutableListOf<ReaderPagePreparation.Source>()
+        val preparation = ReaderPagePreparation { source ->
+            started += source
             Job().also { jobs += it }
         }
-        val (forward, backward) = (1L..2L).map { page(it).reference }
+        val (forward, backward) = (1L..2L).map { ReaderPagePreparation.Source(page(it).reference, it, 1) }
 
         // A press in the still-visible list can arrive before this reader's idle lookahead.
         preparation.prepare(forward, listOwnsDocument = true)
-        assertEquals(emptyList<MessageReference>(), started)
+        assertTrue(started.isEmpty())
         assertEquals(false, preparation.owns(forward))
         preparation.prepare(forward)
         assertEquals(true, preparation.owns(forward))
-        assertEquals(false, preparation.owns(MessageReference(AccountIdFactory.create(), forward.folderId, forward.uid)))
-        preparation.prepare(forward)
+        val otherAccount = MessageReference(AccountIdFactory.create(), forward.reference.folderId, forward.reference.uid)
+        assertFalse(preparation.owns(forward.copy(reference = otherAccount)))
+        preparation.prepare(forward, swipeOwned = true)
+        preparation.retireSwipe(forward.reference)
+        assertTrue(jobs.last().isActive) // Independent lookahead survives cancellation of the coincident swipe.
         assertEquals(listOf(forward), started)
-        preparation.prepare(backward)
+        preparation.prepare(backward, swipeOwned = true)
         assertEquals(true, jobs.first().isCancelled)
-        preparation.keepOnly(backward)
+        preparation.keepOnly(backward.reference)
+        preparation.retireSwipe(backward.reference)
         assertEquals(true, jobs.last().isActive)
-        preparation.keepOnly(forward)
+        preparation.keepOnly(forward.reference)
         assertEquals(true, jobs.last().isCancelled)
         assertEquals(listOf(forward, backward), started)
     }

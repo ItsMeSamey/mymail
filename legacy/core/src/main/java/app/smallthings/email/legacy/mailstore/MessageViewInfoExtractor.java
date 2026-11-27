@@ -93,7 +93,7 @@ public class MessageViewInfoExtractor {
         htmlProcessor.prepareReaderHtml(html, owner, isStillEligible);
     }
 
-    /** Prepare only the stored single HTML part; never decrypt, resolve attachments or start a download. */
+    /** Prepare the bounded stored HTML body; never decrypt, resolve attachments or start a download. */
     @WorkerThread
     public boolean prepareReaderDocument(Part message, ReaderHtmlCache.Message owner,
             Function0<Boolean> isStillEligible) throws MessagingException {
@@ -110,8 +110,16 @@ public class MessageViewInfoExtractor {
         List<Viewable> viewables = new ArrayList<>();
         List<Part> attachments = new ArrayList<>();
         MessageExtractor.findViewablesAndAttachments(message, viewables, attachments);
-        if (attachments.isEmpty() && viewables.size() == 1 && viewables.get(0) instanceof Html) {
-            Html html = (Html) viewables.get(0);
+        if (!attachments.isEmpty() || viewables.size() != 1) return null;
+        Viewable selected = viewables.get(0);
+        if (selected instanceof Alternative) {
+            Alternative alternative = (Alternative) selected;
+            if (alternative.getText().size() != 1 || !(alternative.getText().get(0) instanceof Text) ||
+                    alternative.getHtml().size() != 1) return null;
+            selected = alternative.getHtml().get(0);
+        }
+        if (selected instanceof Html) {
+            Html html = (Html) selected;
             String source = getTextFromPart(html.getPart());
             return source == null ? null :
                     htmlProcessor.prepareReaderHtmlForDisplay(asHtml(html, source), owner, isStillEligible);
