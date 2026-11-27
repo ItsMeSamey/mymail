@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.view
 
 import android.content.Context
-import android.text.Layout
 import android.util.AttributeSet
 import android.view.View
 import android.widget.TextView
@@ -29,7 +28,6 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     private lateinit var recipients: RecipientNamesView
     private var fullscreen = false
     private var metadataOnOneLine: Boolean? = null
-    private var inlineSenderParams: LayoutParams? = null
     private var inlineRecipientMinimumHeight = 0
     private var inlineDateParams: LayoutParams? = null
     private var inlineRecipientParams: LayoutParams? = null
@@ -57,10 +55,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
         if (fullscreen == enabled) return
         fullscreen = enabled
         if (!enabled) {
-            inlineSenderParams?.let { sender.layoutParams = it }
-            inlineSenderParams = null
             recipients.minimumHeight = inlineRecipientMinimumHeight
-            recipients.visibility = VISIBLE
             inlineDateParams?.let { date.layoutParams = it }
             inlineRecipientParams?.let { recipients.layoutParams = it }
             inlineDateParams = null
@@ -73,7 +68,6 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     private fun bindFullscreenMetadata(oneLine: Boolean) {
         if (metadataOnOneLine == oneLine) return
         if (inlineDateParams == null) {
-            inlineSenderParams = LayoutParams(sender.layoutParams as LayoutParams)
             inlineRecipientMinimumHeight = recipients.minimumHeight
             inlineDateParams = LayoutParams(date.layoutParams as LayoutParams)
             inlineRecipientParams = LayoutParams(recipients.layoutParams as LayoutParams)
@@ -99,21 +93,6 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
             topMargin = 0
             bottomMargin = 0
             marginEnd = if (oneLine) dp(8) else dp(16)
-        }
-        // The unselected page shows its own sender in the same measured rectangle used for
-        // recipients after the shared toolbar takes ownership of the sender heading.
-        sender.layoutParams = (sender.layoutParams as LayoutParams).apply {
-            startToEnd = LayoutParams.UNSET
-            startToStart = R.id.recipients
-            endToStart = LayoutParams.UNSET
-            endToEnd = R.id.recipients
-            topToTop = R.id.recipients
-            bottomToBottom = R.id.recipients
-            width = 0
-            height = 0
-            marginStart = 0
-            marginEnd = 0
-            topMargin = 0
         }
     }
 
@@ -161,16 +140,14 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
                     date.visibility != GONE && contentWidth >= measuredDate + preferredInlineMetadataWidth(),
                 )
                 recipients.minimumHeight = maxOf(inlineRecipientMinimumHeight, sender.lineHeight)
-                recipients.visibility = if (sender.visibility == VISIBLE) INVISIBLE else VISIBLE
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     private fun preferredInlineMetadataWidth(): Int {
-        val senderWidth = Layout.getDesiredWidth(sender.text, sender.paint).coerceAtMost(sender.textSize * 8)
         val leadingWidth = if (crypto.visibility == GONE) 0 else crypto.layoutParams.width + dp(4)
-        val labelWidth = maxOf(senderWidth, recipients.preferredInlineWidth())
+        val labelWidth = recipients.preferredInlineWidth()
         return maxOf(dp(160), dp(40) + leadingWidth + ceil(labelWidth).toInt())
     }
 

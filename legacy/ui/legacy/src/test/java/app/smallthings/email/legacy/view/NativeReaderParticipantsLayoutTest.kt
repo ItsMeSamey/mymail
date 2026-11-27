@@ -40,6 +40,28 @@ class NativeReaderParticipantsLayoutTest : RobolectricTest() {
     }
 
     @Test
+    fun fullscreenMetadataDoesNotMoveDateWhenTheRecipientEnvelopeArrives() {
+        val layout = participants()
+        val sender = layout.findViewById<TextView>(R.id.from)
+        val date = layout.findViewById<TextView>(R.id.date)
+        val recipients = layout.findViewById<RecipientNamesView>(R.id.recipients)
+        layout.setFullscreenMetadata(true)
+        sender.visibility = View.GONE
+        layout.findViewById<View>(R.id.contact_picture).visibility = View.GONE
+        layout.findViewById<View>(R.id.menu_primary_action).visibility = View.GONE
+        layout.findViewById<View>(R.id.menu_overflow).visibility = View.GONE
+        recipients.setTextSize(28)
+        date.text = "16/06/2023"
+        val dateWidth = date.paint.measureText(date.text.toString()) / date.resources.displayMetrics.density
+        val width = (dateWidth + 210).roundToInt()
+        layout.render(width)
+        val before = listOf(layout.height, recipients.top, recipients.height, date.top)
+        recipients.setRecipients(listOf("A very long authoritative mailbox alias with multiple words"), 1)
+        layout.render(width)
+        assertEquals(before, listOf(layout.height, recipients.top, recipients.height, date.top))
+    }
+
+    @Test
     fun regularWidthNeverBuildsConstraintSnapshotsAndCompactReusesThem() {
         val layout = participants()
         fun snapshot(name: String): ConstraintSet? = ReflectionHelpers.getField(layout, name)

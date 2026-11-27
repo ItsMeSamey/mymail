@@ -37,6 +37,7 @@ import app.smallthings.email.feature.mail.message.list.preferences.MessageListPr
 import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
+import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.controls.ControlPalette
@@ -57,18 +58,33 @@ class NativeMessageItemView(
 ) : FrameLayout(context) {
     private var unread = state.state != MessageItemUi.State.Read
     private var colors = resolveColors(context)
+    // Keep the existing selection surface when the palette separates it from the read tint.
+    private val selectionUsesPrimaryContainer: Boolean
+        get() = colors.surfaceVariant == colors.surfaceContainerHigh
+
+    private val selectionInk: Int
+        get() = if (selectionUsesPrimaryContainer) colors.onPrimaryContainer else colors.onSurfaceVariant
+
+    private fun rowFill(): Int = when {
+        state.selected -> if (selectionUsesPrimaryContainer) colors.primaryContainer else colors.surfaceVariant
+        state.active -> colors.secondaryContainer
+        !unread && preferences.colorizeBackgroundWhenRead -> colors.surfaceContainerHigh
+        else -> Color.TRANSPARENT
+    }
+
     private var foregroundColor = when {
-        state.selected -> colors.onSurfaceVariant
+        state.selected -> selectionInk
         state.active -> colors.onSecondaryContainer
         !unread -> colors.onSurfaceVariant
         else -> colors.onSurface
     }
     private var previewColor = when {
-        state.selected -> colors.onSurfaceVariant
+        state.selected -> selectionInk
         state.active -> colors.onSecondaryContainer
         else -> colors.onSurfaceVariant
     }
     private var palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
+    private val rowSurface = NativeForeground.foregroundBackground(palette, rowFill())
 
     private var hasBoundContent = true
     private var boundAccountIndicator = accountIndicator
@@ -89,15 +105,9 @@ class NativeMessageItemView(
         isActivated = state.active
         isFocusable = true
         minimumHeight = dp(48)
-        val backgroundColor = when {
-            state.selected -> colors.surfaceVariant
-            state.active -> colors.secondaryContainer
-            !unread && preferences.colorizeBackgroundWhenRead -> colors.surfaceContainerHigh
-            else -> colors.surface
-        }
         background = RippleDrawable(
             ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x22000000),
-            GradientDrawable().apply { setColor(backgroundColor) },
+            rowSurface,
             GradientDrawable().apply { setColor(Color.WHITE) },
         )
         setOnClickListener { onClick() }
@@ -218,29 +228,21 @@ class NativeMessageItemView(
         unread = state.state != MessageItemUi.State.Read
         colors = resolveColors(context)
         foregroundColor = when {
-            state.selected -> colors.onSurfaceVariant
+            state.selected -> selectionInk
             state.active -> colors.onSecondaryContainer
             !unread -> colors.onSurfaceVariant
             else -> colors.onSurface
         }
         previewColor = when {
-            state.selected -> colors.onSurfaceVariant
+            state.selected -> selectionInk
             state.active -> colors.onSecondaryContainer
             else -> colors.onSurfaceVariant
         }
         palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
         isSelected = state.selected
         isActivated = state.active
-        val fill = when {
-            state.selected -> colors.surfaceVariant
-            state.active -> colors.secondaryContainer
-            !unread && preferences.colorizeBackgroundWhenRead -> colors.surfaceContainerHigh
-            else -> colors.surface
-        }
-        (background as RippleDrawable).apply {
-            (getDrawable(0) as GradientDrawable).setColor(fill)
-            setColor(ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x22000000))
-        }
+        NativeForeground.bindForegroundBackground(rowSurface, palette, rowFill())
+        (background as RippleDrawable).setColor(ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x22000000))
         findViewById<View>(R.id.message_list_account_indicator).apply {
             visibility = if (accountIndicator == null) GONE else VISIBLE
             setBackgroundColor(accountIndicator?.color ?: Color.TRANSPARENT)

@@ -38,10 +38,12 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeR
 import app.smallthings.email.compat.core.android.common.contact.ContactPermissionResolver
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
+import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.ThemeProvider
@@ -52,6 +54,7 @@ import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderVie
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
+import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.activity.MessageLoaderHelper
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
@@ -1102,7 +1105,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun retainedFullscreenPagesKeepTheirOwnSenderUntilTheirHeadingOwnsTheToolbar() = exercise {
+    fun retainedFullscreenPagesShowActualRecipientsBeforeAndAfterToolbarOwnership() = exercise {
         val first = top.findViewById<MessageHeader>(R.id.header_container)
         val content = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
         (first.parent as ViewGroup).removeView(first)
@@ -1114,37 +1117,54 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         host.setContentView(content)
         advance(32)
 
-        fun setup(header: MessageHeader, name: String): View {
-            header.visibility = View.VISIBLE
-            header.findViewById<TextView>(R.id.from).text = name
+        fun envelope(sender: String, recipient: String): MimeMessage {
+            val raw = listOf(
+                "From: $sender", "To: $recipient", "Date: Tue, 1 Jan 2030 11:00:00 +0000",
+                "Subject: Synthetic reader metadata", "", "Fixture body",
+            ).joinToString("\r\n")
+            return MimeMessage.parseMimeMessage(raw.byteInputStream(), false)
+        }
+
+        val firstFrom = "first@example.invalid"
+        val secondFrom = "second@example.invalid"
+        val firstTo = "inbox-list@example.invalid"
+        val secondTo = "recipient@example.invalid"
+        fun setup(header: MessageHeader, sender: String, recipient: String): View {
             header.setSenderInToolbar(true)
+            header.populate(envelope(sender, recipient), account, false, false)
             return header.senderHeading()
         }
-        val a = setup(first, "First")
-        val b = setup(second, "Second")
+        val a = setup(first, firstFrom, firstTo)
+        val b = setup(second, secondFrom, secondTo)
         fun pageGeometry(page: MessageHeader): List<Int> {
             page.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             page.layout(0, 0, page.measuredWidth, page.measuredHeight)
             val subject = page.findViewById<View>(R.id.subject)
             val participants = page.findViewById<View>(R.id.participants_container)
-            return listOf(subject.left, subject.top, subject.width, subject.height,
-                participants.top, participants.height, page.height)
+            val recipients = page.findViewById<View>(R.id.recipients)
+            val date = page.findViewById<View>(R.id.date)
+            return listOf(subject.left, subject.top, subject.width, subject.height, participants.top, participants.height,
+                recipients.left, recipients.top, recipients.width, recipients.height, date.left, date.top, page.height)
         }
         val retainedFirstGeometry = pageGeometry(first)
         val retainedSecondGeometry = pageGeometry(second)
-        fun expect(active: View, inactive: View, owner: MessageHeader, neighbor: MessageHeader, local: String) {
+        fun expect(active: View, inactive: View, sender: String) {
             assertEquals(retainedFirstGeometry, pageGeometry(first))
             assertEquals(retainedSecondGeometry, pageGeometry(second))
             assertTrue(active.isAttachedToWindow)
             assertFalse(inactive.isAttachedToWindow)
-            assertEquals(View.GONE, owner.findViewById<View>(R.id.from).visibility)
-            val from = neighbor.findViewById<TextView>(R.id.from)
-            assertEquals(View.VISIBLE, from.visibility)
-            assertEquals(local, from.text.toString())
-            assertFalse(from.isClickable)
-            for (page in listOf(owner, neighbor)) {
+            assertEquals(sender, active.contentDescription.toString())
+            for ((page, address) in listOf(first to firstTo, second to secondTo)) {
                 val participants = page.findViewById<View>(R.id.participants_container)
+                val recipients = page.findViewById<TextView>(R.id.recipient_names)
+                val replyTo = page.context.getString(R.string.message_view_recipients_format, address)
+                assertTrue("The held and selected pages both show their actual recipient label", recipients.isShown)
+                assertEquals(replyTo, recipients.text.toString())
+                val node = checkNotNull(recipients.createAccessibilityNodeInfo())
+                assertTrue(node.isVisibleToUser)
+                assertEquals(replyTo, node.text.toString())
+                assertEquals(View.GONE, page.findViewById<View>(R.id.from).visibility)
                 assertFalse(participants.isClickable)
                 assertFalse(participants.isFocusable)
                 assertEquals(View.GONE, page.findViewById<View>(R.id.menu_primary_action).visibility)
@@ -1153,23 +1173,146 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         }
 
         toolbar.setHeadingView(a)
-        expect(a, b, first, second, "Second")
+        expect(a, b, firstFrom)
         toolbar.setHeadingView(b)
         toolbar.clearHeadingView(a) // A late pause from the previous page cannot dislodge the new owner.
-        expect(b, a, second, first, "First")
+        expect(b, a, secondFrom)
         toolbar.setHeadingView(a)
-        expect(a, b, first, second, "Second")
+        expect(a, b, firstFrom)
         toolbar.clearHeadingView(a)
-        assertEquals(View.VISIBLE, first.findViewById<View>(R.id.from).visibility)
-        assertEquals(View.VISIBLE, second.findViewById<View>(R.id.from).visibility)
         for (page in listOf(first, second)) {
             val participants = page.findViewById<View>(R.id.participants_container)
+            assertEquals(View.GONE, page.findViewById<View>(R.id.from).visibility)
             assertFalse(participants.isClickable)
             assertFalse(participants.isFocusable)
             page.setSenderInToolbar(false)
             assertTrue(participants.isClickable)
             assertTrue(participants.isFocusable)
             assertEquals(View.VISIBLE, page.findViewById<View>(R.id.from).visibility)
+        }
+    }
+
+    @Test
+    fun fullscreenMetadataKeepsOutgoingSelfAndAliasRecipientFormatting() = exercise {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        (header.parent as ViewGroup).removeView(header)
+        val toolbar = NativeMailToolbar(header.context)
+        val content = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(toolbar)
+            addView(header)
+        }
+        host.setContentView(content)
+        advance(32)
+        header.setSenderInToolbar(true)
+        val recipient = header.findViewById<TextView>(R.id.recipient_names)
+        val primary = Identity(email = "owner@example.invalid", description = "Primary mailbox")
+        val alias = Identity(email = "alias@example.invalid", description = "Archive alias")
+        val singleIdentity = account.copy(identities = listOf(primary))
+
+        data class Case(val headers: List<String>, val owner: LegacyAccount, val firstRecipient: String)
+        val cases = listOf(
+            Case(listOf("To: outside@example.invalid"), singleIdentity, "outside@example.invalid"),
+            Case(listOf("To: owner@example.invalid"), singleIdentity,
+                header.context.getString(R.string.message_view_to_me_text)),
+            Case(listOf("To: delivery@example.invalid", "Cc: copied@example.invalid", "Bcc: alias@example.invalid"),
+                account.copy(identities = listOf(primary, alias)), "Archive alias"),
+        )
+        fun measureHeader() {
+            header.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            header.layout(0, 0, header.measuredWidth, header.measuredHeight)
+        }
+        for ((headers, owner, firstRecipient) in cases) {
+            val raw = (listOf("From: owner@example.invalid") + headers +
+                listOf("Date: Tue, 1 Jan 2030 11:00:00 +0000", "", "Fixture body")).joinToString("\r\n")
+            header.populate(MimeMessage.parseMimeMessage(raw.byteInputStream(), false), owner, false, false)
+            measureHeader()
+            assertTrue(recipient.isShown)
+            val heldLabel = recipient.text.toString()
+            val heldHeight = header.height
+            val expected = header.context.getString(R.string.message_view_recipients_format, firstRecipient)
+            assertTrue("The indexed envelope uses the existing identity-first recipient formatter",
+                heldLabel.startsWith(expected))
+            val heading = header.senderHeading()
+            toolbar.setHeadingView(heading)
+            header.populate(MimeMessage.parseMimeMessage(raw.byteInputStream(), false), owner, false, false)
+            measureHeader()
+            assertTrue(recipient.isShown)
+            assertEquals(heldLabel, recipient.text.toString())
+            assertEquals(heldHeight, header.height)
+            toolbar.clearHeadingView(heading)
+        }
+    }
+
+    @Test
+    fun newFullscreenIndexBindingClearsAnEarlierEnvelopeWithoutInventingRecipients() = exercise {
+        assertIndexReplacesPreviousEnvelope(fullscreen = true)
+    }
+
+    @Test
+    fun newSplitIndexBindingClearsEarlierRecipientsWhileRetainingInlineHeader() = exercise {
+        assertIndexReplacesPreviousEnvelope(fullscreen = false)
+    }
+
+    private fun Session.assertIndexReplacesPreviousEnvelope(fullscreen: Boolean) {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        top.messageHeaderView = header
+        top.isSelectedReader = { false }
+        header.setSenderInToolbar(fullscreen)
+        val preferences = org.koin.core.context.GlobalContext.get().get<MessageListPreferencesManager>()
+        val original = preferences.getConfig()
+        try {
+            preferences.save(original.copy(isShowContactName = true, isShowCorrespondentNames = true))
+            val previous = listOf("From: previous@example.invalid", "To: previous-owner@example.invalid",
+                "Subject: Previous indexed header", "", "Fixture body").joinToString("\r\n")
+            top.setHeaders(MimeMessage.parseMimeMessage(previous.byteInputStream(), false), account, false)
+            assertNotNull(ReflectionHelpers.getField<Any?>(top, "pendingHeaderNames"))
+            val recipient = header.findViewById<TextView>(R.id.recipient_names)
+            fun measureHeader() {
+                header.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                header.layout(0, 0, header.measuredWidth, header.measuredHeight)
+            }
+            measureHeader()
+            assertTrue(recipient.text.toString().contains("previous-owner@example.invalid"))
+
+            val readerHost = mock<MessageHomeActivity>()
+            whenever(readerHost.usesFullscreenReaderToolbar()).thenReturn(fullscreen)
+            val page = spy(reader)
+            doReturn(top).whenever(page).view
+            doReturn(readerHost).whenever(page).activity
+            val next = mock<MessageListItem>()
+            whenever(next.messageReference).thenReturn(reference)
+            whenever(next.account).thenReturn(account)
+            whenever(next.subject).thenReturn("Current indexed header")
+            whenever(next.displayName).thenReturn("Current correspondent")
+            whenever(next.previewText).thenReturn("Current indexed preview")
+            whenever(next.uniqueId).thenReturn(19L)
+            whenever(next.databaseId).thenReturn(319L)
+            whenever(next.threadCount).thenReturn(1)
+            ReflectionHelpers.setField(page, "pendingEnvelopePartId", 41L)
+            val previousNameBinding = ReflectionHelpers.getField<Long>(top, "headerBinding")
+            page.refreshLoadingHeader(MessageListInfo(listOf(next), false, false, false, false))
+            measureHeader()
+
+            val sender = header.findViewById<TextView>(R.id.from)
+            assertEquals("Current correspondent", sender.text.toString())
+            assertEquals(if (fullscreen) View.GONE else View.VISIBLE, sender.visibility)
+            assertEquals("An indexed row must clear the previous envelope's recipients", "", recipient.text.toString())
+            if (!fullscreen) {
+                val participants = header.findViewById<View>(R.id.participants_container)
+                val overflow = header.findViewById<View>(R.id.menu_overflow)
+                assertEquals(View.VISIBLE, overflow.visibility)
+                assertFalse(overflow.isEnabled)
+                assertFalse(participants.isClickable)
+                assertFalse(participants.isFocusable)
+            }
+            assertEquals(previousNameBinding + 1, ReflectionHelpers.getField<Long>(top, "headerBinding"))
+            assertNull(ReflectionHelpers.getField<Any?>(top, "pendingHeaderNames"))
+            assertEquals("Current indexed preview", top.findViewById<TextView>(R.id.reader_pending_excerpt).text.toString())
+        } finally {
+            preferences.save(original)
         }
     }
 

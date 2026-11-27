@@ -341,6 +341,12 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         }
     }
 
+    public void clearRecipientNames() {
+        if (boundRecipientNames == null) return;
+        boundRecipientNames = null;
+        recipientNamesView.setRecipients(Collections.emptyList(), 0);
+    }
+
     private void setReplyActions(Message message, LegacyAccount account) {
         ReplyActions replyActions = replyActionStrategy.getReplyActions(account, message);
         this.replyActions = replyActions;
@@ -366,19 +372,14 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         if (senderInToolbar == enabled) return;
         senderInToolbar = enabled;
         this.<NativeReaderParticipantsLayout>findViewById(R.id.participants_container).setFullscreenMetadata(enabled);
-        boolean mounted = senderHeading != null && senderHeading.isAttachedToWindow();
-        updateInlineSender(enabled && mounted);
+        fromView.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        View participants = findViewById(R.id.participants_container);
+        participants.setClickable(!enabled);
+        participants.setFocusable(!enabled);
         menuOverflowView.setVisibility(enabled ? View.GONE : View.VISIBLE);
         setDefaultReplyAction(replyActions == null ? null : replyActions.getDefaultAction());
         if (enabled) closeOverflowMenu();
         bindSenderAvatar();
-    }
-
-    private void updateInlineSender(boolean mounted) {
-        fromView.setVisibility(mounted ? View.GONE : View.VISIBLE);
-        View participants = findViewById(R.id.participants_container);
-        participants.setClickable(!senderInToolbar);
-        participants.setFocusable(!senderInToolbar);
     }
 
     @NonNull
@@ -386,16 +387,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         if (senderHeading == null) {
             senderHeading = new ReaderSenderHeading(getContext(),
                 view -> messageHeaderClickListener.onParticipantsContainerClick());
-            // Retained pages keep their own sender until their heading owns the shared toolbar.
-            senderHeading.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                @Override public void onViewAttachedToWindow(View heading) {
-                    updateInlineSender(senderInToolbar);
-                }
-
-                @Override public void onViewDetachedFromWindow(View heading) {
-                    updateInlineSender(false);
-                }
-            });
             senderHeading.bindSender(fromView.getText());
             bindSenderAvatar();
         }
