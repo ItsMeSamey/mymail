@@ -1963,17 +1963,12 @@ class MessageViewFragment :
         override fun startIntentSenderForMessageLoaderHelper(intentSender: IntentSender, requestCode: Int): Boolean {
             if (!isActive) return false
 
-            try {
-                val maskedRequestCode = requestCode or REQUEST_MASK_LOADER_HELPER
-                OpenPgpIntentStarter.startIntentSenderForResult(
-                    this@MessageViewFragment,
-                    intentSender,
-                    maskedRequestCode,
-                )
-            } catch (e: SendIntentException) {
-                Log.e(TAG, e, "Irrecoverable error calling PendingIntent!")
-            }
-
+            val maskedRequestCode = requestCode or REQUEST_MASK_LOADER_HELPER
+            OpenPgpIntentStarter.startIntentSenderForResult(
+                this@MessageViewFragment,
+                intentSender,
+                maskedRequestCode,
+            )
             return true
         }
     }
