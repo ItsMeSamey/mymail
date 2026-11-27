@@ -483,6 +483,19 @@ object ReaderContentVisualFixtures {
             .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
         return extractor.extractMessageForView(message, null, false).also {
             check(!it.isMessageIncomplete && it.attachments.orEmpty().isEmpty() && !it.hasExternalImages)
+            val cleaned = checkNotNull(it.text)
+            // This fixture must exercise the real Android parser and its bounded stylesheet proof.
+            when (id) {
+                classPaperId -> {
+                    check(cleaned.contains("data-email-reader-neutral=\"backdrop\""))
+                    check(cleaned.contains("data-email-reader-neutral=\"accent\""))
+                }
+                inlinePaperId -> {
+                    check(cleaned.contains("data-email-reader-neutral=\"canvas\""))
+                    check(cleaned.contains("data-email-reader-neutral=\"accent\""))
+                }
+                darkMediaPaperId -> check(!cleaned.contains("data-email-reader-neutral="))
+            }
         }
     }
 

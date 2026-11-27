@@ -1,5 +1,7 @@
 # C183 reader work in progress
 
+**Superseding runtime finding:** C183 passed packaging but failed actual Android regex initialization in isolated QA. It was not installed on the personal app. [Failure and C184 correction](../c184-android-reader/README.md)
+
 ## Avoid a redundant selected-body copy
 
 The selected reader can pass an authoritative, single textual viewable directly to the existing HTML processor. MIME selection, sanitization/cache validation, empty-body classification, plain fallback, attachment metadata and CID resolution retain their existing owners. Other multipart and crypto paths are unchanged.

@@ -128,7 +128,7 @@ internal object ReaderNeutralPaper {
 
     private val simpleAttributes = setOf("id", "dir", "lang")
     private val simpleTags = setOf("p", "div", "span", "b", "strong", "em", "i", "small", "br", "a")
-    private val classRule = Regex("""\s*\.([a-zA-Z][a-zA-Z0-9_-]{0,63})\s*\{([^{}]+)}\s*""")
+    private val classRule = Regex("""\s*\.([a-zA-Z][a-zA-Z0-9_-]{0,63})\s*\{([^{}]+)\}\s*""")
     private val accentDeclaration = Regex("""\s*color\s*:\s*([^;]+?)\s*;?\s*""", RegexOption.IGNORE_CASE)
 
     /** Prove a text-only surface. Every marker is deferred until the complete shape is known. */

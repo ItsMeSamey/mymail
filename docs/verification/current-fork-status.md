@@ -1,8 +1,8 @@
 # Current fork status
 
-## C183 reader, shared texture and settings candidate
+## C184 Android reader recovery
 
-The candidate updates Native UI to `709d991`, adds shared grain to generated avatars and selection discs, preserves photo crop while bounding cached size, retries held swipes after renderer reset, and fixes a stale dropdown/import race. All 74 combined host checks pass; the separate composer-avatar lane passes three cases. Original failures remain recorded. Packaging, device rendering and latency are pending; C182 remains installed. The attachment handoff and early touch-rendering work remain open. [Evidence](c183-reader/README.md)
+The C183 device test exposed an Android ICU regex initialization failure that host Java tests missed. C183 passed cloud packaging and reached isolated QA, but is held from personal installation. The literal closing brace is now escaped; native ICU rejects the original and passes the correction. Rebuilt Android and rendered validation remain pending. Personal CM remains C182. [Failure and correction evidence](c184-android-reader/README.md)
 
 ## C182 fullscreen recipient handoff
 
