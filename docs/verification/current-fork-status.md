@@ -1,5 +1,13 @@
 # Current fork status
 
+## C167 reader fixes and recovered CM delivery
+
+C166 producer `1a3e81e` is installed on CM with independent APK readback and preserved certificate, identity, data-container metadata and permissions. The explicitly authorized DC cross-transfer fallback recovered delivery; native CM upload itself remains unrepaired.
+
+Published C167 producer `2e2a9b1` fixes missing reader gutters for narrowly recognized zero-reset stylesheets and repeated pending-header text assignments. All 89 affected host checks passed and both original targeted failures remain recorded. The optimized 8,032,414-byte APK and isolated QA pair built and passed static checks. C167 physical qualification and installation remain pending.
+
+One actual C166 three-open run measured drawable bodies at 969/337/300ms at the observed 0.5× animation settings, with confirmed isolated-display cleanup. This establishes remaining latency, not production readiness. A later newsletter capture is unqualified after a caller change and lost inner evidence; read-only reconciliation found no owned display or QA activity. [Current evidence](c167-reader/README.md)
+
 ## C166 published Mail library and qualified cloud candidate
 
 Email producer `1a3e81e` and shared UI `a4d89634` are published and independently
