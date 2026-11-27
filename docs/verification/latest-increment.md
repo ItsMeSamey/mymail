@@ -1,8 +1,12 @@
 # Current verification increment
 
-## C181 provider observation correction
+## C182 fullscreen recipient handoff
 
-C180 isolated QA passes light/2×-text/LTR content and geometry checks. Actual images show the body and shared texture; sender/recipient metadata changes during handoff remain to fix. Multipart stopped before DOM verification on an invalid originalUrl assumption. C181 corrects only that fixture condition, retaining content and ownership checks. Personal CM remains C177. [Device evidence](c180-reader/README.md) · [Fixture correction](c181-reader/README.md)
+The candidate keeps the sender in the toolbar and actual recipients stable across the swipe handoff, fixes split/RTL recipient binding, and updates shared UI to `cd7865cb`. The combined metadata/theme lane passed 31 checks. A separate row baseline reproduced three selection/grain/swipe defects; all four candidate checks pass. Original failed and infrastructure runs remain recorded. Current rendered qualification and packaging are pending. Personal CM remains C177; isolated QA remains C181. [C182 evidence](c182-reader/README.md)
+
+## C181 multipart swipe
+
+Isolated QA C181 passed the multipart cancelled drag and retry, including exact HTML, geometry, unread state and image-consent checks. C180’s light/LTR and dark/RTL cases passed at 2× text. Static captures support the recorded appearance. Continuous motion, normal 1× rendering, live-provider behavior and device performance remain unqualified. Personal CM remains C177. [C181 delivery and physical evidence](c181-reader/README.md)
 
 ## C180 passive rendering correction
 

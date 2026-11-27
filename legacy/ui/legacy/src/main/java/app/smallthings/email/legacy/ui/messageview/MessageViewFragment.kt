@@ -400,7 +400,10 @@ class MessageViewFragment :
         retirePendingEnvelope()
         retirePendingImagePolicy()
         val subject = header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject)
-        cells.setSenderInToolbar(usesFullscreenReaderToolbar())
+        val fullscreen = usesFullscreenReaderToolbar()
+        cells.setSenderInToolbar(fullscreen)
+        // An indexed row carries a correspondent, while real recipients come from its bounded envelope.
+        cells.clearRecipientNames()
         cells.bindAccountIndicator(row.account, showAccountIndicator)
         if (row.account.isOpenPgpProviderConfigured()) cells.setCryptoStatusLoading() else cells.hideCryptoStatus()
         if (pendingControls.isEmpty()) {
@@ -422,17 +425,14 @@ class MessageViewFragment :
         }
         cells.findViewById<TextView>(R.id.from).apply {
             if (!header.correspondent.contentEquals(text)) text = header.correspondent
-            visibility = if (header.correspondent.isBlank() || mountedSenderHeading?.isAttachedToWindow == true) {
-                View.GONE
-            } else View.VISIBLE
-
+            visibility = if (fullscreen || header.correspondent.isBlank()) View.GONE else View.VISIBLE
         }
         cells.findViewById<View>(R.id.flagged).apply {
             isSelected = row.isStarred
             visibility = if (row.isInOutbox) View.GONE else View.VISIBLE
         }
         cells.visibility = View.VISIBLE
-        if (usesFullscreenReaderToolbar() && messageTopView.isSelectedReader()) bindSenderHeading()
+        if (fullscreen && messageTopView.isSelectedReader()) bindSenderHeading()
         // Only plain indexed preview text from this exact single-message row can appear during a drag.
         val preview = if (row.isMessageEncrypted) "" else row.previewText.orEmpty().take(512)
         messageTopView.presentPendingBody(preview.ifEmpty { getString(R.string.message_progress_text) })
@@ -681,6 +681,7 @@ class MessageViewFragment :
         envelopeJob?.cancel()
         envelopeJob = null
         pendingRow = null
+        if (pendingEnvelopePartId != null) messageTopView.clearHeaderContactNames()
         pendingEnvelopePartId = null
     }
 

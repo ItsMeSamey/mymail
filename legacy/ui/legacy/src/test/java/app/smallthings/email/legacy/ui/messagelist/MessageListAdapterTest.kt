@@ -2,11 +2,13 @@ package app.smallthings.email.legacy.ui.messagelist
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -48,6 +50,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.RecyclerView
 import assertk.Assert
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -62,8 +65,11 @@ import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeR
 import app.smallthings.email.legacy.ui.test.R as TestR
 import smallthingz.ui.components.NativeText
+import smallthingz.ui.graphics.NoiseDrawable
+import smallthingz.ui.graphics.NoiseTexture
 import app.smallthings.email.legacy.contacts.ContactImage
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.feature.mail.message.list.R as MessageListR
@@ -293,6 +299,36 @@ class MessageListAdapterTest : RobolectricTest() {
             }
             assertThat(actions.subscriptionCount.value).isEqualTo(0)
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun completedSwipePaintsOnlyTheStripExposedByTheTranslatedRow() = runTest {
+        val swipeContext = ContextThemeWrapper(context, TestR.style.Theme_MessageListSwipeTest)
+        val adapter = createAdapter()
+        val item = createMessageListItem(uniqueId = 8)
+        adapter.replaceRows(MessageListViewItem.Message(item))
+        val holder = adapter.onCreateViewHolder(LinearLayout(context), 0)
+        adapter.onBindViewHolder(holder, 0)
+        holder.itemView.layout(0, 0, 200, 60)
+        val actions = MutableStateFlow(mapOf(item.account.id to SwipeActions(SwipeAction.Delete, SwipeAction.Delete)))
+        val swipe = MessageListSwipeCallback(
+            swipeContext, backgroundScope, SwipeResourceProvider(swipeContext), { _, _ -> true },
+            actions, adapter, mock(), listOf(item.account),
+        )
+        testScheduler.runCurrent()
+        val recyclerView = RecyclerView(context)
+        val bitmap = Bitmap.createBitmap(200, 60, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        swipe.onChildDraw(canvas, recyclerView, holder, 24f, 0f, ItemTouchHelper.ACTION_STATE_SWIPE, false, true)
+        assertTrue(Color.alpha(bitmap.getPixel(12, 30)) > 0)
+        assertTrue("Swipe paint must stop at the exposed strip", bitmap.getPixel(100, 30) == Color.TRANSPARENT)
+
+        bitmap.eraseColor(Color.TRANSPARENT)
+        swipe.onChildDraw(canvas, recyclerView, holder, -24f, 0f, ItemTouchHelper.ACTION_STATE_SWIPE, false, true)
+        assertTrue(Color.alpha(bitmap.getPixel(188, 30)) > 0)
+        assertTrue("Swipe paint must stop at the exposed strip", bitmap.getPixel(100, 30) == Color.TRANSPARENT)
     }
 
     @Test
@@ -1190,6 +1226,117 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun lightSelectedReadRowPaintsADistinctBackgroundAndRestoresTheReadTint() {
+        val rowContext = ContextThemeWrapper(activity, ThemeR.style.Theme2_Main_Light)
+        assertFalse(rowContext.nativeThemeIsDark())
+        val colors = rowContext.nativeColorScheme()
+        val read = createMessageListItem(uniqueId = 8, messageUid = "read", isRead = true)
+        val adapter = createAdapter(backGroundAsReadIndicator = true, showContactPicture = false)
+        adapter.replaceRows(MessageListViewItem.Message(read))
+        val holder = adapter.onCreateViewHolder(LinearLayout(rowContext), 0)
+        adapter.onBindViewHolder(holder, 0)
+        val row = (holder.itemView as ViewGroup).getChildAt(0) as NativeMessageItemView
+        assertFalse(row.context.nativeThemeIsDark())
+        val ripple = row.background as RippleDrawable
+        val initialRead = messageListBackgroundPixels(ripple)
+
+        adapter.selectMessage(read)
+        adapter.onBindViewHolder(holder, 0)
+        val selected = messageListBackgroundPixels(row.background)
+        assertTrue(row.isSelected)
+        assertSame(ripple, row.background)
+        assertTrue("Selection must have a different persistent background from a read row",
+            !initialRead.contentEquals(selected))
+        awaitMessageListGrain()
+        val grainedSelection = messageListBackgroundPixels(row.background)
+        assertTrue("Light selection must remain opaque and show grain", grainedSelection.all { Color.alpha(it) == 255 } &&
+            grainedSelection.any { it != grainedSelection.first() })
+
+        adapter.deselectMessage(read)
+        adapter.onBindViewHolder(holder, 0)
+        assertFalse(row.isSelected)
+        assertSame(ripple, row.background)
+        val grainedRead = messageListBackgroundPixels(row.background)
+        assertGrainedMessageListFill("Light read tint", grainedRead, colors.surfaceContainerHigh)
+        assertTrue("Selection must differ even after both states have drawn grain", !grainedRead.contentEquals(grainedSelection))
+        adapter.selectMessage(read)
+        adapter.onBindViewHolder(holder, 0)
+        adapter.deselectMessage(read)
+        adapter.onBindViewHolder(holder, 0)
+        assertTrue("Deselection must restore the exact read tint and grain",
+            grainedRead.contentEquals(messageListBackgroundPixels(row.background)))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun unreadRowsRevealThePageWithoutLeavingGrainFromARecycledReadRow() {
+        val read = createMessageListItem(uniqueId = 8, messageUid = "read", isRead = true)
+        val unread = createMessageListItem(uniqueId = 9, messageUid = "unread")
+        for ((theme, dark) in listOf(ThemeR.style.Theme2_Main_Light to false, ThemeR.style.Theme2_Main_Dark to true)) {
+            val rowContext = ContextThemeWrapper(activity, theme)
+            val adapter = createAdapter(backGroundAsReadIndicator = true, showContactPicture = false)
+            adapter.replaceRows(MessageListViewItem.Message(read), MessageListViewItem.Message(unread))
+            val holder = adapter.onCreateViewHolder(LinearLayout(rowContext), 0)
+            adapter.onBindViewHolder(holder, 0)
+            val row = (holder.itemView as ViewGroup).getChildAt(0) as NativeMessageItemView
+            assertThat(row.context.nativeThemeIsDark()).isEqualTo(dark)
+            val ripple = row.background as RippleDrawable
+            val colors = row.context.nativeColorScheme()
+            adapter.onBindViewHolder(holder, 1)
+            assertSame(ripple, row.background)
+            assertTrue("Unread row must expose the page and leave no stale grain in dark=$dark",
+                messageListBackgroundPixels(row.background).all { it == Color.TRANSPARENT })
+
+            awaitMessageListGrain()
+            adapter.onBindViewHolder(holder, 0)
+            val firstRead = messageListBackgroundPixels(row.background)
+            assertGrainedMessageListFill("Read tint in dark=$dark", firstRead, colors.surfaceContainerHigh)
+            adapter.onBindViewHolder(holder, 1)
+            assertTrue("Unread must stay transparent after a grained read row in dark=$dark",
+                messageListBackgroundPixels(row.background).all { it == Color.TRANSPARENT })
+            adapter.onBindViewHolder(holder, 0)
+            assertSame(ripple, row.background)
+            assertTrue("Rebinding the read row must restore its original grain and tint",
+                firstRead.contentEquals(messageListBackgroundPixels(row.background)))
+        }
+    }
+
+    private fun awaitMessageListGrain() {
+        NoiseTexture.prepare()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null && System.nanoTime() < deadline) {
+            Thread.sleep(10)
+        }
+        assertTrue("Shared grain must be available before drawing", NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null)
+    }
+
+    private fun messageListBackgroundPixels(background: Drawable): IntArray {
+        val image = Bitmap.createBitmap(128, 48, Bitmap.Config.ARGB_8888)
+        val previousBounds = Rect(background.bounds)
+        try {
+            background.setBounds(0, 0, image.width, image.height)
+            background.draw(Canvas(image))
+            return IntArray(image.width * image.height).also {
+                image.getPixels(it, 0, image.width, 0, 0, image.width, image.height)
+            }
+        } finally {
+            background.bounds = previousBounds
+            image.recycle()
+        }
+    }
+
+    private fun assertGrainedMessageListFill(label: String, pixels: IntArray, expected: Int) {
+        assertTrue("$label must be opaque", pixels.all { Color.alpha(it) == 255 })
+        assertTrue("$label must visibly carry grain", pixels.any { it != pixels.first() })
+        assertTrue("$label must retain its fill under the grain", pixels.all {
+            kotlin.math.abs(Color.red(it) - Color.red(expected)) <= 18 &&
+                kotlin.math.abs(Color.green(it) - Color.green(expected)) <= 18 &&
+                kotlin.math.abs(Color.blue(it) - Color.blue(expected)) <= 18
+        })
+    }
+
+    @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun paletteConfigurationDuringPress_shouldRetainRowStateAccountColorAndCallback() {
         val adapter = createAdapter(showAccountIndicator = true, showContactPicture = false, stars = false)
@@ -1208,8 +1355,7 @@ class MessageListAdapterTest : RobolectricTest() {
             assertSame(retainedLabel, row.firstLineView)
             assertThat(row.firstLineView.contentDescription).isEqualTo(description)
             assertThat((root.accountIndicatorView.background as ColorDrawable).color).isEqualTo(accountColor)
-            val fill = ((row.background as RippleDrawable).getDrawable(0) as GradientDrawable).color
-            assertThat(requireNotNull(fill).defaultColor).isEqualTo(context.nativeColorScheme().surface)
+            assertThat((row.background as RippleDrawable).numberOfLayers).isEqualTo(2)
             assertTrue(row.isPressed)
             assertTrue(row.sendTouch(MotionEvent.ACTION_UP, 100f, 20f, down))
             shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)

@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
-import android.text.Layout
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.LayoutInflater
@@ -104,11 +103,8 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         }
     }
 
-    internal fun preferredInlineWidth(): Float {
-        val first = recipientNames.firstOrNull() ?: return 0f
-        val label = context.getString(R.string.message_view_recipients_format, first)
-        return Layout.getDesiredWidth(label, recipientNameTextView.paint).coerceAtMost(recipientNameTextView.textSize * 8)
-    }
+    // Keep the date placement stable when the recipient envelope or contact name arrives.
+    internal fun preferredInlineWidth(): Float = recipientNameTextView.textSize * 8
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         require(MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
@@ -180,7 +176,7 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
             recipientNameTextView.layout(
                 recipientNameLeft,
                 0,
-                right,
+                availableWidth,
                 recipientNameTextView.measuredHeight,
             )
             val recipientCountRight = recipientNameLeft - additionRecipientSpacing

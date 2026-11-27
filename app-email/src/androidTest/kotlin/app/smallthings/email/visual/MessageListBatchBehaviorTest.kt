@@ -1,6 +1,7 @@
 package app.smallthings.email.visual
 
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -11,6 +12,8 @@ import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
@@ -91,11 +94,34 @@ class MessageListBatchBehaviorTest {
                 IsolatedVisualDisplay.beforeLocalInput(home, decor)
                 home.onBackPressedDispatcher.onBackPressed()
             }
+            fun captureReadRows(phase: String, chosen: Boolean) {
+                fun current() = capture.onMain {
+                    val list = home.findViewById<RecyclerView>(res("message_list")) ?: return@onMain false
+                    listOf(primary, secondary).all { title ->
+                        val cell = rowLabel(title)?.let(list::findContainingItemView) as? ViewGroup
+                        cell?.descendants?.filterIsInstance<NativeMessageItemView>()?.singleOrNull()?.isSelected == chosen
+                    } && (label(decor, selectionTitle(2)) != null) == chosen
+                }
+                mailbox(selected)
+                until("two matching read rows in $phase") { current() }
+                capture.captureActivity(home, "mail-batch-$phase")
+                check(current())
+                mailbox(selected)
+            }
             try {
                 mailbox(emptySet())
                 selectTwo()
                 tap(home, decor) { selectionBar()?.findViewById<View>(res("mark_as_read")) }
                 mailbox(selected)
+                if (InstrumentationRegistry.getArguments().getString("mailBatchRowPixels") == "true") {
+                    if (capture.onMain { label(decor, selectionTitle(2)) != null }) back()
+                    captureReadRows("read", false)
+                    selectTwo()
+                    captureReadRows("selected", true)
+                    back()
+                    captureReadRows("restored", false)
+                    instrumentation.sendStatus(0, Bundle().apply { putBoolean("mailBatchRowPixels", true) })
+                }
                 // Batch flag commands may retain the selection. Read its actual visible state.
                 if (capture.onMain { label(decor, selectionTitle(2)) == null }) selectTwo()
                 tap(home, decor) { selectionBar()?.findViewById<View>(res("mark_as_unread")) }

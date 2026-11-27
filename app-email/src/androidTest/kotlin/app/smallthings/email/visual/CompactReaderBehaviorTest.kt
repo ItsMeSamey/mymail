@@ -56,6 +56,7 @@ class CompactReaderBehaviorTest {
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val nextSubject = "Compact reader next message"
     private val nextSender = "neighbor@example.invalid"
+    private val nextRecipient = "reader@example.invalid"
     private val nextUid = "qa-compact-neighbor"
     private val nextBody = "Compact neighbor offline body."
 
@@ -133,7 +134,7 @@ class CompactReaderBehaviorTest {
                 externalImageNeighbor -> listOf("Content-Type: text/html; charset=utf-8", "", html)
                 else -> listOf("Content-Type: text/plain; charset=utf-8", "", nextBody)
             }
-            val raw = (listOf("From: $nextSender", "To: reader@example.invalid", "Subject: $nextSubject",
+            val raw = (listOf("From: $nextSender", "To: $nextRecipient", "Subject: $nextSubject",
                 "Date: Tue, 1 Jan 2030 11:00:00 +0000", "Message-ID: <compact-neighbor@example.invalid>",
                 "MIME-Version: 1.0") + content)
                 .joinToString("\r\n")
@@ -198,6 +199,9 @@ class CompactReaderBehaviorTest {
                         home.resources.getIdentifier(name, type, home.packageName).also {
                             check(it != 0) { "Missing target resource $type/$name" }
                         }
+                    val recipientLabelId = c.onMain { targetResource("id", "recipient_names") }
+                    val recipientFormatId = c.onMain { targetResource("string", "message_view_recipients_format") }
+                    val dateLabelId = c.onMain { targetResource("id", "date") }
                     val consentLabel = c.onMain {
                         home.getString(targetResource("string", "message_view_show_remote_images_action"))
                     }
@@ -424,6 +428,26 @@ class CompactReaderBehaviorTest {
                         }
                         return "passiveMainFrames(capPerKind=$PASSIVE_TRACE_CAP $evidence)"
                     }
+                    fun recipientMetadata(page: ViewGroup): FullscreenRecipientMetadata? {
+                        val sender = page.findViewById<TextView>(R.id.from)
+                        val recipients = page.findViewById<TextView>(recipientLabelId)
+                        val date = page.findViewById<TextView>(dateLabelId)
+                        if (sender.visibility != View.GONE || sender.text.toString() != nextSender ||
+                            !visible(recipients) || recipients.isClickable || recipients.isFocusable ||
+                            date.visibility != View.VISIBLE || !date.isLaidOut || date.width <= 0 || date.height <= 0 ||
+                            date.text.isBlank()
+                        ) return null
+                        val expected = page.context.getString(recipientFormatId, nextRecipient)
+                        if (recipients.text.toString() != expected) return null
+                        val node = recipients.createAccessibilityNodeInfo() ?: return null
+                        if (!node.isVisibleToUser || node.text?.toString() != expected) return null
+                        fun relativeBounds(view: View) = Rect(0, 0, view.width, view.height).also {
+                            page.offsetDescendantRectToMyCoords(view, it)
+                        }
+                        return FullscreenRecipientMetadata(
+                            expected, relativeBounds(recipients), date.text.toString(), relativeBounds(date),
+                        )
+                    }
                     fun heldDiagnostic(): String = c.onMain {
                         val destination = if (destinationIsNext) 1 else 0
                         val holder = pages.findViewHolderForAdapterPosition(destination)
@@ -443,6 +467,7 @@ class CompactReaderBehaviorTest {
                             append(" targetSubject=${subject?.text?.toString() == nextSubject}/${visible(subject)}")
                             append(" header=${visible(page?.findViewById(R.id.header_container))}")
                             append(" targetSender=${sender?.text?.toString() == nextSender}/${visible(sender)}")
+                            append(" targetRecipients=${page?.let(::recipientMetadata) != null}")
                             append(" originHeading=${heading("fixture@example.invalid") != null} targetHeading=${heading(nextSender) != null}")
                             append(" menuPresent=${currentMenu != null} menuSame=${currentMenu != null && currentMenu === retainedConsentMenu}")
                             append(" popup=${toolbar.isOverflowMenuShowing} badge=${hasAccountBadge(page)} inline=${hasInlineConsent(page)}")
@@ -464,9 +489,12 @@ class CompactReaderBehaviorTest {
                         val page = pageWith(R.id.subject, nextSubject) ?: return null
                         val header = page.findViewById<ViewGroup>(R.id.header_container)
                         val sender = header.findViewById<TextView>(R.id.from)
-                        if (!visible(header) || !visible(sender) || sender.text.toString() != nextSender ||
+                        if (!visible(header) || sender.text.toString() != nextSender ||
                             heading("fixture@example.invalid") == null || heading(nextSender) != null
                         ) return null
+                        if (multipartMode == "baseline-native") {
+                            if (!visible(sender)) return null
+                        } else if (recipientMetadata(page) == null) return null
                         if (overflowConsent && (hasAccountBadge(page) || hasInlineConsent(page) || menuConsent() !== retainedConsentMenu ||
                                 toolbar.isOverflowMenuShowing)) return null
                         val consent = if (externalImageNeighbor && !overflowConsent) consentOn(page) else null
@@ -639,6 +667,7 @@ class CompactReaderBehaviorTest {
                     var passiveDocument: String? = null
                     var retriedInline: HeldInlineWitness? = null
                     val pending: PendingReader
+                    val pendingRecipients: FullscreenRecipientMetadata?
                     try {
                         moveBetween(.9f, heldAt)
                         val exposed = await(
@@ -673,6 +702,9 @@ class CompactReaderBehaviorTest {
                         } else if (pending.web != null) {
                             passiveDocument = if (plainNeighbor) verifyHeldInlineBody(pending).token else
                                 verifyBody(c, home, pending.page, nextBody, pending.web)
+                        }
+                        pendingRecipients = if (multipartMode == "baseline-native") null else c.onMain {
+                            checkNotNull(recipientMetadata(pending.page))
                         }
                         check(!seen(nextUid))
                         touch(MotionEvent.ACTION_UP, heldAt)
@@ -713,6 +745,9 @@ class CompactReaderBehaviorTest {
                         val web = checkNotNull(next.findViewById<MessageWebView>(R.id.message_content))
                         check(web.settings.blockNetworkLoads)
                         check(next === pending.page)
+                        if (pendingRecipients != null) {
+                            check(pendingRecipients == recipientMetadata(next)) { "Recipient row changed at handoff" }
+                        }
                         if (overflowConsent) check(!hasAccountBadge(next) && !hasInlineConsent(next))
                         readerGeometry(next, web) to (if (externalImageNeighbor && !overflowConsent) consentOn(next) else null)
                     }
@@ -751,6 +786,7 @@ class CompactReaderBehaviorTest {
                     } }
                     ins.sendStatus(0, Bundle().apply {
                         putString("compactReaderHandoff", handoff)
+                        if (pendingRecipients != null) putBoolean("compactReaderRecipientParity", true)
                         putString("compactReader", "selector=$id header=true pendingUnread=true settled=true geometry=$settled back=true")
                         if (multipartMode != null) putString("compactReaderMultipart", "mode=$multipartMode cancelledUnread=true " +
                             "sameTargetRetry=true htmlPartOnly=true imageConsentInertWhilePending=true handoff=$handoff")
@@ -801,6 +837,13 @@ class CompactReaderBehaviorTest {
     }
 
     private data class ConsentWitness(val view: View, val height: Int, val enabled: Boolean, val clickable: Boolean)
+
+    private data class FullscreenRecipientMetadata(
+        val label: String,
+        val recipients: Rect,
+        val dateLabel: String,
+        val date: Rect,
+    )
 
     private data class ReaderGeometry(
         val header: Rect,

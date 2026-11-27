@@ -230,6 +230,11 @@ class MessageListSwipeCallback(
         if (dX != 0F) {
             canvas.withTranslation(x = view.left.toFloat(), y = view.top.toFloat()) {
                 val item = viewHolder.messageListItem ?: return@withTranslation
+                val width = viewWidth.toFloat()
+                // The translated row can be transparent. Paint only the strip it exposes.
+                val left = if (dX > 0f) 0f else (width + dX).coerceAtLeast(0f)
+                val right = if (dX > 0f) dX.coerceAtMost(width) else width
+                clipRect(left, 0f, right, viewHeight.toFloat())
                 if (isCurrentlyActive || !success) {
                     drawLayout(dX, viewWidth, viewHeight, item)
                 } else {
