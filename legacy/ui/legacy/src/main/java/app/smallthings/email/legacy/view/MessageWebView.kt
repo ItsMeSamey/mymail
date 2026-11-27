@@ -114,9 +114,18 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     }
 
     internal fun displayReaderDocument(html: String, resolver: AttachmentResolver?, onCommit: () -> Unit) {
+        dispatchReaderDocument(html, resolver, false, onCommit)
+    }
+
+    internal fun displayPassiveReaderDocument(html: String, onCommit: () -> Unit) {
+        dispatchReaderDocument(html, null, true, onCommit)
+    }
+
+    private fun dispatchReaderDocument(html: String, resolver: AttachmentResolver?, passive: Boolean, onCommit: () -> Unit) {
         committedReaderDocumentUrl = null
         readerClient?.retire()
         val client = webViewClientFactory.create(resolver, null)
+        client.passive = passive
         readerClient = client
         // An opaque about: URL keeps relative references off the network. Both virtual history URL
         // and base identify this navigation on providers that report either in the commit callback.
@@ -132,7 +141,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         } else {
             showInLightMode()
         }
-        val allowRemoteImages = readerRemoteImagesAllowed
+        val allowRemoteImages = !passive && readerRemoteImagesAllowed
         val readerHtml = MessageHtmlThemeSlot.projectReader(
             html, NativeMessageHtmlTheme.readerCanvas(colors, darkAuthoredDocument), allowRemoteImages,
         ) {

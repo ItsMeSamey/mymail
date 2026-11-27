@@ -915,6 +915,56 @@ class MessageListAdapterTest : RobolectricTest() {
 
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
+    fun tappingAvatarAndStarFromTheRowNeverPreparesTheMessage() {
+        val item = createMessageListItem(displayDateTime = "12:34")
+        val root = createAdapter(showContactPicture = true, stars = true).createAndBindView(item) as ViewGroup
+        withAttachedRow(root) {
+            // Dispatch through the holder root so real child hit-testing chooses the target.
+            val looper = shadowOf(Looper.getMainLooper())
+            for (target in listOf(root.contactPictureContainerView, root.starView)) {
+                val bounds = target.boundsIn(root)
+                val down = SystemClock.uptimeMillis()
+                assertTrue(root.sendTouch(MotionEvent.ACTION_DOWN, bounds.exactCenterX(), bounds.exactCenterY(), down))
+                looper.idleFor(ViewConfiguration.getTapTimeout().toLong(), TimeUnit.MILLISECONDS)
+                assertTrue("Child did not own DOWN: ${target.contentDescription}", target.isPressed)
+                assertTrue(root.sendTouch(MotionEvent.ACTION_UP, bounds.exactCenterX(), bounds.exactCenterY(), down))
+                looper.idleFor(1, TimeUnit.MILLISECONDS)
+            }
+            verify(listItemListener).onToggleMessageSelection(item)
+            verify(listItemListener).onToggleMessageFlag(item)
+            verify(listItemListener, never()).onMessageRowDown(item)
+            verify(listItemListener, never()).onMessageClicked(item)
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun rowDownPreparesBeforeClickAndMovingPastSlopRetiresOnlyThePrediction() {
+        val item = createMessageListItem()
+        var retired = 0
+        org.mockito.kotlin.whenever(listItemListener.onMessageRowDown(item)).thenReturn({ retired++ })
+        val root = createAdapter(showContactPicture = false, stars = false).createAndBindView(item) as ViewGroup
+        val row = root.getChildAt(0)
+        withAttachedRow(root) {
+            val down = SystemClock.uptimeMillis()
+            assertTrue(row.sendTouch(MotionEvent.ACTION_DOWN, 100f, 20f, down))
+            verify(listItemListener).onMessageRowDown(item)
+            verify(listItemListener, never()).onMessageClicked(item)
+            val slop = ViewConfiguration.get(row.context).scaledTouchSlop
+            row.sendTouch(MotionEvent.ACTION_MOVE, 101f + slop, 20f, down)
+            assertThat(retired).isEqualTo(1)
+            row.sendTouch(MotionEvent.ACTION_CANCEL, 101f + slop, 20f, down)
+            assertThat(retired).isEqualTo(1)
+            val fresh = beginRowPress(row)
+            assertTrue(row.sendTouch(MotionEvent.ACTION_UP, 100f, 20f, fresh))
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
+            verify(listItemListener).onMessageClicked(item)
+            verify(listItemListener, never()).onToggleMessageSelection(item)
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
     fun identityRebindDuringPress_shouldConsumeOldUpWithoutAction() {
         val adapter = createAdapter(showContactPicture = false, stars = false)
         val first = createMessageListItem(uniqueId = 1, messageUid = "first")
@@ -922,6 +972,9 @@ class MessageListAdapterTest : RobolectricTest() {
         val root = adapter.createAndBindView(first) as ViewGroup
         val holder = root.tag as NativeMessageViewHolder
         val row = root.getChildAt(0)
+        var retired = 0
+        org.mockito.kotlin.whenever(listItemListener.onMessageRowDown(first)).thenReturn({ retired++ })
+        org.mockito.kotlin.whenever(listItemListener.onMessageRowDown(second)).thenReturn({ retired++ })
         withAttachedRow(root) {
             val oldDown = beginRowPress(row)
             holder.bind(second, false, false)
@@ -931,13 +984,16 @@ class MessageListAdapterTest : RobolectricTest() {
             assertTrue(row.sendTouch(MotionEvent.ACTION_UP, 100f, 20f, oldDown))
             shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
             assertFalse(row.isPressed)
-            verifyNoInteractions(listItemListener)
+            verify(listItemListener).onMessageRowDown(first)
+            assertThat(retired).isEqualTo(1)
+            org.mockito.kotlin.verifyNoMoreInteractions(listItemListener)
             // Positive control: the same attached row still admits a new long press.
             val freshDown = beginRowPress(row)
             shadowOf(Looper.getMainLooper()).idleFor(
                 ViewConfiguration.getLongPressTimeout().toLong() + 1, TimeUnit.MILLISECONDS,
             )
             verify(listItemListener).onToggleMessageSelection(second)
+            assertThat(retired).isEqualTo(2)
             row.sendTouch(MotionEvent.ACTION_CANCEL, 100f, 20f, freshDown)
         }
     }
@@ -952,12 +1008,16 @@ class MessageListAdapterTest : RobolectricTest() {
         val holder = root.tag as NativeMessageViewHolder
         val row = root.getChildAt(0)
         withAttachedRow(root) {
+            var retired = 0
+            org.mockito.kotlin.whenever(listItemListener.onMessageRowDown(item)).thenReturn({ retired++ })
             val down = beginRowPress(row)
             holder.bind(latest, false, false)
+            assertThat(retired).isEqualTo(0)
             assertTrue(row.isPressed)
             assertTrue(row.sendTouch(MotionEvent.ACTION_UP, 100f, 20f, down))
             shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
             verify(listItemListener).onMessageClicked(latest)
+            assertThat(retired).isEqualTo(1)
         }
     }
 

@@ -2,15 +2,18 @@ package app.smallthings.email.core.ui.nativeui
 
 import android.content.Context
 import android.content.res.Configuration
-import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.StringRes
 import app.smallthings.email.compat.core.ui.nativeui.common.R
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeButtonColorRole
 import smallthingz.ui.components.NativeButtonPalette
 import smallthingz.ui.components.NativeButtonRecipe
 import smallthingz.ui.components.NativeMaterialButtonView
@@ -48,9 +51,11 @@ class NativeXmlButton private constructor(
         attrs: AttributeSet?,
         defStyleAttr: Int,
         initial: ReverbUiEnvironment,
-    ) : this(context, attrs, defStyleAttr, initial, standaloneRecipe(initial))
+    ) : this(context, attrs, defStyleAttr, initial, standaloneRecipe(attrs, initial))
 
+    private val paintsOwnFill = recipe.enabledPaint.container != NativeButtonColorRole.TRANSPARENT
     private var focusOutlinePalette: ControlPalette? = null
+    private var focusOutline: Drawable? = null
     private var focusedLabelPalette: NativeButtonPalette? = null
     private var ready = false
     private var palette = initial.colors.buttonPalette
@@ -122,21 +127,27 @@ class NativeXmlButton private constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (minOf(w, h) != minOf(oldw, oldh)) bindFocusOutline(w, h)
+        else focusOutline?.setBounds(0, 0, w, h)
     }
 
     private fun bindFocusOutline(w: Int, h: Int) {
         val colors = focusOutlinePalette ?: return
         if (w <= 0 || h <= 0) return
         val radiusDp = (minOf(w, h) / (2f * resources.displayMetrics.density)).roundToInt()
-        // The button's content child already owns the input ripple. Its outer foreground
-        // contributes only the shared control's enabled, focused outline.
-        foreground = ControlStyle(context, colors).background(filled = false, outlined = false, radius = radiusDp).apply {
-            setColor(ColorStateList.valueOf(Color.TRANSPARENT))
+        val controls = ControlStyle(context, colors)
+        focusOutline = controls.shape(Color.TRANSPARENT, radiusDp).apply {
+            setStroke(controls.dp(2).coerceAtLeast(1), colors.accent)
+            setBounds(0, 0, w, h)
         }
+        invalidate()
+    }
+
+    override fun drawButtonOverlay(canvas: Canvas, clip: Path) {
+        if (isEnabled && isFocused) focusOutline?.draw(canvas)
     }
 
     private fun ReverbUiEnvironment.focusOutlinePalette(): ControlPalette =
-        colors.pageControls.copy(accent = colors.buttonPalette.onTonal, selection = Color.TRANSPARENT)
+        if (paintsOwnFill) colors.pageControls.copy(accent = colors.buttonPalette.onTonal) else colors.pageControls
 
     private fun ReverbUiEnvironment.focusedLabelPalette(): NativeButtonPalette? =
         if (darkTheme) null else colors.buttonPalette.copy(
@@ -147,6 +158,7 @@ class NativeXmlButton private constructor(
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
         if (ready && focusedLabelPalette != null) bindCurrentState()
+        if (focusOutline != null) invalidate()
     }
 
     private fun bindCurrentState() {
@@ -157,7 +169,10 @@ class NativeXmlButton private constructor(
     override fun setEnabled(enabled: Boolean) {
         val wasEnabled = isEnabled
         super.setEnabled(enabled)
-        if (ready && isEnabled != wasEnabled) bindCurrentState()
+        if (ready && isEnabled != wasEnabled) {
+            bindCurrentState()
+            if (focusOutline != null) invalidate()
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -181,8 +196,17 @@ class NativeXmlButton private constructor(
     }
 
     private companion object {
-        fun standaloneRecipe(ui: ReverbUiEnvironment): NativeButtonRecipe {
-            val recipe = ui.appearance.buttons.tonal
+        fun standaloneRecipe(
+            attrs: AttributeSet?,
+            ui: ReverbUiEnvironment,
+        ): NativeButtonRecipe {
+            val useTextAction = attrs?.let { attributes ->
+                (0 until attributes.attributeCount).any { index ->
+                    attributes.getAttributeNameResource(index) == R.attr.core_ui_common_useTextAction &&
+                        attributes.getAttributeBooleanValue(index, false)
+                }
+            } == true
+            val recipe = if (useTextAction) ui.appearance.buttons.text else ui.appearance.buttons.tonal
             // XML cannot add the library's external touch-target parent. Use its own minimum
             // as the native surface minimum instead, retaining the library's remaining recipe.
             return recipe.copy(

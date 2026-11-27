@@ -124,37 +124,38 @@ class ReaderHtmlCache internal constructor(
         }
     }
 
+    /** True only when this exact document is available for an authoritative render at return. */
     internal fun prepare(
         owner: Message,
         input: String,
         display: HtmlDisplayPolicy,
         isStillEligible: () -> Boolean,
         render: () -> String,
-    ) {
-        if (input.length > MAX_INPUT_CHARS || display.characters > maxBytes / 4) return
+    ): Boolean {
+        if (input.length > MAX_INPUT_CHARS || display.characters > maxBytes / 4) return false
         synchronized(this) {
-            if (!canPrepare(owner, display, isStillEligible) || preparing.size >= maxEntries) return
+            if (!canPrepare(owner, display, isStillEligible)) return false
         }
         val key = contentKey(owner, input, generated = false)
         val preparation = synchronized(this) {
-            if (!canPrepare(owner, display, isStillEligible) || entries.containsKey(key) || preparing.containsKey(key)) {
-                return
-            }
+            if (!canPrepare(owner, display, isStillEligible)) return false
+            if (entries.containsKey(key)) return true
+            if (preparing.containsKey(key)) return false
             startPreparation(key, display, render)?.also { it.speculationActive = true }
-        } ?: return
+        } ?: return false
 
         try {
             synchronized(this) {
-                if (preparing[key] !== preparation || !canPrepare(owner, display, isStillEligible)) return
+                if (preparing[key] !== preparation || !canPrepare(owner, display, isStillEligible)) return false
             }
             preparation.task.run()
             // A selected reader may already be running this task. Speculation does not wait for it.
-            if (!preparation.task.isDone) return
+            if (!preparation.task.isDone) return false
             val html = preparation.awaitResult()
-            synchronized(this) {
-                if (preparing[key] === preparation && canPrepare(owner, display, isStillEligible)) {
-                    storeDocument(key, display, html)
-                }
+            return synchronized(this) {
+                if (!canPrepare(owner, display, isStillEligible)) return@synchronized false
+                if (preparing[key] === preparation) storeDocument(key, display, html)
+                entries.containsKey(key)
             }
         } finally {
             synchronized(this) {

@@ -69,28 +69,48 @@ class MessageLoaderHelperFactory(
         return account.isFinishedSetup && !account.isOpenPgpProviderConfigured()
     }
 
-    /** Optional HTML for one adjacent or settling page, always in the currently selected folder. */
-    suspend fun prepareLocalReaderDocument(reference: MessageReference) {
-        val sourceGeneration = ReaderHtmlCache.shared.currentGeneration()
+    internal data class NeighborDocument(val html: String, val messagePartId: Long)
+
+    /** Only a fully cached, small, single text part without attachments can enter a passive renderer. */
+    internal suspend fun neighborDocument(reference: MessageReference, databaseId: Long, generation: Long): NeighborDocument? =
         withContext(readerPreparation) {
+            if (!canPrepareSelectedReaderHtml(reference.accountId, generation)) return@withContext null
+            val folder = localStoreProvider.existingInstance(reference.accountId)?.getFolder(reference.folderId)
+                ?: return@withContext null
+            val part = folder.getSmallCachedReaderBody(reference.uid, "text/html")
+                ?: folder.getSmallCachedReaderBody(reference.uid, "text/plain") ?: return@withContext null
+            if (part.databaseId != databaseId) return@withContext null
+            currentCoroutineContext().ensureActive()
+            val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+            val result = extractor.forHtmlDisplayOnly().extractMessageForView(part, null, false, null)
+            if (result.cryptoResultAnnotation != null || result.extraText != null ||
+                !result.attachments.isNullOrEmpty() || !result.extraAttachments.isNullOrEmpty() ||
+                !canPrepareSelectedReaderHtml(reference.accountId, generation)) return@withContext null
+            result.text?.takeIf { it.length <= 262144 }?.let { NeighborDocument(it, part.messagePartId) }
+        }
+
+    /** Returns the issuing generation if the bounded local source populated or matched the reader cache. */
+    suspend fun prepareLocalReaderDocument(reference: MessageReference, sourceGeneration: Long): Long? {
+        return withContext(readerPreparation) {
             val job = currentCoroutineContext().job
             try {
-                if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext
-                val store = localStoreProvider.existingInstance(reference.accountId) ?: return@withContext
+                if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext null
+                val store = localStoreProvider.existingInstance(reference.accountId) ?: return@withContext null
                 val message = store.getFolder(reference.folderId).getSmallCachedHtmlForReader(reference.uid)
-                    ?: return@withContext
+                    ?: return@withContext null
                 job.ensureActive()
                 val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
                 val owner = ReaderHtmlCache.shared.messageAtGeneration(
                     sourceGeneration, reference.accountId.toString(), reference.folderId, message.databaseId, reference.uid,
-                ) ?: return@withContext
-                if (canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) {
-                    extractor.prepareReaderDocument(message, owner) { job.isActive }
-                }
+                ) ?: return@withContext null
+                if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext null
+                val prepared = extractor.prepareReaderDocument(message, owner) { job.isActive }
+                if (prepared) sourceGeneration else null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // Removal, replacement or a malformed local part leaves normal selected-message loading authoritative.
+                null
             }
         }
     }

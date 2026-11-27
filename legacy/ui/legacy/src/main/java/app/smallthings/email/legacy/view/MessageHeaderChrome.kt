@@ -1,21 +1,22 @@
 package app.smallthings.email.legacy.view
 
+import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Typeface
-import android.content.res.ColorStateList
 import android.view.View
 import android.os.Build
 import android.util.TypedValue
 import android.view.ViewGroup
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import androidx.core.widget.TextViewCompat
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.legacy.ui.R
-import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.controls.ControlStyle
 import smallthingz.ui.text.NativeTypographyRole
@@ -26,34 +27,8 @@ import kotlin.math.roundToInt
  * account/crypto status, subject expansion and callback ownership stay with MessageHeader.
  */
 class MessageHeaderChrome(private val header: MessageHeader, private val fonts: FontSizes) {
-    private val group = header.context.reverbUiEnvironment().appearance.groupSurfaces.settingsGroup
-        .create(header.context)
-
-    init {
-        val rows = List(header.childCount) { header.getChildAt(it) }
-        header.removeAllViews()
-        rows.forEach { row ->
-            group.addRow(row, NativeGroupLayout.LayoutParams(row.layoutParams as LinearLayout.LayoutParams))
-        }
-        header.addView(group, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ))
-    }
-
     fun bind() {
         val ui = header.context.reverbUiEnvironment()
-        val recipe = ui.appearance.groupSurfaces.settingsGroup
-        // Retained Android labels have no native animated-ink binding. Publish their palette and
-        // the recipe surface atomically, avoiding a light/dark crossfade with unreadable text.
-        recipe.bindImmediately(group, ui.colors)
-        val inset = (16f * header.resources.displayMetrics.density).roundToInt()
-        (group.layoutParams as LinearLayout.LayoutParams).apply {
-            marginStart = inset
-            marginEnd = inset
-            topMargin = inset / 2
-            bottomMargin = inset / 2
-            group.layoutParams = this
-        }
         header.findViewById<NativeReaderAccountBadge>(R.id.account_name)?.let { bindAccountBadge(it, ui) }
         ui.text(header, R.id.subject, NativeTypographyRole.TITLE_LARGE, fonts.messageViewSubject)
         ui.text(header, R.id.from, NativeTypographyRole.BODY_LARGE, fonts.messageViewSender)
@@ -65,12 +40,19 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
             header.findViewById<ImageView>(id).setColorFilter(ui.colors.ink)
         }
         val controls = ControlStyle(header.context, ui.colors.pageControls)
-        listOf(R.id.flagged, R.id.menu_primary_action, R.id.menu_overflow).forEach { id ->
+        val subject = header.findViewById<View>(R.id.subject)
+        ViewCompat.setAccessibilityHeading(subject, true)
+        bindControl(subject, controls)
+        val star = header.findViewById<ImageView>(R.id.flagged)
+        val starControls = ControlStyle(header.context, ui.colors.pageControls.copy(selection = Color.TRANSPARENT))
+        star.imageTintList = starControls.foregroundStates(normal = ui.colors.ink, selected = ui.colors.primary)
+        bindControl(star, starControls)
+        listOf(R.id.menu_primary_action, R.id.menu_overflow).forEach { id ->
             bindControl(header.findViewById(id), controls)
         }
         header.findViewById<View>(R.id.participants_container).foreground = controls.background(radius = 0)
         header.findViewById<ViewGroup>(R.id.attachment_summary_container)?.let { bindAttachmentSummary(it, ui) }
-        // Account chip, star selection and crypto icon retain their existing semantic colors.
+        // Account chip and crypto icon retain their existing semantic colors.
     }
 
     @JvmOverloads
@@ -84,9 +66,8 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         ui.text(summary, R.id.view_all_attachments, NativeTypographyRole.LABEL_LARGE)
         NativeXmlTextView.bindNativeTextRoles(summary, ui, summaryTextRoles)
         bindControl(summary.findViewById(R.id.view_all_attachments), ControlStyle(summary.context, ui.colors.pageControls))
-        for (index in 0 until summary.childCount) {
-            (summary.getChildAt(index) as? ImageView)?.imageTintList = ColorStateList.valueOf(ui.colors.muted)
-        }
+        val paperclip = summary.findViewById<TextView>(R.id.attachment_summary_text).compoundDrawablesRelative[0]
+        paperclip?.mutate()?.colorFilter = PorterDuffColorFilter(ui.colors.muted, PorterDuff.Mode.SRC_IN)
     }
 
     private fun bindControl(view: View, controls: ControlStyle) {

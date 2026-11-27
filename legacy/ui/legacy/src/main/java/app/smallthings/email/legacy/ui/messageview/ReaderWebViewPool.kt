@@ -14,6 +14,9 @@ import android.widget.FrameLayout
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.legacy.view.MessageWebView
 import java.io.ByteArrayInputStream
+import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 
 /** An activity owns at most one spare renderer. Visible pager pages always have exclusive views. */
 class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
@@ -22,11 +25,25 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
     }
 
     private var spare: MessageWebView? = null
+    private val checkedOut = Collections.newSetFromMap(WeakHashMap<MessageWebView, Boolean>())
+    private var prediction: WeakReference<MessageWebView>? = null
     private var ready = false
     private var closed = false
     private var acceptReturns = true
     private var generation = 0L
     private var timeout: Runnable? = null
+
+    // Reader-idle provisioning can add only a second renderer beside the sole selected lease.
+    internal val canWarmForSwipe: Boolean
+        get() = !closed && acceptReturns && spare == null && checkedOut.size == 1 && prediction?.get() == null &&
+            !activity.isFinishing && !activity.isDestroyed
+
+    internal fun warmForSwipe() {
+        if (!canWarmForSwipe) return
+        ReaderOpenQaTrace.markContext("reader-idle-spare-start")
+        warm()
+        ReaderOpenQaTrace.markContext("reader-idle-spare-dispatched")
+    }
 
     fun warm() {
         if (closed || spare != null || activity.isDestroyed) return
@@ -44,22 +61,58 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
 
     internal fun acquire(context: Context): MessageWebView {
         acceptReturns = !closed
-        val idle = spare
-        if (closed || !ready || idle == null) {
-            ReaderOpenQaTrace.markContext("renderer-new-start")
-            return newView(context).also { ReaderOpenQaTrace.markContext("renderer-new-ready") }
+        takeReadySpare(context)?.let { return it }
+        ReaderOpenQaTrace.markContext("renderer-new-start")
+        return newView(context).also {
+            checkedOut.add(it)
+            ReaderOpenQaTrace.markContext("renderer-new-ready")
         }
+    }
+
+    internal val hasReady: Boolean
+        get() = !closed && acceptReturns && ready && spare != null && prediction?.get() == null &&
+            !activity.isFinishing && !activity.isDestroyed
+
+    /** Exclusive, detached lease for prediction. Detach before release, just like a visible page. */
+    internal fun acquireReady(context: Context): MessageWebView? {
+        if (!hasReady) return null
+        return takeReadySpare(context)?.apply {
+            prediction = WeakReference(this)
+            visibility = View.INVISIBLE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+    }
+
+    /** The selecting page has separately verified message, source and policy before this transfer. */
+    internal fun adoptReady(context: Context, renderer: MessageWebView): MessageWebView? {
+        if (prediction?.get() !== renderer || renderer.parent != null ||
+            !acceptReturns || closed || activity.isFinishing || activity.isDestroyed || from(context) !== this
+        ) return null
+        prediction = null
+        // The authoritative bind owns a new navigation, including when the passive load was still in flight.
+        renderer.retireReaderDocument()
+        renderer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        (renderer.context as MutableContextWrapper).baseContext = context
+        return renderer
+    }
+
+    private fun takeReadySpare(context: Context): MessageWebView? {
+        if (closed || !ready) return null
+        val idle = spare ?: return null
         ReaderOpenQaTrace.markContext("renderer-acquired-spare")
         spare = null
         ready = false
         (idle.parent as? ViewGroup)?.removeView(idle)
         (idle.context as MutableContextWrapper).baseContext = context
+        checkedOut.add(idle)
         return idle
     }
 
     private fun newView(context: Context) = MessageWebView(MutableContextWrapper(context))
 
     internal fun release(view: MessageWebView) {
+        checkedOut.remove(view)
+        if (prediction?.get() === view) prediction = null
         view.retireReaderDocument()
         if (!acceptReturns || closed || spare != null || activity.isFinishing || activity.isDestroyed) {
             view.destroy()
@@ -107,6 +160,7 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
 
     fun trim() {
         acceptReturns = false
+        prediction = null
         val view = spare ?: return
         spare = null
         ready = false

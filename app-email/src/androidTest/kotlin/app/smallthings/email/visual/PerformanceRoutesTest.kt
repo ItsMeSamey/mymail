@@ -50,7 +50,12 @@ class PerformanceRoutesTest {
         val settingsSampling = args.getString("visualSettingsSampling")
         check(settingsSampling == null || (id == "perf-settings" && settingsSampling in setOf("main-stack", "art-method", "account-layout-calls")))
         val readerTiming = args.getString("visualReaderTiming")
-        check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle")))
+        check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle", "touch-down-open")))
+        if (readerTiming == "touch-down-open") {
+            check(mail == PerfMail.PLAIN)
+            check(context.checkSelfPermission(android.Manifest.permission.INTERNET) ==
+                android.content.pm.PackageManager.PERMISSION_DENIED)
+        }
         val readerSampling = args.getString("visualReaderSampling")
         check(readerSampling == null || (readerSampling == "art-method" && mail == PerfMail.PLAIN && readerTiming == "fast-open"))
         if (mail?.measuresAction == true) {

@@ -1,12 +1,16 @@
 package app.smallthings.email.legacy.activity
 
+import android.content.ComponentCallbacks2
 import android.os.Looper
 import android.os.MessageQueue
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.activity.MessageHomeActivity.DisplayMode
 import app.smallthings.email.legacy.ui.R
@@ -65,6 +69,105 @@ class ReaderWarmupPaneTest : LegacyMailRobolectricTest() {
             assertSame(warmed, acquired)
         } finally {
             acquired.destroy()
+        }
+    }
+
+    @Test fun idleQueuedBeforeDownDefersConstructionThroughCancel() = fixture { home, pool ->
+        home.setMode(DisplayMode.MESSAGE_LIST)
+        assertTrue(home.queueIfIdle())
+        home.window.decorView // Install the real PhoneWindow dispatch target in this unstarted host.
+        val down = SystemClock.uptimeMillis()
+        fun dispatch(action: Int) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1f, 1f, 0)
+            try { home.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        dispatch(MotionEvent.ACTION_DOWN)
+        home.drainQueuedWarmup()
+        assertNull(home.spare(pool))
+        assertFalse(home.queueIfIdle())
+        dispatch(MotionEvent.ACTION_CANCEL)
+        assertTrue(home.queueIfIdle())
+        home.drainQueuedWarmup()
+        assertNotNull(home.spare(pool))
+    }
+
+    @Test fun returningListDefersConstructionUntilRouteMotionFinishes() = fixture { home, pool ->
+        home.setMode(DisplayMode.MESSAGE_LIST)
+        assertTrue(home.queueIfIdle())
+        val list = ReflectionHelpers.getField<RecyclerView>(home, "drawnWarmupList")
+        val motion = ReflectionHelpers.getField<NativeRouteMotion>(home, "routeMotion")
+        motion.enter(list, forward = false, layoutDirection = list.layoutDirection)
+        try {
+            assertTrue(motion.isRunning)
+            home.drainQueuedWarmup()
+            assertNull(home.spare(pool))
+        } finally {
+            motion.finish()
+        }
+        assertTrue(home.queueIfIdle())
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun lowMemoryCancelsQueuedSpareWhileInboxIsStillVisible() = fixture { home, pool ->
+        home.setMode(DisplayMode.MESSAGE_LIST)
+        assertTrue(home.queueIfIdle())
+        home.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        assertFalse(home.queueIfIdle())
+        // Even an idle callback already obtained by the queue cannot construct after retirement.
+        home.drainQueuedWarmup()
+        assertNull(home.spare(pool))
+    }
+
+    @Test fun selectedBodyCanProvisionOneSpareOnlyOnSubsequentIdle() = fixture { home, pool ->
+        home.setMode(DisplayMode.MESSAGE_VIEW)
+        val selected = pool.acquire(home)
+        val reader = home.mockSwipeReader()
+        try {
+            home.requestReaderSwipeSpare(reader)
+            assertNull(home.spare(pool))
+            assertTrue(home.queueIfIdle())
+            home.drainQueuedWarmup()
+            val prepared = checkNotNull(home.spare(pool))
+            val speculative = checkNotNull(pool.acquireReady(home))
+            assertSame(prepared, speculative)
+            home.requestReaderSwipeSpare(reader)
+            assertFalse(home.queueIfIdle())
+            pool.release(speculative)
+        } finally {
+            pool.release(selected)
+        }
+    }
+
+    @Test fun inputAndLossOfNeighborEligibilityRevokeAnAlreadyQueuedReaderSpare() = fixture { home, pool ->
+        home.setMode(DisplayMode.MESSAGE_VIEW)
+        val selected = pool.acquire(home)
+        val reader = home.mockSwipeReader()
+        try {
+            home.requestReaderSwipeSpare(reader)
+            assertTrue(home.queueIfIdle())
+            whenever(reader.needsSwipeRenderer()).thenReturn(false)
+            home.drainQueuedWarmup()
+            assertNull(home.spare(pool))
+            whenever(reader.needsSwipeRenderer()).thenReturn(true)
+            home.requestReaderSwipeSpare(reader)
+            assertTrue(home.queueIfIdle())
+            home.onUserInteraction()
+            home.drainQueuedWarmup()
+            home.requestReaderSwipeSpare(reader)
+            assertFalse(home.queueIfIdle())
+            assertNull(home.spare(pool))
+        } finally {
+            pool.release(selected)
+        }
+    }
+
+    private fun Home.mockSwipeReader(): MessageViewContainerFragment {
+        val inbox = ReflectionHelpers.getField<MessageListFragment>(this, "messageListFragment")
+        val root = checkNotNull(inbox.view)
+        return mock<MessageViewContainerFragment>().also {
+            whenever(it.view).thenReturn(root)
+            whenever(it.needsSwipeRenderer()).thenReturn(true)
+            reader(it)
         }
     }
 

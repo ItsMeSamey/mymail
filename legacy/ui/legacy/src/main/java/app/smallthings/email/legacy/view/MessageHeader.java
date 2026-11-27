@@ -18,6 +18,7 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import androidx.annotation.DrawableRes;
@@ -81,6 +82,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private RelativeDateTimeFormatter relativeDateTimeFormatter;
 
     private MessageHeaderClickListener messageHeaderClickListener;
+    private BooleanSupplier userActionsAllowed = () -> true;
     private ReplyActions replyActions;
     private MessageHeaderChrome reverbChrome;
     private NativeReaderMenu overflowMenu;
@@ -153,6 +155,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
     @Override
     public void onClick(View view) {
+        if (!userActionsAllowed.getAsBoolean()) return;
         int id = view.getId();
         if (id == R.id.subject) {
             toggleSubjectViewMaxLines();
@@ -210,6 +213,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
     @Override
     public boolean onLongClick(View view) {
+        if (!userActionsAllowed.getAsBoolean()) return false;
         int id = view.getId();
 
         if (id == R.id.subject) {
@@ -240,6 +244,10 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
     public void setOnFlagListener(OnClickListener listener) {
         starView.setOnClickListener(listener);
+    }
+
+    public void setUserActionsAllowed(BooleanSupplier userActionsAllowed) {
+        this.userActionsAllowed = userActionsAllowed;
     }
 
     @Nullable

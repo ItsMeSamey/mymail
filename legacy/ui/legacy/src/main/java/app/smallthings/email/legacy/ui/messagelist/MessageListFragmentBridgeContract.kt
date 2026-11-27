@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import kotlinx.coroutines.Deferred
 import androidx.appcompat.view.ActionMode
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
@@ -43,6 +44,8 @@ interface MessageListFragmentBridgeContract {
     fun onCopy()
     fun finishActionMode()
     fun setActiveMessage(messageReference: MessageReference?)
+    fun ownsPressedDocument(reference: MessageReference): Boolean = false
+    fun takePressedDocument(reference: MessageReference): Deferred<Long?>? = null
     fun onFullyActive()
     // endregion [ methods used on MessageHomeActivity ]
 
@@ -51,6 +54,7 @@ interface MessageListFragmentBridgeContract {
         fun setMessageListProgress(level: Int)
         fun showThread(accountId: AccountId, threadRootId: Long)
         fun openMessage(messageReference: MessageReference)
+        fun readerOwnsDocument(reference: MessageReference): Boolean = false
         fun setMessageListTitle(title: String, subtitle: String? = null)
         fun onCompose(accountId: AccountId?)
         fun startSearch(query: String, accountId: AccountId?, folderId: Long?): Boolean

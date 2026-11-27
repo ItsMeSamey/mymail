@@ -1,5 +1,8 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
+import kotlinx.coroutines.Deferred
 import app.smallthings.email.legacy.controller.IncomingMailboxScope
 import android.app.SearchManager
 import android.content.Context
@@ -86,6 +89,7 @@ import android.widget.TextView
 import java.util.concurrent.Future
 import kotlin.time.ExperimentalTime
 import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
@@ -177,6 +181,8 @@ open class LegacyMessageListFragment :
     private val buildSwipeActions: DomainContract.UseCase.BuildSwipeActions by inject()
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val logger: Logger by inject()
+    private val readerLoaderFactory: MessageLoaderHelperFactory by inject()
+    private var pressedDocument: Pair<MessageReference, Deferred<Long?>>? = null
     private val authDebugActions: AuthDebugActions by inject()
     private val errorNotificationsDialogFragmentFactory: ErrorNotificationsDialogFragmentFactory by inject()
 
@@ -287,6 +293,7 @@ open class LegacyMessageListFragment :
     override var isActive: Boolean = false
         set(value) {
             field = value
+            if (!value) clearPressedDocument()
             resetActionMode()
             invalidateMenu()
             maybeHideFloatingActionButton()
@@ -853,6 +860,40 @@ open class LegacyMessageListFragment :
         }
     }
 
+    private fun clearPressedDocument() {
+        pressedDocument?.second?.cancel()
+        pressedDocument = null
+    }
+
+    override fun onMessageRowDown(item: MessageListItem): (() -> Unit)? {
+        clearPressedDocument()
+        if (!isActive || adapter.selectedCount != 0 || showingThreadedList && item.threadCount > 1 ||
+            item.folderId == item.account.draftsFolderId || item.isMessageEncrypted || item.hasAttachments ||
+            recyclerView?.scrollState != RecyclerView.SCROLL_STATE_IDLE ||
+            SystemClock.elapsedRealtime() - lastMessageClick < MINIMUM_CLICK_INTERVAL
+        ) return null
+        val reference = item.messageReference
+        if (fragmentListener.readerOwnsDocument(reference)) return null
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val pending = viewLifecycleOwner.lifecycleScope.async(Dispatchers.IO) {
+            readerLoaderFactory.prepareLocalReaderDocument(reference, generation)
+        }
+        pressedDocument = reference to pending
+        return { if (pressedDocument?.second === pending) clearPressedDocument() }
+    }
+
+    override fun ownsPressedDocument(reference: MessageReference): Boolean = pressedDocument?.first == reference
+
+    override fun takePressedDocument(reference: MessageReference): Deferred<Long?>? {
+        val pending = pressedDocument ?: return null
+        if (pending.first != reference) {
+            clearPressedDocument()
+            return null
+        }
+        pressedDocument = null
+        return pending.second
+    }
+
     override fun onMessageClicked(messageListItem: MessageListItem) {
         if (!isActive) {
             // Ignore click events that are delivered after the Fragment is no longer active. This could happen when
@@ -876,6 +917,7 @@ open class LegacyMessageListFragment :
     }
 
     override fun onDestroyView() {
+        clearPressedDocument()
         listUpdate?.cancel()
         listUpdate = null
         if (::adapter.isInitialized) adapter.clearWindowPalette()
@@ -1928,6 +1970,7 @@ open class LegacyMessageListFragment :
     }
 
     override fun onStop() {
+        clearPressedDocument()
         // If we represent a remote search, then kill that before going back.
         if (isRemoteSearch && remoteSearchFuture != null) {
             try {

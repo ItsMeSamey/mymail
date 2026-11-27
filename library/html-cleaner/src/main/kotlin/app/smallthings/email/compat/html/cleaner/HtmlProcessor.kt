@@ -32,10 +32,10 @@ class HtmlProcessor(
      * Best-effort preparation of authored HTML. The admission callback must be a lock-free lease check.
      * The selected reader still supplies the authoritative source and identity to [processForDisplay].
      */
-    fun prepareReaderHtml(html: String, owner: ReaderHtmlCache.Message, isStillEligible: () -> Boolean) {
-        if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return
+    fun prepareReaderHtml(html: String, owner: ReaderHtmlCache.Message, isStillEligible: () -> Boolean): Boolean {
+        if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return false
         val policy = displayPolicy()
-        owner.cache.prepare(owner, html, policy, isStillEligible) { sanitizeForDisplay(html, false, policy) }
+        return owner.cache.prepare(owner, html, policy, isStillEligible) { sanitizeForDisplay(html, false, policy) }
     }
 
     private fun displayPolicy(): HtmlDisplayPolicy = HtmlDisplayPolicy(

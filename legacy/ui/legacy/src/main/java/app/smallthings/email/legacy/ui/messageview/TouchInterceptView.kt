@@ -36,6 +36,9 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private var gestureScroll: ScrollView? = null
     private var gestureWeb: WebView? = null
     private var webParent: View? = null
+    internal var onHorizontalIntent: ((Int) -> Unit)? = null
+    internal var onHorizontalEnd: ((Boolean) -> Unit)? = null
+    private var intentDirection = 0
     private var startedOnWeb = false
     private lateinit var pager: ViewPager2
 
@@ -69,6 +72,7 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
     }
 
     private fun clearGesture() {
+        intentDirection = 0
         gesturePage = null
         gestureScroll = null
         gestureWeb = null
@@ -84,7 +88,10 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) beginGesture(event)
         val handled = super.dispatchTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) clearGesture()
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            if (intentDirection != 0) onHorizontalEnd?.invoke(event.actionMasked == MotionEvent.ACTION_CANCEL)
+            clearGesture()
+        }
         return handled
     }
 
@@ -129,6 +136,13 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
                     startedOnWeb && webView?.canScrollHorizontally(deltaX.toInt()) == true
                 ) {
                     scrollViewParent.requestDisallowInterceptTouchEvent(true)
+                } else if (event.pointerCount == 1 && absoluteDeltaX > touchSlop && absoluteDeltaX > absoluteDeltaY) {
+                    val forward = (deltaX > 0) != (pager.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+                    val direction = if (forward) 1 else -1
+                    if (intentDirection != direction) {
+                        intentDirection = direction
+                        onHorizontalIntent?.invoke(direction)
+                    }
                 }
             }
         }

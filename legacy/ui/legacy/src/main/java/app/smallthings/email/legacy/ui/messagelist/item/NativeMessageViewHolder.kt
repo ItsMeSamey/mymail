@@ -3,6 +3,8 @@ package app.smallthings.email.legacy.ui.messagelist.item
 import android.content.Context
 import smallthingz.ui.components.NativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
@@ -23,6 +25,7 @@ class NativeMessageViewHolder(
     private val contactsPictureLoader: ContactPictureLoader,
     private val resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
     private val groupingGeneration: () -> Long = { 0L },
+    private val onRowDown: (MessageListItem) -> (() -> Unit)? = { null },
 ) : MessageListViewHolder(container) {
     var uniqueId: Long = -1L
         private set
@@ -31,8 +34,25 @@ class NativeMessageViewHolder(
     internal val actionableItem: MessageListItem?
         get() = boundItem.takeIf { boundGeneration == groupingGeneration() }
     private var row: NativeMessageItemView? = null
-    private val click = { actionableItem?.let(onClick); Unit }
-    private val longClick = { actionableItem?.let(onLongClick); Unit }
+    private var cancelPress: (() -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
+    private val slop = ViewConfiguration.get(container.context).scaledTouchSlop
+    internal fun retirePress() {
+        cancelPress?.invoke()
+        cancelPress = null
+    }
+    private val click = {
+        // A same-message rebind can turn this click into selection or opening a thread.
+        // A committed reader has already claimed the press, so its cancellation callback is inert.
+        try {
+            actionableItem?.let(onClick)
+        } finally {
+            retirePress()
+        }
+        Unit
+    }
+    private val longClick = { retirePress(); actionableItem?.let(onLongClick); Unit }
     private val avatarClick = { actionableItem?.let(onAvatarClick); Unit }
     private val favouriteClick: (Boolean) -> Unit = { actionableItem?.let(onFavouriteClick); Unit }
 
@@ -43,6 +63,7 @@ class NativeMessageViewHolder(
             previous.account.id != item.account.id || previous.folderId != item.folderId ||
             previous.messageUid != item.messageUid
         if (identityChanged) {
+            retirePress()
             boundItem = null
             row?.cancelBindingInput()
         }
@@ -59,6 +80,21 @@ class NativeMessageViewHolder(
         )
         row = updated
         if (retained == null) {
+            // A child owning the event (avatar/star) bypasses the row touch listener.
+            updated.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        retirePress()
+                        downX = event.x
+                        downY = event.y
+                        cancelPress = actionableItem?.let(onRowDown)
+                    }
+                    MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) > slop ||
+                        kotlin.math.abs(event.y - downY) > slop) retirePress()
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> retirePress()
+                }
+                false
+            }
             container.addView(updated, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ))
@@ -66,6 +102,7 @@ class NativeMessageViewHolder(
     }
 
     fun recycle() {
+        retirePress()
         boundItem = null
         uniqueId = -1L
         row?.unbind()
@@ -84,13 +121,14 @@ class NativeMessageViewHolder(
             appearance: () -> MessageListAppearance,
             resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
             groupingGeneration: () -> Long = { 0L },
+            onRowDown: (MessageListItem) -> (() -> Unit)? = { null },
         ): NativeMessageViewHolder {
             val container = FrameLayout(context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             return NativeMessageViewHolder(
                 container, onClick, onLongClick, onAvatarClick, onFavouriteClick, appearance,
-                contactsPictureLoader, resolveColors, groupingGeneration,
+                contactsPictureLoader, resolveColors, groupingGeneration, onRowDown,
             ).also { container.tag = it }
         }
     }

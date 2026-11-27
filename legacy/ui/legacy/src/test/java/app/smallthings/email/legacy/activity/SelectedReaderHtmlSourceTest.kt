@@ -12,6 +12,7 @@ import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
 import app.smallthings.email.legacy.mailstore.FileBackedBody
 import app.smallthings.email.legacy.mailstore.LocalFolder
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -131,6 +132,19 @@ class SelectedReaderHtmlSourceTest {
             preparation.close()
             worker.shutdownNow()
         }
+    }
+
+    @Test
+    fun pressIssuedBeforeCacheRetirementDoesNotOpenReplacementAccountOrStore() {
+        val accounts = mock<LegacyAccountManager>()
+        val stores = mock<LocalStoreProvider>()
+        val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, stores)
+        val reference = MessageReference(AccountIdFactory.create(), 1L, "selected")
+        val issued = cache.currentGeneration()
+        cache.clear()
+
+        assertNull(runBlocking { factory.prepareLocalReaderDocument(reference, issued) })
+        verifyNoInteractions(accounts, stores)
     }
 
     @Test

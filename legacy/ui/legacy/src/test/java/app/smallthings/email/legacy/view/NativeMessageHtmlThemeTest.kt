@@ -81,6 +81,14 @@ class NativeMessageHtmlThemeTest {
         assertTrue(dark.indexOf("data-email-reader-ink") < dark.indexOf("data-email-reader-white-paper"))
         assertFalse(default.contains("data-email-reader-white-paper"))
         assertFalse(default.contains("!important"))
+        assertTrue(dark.contains("""body[data-email-reader-neutral="canvas"]"""))
+        val backdrop = dark.substringAfter("""[data-email-reader-neutral="backdrop"] {""").substringBefore('}')
+        assertTrue(backdrop.contains("background-color: transparent !important;"))
+        assertTrue(backdrop.contains("color: #fedcbaff !important;"))
+        assertTrue(dark.contains("""[data-email-reader-neutral="paper"]"""))
+        assertTrue(dark.contains("color: #fedcbaff !important"))
+        assertTrue(dark.contains("""[data-email-reader-neutral="link"]"""))
+        assertFalse(default.contains("data-email-reader-neutral"))
         val translucent = NativeMessageHtmlTheme.readerCanvas(
             colors.copy(background = 0x80123456.toInt()), darkAuthoredDocument = true,
         )

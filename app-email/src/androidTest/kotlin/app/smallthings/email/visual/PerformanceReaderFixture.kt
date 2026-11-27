@@ -3,6 +3,8 @@ package app.smallthings.email.visual
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityNodeInfo
@@ -153,6 +155,10 @@ internal object PerformanceReaderFixture {
             }
             val done = CountDownLatch(1)
             var start = 0L
+            var finishTouch: ((Boolean) -> Unit)? = null
+            var downUptime = 0L
+            var upStarted = 0L
+            val rowTouch = timing?.usesRowTouch == true
             var clickReturned = 0L
             var pagerCount = 0
             var firstHeader = 0L
@@ -183,7 +189,7 @@ internal object PerformanceReaderFixture {
                 capture.onMain {
                     val target = checkNotNull(row(home, mail))
                     IsolatedVisualDisplay.beforeLocalInput(home, decor)
-                    start = System.nanoTime()
+                    if (!rowTouch) start = System.nanoTime()
                     timing?.begin(decor) {
                         matchingPage()?.findViewById<WebView>(R.id.message_content)?.takeIf(::visible)
                     }
@@ -264,13 +270,68 @@ internal object PerformanceReaderFixture {
                             web.findAllAsync(mail.text)
                         }
                     }
-                    try {
-                        check(target.performClick())
-                    } finally {
-                        timing?.endSelectionDispatch()
+                    if (rowTouch) {
+                        check(target.rootView === decor)
+                        val origin = IntArray(2).also(decor::getLocationOnScreen)
+                        val location = IntArray(2).also(target::getLocationOnScreen)
+                        val local = Rect()
+                        check(target.getLocalVisibleRect(local))
+                        val x = location[0] - origin[0] + local.exactCenterX()
+                        val y = location[1] - origin[1] + local.exactCenterY()
+                        check(x >= 0 && x < decor.width && y >= 0 && y < decor.height)
+                        downUptime = SystemClock.uptimeMillis()
+                        fun dispatch(action: Int) {
+                            val event = MotionEvent.obtain(downUptime, SystemClock.uptimeMillis(), action, x, y, 0)
+                            try {
+                                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                                check(decor.dispatchTouchEvent(event))
+                            } finally {
+                                event.recycle()
+                            }
+                        }
+                        start = System.nanoTime()
+                        dispatch(MotionEvent.ACTION_DOWN)
+                        finishTouch = { cancel ->
+                            IsolatedVisualDisplay.beforeLocalInput(home, decor)
+                            check(home.window.decorView === decor && decor.isAttachedToWindow)
+                            if (cancel) {
+                                dispatch(MotionEvent.ACTION_CANCEL)
+                            } else {
+                                check(target === row(home, mail) && target.rootView === decor && matchingPage() == null)
+                                check(target.getLocalVisibleRect(local))
+                                target.getLocationOnScreen(location)
+                                decor.getLocationOnScreen(origin)
+                                check(local.contains((x + origin[0] - location[0]).toInt(),
+                                    (y + origin[1] - location[1]).toInt()))
+                                checkNotNull(timing).armSelectionDispatch()
+                                upStarted = System.nanoTime()
+                                dispatch(MotionEvent.ACTION_UP)
+                                clickReturned = System.nanoTime()
+                                finishTouch = null
+                                // Clear behind the click that View may enqueue from UP.
+                                check(decor.post { timing.endSelectionDispatch() })
+                                decor.postOnAnimation { observe() }
+                            }
+                        }
+                    } else {
+                        try {
+                            check(target.performClick())
+                        } finally {
+                            timing?.endSelectionDispatch()
+                        }
+                        clickReturned = System.nanoTime()
+                        decor.postOnAnimation { observe() }
                     }
-                    clickReturned = System.nanoTime()
-                    decor.postOnAnimation { observe() }
+                }
+                if (rowTouch) {
+                    // Instrumentation thread only. The owned window can draw and process DOWN.
+                    try {
+                        val remaining = downUptime + 80L - SystemClock.uptimeMillis()
+                        if (remaining > 0) Thread.sleep(remaining)
+                        capture.onMain { checkNotNull(finishTouch)(false) }
+                    } finally {
+                        capture.onMain { finishTouch?.invoke(true) }
+                    }
                 }
                 check(done.await(16, TimeUnit.SECONDS)) { "Synthetic body did not match and reach a drawable frame: " + mail.name }
                 if (actionObserved != null) {
@@ -314,12 +375,16 @@ internal object PerformanceReaderFixture {
             }
             InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
                 putString("emailPerfMailbox", JSONObject().put("case", mail.name).put("pass", pass + 1)
+                    .apply { if (rowTouch) put("timingCohort", "touch-down-open") }
                     .put("readerPages", pagerCount).put("webViewInstanceVsPreviousPass", instanceComparison)
                     .apply { if (artSamples != null) put("timingCohort", "art-method-diagnostic").put("baselineComparable", false) }.toString())
             })
-            frames.report("reader-" + mail.name.lowercase(), pass + 1, start, verified, end,
+            frames.report((if (rowTouch) "reader-touch-down-" else "reader-") + mail.name.lowercase(), pass + 1, start, verified, end,
                 buildMap {
-                    put("clickHandlerReturnMs", clickReturned)
+                    if (rowTouch) {
+                        put("upDispatchStartMs", upStarted)
+                        put("upDispatchReturnMs", clickReturned)
+                    } else put("clickHandlerReturnMs", clickReturned)
                     put("headerMs", firstHeader)
                     put("webAttachedUnderMatchingHeaderMs", attachedWeb)
                     put("exactBodyFoundMs", found)

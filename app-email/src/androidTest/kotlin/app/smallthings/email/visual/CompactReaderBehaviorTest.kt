@@ -39,6 +39,7 @@ class CompactReaderBehaviorTest {
     private val nextSubject = "Compact reader next message"
     private val nextSender = "neighbor@example.invalid"
     private val nextUid = "qa-compact-neighbor"
+    private val nextBody = "Compact neighbor offline body."
 
     @Test fun compactReaderAndPendingSwipe() {
         val args = InstrumentationRegistry.getArguments()
@@ -65,7 +66,7 @@ class CompactReaderBehaviorTest {
             check(folder.getMessageServerIds().toSet() == setOf(PerfMail.BLOCKEDIMAGE.uid))
             val raw = listOf("From: $nextSender", "To: reader@example.invalid", "Subject: $nextSubject",
                 "Date: Tue, 1 Jan 2030 11:00:00 +0000", "Message-ID: <compact-neighbor@example.invalid>",
-                "MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "", "Compact neighbor offline body.")
+                "MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "", nextBody)
                 .joinToString("\r\n")
             val msg = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { uid = nextUid }
             runBlocking { folder.saveMessage(msg, MessageDownloadState.FULL) }
@@ -105,11 +106,13 @@ class CompactReaderBehaviorTest {
                     val first = await(c, onTimeout = { "Initial reader missing: ${missing.joinToString()}" }) {
                         val page = pageWith(R.id.subject, PerfMail.BLOCKEDIMAGE.subject)
                         val web = page?.findViewById<MessageWebView>(R.id.message_content)
+                        val cover = page?.findViewById<View>(R.id.reader_pending_excerpt)
                         val consent = page?.findViewById<NativeXmlButton>(R.id.show_pictures)
                         val document = web?.committedReaderDocumentUrl
                         missing = buildList {
                             if (page == null) add("matchingSubjectPage")
                             if (!visible(web)) add("visibleWebView")
+                            if (visible(cover)) add("retiredPendingCover")
                             if (web?.progress != 100) add("completeWebView")
                             if (document == null || web?.url != document) add("matchingReaderCommit")
                             if (web?.settings?.blockNetworkLoads != true) add("remoteLoadsBlocked")
@@ -186,24 +189,49 @@ class CompactReaderBehaviorTest {
                             check(decor.dispatchTouchEvent(e))
                         } finally { e.recycle() }
                     }
+                    fun readPending(): PendingReader? {
+                        val page = pageWith(R.id.subject, nextSubject) ?: return null
+                        val header = page.findViewById<ViewGroup>(R.id.header_container)
+                        val sender = header.findViewById<TextView>(R.id.from)
+                        if (!visible(header) || !visible(sender) || sender.text.toString() != nextSender ||
+                            heading("fixture@example.invalid") == null || heading(nextSender) != null
+                        ) return null
+                        val web = page.descendants.filterIsInstance<MessageWebView>().singleOrNull(::visible)
+                        if (web != null) {
+                            val document = web.committedReaderDocumentUrl
+                            if (document == null || web.url != document || !web.settings.blockNetworkLoads) return null
+                            return PendingReader(page, readerGeometry(page, web), web)
+                        }
+                        // Find the body text without depending on a resource absent from the baseline.
+                        val preview = page.descendants.filterIsInstance<TextView>().singleOrNull {
+                            visible(it) && it.text.toString() == nextBody
+                        } ?: return null
+                        val coverBounds = Rect()
+                        val viewportBounds = Rect()
+                        val viewport = page.findViewById<View>(R.id.message_scrollview)
+                        if (!preview.getGlobalVisibleRect(coverBounds) ||
+                            !viewport.getGlobalVisibleRect(viewportBounds) ||
+                            coverBounds.bottom != viewportBounds.bottom
+                        ) return null
+                        return PendingReader(page, readerGeometry(page, preview), null)
+                    }
                     touch(MotionEvent.ACTION_DOWN, .9f)
                     var released = false
+                    var passiveDocument: String? = null
+                    val pending: PendingReader
                     try {
                         for (n in 1..12) {
                             SystemClock.sleep(16)
                             touch(MotionEvent.ACTION_MOVE, .9f - n * .063f)
                         }
-                        val pending = await(c) {
-                            pageWith(R.id.reader_page_loading_subject, nextSubject)?.takeIf {
-                                it.findViewById<TextView>(R.id.reader_page_loading_correspondent)?.let { label ->
-                                    visible(label) && label.text.toString() == nextSender
-                                } == true && it.findViewById<View>(R.id.message_content) == null &&
-                                    !visible(it.findViewById(R.id.header_container)) && heading("fixture@example.invalid") != null
-                            }
-                        }
+                        val exposed = await(c, read = ::readPending)
                         check(!seen(nextUid))
                         c.captureActivity(home, "$id-loading-shell")
-                        c.onMain { check(pageWith(R.id.reader_page_loading_subject, nextSubject) === pending) }
+                        pending = c.onMain { checkNotNull(readPending()) }
+                        check(pending.page === exposed.page && pending.geometry == exposed.geometry)
+                        pending.web?.let { web ->
+                            passiveDocument = verifyBody(c, home, pending.page, nextBody, web)
+                        }
                         check(!seen(nextUid))
                         touch(MotionEvent.ACTION_UP, .144f)
                         released = true
@@ -211,11 +239,33 @@ class CompactReaderBehaviorTest {
                         if (!released) touch(MotionEvent.ACTION_CANCEL, .144f)
                     }
                     val next = await(c) { pageWith(R.id.subject, nextSubject)?.takeIf {
-                        val web = it.findViewById<WebView>(R.id.message_content)
-                        web != null && visible(web) && web.progress == 100 && web.contentHeight > 0 &&
-                            !visible(it.findViewById(R.id.reader_page_loading_header)) && heading(nextSender) != null
+                        val web = it.findViewById<MessageWebView>(R.id.message_content)
+                        val document = web?.committedReaderDocumentUrl
+                        web != null && document != null && visible(web) && web.url == document && web.progress == 100 &&
+                            web.contentHeight > 0 && heading(nextSender) != null &&
+                            !visible(it.findViewById(R.id.reader_pending_excerpt))
                     } }
-                    verifyBody(c, home, next, "Compact neighbor offline body.")
+                    val activeDocument = verifyBody(c, home, next, nextBody)
+                    val handoff = c.onMain {
+                        val active = checkNotNull(next.findViewById<MessageWebView>(R.id.message_content))
+                        when {
+                            pending.web == null -> "native-excerpt"
+                            pending.web !== active -> "different-renderer"
+                            else -> {
+                                check(active.committedReaderDocumentUrl == activeDocument && activeDocument != passiveDocument)
+                                "same-renderer-fresh-document"
+                            }
+                        }
+                    }
+                    val settled = c.onMain {
+                        val web = checkNotNull(next.findViewById<MessageWebView>(R.id.message_content))
+                        check(web.settings.blockNetworkLoads)
+                        check(next === pending.page)
+                        readerGeometry(next, web)
+                    }
+                    check(pending.geometry == settled) {
+                        "Neighbor geometry changed at handoff. Pending=${pending.geometry} settled=$settled"
+                    }
                     val deadline = SystemClock.uptimeMillis() + 3_000
                     while (!seen(nextUid) && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20)
                     check(seen(nextUid))
@@ -225,7 +275,8 @@ class CompactReaderBehaviorTest {
                             it.descendants.filterIsInstance<TextView>().any { v -> visible(v) && v.text.toString().contains(nextSubject) }
                     } }
                     ins.sendStatus(0, Bundle().apply {
-                        putString("compactReader", "selector=$id header=true pendingUnread=true settled=true back=true")
+                        putString("compactReaderHandoff", handoff)
+                        putString("compactReader", "selector=$id header=true pendingUnread=true settled=true geometry=$settled back=true")
                     })
                 } finally { c.onMain { decor.layoutDirection = prior } }
             }
@@ -234,13 +285,50 @@ class CompactReaderBehaviorTest {
         }
     }
 
-    private fun verifyBody(c: WindowCapture, home: MessageHomeActivity, page: View, marker: String) {
+    private data class PendingReader(val page: ViewGroup, val geometry: ReaderGeometry, val web: MessageWebView?)
+
+    private data class ReaderGeometry(
+        val header: Rect,
+        val subject: Rect,
+        val participants: Rect,
+        val bodyLeft: Int,
+        val bodyTop: Int,
+        val bodyWidth: Int,
+    )
+
+    private fun readerGeometry(page: ViewGroup, body: View): ReaderGeometry {
+        fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
+            page.offsetDescendantRectToMyCoords(view, it)
+        }
+        val bodyBounds = bounds(body)
+        return ReaderGeometry(
+            header = bounds(page.findViewById(R.id.header_container)),
+            subject = bounds(page.findViewById(R.id.subject)),
+            participants = bounds(page.findViewById(R.id.participants_container)),
+            bodyLeft = bodyBounds.left,
+            bodyTop = bodyBounds.top,
+            bodyWidth = bodyBounds.width(),
+        )
+    }
+
+    private fun verifyBody(
+        c: WindowCapture,
+        home: MessageHomeActivity,
+        page: View,
+        marker: String,
+        expectedWebView: MessageWebView? = null,
+    ): String {
         val done = CountDownLatch(1)
         var matches = 0
+        fun ownsWeb(view: MessageWebView) =
+            generateSequence(view as View) { it.parent as? View }.any { it === page }
+
         val (web, document) = c.onMain {
             IsolatedVisualDisplay.checkActivity(home)
-            val web = checkNotNull(page.findViewById<WebView>(R.id.message_content))
-            val document = checkNotNull(web.url).also { check(it.startsWith("about:blank?email-reader=")) }
+            val web = expectedWebView ?: checkNotNull(page.findViewById<MessageWebView>(R.id.message_content))
+            check(ownsWeb(web))
+            val document = checkNotNull(web.committedReaderDocumentUrl)
+            check(web.url == document && document.startsWith("about:blank?email-reader="))
             web.setFindListener { _, count, finished ->
                 if (finished) { matches = count; done.countDown() }
             }
@@ -252,9 +340,10 @@ class CompactReaderBehaviorTest {
             c.onMain {
                 IsolatedVisualDisplay.checkActivity(home)
                 check(home.window.decorView.hasWindowFocus() && visible(web) && web.url == document &&
-                    page.findViewById<WebView>(R.id.message_content) === web)
+                    web.committedReaderDocumentUrl == document && ownsWeb(web))
             }
         } finally { c.onMain { web.setFindListener(null); web.clearMatches() } }
+        return document
     }
 
     private fun visible(view: View?) = view != null && view.isShown && view.isAttachedToWindow && view.getGlobalVisibleRect(Rect())

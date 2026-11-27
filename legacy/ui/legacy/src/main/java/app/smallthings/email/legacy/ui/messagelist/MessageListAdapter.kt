@@ -289,6 +289,7 @@ class MessageListAdapter internal constructor(
             appearance = appearance,
             resolveColors = ::colorsFor,
             groupingGeneration = { groupingGeneration },
+            onRowDown = listItemListener::onMessageRowDown,
         )
 
     override fun onBindViewHolder(holder: MessageListViewHolder, position: Int) {
@@ -316,6 +317,11 @@ class MessageListAdapter internal constructor(
                 error("Unsupported type: $viewType")
             }
         }
+    }
+
+    override fun onViewDetachedFromWindow(holder: MessageListViewHolder) {
+        if (holder is NativeMessageViewHolder) holder.retirePress()
+        super.onViewDetachedFromWindow(holder)
     }
 
     override fun onViewRecycled(holder: MessageListViewHolder) {
@@ -424,6 +430,7 @@ private class MessageListChange(
 }
 
 interface MessageListItemActionListener {
+    fun onMessageRowDown(item: MessageListItem): (() -> Unit)? = null
     fun onMessageClicked(messageListItem: MessageListItem)
     fun onToggleMessageSelection(item: MessageListItem)
     fun onToggleMessageFlag(item: MessageListItem)

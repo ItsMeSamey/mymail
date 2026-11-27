@@ -1,6 +1,12 @@
 package app.smallthings.email.legacy.ui.messageview
 
-import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import app.smallthings.email.legacy.ui.messagelist.MessageListItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
 import app.smallthings.email.legacy.ui.messagelist.performOutboxDeleteIfAvailable
 import app.smallthings.email.legacy.ui.messagelist.showOutboxDeliveryActions
@@ -24,7 +30,11 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewStub
+import android.widget.TextView
+import android.widget.FrameLayout
+import app.smallthings.email.legacy.view.WebViewConfigProvider
+import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
+import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -257,6 +267,7 @@ class MessageViewFragment :
 
     private fun initializeMessageTopView(messageTopView: MessageTopView) {
         messageTopView.setShowAccountIndicator(showAccountIndicator)
+        messageTopView.onNativeLoadingFeedback = { passiveBody?.hideUntilSelected() }
         messageTopView.isSelectedReader = {
             val pager = parentFragment as? MessageViewContainerFragment
             isActive && isResumed && pager != null && pager.isActive && pager.messageReference == messageReference
@@ -265,9 +276,12 @@ class MessageViewFragment :
         messageTopView.setAttachmentCallback(this)
         messageTopView.setMessageReaderViewModel(messageReaderViewModel)
         messageTopView.setMessageCryptoPresenter(messageCryptoPresenter)
+        messageTopView.messageHeaderView.setUserActionsAllowed {
+            message != null && messageTopView.isSelectedReader()
+        }
 
         messageTopView.setOnToggleFlagClickListener {
-            onToggleFlagged()
+            if (messageTopView.isSelectedReader()) onToggleFlagged()
         }
 
         messageTopView.setMessageHeaderClickListener(messageHeaderClickListener)
@@ -282,6 +296,7 @@ class MessageViewFragment :
         val parent = parentFragment as? MessageViewContainerFragment
         parent?.traceFor(messageReference)?.mark("selected-view-created")
         refreshLoadingHeader(parent?.currentMessageList)
+        prepareSwipeDocument()
         observeReaderSheets()
         completePendingDocument()
 
@@ -312,29 +327,215 @@ class MessageViewFragment :
         if (parent?.messageReference == messageReference) startReaderLoad()
     }
 
+    private class PendingControl(private val view: View) {
+        private val clickable = view.isClickable
+        private val longClickable = view.isLongClickable
+        private val focusable = view.isFocusable
+        private val enabled = view.isEnabled
+        private val accessibility = view.importantForAccessibility
+
+        fun disable() {
+            view.isClickable = false
+            view.isLongClickable = false
+            view.isFocusable = false
+            if (view.id != R.id.subject && view.id != R.id.flagged) view.isEnabled = false
+            if (view.id != R.id.subject) view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+        fun restore() {
+            view.isEnabled = enabled
+            view.isClickable = clickable
+            view.isLongClickable = longClickable
+            view.isFocusable = focusable
+            view.importantForAccessibility = accessibility
+        }
+    }
+
+    private var pendingControls = emptyList<PendingControl>()
+    private val dateFormatter: RelativeDateTimeFormatter by inject()
+    private var pendingRow: MessageListItem? = null
+    private var envelopeJob: Job? = null
+    private val localStores: LocalStoreProvider by inject()
+
     internal fun refreshLoadingHeader(info: MessageListInfo?) {
         val root = view ?: return
-        if (messageTopView.messageHeaderView.visibility == View.VISIBLE || attachmentMetadataLoadFailed) return
+        if (message != null || attachmentMetadataLoadFailed) return
         val header = info?.loadingHeader(messageReference)
-        val existing = root.findViewById<View>(R.id.reader_page_loading_header)
+        val cells = root.findViewById<app.smallthings.email.legacy.view.MessageHeader>(R.id.header_container)
         if (header == null) {
-            existing?.visibility = View.GONE
+            retireSwipeDocument()
+            retirePendingEnvelope()
+            clearSenderHeading()
+            cells.visibility = View.GONE
+            messageTopView.presentPendingBody(getString(R.string.message_progress_text))
             return
         }
-        val shell = existing ?: root.findViewById<ViewStub>(R.id.reader_page_loading_header_stub).inflate()
+        val list = checkNotNull(info)
+        val row = list.messageListItems[list.readerMailbox.positionOf(messageReference)]
+        if (row === pendingRow) return
+        if (pendingRow != null) retireSwipeDocument()
+        retirePendingEnvelope()
         val subject = header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject)
-        shell.findViewById<NativeXmlTextView>(R.id.reader_page_loading_subject).apply {
-            if (!subject.contentEquals(text)) setText(subject)
+        cells.setSenderInToolbar(usesFullscreenReaderToolbar())
+        if (pendingControls.isEmpty()) {
+            pendingControls = listOf(R.id.subject, R.id.flagged, R.id.participants_container, R.id.menu_primary_action,
+                R.id.menu_overflow).map { PendingControl(cells.findViewById(it)) }
         }
-        shell.findViewById<NativeXmlTextView>(R.id.reader_page_loading_correspondent).apply {
-            if (!header.correspondent.contentEquals(text)) setText(header.correspondent)
-            visibility = if (header.correspondent.isBlank()) View.GONE else View.VISIBLE
+        pendingControls.forEach { it.disable() }
+        cells.findViewById<TextView>(R.id.date).apply {
+            if (row.messageDate > 0L) {
+                val date = dateFormatter.formatDate(row.messageDate, MessageListDateTimeFormat.Contextual)
+                if (!date.contentEquals(text)) text = date
+                visibility = View.VISIBLE
+            } else {
+                visibility = View.GONE
+            }
         }
-        shell.visibility = View.VISIBLE
+        cells.findViewById<TextView>(R.id.subject).apply {
+            if (!subject.contentEquals(text)) text = subject
+        }
+        cells.findViewById<TextView>(R.id.from).apply {
+            if (!header.correspondent.contentEquals(text)) text = header.correspondent
+            visibility = if (header.correspondent.isBlank() || mountedSenderHeading?.isAttachedToWindow == true) {
+                View.GONE
+            } else View.VISIBLE
+
+        }
+        cells.findViewById<View>(R.id.flagged).apply {
+            isSelected = row.isStarred
+            visibility = if (row.isInOutbox) View.GONE else View.VISIBLE
+        }
+        cells.visibility = View.VISIBLE
+        if (usesFullscreenReaderToolbar() && messageTopView.isSelectedReader()) bindSenderHeading()
+        // Only plain indexed preview text from this exact single-message row can appear during a drag.
+        val preview = if (row.isMessageEncrypted) "" else row.previewText.orEmpty().take(512)
+        messageTopView.presentPendingBody(preview.ifEmpty { getString(R.string.message_progress_text) })
+
+        // The selected local loader already supplies this envelope. An offscreen page may bind a bounded
+        // copy read from the existing store, but never becomes an owner of the message or command menu.
+        val container = parentFragment as? MessageViewContainerFragment ?: return
+        if (!container.isActive || container.messageReference == messageReference ||
+            container.messageReference.accountId != messageReference.accountId ||
+            container.messageReference.folderId != messageReference.folderId || readerLoadStarted) return
+        pendingRow = row
+        val reference = messageReference
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        envelopeJob = viewLifecycleOwner.lifecycleScope.launch {
+            val envelope = withContext(Dispatchers.IO) {
+                try {
+                    localStores.existingInstance(reference.accountId)?.getFolder(reference.folderId)
+                        ?.getReaderNeighborEnvelope(reference.uid, row.databaseId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } ?: return@launch
+            if (!viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                accountManager.findById(reference.accountId) != row.account ||
+                view !== root || message != null || attachmentMetadataLoadFailed || pendingRow !== row ||
+                !container.isActive || container.messageReference.accountId != reference.accountId ||
+                container.messageReference.folderId != reference.folderId ||
+                ReaderHtmlCache.shared.currentGeneration() != generation) return@launch
+            messageTopView.setHeaders(envelope, row.account, envelope.folder.type != FolderType.OUTBOX)
+        }
+    }
+
+    private var swipeJob: Job? = null
+    private var passiveBody: SwipeDocumentPresentation? = null
+    private data class PassiveOwner(
+        val row: MessageListItem,
+        val generation: Long,
+        val messagePartId: Long,
+    )
+    private var passiveOwner: PassiveOwner? = null
+    private val readerConfig: WebViewConfigProvider by inject()
+    private val neighborFactory: MessageLoaderHelperFactory by inject()
+
+    internal var bodyPresented = false
+        private set
+    internal val holdsSwipeRenderer: Boolean get() = passiveBody != null
+
+    internal fun ownsSwipeReference(reference: MessageReference?) = reference == messageReference
+
+    internal fun prepareSwipeDocument(): Boolean {
+        val container = parentFragment as? MessageViewContainerFragment ?: return false
+        val root = view ?: return false
+        val row = pendingRow ?: return false
+        val reference = messageReference
+        if (!container.isSwipeTarget(reference) || readerLoadStarted || row.isMessageEncrypted ||
+            row.hasAttachments || messageTopView.renderPlainFormat) return false
+        if (swipeJob != null) return true
+        if (row.isInOutbox || row.folderId == row.account.draftsFolderId) return false
+        val pool = ReaderWebViewPool.from(root.context) ?: return false
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        fun current() = !readerLoadStarted && view === root && pendingRow === row && container.isSwipeTarget(reference) &&
+            viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            !attachmentMetadataLoadFailed && ReaderHtmlCache.shared.currentGeneration() == generation
+        val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
+        if (!current() || root.height <= 0) return false
+        if (!pool.hasReady) return false
+        swipeJob = viewLifecycleOwner.lifecycleScope.launch {
+            val document = loadCurrentSwipeDocument(::current) {
+                neighborFactory.neighborDocument(reference, row.databaseId, generation)
+            }
+            if (document == null) {
+                retireSwipeDocument()
+                return@launch
+            }
+            val renderer = pool.acquireReady(slot.context) ?: return@launch
+            val body = SwipeDocumentPresentation(pool, renderer, slot)
+            passiveBody = body
+            passiveOwner = PassiveOwner(row, generation, document.messagePartId)
+            try {
+                body.bind(document.html, readerConfig, (root.height - slot.top).coerceAtLeast(1), ::current)
+            } catch (failure: RuntimeException) {
+                retireSwipeDocument()
+            }
+        }
+        return true
+    }
+
+    private fun takeSelectedRenderer(
+        info: MessageViewInfo, pool: ReaderWebViewPool, context: Context,
+    ): app.smallthings.email.legacy.view.MessageWebView? {
+        val owner = passiveOwner ?: return null
+        val local = info.message as? LocalMessage ?: return null
+        if (message !== local || local.accountId != messageReference.accountId ||
+            local.folder.databaseId != messageReference.folderId || local.uid != messageReference.uid ||
+            local.databaseId != owner.row.databaseId || local.messagePartId != owner.messagePartId ||
+            accountManager.findById(messageReference.accountId) != owner.row.account ||
+            ReaderHtmlCache.shared.currentGeneration() != owner.generation ||
+            info.isMessageIncomplete || info.cryptoResultAnnotation != null || !info.attachments.isNullOrEmpty() ||
+            !messageTopView.isSelectedReader() || messageTopView.renderPlainFormat) return null
+        val selectedRenderer = passiveBody?.takeForSelected(pool) ?: return null
+        passiveBody = null
+        retireSwipeDocument()
+        return pool.adoptReady(context, selectedRenderer) ?: run {
+            pool.release(selectedRenderer)
+            null
+        }
+    }
+
+    internal fun retireSwipeDocument() {
+        swipeJob?.cancel()
+        swipeJob = null
+        passiveOwner = null
+        passiveBody?.release()
+        passiveBody = null
+        view?.findViewById<TextView>(R.id.reader_pending_excerpt)?.let {
+            if (it.visibility == View.INVISIBLE && it.text.isNotEmpty()) it.visibility = View.VISIBLE
+        }
+    }
+
+    private fun retirePendingEnvelope() {
+        envelopeJob?.cancel()
+        envelopeJob = null
+        pendingRow = null
     }
 
     private fun hideLoadingHeader() {
-        view?.findViewById<View>(R.id.reader_page_loading_header)?.visibility = View.GONE
+        if (view != null) messageTopView.retirePendingBody()
     }
 
     private fun observeReaderSheets() {
@@ -409,7 +610,24 @@ class MessageViewFragment :
         dialog?.dismiss()
     }
 
+    override fun onStart() {
+        super.onStart()
+        (parentFragment as? MessageViewContainerFragment)?.let { parent ->
+            refreshLoadingHeader(parent.currentMessageList)
+            prepareSwipeDocument()
+        }
+    }
+
+    override fun onStop() {
+        retireSwipeDocument()
+        retirePendingEnvelope()
+        super.onStop()
+    }
+
     override fun onDestroyView() {
+        retireSwipeDocument()
+        retirePendingEnvelope()
+        pendingControls = emptyList()
         clearSenderHeading()
         readToggleIcons = null
         dismissReaderDialog()
@@ -417,6 +635,9 @@ class MessageViewFragment :
         remainderFailureReason = null
         replacementHeader = null
         remainderDownloadPending = false
+        bodyPresented = false
+        messageTopView.retirePendingBody()
+        messageTopView.onNativeLoadingFeedback = null
         messageTopView.onBodyDrawn = null
         messageTopView.clearHeaderContactNames()
         messageTopView.releaseMessageContent()
@@ -435,6 +656,9 @@ class MessageViewFragment :
         val trace = parent?.traceFor(messageReference)
         trace?.mark("selected-loader-start")
         messageTopView.onBodyDrawn = {
+            bodyPresented = true
+            retireSwipeDocument()
+            hideLoadingHeader()
             if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)
         }
         account = accountManager.findById(messageReference.accountId)
@@ -504,11 +728,21 @@ class MessageViewFragment :
         if (view == null) return
         val fullscreen = usesFullscreenReaderToolbar()
         messageTopView.messageHeaderView.setSenderInToolbar(fullscreen)
-        if (!fullscreen || message == null || !messageTopView.isSelectedReader()) {
+        val provisional = message == null
+        if (!fullscreen || !messageTopView.isSelectedReader() ||
+            provisional && view?.findViewById<View>(R.id.header_container)?.visibility != View.VISIBLE) {
             clearSenderHeading()
             return
         }
         val heading = messageTopView.messageHeaderView.senderHeading()
+        if (provisional) {
+            val sender = view?.findViewById<TextView>(R.id.from)?.text ?: ""
+            if (heading.contentDescription != sender) {
+                (heading as? app.smallthings.email.legacy.view.ReaderSenderHeading)?.bindSender(sender)
+            }
+        }
+        heading.isClickable = !provisional
+        heading.isFocusable = !provisional
         activity?.findViewById<NativeMailToolbar>(R.id.toolbar)?.setHeadingView(heading)
         mountedSenderHeading = heading
     }
@@ -689,8 +923,17 @@ class MessageViewFragment :
             messageViewInfo,
         )
 
+        if (handledByCryptoPresenter) retireSwipeDocument()
         if (!handledByCryptoPresenter) {
-            messageTopView.showMessage(account, messageViewInfo)
+            if (passiveBody == null) {
+                messageTopView.showMessage(account, messageViewInfo)
+            } else {
+                messageTopView.showMessage(account, messageViewInfo) { pool, context ->
+                    takeSelectedRenderer(messageViewInfo, pool, context).also {
+                        if (it == null) retireSwipeDocument()
+                    }
+                }
+            }
 
             if (account.isOpenPgpProviderConfigured()) {
                 messageTopView.messageHeaderView.setCryptoStatusDisabled()
@@ -715,7 +958,9 @@ class MessageViewFragment :
     }
 
     private fun displayHeaderForLoadingMessage(message: LocalMessage) {
-        hideLoadingHeader()
+        retirePendingEnvelope()
+        pendingControls.forEach { it.restore() }
+        pendingControls = emptyList()
         val showStar = !isOutbox
         messageTopView.messageHeaderView.setSenderInToolbar(usesFullscreenReaderToolbar())
         messageTopView.setHeaders(message, account, showStar)
@@ -736,13 +981,14 @@ class MessageViewFragment :
 
     private val messageHeaderClickListener = object : MessageHeaderClickListener {
         override fun onParticipantsContainerClick() {
-            if (usesFullscreenReaderToolbar() && !messageTopView.isSelectedReader()) return
+            if (message == null || !messageTopView.isSelectedReader()) return
             val messageDetailsFragment = MessageDetailsFragment.create(messageReference)
             messageDetailsFragment.cryptoResult = messageCryptoPresenter.cryptoResultAnnotation
             messageDetailsFragment.show(parentFragmentManager, "message_details")
         }
 
         override fun onMenuItemClick(itemId: Int) {
+            if (message == null || !messageTopView.isSelectedReader()) return
             when (itemId) {
                 R.id.reply -> onReply()
                 R.id.reply_all -> onReplyAll()
@@ -1326,6 +1572,7 @@ class MessageViewFragment :
         if (view != null) messageTopView.resumeReaderPresentation()
         bindSenderHeading()
         markMessageAsOpened()
+        if (bodyPresented) parent.prepareNextInFolder(messageReference)
     }
 
     internal fun markMessageAsOpened() {
@@ -1371,6 +1618,8 @@ class MessageViewFragment :
     }
 
     private fun showReaderLoadFailure(reason: Int) {
+        retireSwipeDocument()
+        retirePendingEnvelope()
         hideLoadingHeader()
         val owner = view ?: return
         val reference = messageReference

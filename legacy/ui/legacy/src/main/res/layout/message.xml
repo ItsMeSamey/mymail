@@ -13,6 +13,7 @@
 
     <app.smallthings.email.legacy.view.NonLockingScrollView
         android:id="@+id/message_scrollview"
+        android:fillViewport="true"
         android:layout_width="fill_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -21,71 +22,83 @@
         <LinearLayout
             android:orientation="vertical"
             android:layout_width="fill_parent"
-            android:layout_height="fill_parent"
+            android:layout_height="wrap_content"
             >
-
-            <ViewStub
-                android:id="@+id/reader_page_loading_header_stub"
-                android:inflatedId="@+id/reader_page_loading_header"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout="@layout/reader_page_loading_header" />
 
             <!-- Header area -->
             <include layout="@layout/message_view_header" />
 
-            <app.smallthings.email.legacy.view.ToolableViewAnimator
-                android:id="@+id/message_layout_animator"
+            <FrameLayout
+                android:id="@+id/reader_body_slot"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                app:previewInitialChild="1"
-                >
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
 
-                <FrameLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp">
-
-                    <ViewStub
-                        android:id="@+id/reader_loading_stub"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:layout_gravity="center"
-                        android:layout="@layout/reader_loading_indicator" />
-
-                </FrameLayout>
-
-                <RelativeLayout
+                <app.smallthings.email.legacy.view.ToolableViewAnimator
+                    android:id="@+id/message_layout_animator"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:layout_margin="8dp"
+                    app:previewInitialChild="1"
                     >
 
                     <FrameLayout
-                        android:id="@+id/message_progress"
                         android:layout_width="match_parent"
-                        android:layout_height="76dp"
-                        android:importantForAccessibility="no"
-                        />
+                        android:layout_height="48dp">
 
-                    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-                        android:layout_width="wrap_content"
+
+                        <ViewStub
+                            android:id="@+id/reader_loading_stub"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_gravity="center"
+                            android:layout="@layout/reader_loading_indicator" />
+
+                    </FrameLayout>
+
+                    <RelativeLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_margin="8dp"
+                        >
+
+                        <FrameLayout
+                            android:id="@+id/message_progress"
+                            android:layout_width="match_parent"
+                            android:layout_height="76dp"
+                            android:importantForAccessibility="no"
+                            />
+
+                        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_below="@id/message_progress"
+                            android:layout_centerInParent="true"
+                            android:id="@+id/message_progress_text"
+                            android:text="@string/message_progress_text"
+                            />
+
+                    </RelativeLayout>
+
+                    <FrameLayout
+                        android:orientation="vertical"
+                        android:id="@+id/message_container"
+                        android:layout_width="fill_parent"
                         android:layout_height="wrap_content"
-                        android:layout_below="@id/message_progress"
-                        android:layout_centerInParent="true"
-                        android:id="@+id/message_progress_text"
-                        android:text="@string/message_progress_text"
                         />
 
-                </RelativeLayout>
-
-                <FrameLayout
-                    android:orientation="vertical"
-                    android:id="@+id/message_container"
-                    android:layout_width="fill_parent"
-                    android:layout_height="wrap_content"
-                    />
-
-            </app.smallthings.email.legacy.view.ToolableViewAnimator>
+                </app.smallthings.email.legacy.view.ToolableViewAnimator>
+                    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+                        android:id="@+id/reader_pending_excerpt"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="top|start"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="8dp"
+                        android:maxLines="6"
+                        android:ellipsize="end"
+                        android:visibility="gone"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+            </FrameLayout>
 
         </LinearLayout>
 

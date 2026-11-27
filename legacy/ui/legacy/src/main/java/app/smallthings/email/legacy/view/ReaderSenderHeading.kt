@@ -36,8 +36,8 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(48)
-        setPaddingRelative(dp(4), 0, dp(4), 0)
-        addView(avatar, LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(8) })
+        setPaddingRelative(dp(2), 0, dp(4), 0)
+        addView(avatar, LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(6) })
         addView(sender, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         setOnClickListener(onDetails)
         isFocusable = true
@@ -52,8 +52,10 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val avatarParams = avatar.layoutParams as LayoutParams
+        val widthWithAvatar = paddingStart + avatarParams.width + avatarParams.marginEnd + dp(48) + paddingEnd
         val hasRoom = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED ||
-            MeasureSpec.getSize(widthMeasureSpec) >= dp(80)
+            MeasureSpec.getSize(widthMeasureSpec) >= widthWithAvatar
         avatar.visibility = if (showAvatar && hasRoom) VISIBLE else GONE
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }

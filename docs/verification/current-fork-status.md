@@ -1,5 +1,11 @@
 # Current fork status
 
+## C170 reader preparation and shared chrome
+
+The candidate pins Native UI `dafb466e` with 1,265 verified inputs. It removes the reader subject card, adapts attachment and recipient layout, applies shared grain and bounded neutral HTML theming, and starts local preparation on row touch and swipe intent. A ready renderer can be adopted by the selected message, with its authoritative document kept behind a matching visual fence.
+
+The integrated reader checks, final eight focused checks and Android fixture compilation passed with the original failures retained. Actual light/dark and large-text frames exposed and corrected attachment icon and composed focus-ring defects. No C170 physical speed, universal swipe-layout parity, APK delivery or installation is claimed. Remote-image consent and attachment metadata can still add rows after selection. Personal CM remains C166. [Evidence and open work](c170-reader/README.md)
+
 ## C168 reader gutters, current UI and recovered transport
 
 Published producer `254b083` pins Native UI `bd8190af` with 1,262 verified inputs and fixes missing gutters in simple authored-color newsletters. The original failing regression, compile failure, and corrected 63-test pass remain recorded. The latest-pin optimized APK and matching QA pair compiled and passed static checks; a QA staging disk failure recovered without rebuilding or changing APK bytes.

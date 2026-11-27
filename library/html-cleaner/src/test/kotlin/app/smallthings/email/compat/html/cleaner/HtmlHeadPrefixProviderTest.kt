@@ -15,6 +15,201 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun `neutral newsletter table paper carries dark roles without changing authored layout or MIME links`() {
+        val html = """
+            <html><head><meta name="color-scheme" content="light dark"></head><body>
+              <table id="paper" width="100%" bgcolor="#fafafa" cellpadding="0" cellspacing="0">
+                <tr><td id="cell" style="background-color:rgb(255, 255, 255); padding:16px 20px; color:#222">
+                  <p id="text" style="color:#333; line-height:1.5">Order confirmation</p>
+                  <blockquote>Quoted details</blockquote>
+                  <a id="action" href="https://example.invalid/details" style="color:#0055aa">Details</a>
+                  <img id="logo" src="cid:fixture-logo" width="48" height="24">
+                </td></tr>
+                <tr><td id="brand" style="background:#183657;color:#fff">Brand footer</td></tr>
+              </table>
+            </body></html>
+        """.trimIndent()
+        fun parse(processor: HtmlProcessor) = org.jsoup.Jsoup.parse(processor.processForDisplay(html))
+        val doc = parse(HtmlProcessor(emptySet(), withPrefix))
+        val marker = "data-email-reader-neutral"
+        for ((id, role) in mapOf("paper" to "paper", "cell" to "paper", "text" to "ink", "action" to "link")) {
+            assertEquals(id, role, doc.getElementById(id)?.attr(marker))
+        }
+        assertEquals("#fafafa", doc.getElementById("paper")?.attr("bgcolor"))
+        assertEquals("100%", doc.getElementById("paper")?.attr("width"))
+        assertEquals("background-color:rgb(255, 255, 255); padding:16px 20px; color:#222", doc.getElementById("cell")?.attr("style"))
+        assertEquals("https://example.invalid/details", doc.getElementById("action")?.attr("href"))
+        assertEquals("cid:fixture-logo", doc.getElementById("logo")?.attr("src"))
+        assertFalse(doc.getElementById("brand")!!.hasAttr(marker))
+        assertFalse(doc.getElementById("logo")!!.hasAttr(marker))
+        assertFalse(doc.body().hasAttr("data-email-reader-prose"))
+        assertTrue(parse(HtmlProcessor(emptySet(), base)).select("[$marker]").isEmpty())
+    }
+
+    @Test
+    fun `nested image matte keeps its enclosing paper and linked alt ink`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val html = """
+            <body>
+              <div id="before" style="background:#fff">First notice</div>
+              <div id="receipt" style="background:#fff;color:#222">
+                <p>Receipt details</p>
+                <table><tr><td id="matte" bgcolor="#fff">
+                  <a id="logoLink" href="https://example.invalid/" style="color:#13579b">
+                    <img src="cid:logo" alt="Company name">
+                  </a>
+                </td></tr></table>
+              </div>
+              <div id="after" style="background:#fff">Second notice</div>
+            </body>
+        """.trimIndent()
+        val doc = org.jsoup.Jsoup.parse(processor.processForDisplay(html))
+        val marked = doc.select("[data-email-reader-neutral]")
+        assertEquals(listOf("before", "after"), marked.map { it.id() })
+        assertEquals("#fff", doc.getElementById("matte")!!.attr("bgcolor"))
+        assertEquals("color:#13579b", doc.getElementById("logoLink")!!.attr("style"))
+        assertEquals("cid:logo", doc.selectFirst("img")!!.attr("src"))
+    }
+
+    @Test
+    fun `inherit sender ink above a panel and restore eligibility for siblings`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val html = """
+            <body><div style="color:#084788">
+                <div id="brand" style="background:#fff">Brand text</div>
+              </div>
+              <a href="https://example.invalid/"><span><div style="background:#fff">Linked text</div></span></a>
+              <div id="plain" style="background:#fff">Receipt details</div>
+            </body>
+        """.trimIndent()
+        val doc = org.jsoup.Jsoup.parse(processor.processForDisplay(html))
+        assertEquals(listOf("plain"), doc.select("[data-email-reader-neutral]").map { it.id() })
+        assertEquals("color:#084788", doc.getElementById("brand")!!.parent()!!.attr("style"))
+    }
+
+    @Test
+    fun `unconditional neutral body stylesheets expose the canvas and preserve sender layout`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val css = "body { background-color:white; color:#222; }"
+        fun source(head: String, body: String) =
+            "<!doctype html><html><head><meta name='color-scheme' content='light dark'>$head</head>$body</html>"
+
+        val html = source("<style>$css</style>", "<body marginwidth='7'><p style='padding:12px 20px'>Receipt</p></body>")
+        val doc = org.jsoup.Jsoup.parse(processor.processForDisplay(html))
+        val marker = "data-email-reader-neutral"
+        assertEquals("canvas", doc.body().attr(marker))
+        assertEquals("7", doc.body().attr("marginwidth"))
+        assertFalse(doc.body().hasAttr("data-email-reader-prose"))
+        assertEquals("padding:12px 20px", doc.selectFirst("p")!!.attr("style"))
+        assertEquals(css, doc.selectFirst("style")!!.data())
+        assertTrue(org.jsoup.Jsoup.parse(HtmlProcessor(emptySet(), base).processForDisplay(html)).select("[$marker]").isEmpty())
+        assertTrue(org.jsoup.Jsoup.parse(processor.processGeneratedContentForDisplay(html)).select("[$marker]").isEmpty())
+
+        val reset = source("<style>body{background:#fafafa}</style><style>body{padding:0;color:black}</style>",
+            "<body><p>Text</p></body>")
+        val prose = org.jsoup.Jsoup.parse(processor.processForDisplay(reset)).body()
+        assertEquals("canvas", prose.attr(marker))
+        assertTrue(prose.hasAttr("data-email-reader-prose"))
+        assertEquals("padding-inline: var(--smallthings-email-reader-prose-gutter, 0px)", prose.attr("style"))
+    }
+
+    @Test
+    fun `retain body paint for media rules unsupported selectors authored ink and image mattes`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val canvas = "body{background:#fff;color:#222}"
+        val marker = "[data-email-reader-neutral]"
+        fun roles(head: String, content: String = "<body>Receipt</body>") =
+            org.jsoup.Jsoup.parse(processor.processForDisplay("<head>$head</head>$content")).select(marker)
+        for (sheets in listOf(
+            "<style>$canvas @media(prefers-color-scheme:dark){body{background:#141414;color:#fff}}</style>",
+            "<style>$canvas</style><style media='(prefers-color-scheme:dark)'>body{color:#111}</style>",
+            "<style>$canvas p{color:#333}</style>",
+            "<style>$canvas body{color:#083375}</style>",
+            "<style>body{background:linear-gradient(white,black)}</style>",
+            "<style>body{color:#222}</style>",
+            "<style>$canvas</style>".repeat(17),
+        )) assertTrue(sheets, roles(sheets).isEmpty())
+        for (body in listOf(
+            "<body style='color:#084788'>Logo caption</body>",
+            "<body style='background:linear-gradient(white,black)'>Card</body>",
+            "<body><p>Receipt</p><div style='background:white'><img src='cid:logo'></div></body>",
+        )) assertTrue(body, roles("<style>$canvas</style>", body).isEmpty())
+    }
+
+    @Test
+    fun `unpainted tables keep their reader ink inside a converted paper in quirks mode`() {
+        val html = """
+            <body text="#222"><div id="paper" style="background:#fff">
+              <table id="invoice"><tr><td>Invoice details</td></tr></table>
+              <div style="background:#153657;color:#fff"><table id="brand"><tr><td>Brand</td></tr></table></div>
+            </div></body>
+        """.trimIndent()
+        val doc = org.jsoup.Jsoup.parse(HtmlProcessor(emptySet(), withPrefix).processForDisplay(html))
+        val marker = "data-email-reader-neutral"
+        assertEquals("paper", doc.getElementById("paper")!!.attr(marker))
+        assertEquals("ink", doc.getElementById("invoice")!!.attr(marker))
+        assertFalse(doc.getElementById("brand")!!.hasAttr(marker))
+    }
+
+    @Test
+    fun `ordinary flow paper shares the reader backdrop through wrappers tables and cells`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val source = """
+            <body><div id="wrapper" style="background:white">
+              <table id="sheet" width="100%" bgcolor="#fafafa" cellspacing="0">
+                <tr><td id="cell" style="padding:8px 12px;background:#fff;color:#222">
+                  Order <a href="https://example.invalid/">details</a>
+                </td></tr>
+              </table>
+            </div></body>
+        """.trimIndent()
+        for (head in listOf("", "<style>body{padding:0}</style>", "<style>body{background:white;color:black}</style>")) {
+            val doc = org.jsoup.Jsoup.parse(processor.processForDisplay("<head>$head</head>$source"))
+            val marker = "data-email-reader-neutral"
+            for (id in listOf("wrapper", "sheet", "cell")) assertEquals(id, "backdrop", doc.getElementById(id)!!.attr(marker))
+            assertEquals("link", doc.selectFirst("a")!!.attr(marker))
+            assertEquals("padding:8px 12px;background:#fff;color:#222", doc.getElementById("cell")!!.attr("style"))
+        }
+    }
+
+    @Test
+    fun `overlaps unknown backing layers and image mattes keep paper opaque`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val card = "<div id='card' style='background:#fff;color:#222'>Receipt</div>"
+        val marker = "data-email-reader-neutral"
+        for ((head, neighbor) in listOf(
+            "<style>div{margin-top:-12px}</style>" to "",
+            "" to "<div style='margin-top:-12px'>Previous line</div>",
+            "" to "<div style='height:0'>Overflowing text</div>",
+            "" to "<div style='display:table-column'>Column</div>",
+            "" to "<table align='left'><tr><td>Float</td></tr></table>",
+            "" to "<table><tr><td rowspan='2'>Spanning cell</td></tr></table>",
+            "" to "<div style='background:#135;color:#fff'><p style='position:absolute'>Independent layer</p></div>",
+            "" to "<div style='background:white'><img src='cid:logo'></div>",
+        )) {
+            val doc = org.jsoup.Jsoup.parse(processor.processForDisplay("<head>$head</head><body>$neighbor$card</body>"))
+            assertEquals("$head $neighbor", "paper", doc.getElementById("card")!!.attr(marker))
+            assertTrue(doc.select("[$marker=backdrop]").isEmpty())
+        }
+    }
+
+    @Test
+    fun `keep authored dark rules image papers and incomplete proofs authoritative`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val panel = "<div style='background:white;color:black'>Dispatch details</div>"
+        val image = "<div style='background:white'><img src='cid:logo'></div>"
+        val media = "<style>@media(prefers-color-scheme:dark){body{background:#123;color:white}}</style>"
+        val marker = "data-email-reader-neutral"
+        fun marked(source: String) = org.jsoup.Jsoup.parse(processor.processForDisplay(source)).select("[$marker]")
+        assertEquals(1, marked("<body>$panel$image</body>").size)
+        assertEquals("canvas", marked("<body bgcolor='white' text='#222'>Dispatch details</body>").single().attr(marker))
+        assertTrue(marked("<head>$media</head><body>$panel</body>").isEmpty())
+        assertTrue(marked("<body style='background:linear-gradient(white, black)'>$panel</body>").isEmpty())
+        assertTrue(marked("<body><div style='background:#fff;color:orange'>Warm accent</div></body>").isEmpty())
+        assertTrue(marked("<body>$panel${"<br>".repeat(512)}</body>").isEmpty())
+    }
+
+    @Test
     fun `prefix is before authored styles without changing any other sanitized output`() {
         val source = """
             <html><head><style>* { color: red; }</style></head>
@@ -233,13 +428,20 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
-    fun `ordinary sender HTML path never opts in through a prefix-capable provider`() {
+    fun `ordinary sender HTML gets only the two reader roles and no generated head prefix`() {
         val source = "<html><head><style>body {background: white}</style></head>" +
             "<body><div style=\"background: white\">No authored foreground</div></body></html>"
         val expected = HtmlProcessor(emptySet(), base).processForDisplay(source)
         val actual = HtmlProcessor(emptySet(), withPrefix).processForDisplay(source)
-        assertEquals(expected, actual)
         assertFalse(actual.contains(prefix))
+
+        val marker = "data-email-reader-neutral"
+        val document = org.jsoup.Jsoup.parse(actual)
+        val marked = document.select("[$marker]")
+        assertEquals(listOf("body" to "canvas", "div" to "backdrop"), marked.map { it.normalName() to it.attr(marker) })
+        marked.removeAttr(marker)
+        document.outputSettings().prettyPrint(false)
+        assertEquals(expected, document.outerHtml())
     }
 
 }

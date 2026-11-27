@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
@@ -24,6 +26,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import androidx.core.graphics.ColorUtils
 import androidx.core.widget.doAfterTextChanged
 import androidx.core.view.descendants
 import androidx.fragment.app.FragmentActivity
@@ -58,6 +61,7 @@ import app.smallthings.email.legacy.view.ReaderSenderHeading
 import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.NonLockingScrollView
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -116,12 +120,18 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             whenever(row.threadCount).thenReturn(1)
             whenever(row.subject).thenReturn(subject)
             whenever(row.displayName).thenReturn(sender)
+            whenever(row.previewText).thenReturn("Preview for $sender")
             reader.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
         }
         bind(null, "Alice")
-        val shell = top.findViewById<View>(R.id.reader_page_loading_header)
-        val subject = shell.findViewById<TextView>(R.id.reader_page_loading_subject)
-        val sender = shell.findViewById<TextView>(R.id.reader_page_loading_correspondent)
+        val shell = top.findViewById<View>(R.id.header_container)
+        val excerpt = top.findViewById<TextView>(R.id.reader_pending_excerpt)
+        assertEquals("Preview for Alice", excerpt.text.toString())
+        assertEquals(View.VISIBLE, excerpt.visibility)
+        assertFalse(shell.findViewById<View>(R.id.menu_overflow).isClickable)
+        assertFalse(shell.findViewById<View>(R.id.flagged).isClickable)
+        val subject = shell.findViewById<TextView>(R.id.subject)
+        val sender = shell.findViewById<TextView>(R.id.from)
         assertEquals(host.getString(R.string.general_no_subject), subject.text.toString())
         var subjectWrites = 0
         var senderWrites = 0
@@ -140,12 +150,50 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals(1, senderWrites)
         reader.refreshLoadingHeader(null)
         assertEquals(View.GONE, shell.visibility)
+        assertEquals(View.VISIBLE, excerpt.visibility)
+        assertEquals(host.getString(R.string.message_progress_text), excerpt.text.toString())
         bind("Updated", "Ben")
         assertEquals(View.VISIBLE, shell.visibility)
         assertEquals(View.VISIBLE, sender.visibility)
         assertEquals("Ben", sender.text.toString())
         assertEquals(1, subjectWrites)
         assertEquals(2, senderWrites)
+    }
+
+    @Test
+    fun pendingBodyUsesAnOpaquePageUntilTheOwnedVisualHandoff() = exercise {
+        val cover = top.findViewById<TextView>(R.id.reader_pending_excerpt)
+        val slot = top.findViewById<View>(R.id.reader_body_slot)
+        top.presentPendingBody(host.getString(R.string.message_progress_text))
+        fun firstLayout(height: Int) {
+            top.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            top.layout(0, 0, 320, height)
+            val scroll = top.findViewById<View>(R.id.message_scrollview)
+            assertTrue(scroll.height > slot.top)
+            assertEquals(scroll.height - slot.top, slot.height)
+            assertEquals(slot.height, cover.height)
+        }
+        firstLayout(480)
+        // The remainder row belongs outside the ScrollView and reduces the actual available viewport.
+        top.addView(View(host), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 64))
+        firstLayout(360)
+        assertSame(slot, cover.parent)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, animator.importantForAccessibility)
+        assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, animator.descendantFocusability)
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, cover.layoutParams.height)
+        assertEquals(host.getString(R.string.message_progress_text), cover.text.toString())
+        assertNotNull(cover.background)
+        val target = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+        cover.background.setBounds(0, 0, 32, 32)
+        cover.background.draw(android.graphics.Canvas(target))
+        assertEquals(255, android.graphics.Color.alpha(target.getPixel(16, 16)))
+        val background = cover.background
+        top.presentPendingBody("Matching locally indexed excerpt")
+        assertSame(background, cover.background)
+        top.retirePendingBody()
+        assertEquals(View.GONE, cover.visibility)
+        assertEquals(0, slot.minimumHeight)
     }
 
     @Test
@@ -169,7 +217,20 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         }
         val a = setup(first, "First")
         val b = setup(second, "Second")
+        fun pageGeometry(page: MessageHeader): List<Int> {
+            page.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            page.layout(0, 0, page.measuredWidth, page.measuredHeight)
+            val subject = page.findViewById<View>(R.id.subject)
+            val participants = page.findViewById<View>(R.id.participants_container)
+            return listOf(subject.left, subject.top, subject.width, subject.height,
+                participants.top, participants.height, page.height)
+        }
+        val retainedFirstGeometry = pageGeometry(first)
+        val retainedSecondGeometry = pageGeometry(second)
         fun expect(active: View, inactive: View, owner: MessageHeader, neighbor: MessageHeader, local: String) {
+            assertEquals(retainedFirstGeometry, pageGeometry(first))
+            assertEquals(retainedSecondGeometry, pageGeometry(second))
             assertTrue(active.isAttachedToWindow)
             assertFalse(inactive.isAttachedToWindow)
             assertEquals(View.GONE, owner.findViewById<View>(R.id.from).visibility)
@@ -268,7 +329,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val index = rows.indexOfChild(stub)
         val params = stub.layoutParams
         assertTrue(rows.getChildAt(rows.indexOfChild(participants) + 1) is ViewStub)
-        assertEquals(R.id.reader_show_pictures_stub, rows.getChildAt(index - 1).id)
+        assertEquals(R.id.reader_show_pictures_stub, rows.getChildAt(index + 1).id)
         header.visibility = View.VISIBLE
         header.context.setTheme(ThemeR.style.Theme2_Main_Dark)
         val dark = header.context.reverbUiEnvironment()
@@ -279,7 +340,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val row = header.findViewById<ViewGroup>(R.id.attachment_summary_container)
         val action = row.findViewById<TextView>(R.id.view_all_attachments)
         val summary = row.findViewById<TextView>(R.id.attachment_summary_text)
-        val icon = (0 until row.childCount).map(row::getChildAt).filterIsInstance<ImageView>().single()
+        assertNotNull(summary.compoundDrawablesRelative[0])
         assertSame(row, rows.getChildAt(index))
         assertEquals(params.width, row.layoutParams.width)
         assertEquals(params.height, row.layoutParams.height)
@@ -287,7 +348,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals(View.VISIBLE, row.visibility)
         assertEquals("first.txt (12 B)", summary.text.toString())
         assertEquals("View", action.text.toString())
-        assertEquals(dark.colors.muted, icon.imageTintList?.defaultColor)
+        assertPaperclipTint(summary, dark.colors.muted)
         assertEquals(dark.colors.pageControls.muted, summary.currentTextColor)
         assertEquals(dark.colors.pageControls.accent, action.currentTextColor)
         for (clickOwner in listOf(row, action)) {
@@ -300,13 +361,14 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         header.hideAttachmentSummary()
         assertEquals(View.GONE, row.visibility)
-        icon.imageTintList = android.content.res.ColorStateList.valueOf(Color.MAGENTA)
+        checkNotNull(summary.compoundDrawablesRelative[0]).colorFilter =
+            PorterDuffColorFilter(Color.MAGENTA, PorterDuff.Mode.SRC_IN)
         header.context.setTheme(ThemeR.style.Theme2_Main_Light)
         val light = header.context.reverbUiEnvironment()
         assertFalse(light.darkTheme)
         assertTrue(dark.colors.muted != light.colors.muted)
         header.dispatchConfigurationChanged(header.resources.configuration)
-        assertEquals(light.colors.muted, icon.imageTintList?.defaultColor)
+        assertPaperclipTint(summary, light.colors.muted)
         assertEquals(light.colors.pageControls.muted, summary.currentTextColor)
         assertEquals(light.colors.pageControls.accent, action.currentTextColor)
         val nextListener = mock<MessageHeaderClickListener>()
@@ -337,7 +399,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val direction = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         val header = LayoutInflater.from(context).inflate(R.layout.message_view_header, null) as MessageHeader
         val subject = header.findViewById<TextView>(R.id.subject)
-        val star = header.findViewById<View>(R.id.flagged)
+        val star = header.findViewById<ImageView>(R.id.flagged)
         val from = header.findViewById<TextView>(R.id.from)
         val date = header.findViewById<TextView>(R.id.date)
         val participants = header.findViewById<View>(R.id.participants_container)
@@ -355,14 +417,16 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         badge.setAccountColor(Color.rgb(86, 115, 150))
         assertEquals(View.VISIBLE, date.visibility)
         star.isSelected = true
+        header.setAttachmentSummary("1 attachment", "View")
+        val attachment = header.findViewById<View>(R.id.attachment_summary_container)
         val pictures = header.findViewById<ViewStub>(R.id.reader_show_pictures_stub).inflate()
         val remoteAction = pictures.findViewById<NativeXmlButton>(R.id.show_pictures).apply { setOnClickListener { } }
         val toolbar = NativeMailToolbar(context)
-        val palette = context.reverbUiEnvironment().colors
+        val ui = context.reverbUiEnvironment()
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = direction
-            setBackgroundColor(palette.background)
+            ui.appearance.backdrops.attachPage(this, ui.colors)
             addView(toolbar)
             addView(header)
         }
@@ -416,29 +480,52 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals("Delete placement at ${width}px", width != 168,
             toolbar.descendants.any { it.id == R.id.delete && it.isShown })
         assertTrue(subject.width > 0 && star.width >= 48)
+        val subjectRow = subject.parent as View
+        assertSame(header, subjectRow.parent)
+        assertNull("Subject row must not paint a card", subjectRow.background)
+        assertNull("Header must expose the app reader backdrop", header.background)
+        val titleTop = subject.top + subject.paddingTop
+        assertTrue(subject.height >= 48 && star.height >= 48 && titleTop in star.top until star.bottom)
+        assertTrue(subject.createAccessibilityNodeInfo().isHeading)
+        assertEquals("android.widget.ImageButton", star.accessibilityClassName.toString())
+        val starInk = checkNotNull(star.imageTintList)
+        assertEquals(ui.colors.primary, starInk.getColorForState(star.drawableState, starInk.defaultColor))
+        assertSame(header, pictures.parent)
+        assertSame(header, badge.parent)
+        assertTrue(header.indexOfChild(pictures) > header.indexOfChild(badge))
+        assertSame(header, attachment.parent)
+        assertTrue(attachment.isShown && attachment.height >= 48)
+        val attachmentLabel = attachment.findViewById<TextView>(R.id.attachment_summary_text)
+        val attachmentAction = attachment.findViewById<View>(R.id.view_all_attachments)
+        assertPaperclipTint(attachmentLabel, ui.colors.muted)
+        assertTrue(attachmentAction.width >= 48 && attachmentAction.height >= 48)
+        if (width == 168) {
+            assertTrue(attachmentLabel.bottom <= attachmentAction.top)
+            val labelLayout = checkNotNull(attachmentLabel.layout)
+            assertTrue(labelLayout.getLineVisibleEnd(0) >= 1 && labelLayout.getEllipsisCount(0) == 0)
+        }
+        assertTrue(badge.bottom <= attachment.top && attachment.bottom <= pictures.top)
         assertTrue("Subject and star overlap in $mode: ${bounds(subject, star)}",
             if (rtl) subject.left >= star.right else subject.right <= star.left)
         assertTrue(badge.width > 0 && badge.right <= header.width && badge.bottom <= pictures.top)
         assertTrue(toolbar.descendants.any {
             it.isShown && it.contentDescription == context.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description)
         })
+        assertTrue(remoteAction.isFocusable && remoteAction.width >= 48 && remoteAction.height >= 48)
         if (rtl) {
             assertEquals(2f, context.resources.configuration.fontScale, 0f)
             val paragraph = checkNotNull(remoteAction.label.currentParagraph)
-            assertTrue("Remote-image label exceeded two lines at ${width}px", paragraph.lineCount in 1..2)
+            val maximumLines = if (width == 168) 3 else 2
+            assertTrue("Remote-image label wraps within $maximumLines lines at ${width}px",
+                paragraph.lineCount in 1..maximumLines)
+            assertFalse("Remote-image label is truncated at ${width}px", paragraph.didExceedMaxLines)
             assertTrue("Remote-image action is ${remoteAction.height}px at ${width}px",
-                remoteAction.height in 48..128)
+                remoteAction.height in 48..144)
             assertEquals(context.getString(R.string.message_view_show_remote_images_action), remoteAction.text.toString())
-            assertTrue(remoteAction.mergedRowAccessibility.isNodePresent())
-            val node = checkNotNull(remoteAction.createAccessibilityNodeInfo())
-            assertEquals("android.widget.Button", node.className.toString())
-            assertTrue(node.isVisibleToUser && node.isScreenReaderFocusable)
-            assertEquals(remoteAction.text.toString(), node.contentDescription.toString())
-            assertTrue(node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
-            if (width == 168) {
-                assertTrue("Date must stack below recipient details at 168 px and 2×", date.top >= recipients.bottom)
-            } else {
-                assertFalse("320 px must fit the complete visible remote-image label", paragraph.didExceedMaxLines)
+            assertTrue("Date must stack below recipient details at ${width}px and 2×", date.top >= recipients.bottom)
+            if (width == 320) {
+                val label = recipients.findViewById<TextView>(R.id.recipient_names)
+                assertEquals(0, checkNotNull(label.layout).getEllipsisCount(0))
             }
         } else {
             assertEquals("Date shares the recipient row at normal width", recipients.top, date.top)
@@ -446,11 +533,82 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             assertTrue("Compact header removes a line of height", inlineHeight - content.height >= 48)
         }
         recordCompactHeader(content, "compact", mode)
-        val evidenceDirectory = System.getProperty("emailGraphicsEvidenceDir") ?: return
-        val destination = Paths.get(evidenceDirectory).toRealPath().resolve("reader-header-$mode.tsv")
-        Files.writeString(destination, "layout\ttoolbar\theader\tsubject\tstar\tdate\trecipients\tbadge\timages\n" +
-            "inline\t$inlineMetrics\ncompact\t${bounds(toolbar, header, subject, star, date, recipients, badge, pictures)}\n",
-            StandardOpenOption.CREATE_NEW)
+        System.getProperty("emailGraphicsEvidenceDir")?.let { evidenceDirectory ->
+            val destination = Paths.get(evidenceDirectory).toRealPath().resolve("reader-header-$mode.tsv")
+            Files.writeString(destination, "layout\ttoolbar\theader\tsubject\tstar\tdate\trecipients\tbadge\timages\n" +
+                "inline\t$inlineMetrics\ncompact\t${bounds(toolbar, header, subject, star, date, recipients, badge, pictures)}\n",
+                StandardOpenOption.CREATE_NEW)
+        }
+
+        if (rtl) {
+            // Keep the full-header evidence above. The actual reader scrolls its header below a fixed toolbar.
+            content.removeView(header)
+            val viewport = NonLockingScrollView(context).apply {
+                isFillViewport = true
+                addView(header, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            content.addView(viewport, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 256))
+            layout()
+            assertRemoteImageAccessibilityInViewport(remoteAction, viewport)
+            recordCompactHeader(content, "compact-scrolled", mode)
+        }
+    }
+
+    private fun assertRemoteImageAccessibilityInViewport(remoteAction: NativeXmlButton, viewport: NonLockingScrollView) {
+        val fullBounds = Rect(0, 0, remoteAction.width, remoteAction.height)
+        val page = viewport.parent as View
+        viewport.scrollTo(0, 0)
+        assertFalse("Offscreen action must not be exposed", remoteAction.mergedRowAccessibility.isNodePresent())
+        assertFalse(remoteAction.isFocused)
+        remoteAction.requestRectangleOnScreen(Rect(fullBounds), true)
+        assertTrue("The idle action is visible before sampling its backdrop", remoteAction.mergedRowAccessibility.isNodePresent())
+        val idlePixel = remoteOutlinePixel(page, remoteAction)
+        viewport.scrollTo(0, 0)
+        assertTrue("Remote-image action accepts keyboard focus", remoteAction.requestFocusFromTouch())
+        remoteAction.requestRectangleOnScreen(Rect(fullBounds), true)
+        assertTrue(remoteAction.isFocused && viewport.scrollY > 0)
+        val visibleBounds = Rect()
+        assertTrue(remoteAction.getLocalVisibleRect(visibleBounds))
+        assertEquals("The complete remote-image action is visible", fullBounds, visibleBounds)
+        val focusedPixel = remoteOutlinePixel(page, remoteAction)
+        val contrast = ColorUtils.calculateContrast(focusedPixel, idlePixel)
+        assertTrue("Keyboard focus stroke contrast on the composited page is $contrast", contrast >= 3.0)
+        assertTrue(remoteAction.mergedRowAccessibility.isNodePresent())
+        val node = checkNotNull(remoteAction.createAccessibilityNodeInfo())
+        assertEquals("android.widget.Button", node.className.toString())
+        assertTrue(node.isVisibleToUser && node.isScreenReaderFocusable)
+        assertEquals(remoteAction.text.toString(), node.contentDescription.toString())
+        assertTrue(node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+    }
+
+    private fun assertPaperclipTint(label: TextView, expected: Int) {
+        val icon = checkNotNull(label.compoundDrawablesRelative[0])
+        val bounds = icon.bounds
+        val bitmap = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+            icon.draw(canvas)
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            assertTrue("Paperclip paints the theme's muted ink", expected in pixels)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun remoteOutlinePixel(page: View, action: NativeXmlButton): Int {
+        val origin = IntArray(2).also(page::getLocationInWindow)
+        val location = IntArray(2).also(action::getLocationInWindow)
+        val x = location[0] - origin[0] + action.width / 2
+        val y = location[1] - origin[1] + 1
+        val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+        try {
+            page.draw(Canvas(bitmap))
+            return bitmap.getPixel(x, y)
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun recordCompactHeader(view: View, layout: String, mode: String) {
@@ -724,11 +882,15 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @Test
     fun replacementHeaderAfterNumericProgressResumesElapsedLoadingFeedback() = exercise {
         startReader()
+        val cover = top.findViewById<View>(R.id.reader_pending_excerpt)
+        top.presentPendingBody("Synthetic pending excerpt")
+        assertTrue(cover.isShown)
         callbacks.onMessageDataLoadFinished(localMessage)
         callbacks.setLoadingProgress(1, 4)
         advance(500)
         callbacks.setLoadingProgress(2, 4)
         assertEquals("Numeric progress should take over first", 1, animator.displayedChild)
+        assertFalse("The cover must yield to native progress", cover.isShown)
         assertFalse(loadingIndicator()?.isShown == true)
 
         val replacement = mock<LocalMessage> {
@@ -747,6 +909,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val deliveredFrame = checkNotNull(frameUptime) { "The host did not deliver a frame after the replacement header" }
         assertTrue("The frame must follow the original deadline by at most 32 ms", deliveredFrame - originalDeadline in 0L..32L)
         assertSame(indicator, loadingIndicator())
+        assertFalse("The existing spinner is unobscured", cover.isShown)
         assertTrue("The replacement header should restore the indicator after the delivered frame", indicator.isShown)
     }
 

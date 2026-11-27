@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/extra_header_container"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingStart="16dp"
+    android:paddingStart="4dp"
     android:paddingEnd="16dp"
-    android:paddingBottom="8dp"
+    android:paddingBottom="4dp"
     >
 
     <app.smallthings.email.core.ui.nativeui.NativeXmlButton
@@ -14,7 +15,8 @@
         android:layout_height="wrap_content"
         android:layout_gravity="start"
         android:text="@string/message_view_show_remote_images_action"
-        android:maxLines="2"
+        app:core_ui_common_showKeyboardFocusOutline="true"
+        app:core_ui_common_useTextAction="true"
         />
 
 </FrameLayout>

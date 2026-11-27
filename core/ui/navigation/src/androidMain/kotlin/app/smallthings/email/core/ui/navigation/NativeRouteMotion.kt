@@ -19,6 +19,9 @@ public class NativeRouteMotion {
     private var firstDraw: OneShotPreDrawListener? = null
     private var animator: ValueAnimator? = null
     private var target: View? = null
+    /** Includes the wait for the first drawable bounds. */
+    public val isRunning: Boolean get() = target != null
+
     private var originalTranslation = 0f
     private val targetAttachment = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) = Unit

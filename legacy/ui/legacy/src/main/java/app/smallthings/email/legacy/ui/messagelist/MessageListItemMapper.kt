@@ -61,6 +61,7 @@ class MessageListItemMapper(
             contactColor = displayAddress?.let { displayAddress ->
                 contactLetterBitmapCreator?.calcUnknownContactColor(displayAddress)
             } ?: -1,
+            isInOutbox = message.isInOutbox,
         )
     }
 

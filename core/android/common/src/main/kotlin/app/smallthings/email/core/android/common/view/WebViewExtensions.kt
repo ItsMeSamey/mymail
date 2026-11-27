@@ -17,7 +17,15 @@ import java.util.concurrent.ForkJoinPool
 
 private val providerStartup = ReaderProviderStartup()
 
-/** Prepare the provider at inbox idle, or on reader attachment for a direct open. */
+/** Start the portions of process-wide WebView startup that WebKit can perform off the UI thread. */
+@MainThread
+fun prepareReaderWebViewBackgroundTasks(context: Context) {
+    providerStartup.requestBackgroundTasks {
+        startProvider(context.applicationContext, runUiTasks = false)
+    }
+}
+
+/** Complete startup at inbox idle, or on reader attachment for a direct open. */
 @MainThread
 fun prepareWebViewProvider(context: Context, onReady: (() -> Unit)? = null) {
     requestProvider(context, onReady?.let { ready -> { success -> if (success) ready() } })
@@ -34,14 +42,14 @@ fun <T : Any> observeReaderWebViewProvider(
 private fun requestProvider(context: Context, callback: ((Boolean) -> Unit)?): () -> Unit {
     if (providerStartup.ready) ReaderOpenQaTrace.markContext("provider-already-ready")
     val application = context.applicationContext
-    return providerStartup.request(callback) { finish -> startProvider(application, finish) }
+    return providerStartup.request(callback) { finish -> startProvider(application, runUiTasks = true, finish = finish) }
 }
 
-private fun startProvider(context: Context, finish: (Boolean) -> Unit) {
+private fun startProvider(context: Context, runUiTasks: Boolean, finish: ((Boolean) -> Unit)? = null) {
     val trace = ReaderOpenQaTrace.contextTrace()
-    trace?.mark("provider-start")
+    trace?.mark(if (runUiTasks) "provider-start" else "provider-background-start")
     val config = WebViewStartUpConfig.Builder(ForkJoinPool.commonPool())
-        .setShouldRunUiThreadStartUpTasks(true)
+        .setShouldRunUiThreadStartUpTasks(runUiTasks)
         .build()
     WebViewCompat.startUpWebView(
         context.applicationContext,
@@ -49,15 +57,15 @@ private fun startProvider(context: Context, finish: (Boolean) -> Unit) {
         object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
             override fun onResult(result: WebViewStartUpResult) {
                 Handler(Looper.getMainLooper()).post {
-                    trace?.mark("provider-ready")
-                    finish(true)
+                    trace?.mark(if (runUiTasks) "provider-ready" else "provider-background-ready")
+                    finish?.invoke(true)
                 }
             }
 
             override fun onError(error: WebViewStartupException) {
                 Handler(Looper.getMainLooper()).post {
-                    trace?.mark("provider-error")
-                    finish(false)
+                    trace?.mark(if (runUiTasks) "provider-error" else "provider-background-error")
+                    finish?.invoke(false)
                 }
             }
         },

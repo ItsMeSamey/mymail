@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import smallthingz.ui.components.NativeCircularProgress
+import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.platform.AndroidUiDispatcher
 import smallthingz.ui.runtime.MonotonicFrameClock
 
@@ -41,7 +42,7 @@ class NativeIndeterminateProgressView @JvmOverloads constructor(
     private val lifecycleObserver = LifecycleEventObserver { _, _ -> updatePresentation() }
     private val indicator = NativeCircularProgress(
         context = context,
-        color = context.reverbUiEnvironment().colors.primary,
+        color = context.nativeColorScheme().primary,
         frames = checkNotNull(dispatcher[MonotonicFrameClock]),
         scope = frameScope,
         durationScale = {
@@ -97,7 +98,7 @@ class NativeIndeterminateProgressView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         attached = true
-        indicator.setColor(explicitColor ?: context.reverbUiEnvironment().colors.primary)
+        bindWindowPaint()
         observeOwner(explicitOwner ?: findViewTreeLifecycleOwner())
     }
 
@@ -113,7 +114,13 @@ class NativeIndeterminateProgressView @JvmOverloads constructor(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        indicator.setColor(explicitColor ?: context.reverbUiEnvironment().colors.primary)
+        bindWindowPaint()
+    }
+
+    private fun bindWindowPaint() {
+        val colors = context.nativeColorScheme()
+        NativeForeground.bindProgress(indicator, colors.pageControls)
+        indicator.setColor(explicitColor ?: colors.primary)
     }
 
     private fun observeOwner(owner: LifecycleOwner?) {
