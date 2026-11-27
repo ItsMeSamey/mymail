@@ -1,5 +1,9 @@
 # Current fork status
 
+## C181 provider observation correction
+
+C180 isolated QA passes light/2×-text/LTR content and geometry checks. Actual images show the body and shared texture; sender/recipient metadata changes during handoff remain to fix. Multipart stopped before DOM verification on an invalid originalUrl assumption. C181 corrects only that fixture condition, retaining content and ownership checks. Personal CM remains C177. [Device evidence](c180-reader/README.md) · [Fixture correction](c181-reader/README.md)
+
 ## C180 passive rendering correction
 
 The passive reader now returns its own prepared HTML for Chromium’s exact empty metadata request, fixing the code path that produced the captured WebView error page. The reproduced host failure now passes, with all 68 focused checks passing. UI is pinned to published `5fd1733a`. Physical content, swipe geometry and performance still require qualification; personal CM remains C177 and isolated QA C178. [Evidence and remaining work](c180-reader/README.md)
